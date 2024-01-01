@@ -1,7 +1,9 @@
 # AlgebraicGraphTheory
 
 ## Description
-Jupyter Notebooks introducing some ideas from Algebraic Gaph Theory
+Jupyter Notebooks introducing some ideas from Algebraic Gaph Theory.
+Provide just enough explanations and code to serve as an introduction
+to an application of linear algebra.
 
 The backends are both python as well as julia.
 

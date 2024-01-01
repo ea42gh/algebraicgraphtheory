@@ -15,6 +15,18 @@ import scipy as sp
 from IPython.display import HTML as html_print
 from IPython.display import Markdown, display
 # -----------------------------------------------------------------------------------------------
+def stem_plot(data, curve=True, marker=True):
+    x = list( range(1,len(data)+1))
+    y = np.zeros( len(data ))
+    e = data
+    vlines = [ np.array( [[x[i], y[i]], [x[i], e[i]]]) for i in range(len(x)) ]
+
+    hs = hv.Path( vlines, ["vertex","value"] ).opts( show_legend=True, muted_alpha=0.)
+
+    if marker: hs = hs * hv.Scatter((x,e)).opts(size=4)
+    if curve:  hs = hs * hv.Curve((x,y)).opts(line_width=0.8)
+    return hs
+# -----------------------------------------------------------------------------------------------
 def pr( txt, color='blue',sz=20,ht=25):  display(Markdown(f'<strong style="font_size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'))
 # -----------------------------------------------------------------------------------------------
 def raster(a): return hv.Raster(np.array(a)).opts(cmap="Greys",xaxis=None,yaxis=None)
@@ -118,7 +130,7 @@ def draw_nxmultigraph(G, layout=nx.random_layout, figsize=(4,3), arrows='->', e_
                     for n1, n2, d in G.edges(data=True)])
         nx.draw_networkx_edge_labels(G, pos, edge_labels=edge_labels,
                                      label_pos=0.5, **label_options, ax=ax )
-
+1G
     for e in G.edges:
         l = 0 if len(e)==2 else e[2]
         ax.annotate("",
