@@ -1,4 +1,5 @@
 *.swp
+.ipynb-checkpoints
 .ipynb-checkpoints/*
 tmp
 *.pdf
