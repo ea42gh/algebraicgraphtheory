@@ -1,5 +1,6 @@
 import holoviews as hv; hv.extension('bokeh', 'matplotlib', logo=False)
 import panel as pn;     pn.extension('katex', 'mathjax')
+import hvplot.networkx as hvnx
 
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure   # <- necessary to use panel!
@@ -130,7 +131,7 @@ def draw_nxmultigraph(G, layout=nx.random_layout, figsize=(4,3), arrows='->', e_
                     for n1, n2, d in G.edges(data=True)])
         nx.draw_networkx_edge_labels(G, pos, edge_labels=edge_labels,
                                      label_pos=0.5, **label_options, ax=ax )
-1G
+
     for e in G.edges:
         l = 0 if len(e)==2 else e[2]
         ax.annotate("",
