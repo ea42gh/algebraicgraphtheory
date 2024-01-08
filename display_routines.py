@@ -9,24 +9,33 @@ from matplotlib.figure import Figure   # <- necessary to use panel!
 #from graphblas import Matrix, Vector, Scalar
 #from graphblas import unary, binary, monoid, semiring
 
+import pygsp as pg
 import networkx as nx
 import numpy as np
 import scipy as sp
+import param
 
 from IPython.display import HTML as html_print
 from IPython.display import Markdown, display
 # -----------------------------------------------------------------------------------------------
-def stem_plot(data, curve=True, marker=True):
-    x = list( range(1,len(data)+1))
-    y = np.zeros( len(data ))
-    e = data
-    vlines = [ np.array( [[x[i], y[i]], [x[i], e[i]]]) for i in range(len(x)) ]
+def nx_from_pygsp(G, layout=nx.spring_layout, signal=None):
+    ''' COnvert pygsp graph to a networkx graph TODO: find the pygsp ustility to do so'''
+    nxG = nx.Graph()
+    for k in range(G.N): nxG.add_node(k)
+    u,v,w = G.get_edge_list()
+    for i in range(G.Ne): nxG.add_edge( u[i], v[i], weight=w[i])
+    
+    #nxG.add_weighted_edges_from( list( zip(*G.get_edge_list())) )
+    if hasattr(G, 'coords'):
+        nx.set_node_attributes(nxG, {str(i): (p[0],p[1]) for (i,p) in enumerate(G.coords)}, 'coord')
+    else:
+        nx.set_node_attributes( nxG, {str(i): p for (i,p) in enumerate( layout( nxG ))}, 'coord')
+    if signal is not None:
+        nx.set_node_attributes(nxG, {str(i): signal[i] for i in range(len(signal))}, 'signal') 
 
-    hs = hv.Path( vlines, ["vertex","value"] ).opts( show_legend=True, muted_alpha=0.)
-
-    if marker: hs = hs * hv.Scatter((x,e)).opts(size=4)
-    if curve:  hs = hs * hv.Curve((x,y)).opts(line_width=0.8)
-    return hs
+    return nxG
+# -----------------------------------------------------------------------------------------------
+# hvnx drawing routines
 # -----------------------------------------------------------------------------------------------
 def make_colorbar(cmap, clim, orientation = 'horizontal', position = 'top', colorbar_opts = {}, **kwargs):
     ## create an invisible hv.Heatmap plot just to use its colorbar
@@ -43,6 +52,137 @@ def make_colorbar(cmap, clim, orientation = 'horizontal', position = 'top', colo
                    cmap=cmap,))
 
     return hm.opts(**kwargs)
+# -----------------------------------------------------------------------------------------------
+def _plot_nx( nxG, pos=None, node_size=250, node_color="lightgreen",  node_cmap='fire',
+                   edge_width=hv.dim('weight'), edge_color=hv.dim('weight'), edge_cmap='fire',
+                   arrows=True, arrowhead_length=0.05, custom_colorbar=True, font_weight='bold', font_color='black',
+             with_labels=True, colorbar=True ):
+
+    #print("node", node_size, node_color, node_cmap)
+    #print("edge", edge_width, edge_color, edge_cmap)
+
+    h   = hvnx.draw(nxG, pos,  node_size=node_size, node_color=node_color,node_cmap=node_cmap,
+                    edge_width=edge_width, edge_color=edge_color, edge_cmap=edge_cmap,
+                    arrows=arrows, arrowhead_length=arrowhead_length,
+                    with_labels=with_labels, font_weight=font_weight, font_color=font_color, #font_size=14,
+                   #hv.dim('size')*70,th
+                    colorbar=not custom_colorbar ).opts(width=600, tools=['hover', 'box_select'])
+    # ------------------------------------------------------ make colorbars
+    node_cbar = hv.Curve([]).opts(height=1, xaxis=None, yaxis=None, show_frame=False, toolbar="disable" )
+    edge_cbar = hv.Curve([]).opts(height=1, xaxis=None, yaxis=None, show_frame=False, toolbar="disable" )
+    if custom_colorbar:
+        if isinstance(node_color, list) or isinstance(node_color, np.ndarray):
+            node_clim = (min(node_color), max(node_color))
+            node_cbar = make_colorbar( node_cmap, node_clim, colorbar_opts = {'title': 'node color = signal'}, xaxis=None, yaxis=None, width=200)
+        if not isinstance(edge_color, str):
+            edge_clim = nx.get_edge_attributes(nxG,'weight').values()
+            edge_clim = (min(edge_clim), max(edge_clim))
+            edge_cbar = make_colorbar( edge_cmap, edge_clim, colorbar_opts = {'title': 'edge color = weight'}, xaxis=None, yaxis=None, width=200)
+
+    return h, node_cbar, edge_cbar
+
+def _plot_pygsp(G, node_size=250, node_color="lightgreen",  node_cmap='fire',
+                   edge_width=hv.dim('weight'), edge_color=hv.dim('weight'), edge_cmap='fire',
+                   arrows=True, arrowhead_length=0.05, custom_colorbar=True, font_weight='bold', font_color='black', with_labels=True):
+    nxG = nx_from_pygsp(G)
+    pos = {i: (p[0],p[1]) for (i,p) in enumerate(G.coords)} if  hasattr(G, 'coords') else None
+    h,cn,ce = _plot_nx( nxG, pos, node_size=node_size, node_color=node_color,node_cmap=node_cmap,
+                    edge_width=edge_width, edge_color=edge_color, edge_cmap=edge_cmap,
+                    arrows=arrows, arrowhead_length=arrowhead_length,
+                    with_labels=with_labels, font_weight=font_weight, font_color=font_color, #font_size=14,
+                   #hv.dim('size')*70,th
+                    colorbar=not custom_colorbar )
+    return h.opts(width=600, tools=['hover', 'box_select']), cn, ce
+
+def plot_pygsp(G, node_size=250, node_color="lightgreen",  node_cmap='fire',
+                  edge_width=hv.dim('weight'), edge_color=hv.dim('weight'), edge_cmap='fire',
+                  arrows=True, arrowhead_length=0.05, custom_colorbar=True, font_weight='bold', font_color='black', with_labels=True):
+    h,_,_ = _plot_pygsp(G, node_size=node_size, node_color=node_color,node_cmap=node_cmap,
+                    edge_width=edge_width, edge_color=edge_color, edge_cmap=edge_cmap,
+                    arrows=arrows, arrowhead_length=arrowhead_length, custom_colorbar=custom_toolbar, font_weight=font_weight, font_color=font_color, with_labels=with_labels)
+    return h
+# -----------------------------------------------------------------------------------------------
+class PyNxDisplay(param.Parameterized):
+    #nodes       = param.DataFrame(precedence = -1)
+    #edges       = param.DataFrame(precedence = -1)
+    
+    layout      = param.Selector(objects = [ #"bipartite_layout", , "rescale_layout", "rescale_layout_dict", "multipartite_layout"
+                                             "spring_layout", "spectral_layout", "planar_layout",
+                                             "circular_layout", "kamada_kawai_layout",
+                                             "random_layout",
+                                             "shell_layout", "fruchterman_reingold_layout",
+                                             "spiral_layout", "arf_layout",], default="spring_layout")
+
+    node_color  = param.String(precedence=-1)
+    edge_color  = param.String(precedence=-1)
+        
+    node_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues'], default = 'cwr')
+    edge_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues', 'black'], default = 'blues')
+
+    node_size   = param.Number(250, bounds=(0,None), softbounds=(None,1000))
+    edge_width  = param.Number(1,   bounds=(0,5),    softbounds=(None,5))
+
+    def __init__(self, G, f, **params):
+        super(PyNxDisplay, self).__init__(**params)
+        self.set_G(G)
+        self.set_f(f)
+
+        self._set_pos()
+        self.graph_pane      = pn.pane.HoloViews()
+        self.node_cbar_pane  = pn.pane.HoloViews()
+        self.edge_cbar_pane  = pn.pane.HoloViews()
+
+    def set_G( self, G): self.G = G
+    def set_f( self, f): self.f = f
+
+    @param.depends('layout', watch=True)
+    def _set_pos(self):
+        self.coords = eval(f"nx.{self.layout}(self.G)")
+        if hasattr(self, 'title'): self._plot()
+
+    @param.depends('node_cmap', 'edge_cmap', 'node_size', 'edge_width', watch=True)
+    def _plot(self):
+        def set( cmap, col, sz, d_cmap, d_col, d_sz ):
+            if cmap != "None":
+                return cmap, col, sz
+            else:
+                return d_cmap, d_col, d_sz
+
+        ncmap, ncol, nsz = set( self.node_cmap, self.f,                           self.node_size*0.9*(self.f-min(self.f)),
+                                "cwr",          "lightgreen",                     self.node_size   )
+        ecmap, ecol, esz = set( self.edge_cmap, hv.dim('weight'),                 self.edge_width*hv.dim('weight'),
+                                "cwr",          "black",                          self.edge_width  )
+
+        plot_opts = { 'arrows':False,
+                      'node_cmap': ncmap, 'node_color': ncol, 'node_size':  nsz,
+                      'edge_cmap': ecmap, 'edge_color': ecol, 'edge_width': esz }
+        #print(plot_opts)
+        h,cn,ce = _plot_nx( self.G, self.coords, **plot_opts)
+        self.graph_pane.object     = h.opts(height=self.c_width, width=2*self.c_width+20, title = self.title)
+        self.node_cbar_pane.object = cn.opts(width=self.c_width+10)
+        self.edge_cbar_pane.object = ce.opts(width=self.c_width+10)
+
+    def plot_layout(self, c_width=250, tot_width=800, title=''):
+        self.c_width   = c_width
+        self.tot_width = tot_width
+        self.title     = title
+        self._plot()
+
+        return pn.Column( self.graph_pane,
+                   pn.Row( self.node_cbar_pane, self.edge_cbar_pane),
+                   width = tot_width )
+# -----------------------------------------------------------------------------------------------
+def stem_plot(data, curve=True, marker=True):
+    x = list( range(1,len(data)+1))
+    y = np.zeros( len(data ))
+    e = data
+    vlines = [ np.array( [[x[i], y[i]], [x[i], e[i]]]) for i in range(len(x)) ]
+
+    hs = hv.Path( vlines, ["vertex","value"] ).opts( show_legend=True, muted_alpha=0.)
+
+    if marker: hs = hs * hv.Scatter((x,e)).opts(size=4)
+    if curve:  hs = hs * hv.Curve((x,y)).opts(line_width=0.8)
+    return hs
 # -----------------------------------------------------------------------------------------------
 def pr( txt, color='blue',sz=20,ht=25):  display(Markdown(f'<strong style="font_size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'))
 # -----------------------------------------------------------------------------------------------
