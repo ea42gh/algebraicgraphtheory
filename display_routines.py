@@ -28,6 +28,22 @@ def stem_plot(data, curve=True, marker=True):
     if curve:  hs = hs * hv.Curve((x,y)).opts(line_width=0.8)
     return hs
 # -----------------------------------------------------------------------------------------------
+def make_colorbar(cmap, clim, orientation = 'horizontal', position = 'top', colorbar_opts = {}, **kwargs):
+    ## create an invisible hv.Heatmap plot just to use its colorbar
+    hm = hv.HeatMap([(0, 0, clim[0]), (0, 1, clim[1])])
+    kwargs.update(dict(colorbar=True, 
+                   colorbar_opts=colorbar_opts, 
+                   clim=clim,
+                   alpha=0,
+                   show_frame=False,
+                   frame_height=0,
+                   colorbar_position=position, 
+                   toolbar="disable",
+                   margin=(-10,0),
+                   cmap=cmap,))
+
+    return hm.opts(**kwargs)
+# -----------------------------------------------------------------------------------------------
 def pr( txt, color='blue',sz=20,ht=25):  display(Markdown(f'<strong style="font_size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'))
 # -----------------------------------------------------------------------------------------------
 def raster(a): return hv.Raster(np.array(a)).opts(cmap="Greys",xaxis=None,yaxis=None)
