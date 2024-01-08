@@ -117,7 +117,7 @@ class PyNxDisplay(param.Parameterized):
     edge_color  = param.String(precedence=-1)
         
     node_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues'], default = 'cwr')
-    edge_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues', 'black'], default = 'blues')
+    edge_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues', 'dimgray', 'gray'], default = 'blues')
 
     node_size   = param.Number(250, bounds=(0,None), softbounds=(None,1000))
     edge_width  = param.Number(1,   bounds=(0,5),    softbounds=(None,5))
