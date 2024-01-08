@@ -19,7 +19,7 @@ from IPython.display import HTML as html_print
 from IPython.display import Markdown, display
 # -----------------------------------------------------------------------------------------------
 def nx_from_pygsp(G, layout=nx.spring_layout, signal=None):
-    ''' COnvert pygsp graph to a networkx graph TODO: find the pygsp ustility to do so'''
+    ''' Convert pygsp graph to a networkx graph TODO: find the pygsp ustility to do so'''
     nxG = nx.Graph()
     for k in range(G.N): nxG.add_node(k)
     u,v,w = G.get_edge_list()
@@ -73,11 +73,14 @@ def _plot_nx( nxG, pos=None, node_size=250, node_color="lightgreen",  node_cmap=
     if custom_colorbar:
         if isinstance(node_color, list) or isinstance(node_color, np.ndarray):
             node_clim = (min(node_color), max(node_color))
-            node_cbar = make_colorbar( node_cmap, node_clim, colorbar_opts = {'title': 'node color = signal'}, xaxis=None, yaxis=None, width=200)
+            node_cbar = make_colorbar( node_cmap, node_clim, colorbar_opts = {'title': 'node color'}, xaxis=None, yaxis=None, width=200)
         if not isinstance(edge_color, str):
-            edge_clim = nx.get_edge_attributes(nxG,'weight').values()
-            edge_clim = (min(edge_clim), max(edge_clim))
-            edge_cbar = make_colorbar( edge_cmap, edge_clim, colorbar_opts = {'title': 'edge color = weight'}, xaxis=None, yaxis=None, width=200)
+            if isinstance( edge_color, hv.util.transform.dim ):
+                edge_clim = nx.get_edge_attributes(nxG,'weight').values()
+                edge_clim = (min(edge_clim), max(edge_clim))
+            else:
+                edge_clim = (min(edge_color), max(edge_color))
+            edge_cbar = make_colorbar( edge_cmap, edge_clim, colorbar_opts = {'title': 'edge color'}, xaxis=None, yaxis=None, width=200)
 
     return h, node_cbar, edge_cbar
 
@@ -99,7 +102,7 @@ def plot_pygsp(G, node_size=250, node_color="lightgreen",  node_cmap='fire',
                   arrows=True, arrowhead_length=0.05, custom_colorbar=True, font_weight='bold', font_color='black', with_labels=True):
     h,_,_ = _plot_pygsp(G, node_size=node_size, node_color=node_color,node_cmap=node_cmap,
                     edge_width=edge_width, edge_color=edge_color, edge_cmap=edge_cmap,
-                    arrows=arrows, arrowhead_length=arrowhead_length, custom_colorbar=custom_toolbar, font_weight=font_weight, font_color=font_color, with_labels=with_labels)
+                    arrows=arrows, arrowhead_length=arrowhead_length, custom_colorbar=custom_colorbar, font_weight=font_weight, font_color=font_color, with_labels=with_labels)
     return h
 # -----------------------------------------------------------------------------------------------
 class PyNxDisplay(param.Parameterized):
@@ -122,18 +125,25 @@ class PyNxDisplay(param.Parameterized):
     node_size   = param.Number(250, bounds=(0,None), softbounds=(None,1000))
     edge_width  = param.Number(1,   bounds=(0,5),    softbounds=(None,5))
 
-    def __init__(self, G, f, **params):
+    def __init__(self, G, f, s=None, **params):
         super(PyNxDisplay, self).__init__(**params)
-        self.set_G(G)
-        self.set_f(f)
-
+        self.set_data(G, f, s, update_plot=False)
         self._set_pos()
+
         self.graph_pane      = pn.pane.HoloViews()
         self.node_cbar_pane  = pn.pane.HoloViews()
         self.edge_cbar_pane  = pn.pane.HoloViews()
 
-    def set_G( self, G): self.G = G
-    def set_f( self, f): self.f = f
+    def set_data( self, G, f, s, update_plot=True):
+        if G is not None: self.G = G
+        if f is not None: self.f = f
+        self.s = s
+        if update_plot:   self._plot()
+
+    def set_nxgraph( self, G, update_plot=False): self.set_data( G, None, None, update_plot)
+    def set_node_signal( self, f, update_plot=False): self.set_data( None, f, None, update_plot)
+    def set_edge_signal( self, s, update_plot=False): self.set_data( None, None, s, update_plot)
+
 
     @param.depends('layout', watch=True)
     def _set_pos(self):
@@ -148,9 +158,11 @@ class PyNxDisplay(param.Parameterized):
             else:
                 return d_cmap, d_col, d_sz
 
+        edata = hv.dim('weight') if self.s is None else self.s
+
         ncmap, ncol, nsz = set( self.node_cmap, self.f,                           self.node_size*0.9*(self.f-min(self.f)),
                                 "cwr",          "lightgreen",                     self.node_size   )
-        ecmap, ecol, esz = set( self.edge_cmap, hv.dim('weight'),                 self.edge_width*hv.dim('weight'),
+        ecmap, ecol, esz = set( self.edge_cmap, edata,                            self.edge_width*edata,
                                 "cwr",          "black",                          self.edge_width  )
 
         plot_opts = { 'arrows':False,
@@ -158,7 +170,7 @@ class PyNxDisplay(param.Parameterized):
                       'edge_cmap': ecmap, 'edge_color': ecol, 'edge_width': esz }
         #print(plot_opts)
         h,cn,ce = _plot_nx( self.G, self.coords, **plot_opts)
-        self.graph_pane.object     = h.opts(height=self.c_width, width=2*self.c_width+20, title = self.title)
+        self.graph_pane.object     = h.opts(height=self.c_width, width=self.tot_width, title = self.title)
         self.node_cbar_pane.object = cn.opts(width=self.c_width+10)
         self.edge_cbar_pane.object = ce.opts(width=self.c_width+10)
 
