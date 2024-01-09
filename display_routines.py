@@ -107,7 +107,6 @@ def plot_pygsp(G, node_size=250, node_color="lightgreen",  node_cmap='fire',
 # -----------------------------------------------------------------------------------------------
 class PyNxDisplay(param.Parameterized):
     #nodes       = param.DataFrame(precedence = -1)
-    #edges       = param.DataFrame(precedence = -1)
     
     layout      = param.Selector(objects = [ #"bipartite_layout", , "rescale_layout", "rescale_layout_dict", "multipartite_layout"
                                              "spring_layout", "spectral_layout", "planar_layout",
@@ -134,11 +133,14 @@ class PyNxDisplay(param.Parameterized):
         self.node_cbar_pane  = pn.pane.HoloViews()
         self.edge_cbar_pane  = pn.pane.HoloViews()
 
+        self.c_width   = 250
+        self.tot_width = 800
+
     def set_data( self, G, f, s, update_plot=True):
         if G is not None: self.G = G
         if f is not None: self.f = f
         self.s = s
-        if update_plot:   self._plot()
+        if hasattr(self, 'title') and update_plot: self._plot()
 
     def set_nxgraph( self, G, update_plot=False): self.set_data( G, None, None, update_plot)
     def set_node_signal( self, f, update_plot=False): self.set_data( None, f, None, update_plot)
@@ -152,6 +154,7 @@ class PyNxDisplay(param.Parameterized):
 
     @param.depends('node_cmap', 'edge_cmap', 'node_size', 'edge_width', watch=True)
     def _plot(self):
+
         def set( cmap, col, sz, d_cmap, d_col, d_sz ):
             if cmap != "None":
                 return cmap, col, sz
