@@ -1,7 +1,9 @@
 *.swp
-.ipynb-checkpoints/
-Figs/.ipynb-checkpoints/
-.ipynb-checkpoints/*
+__pycache__
+**/*.ipynb_checkpoints/
+#Figs/.ipynb-checkpoints/
+#.ipynb-checkpoints/
+#.ipynb-checkpoints/*
 tmp
 *.pdf
 *.epub
