@@ -266,7 +266,8 @@ def draw_nxgraph(G, layout=None, figsize=(4,3), options=None):
 #
 #    return fig
 # -----------------------------------------------------------------------------------------------
-def draw_nxmultigraph(G, layout=nx.random_layout, figsize=(4,3), arrows='->', e_lbl=None, node_options=None, label_options=None ):
+def draw_nxmultigraph(G, layout=nx.random_layout, figsize=(4,3), arrows='->',
+                      node_options=None, label_options=None, e_lbl=None, elabel_options=None ):
     pos   = layout(G)
     names = {name: name for name in G.nodes}
 
@@ -276,8 +277,11 @@ def draw_nxmultigraph(G, layout=nx.random_layout, figsize=(4,3), arrows='->', e_
             'node_size': 200,
         }
     if label_options is None:
-        label_options = { #font_size=12,font_color='w'
-            #'font_weight': 'bold',
+        label_options = { #font_size=12,font_color='w', 'font_weight': 'bold',
+            'font_color':  'b',
+        }
+    if elabel_options is None:
+        elabel_options = { #font_size=12,font_color='w', 'font_weight': 'bold',
             'font_color':  'b',
         }
     fig  = Figure(figsize=figsize)
@@ -301,7 +305,7 @@ def draw_nxmultigraph(G, layout=nx.random_layout, figsize=(4,3), arrows='->', e_
         edge_labels = dict([((n1, n2), d[e_lbl])
                     for n1, n2, d in G.edges(data=True)])
         nx.draw_networkx_edge_labels(G, pos, edge_labels=edge_labels,
-                                     label_pos=0.5, **label_options, ax=ax )
+                                     label_pos=0.5, **elabel_options, ax=ax )
 
     for e in G.edges:
         l = 0 if len(e)==2 else e[2]
