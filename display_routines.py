@@ -117,7 +117,7 @@ class NxDisplay(param.Parameterized):
 
     node_color  = param.String(precedence=-1)
     edge_color  = param.String(precedence=-1)
-        
+
     node_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues'], default = 'cwr')
     edge_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues', 'dimgray', 'gray'], default = 'blues')
 
@@ -128,6 +128,7 @@ class NxDisplay(param.Parameterized):
         super(NxDisplay, self).__init__(**params)
         self.set_data(G, f, s, update_plot=False)
         self._set_pos()
+        self.arrowhead_length=0.01
 
         self.graph_pane      = pn.pane.HoloViews()
         self.node_cbar_pane  = pn.pane.HoloViews()
@@ -169,7 +170,7 @@ class NxDisplay(param.Parameterized):
         ecmap, ecol, esz = set( self.edge_cmap, edata,                            self.edge_width*edata,
                                 "cwr",          "black",                          self.edge_width  )
 
-        plot_opts = { 'arrows':False,
+        plot_opts = { 'arrows': self.G.is_directed(), 'arrowhead_length': self.arrowhead_length,
                       'node_cmap': ncmap, 'node_color': ncol, 'node_size':  nsz,
                       'edge_cmap': ecmap, 'edge_color': ecol, 'edge_width': esz }
         #print(plot_opts)
@@ -210,6 +211,7 @@ def nxgraph_from_adjacencymatrix( adjacency_matrix, graph_type=nx.Graph ):
     rows, cols = np.where(am == 1)
     edges      = zip([i+1 for i in rows.tolist()], [j+1 for j in cols.tolist()])
     gr         = graph_type()
+    for k in range(am.size[0]): nxG.add_node(k)
     gr.add_edges_from(edges)
     return gr
 # -----------------------------------------------------------------------------------------------
