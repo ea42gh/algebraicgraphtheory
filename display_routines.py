@@ -105,8 +105,8 @@ def plot_pygsp(G, node_size=250, node_color="lightgreen",  node_cmap='fire',
                     arrows=arrows, arrowhead_length=arrowhead_length, custom_colorbar=custom_colorbar, font_weight=font_weight, font_color=font_color, with_labels=with_labels)
     return h
 # -----------------------------------------------------------------------------------------------
-class PyNxDisplay(param.Parameterized):
-    #nodes       = param.DataFrame(precedence = -1)
+class NxDisplay(param.Parameterized):
+    #height       = param.Integer(precedence = -1)
     
     layout      = param.Selector(objects = [ #"bipartite_layout", , "rescale_layout", "rescale_layout_dict", "multipartite_layout"
                                              "spring_layout", "spectral_layout", "planar_layout",
@@ -125,7 +125,7 @@ class PyNxDisplay(param.Parameterized):
     edge_width  = param.Number(1,   bounds=(0,5),    softbounds=(None,5))
 
     def __init__(self, G, f, s=None, **params):
-        super(PyNxDisplay, self).__init__(**params)
+        super(NxDisplay, self).__init__(**params)
         self.set_data(G, f, s, update_plot=False)
         self._set_pos()
 
@@ -135,6 +135,7 @@ class PyNxDisplay(param.Parameterized):
 
         self.c_width   = 250
         self.tot_width = 800
+        self.height    = 800
 
     def set_data( self, G, f, s, update_plot=True):
         if G is not None: self.G = G
@@ -173,11 +174,12 @@ class PyNxDisplay(param.Parameterized):
                       'edge_cmap': ecmap, 'edge_color': ecol, 'edge_width': esz }
         #print(plot_opts)
         h,cn,ce = _plot_nx( self.G, self.coords, **plot_opts)
-        self.graph_pane.object     = h.opts(height=self.c_width, width=self.tot_width, title = self.title)
+        self.graph_pane.object     = h.opts(height=self.height, width=self.tot_width, title = self.title)
         self.node_cbar_pane.object = cn.opts(width=self.c_width+10)
         self.edge_cbar_pane.object = ce.opts(width=self.c_width+10)
 
-    def plot_layout(self, c_width=250, tot_width=800, title=''):
+    def plot_layout(self, c_width=250, tot_width=800, height=800, title=''):
+        self.height    = height
         self.c_width   = c_width
         self.tot_width = tot_width
         self.title     = title
