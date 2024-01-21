@@ -121,7 +121,7 @@ class NxDisplay(param.Parameterized):
     node_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues'], default = 'cwr')
     edge_cmap   = param.Selector(objects = ['None', 'cwr', 'kb', 'kbc', 'BrBG', 'bwy', 'gwv', 'PuOr', 'Spectral', 'Plasma', 'Viridis', 'blues', 'dimgray', 'gray'], default = 'blues')
 
-    node_size   = param.Number(250, bounds=(0,None), softbounds=(None,1000))
+    node_size   = param.Number(250, bounds=(0,None), softbounds=(None,2000))
     edge_width  = param.Number(1,   bounds=(0,5),    softbounds=(None,5))
 
     def __init__(self, G, f, s=None, **params):
@@ -190,16 +190,16 @@ class NxDisplay(param.Parameterized):
                    pn.Row( self.node_cbar_pane, self.edge_cbar_pane),
                    width = tot_width )
 # -----------------------------------------------------------------------------------------------
-def stem_plot(data, curve=True, marker=True):
+def stem_plot(data, curve=False, baseline=True, marker=True, **args):
     x = list( range(1,len(data)+1))
     y = np.zeros( len(data ))
     e = data
     vlines = [ np.array( [[x[i], y[i]], [x[i], e[i]]]) for i in range(len(x)) ]
 
-    hs = hv.Path( vlines, ["vertex","value"] ).opts( show_legend=True, muted_alpha=0.)
-
-    if marker: hs = hs * hv.Scatter((x,e)).opts(size=4)
-    if curve:  hs = hs * hv.Curve((x,y)).opts(line_width=0.8)
+    hs = hv.Path( vlines, ["vertex","value"], **args ).opts( show_legend=True, muted_alpha=0.)
+    if baseline: hs = hs * hv.HLine(0).opts(line_width=0.4)
+    if marker:   hs = hs * hv.Scatter((x,e)).opts(size=4)
+    if curve:    hs = hs * hv.Curve((x,e)).opts(line_width=0.8)
     return hs
 # -----------------------------------------------------------------------------------------------
 def pr( txt, color='blue',sz=20,ht=25):  display(Markdown(f'<strong style="font_size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'))
@@ -228,47 +228,6 @@ def draw_nxgraph(G, layout=None, figsize=(4,3), options=None):
     pos  = None if layout is None else layout(G)
     nx.draw(G, pos=pos, with_labels=True, **options, ax=ax)
     return fig
-# -----------------------------------------------------------------------------------------------
-#def orig_draw_nxmultigraph(G, layout=nx.random_layout, figsize=(4,3), arrows='->', e_lbl=None, node_options=None, label_options=None ):
-#    pos   = layout(G)
-#    names = {name: name for name in G.nodes}
-#
-#    if node_options is None:
-#        node_options = {
-#            'node_color': 'lightgreen',
-#            'node_size': 200,
-#        }
-#    if label_options is None:
-#        label_options = { #font_size=12,font_color='w'
-#            #'font_weight': 'bold',
-#            'font_color':  'b',
-#        }
-#    fig  = Figure(figsize=figsize)
-#    ax   = fig.subplots()
-#
-#    nx.draw_networkx_nodes( G, pos, **node_options, ax=ax) #node_color = 'b', node_size = 250, alpha = 1)
-#    nx.draw_networkx_labels(G, pos, names, **label_options, ax=ax )
-#
-#    if e_lbl is not None:
-#        edge_labels = dict([((n1, n2), d[e_lbl])
-#                    for n1, n2, d in G.edges(data=True)])
-#        nx.draw_networkx_edge_labels(G, pos, edge_labels=edge_labels,
-#                                     label_pos=0.5, **label_options, ax=ax )
-#
-#    for e in G.edges:
-#        l = 0 if len(e)==2 else e[2]
-#        ax.annotate("",
-#                    xy         = pos[e[1]], xycoords='data',
-#                    xytext     = pos[e[0]], textcoords='data',
-#                    arrowprops = dict(arrowstyle=arrows, color="0",
-#                                    shrinkA=10, shrinkB=10,
-#                                    patchA=None, patchB=None,
-#                                    connectionstyle=f"arc3,rad={str(0.3*l)}",
-#                                    ),
-#                    )
-#    ax.axis("off")
-#
-#    return fig
 # -----------------------------------------------------------------------------------------------
 def draw_nxmultigraph(G, layout=nx.random_layout, figsize=(4,3), arrows='->',
                       node_options=None, label_options=None, e_lbl=None, elabel_options=None ):
