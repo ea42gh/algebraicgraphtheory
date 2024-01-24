@@ -191,6 +191,7 @@ class NxDisplay(param.Parameterized):
                    width = tot_width )
 # -----------------------------------------------------------------------------------------------
 def stem_plot(data, curve=False, baseline=True, marker=True, **args):
+    data = np.array(data).reshape(len(data))
     x = list( range(1,len(data)+1))
     y = np.zeros( len(data ))
     e = data
