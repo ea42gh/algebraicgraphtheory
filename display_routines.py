@@ -199,8 +199,8 @@ def stem_plot(data, curve=False, baseline=True, marker=True, **args):
 
     hs = hv.Path( vlines, ["vertex","value"], **args ).opts( show_legend=True, muted_alpha=0.)
     if baseline: hs = hs * hv.HLine(0).opts(line_width=0.4)
-    if marker:   hs = hs * hv.Scatter((x,e)).opts(size=4)
-    if curve:    hs = hs * hv.Curve((x,e)).opts(line_width=0.8)
+    if marker:   hs = hs * hv.Scatter((x,e), "vertex", "value", **args).opts(size=4, muted_alpha=0.)
+    if curve:    hs = hs * hv.Curve((x,e), "vertex", "value",**args).opts(line_width=0.8, muted_alpha=0.)
     return hs
 # -----------------------------------------------------------------------------------------------
 def pr( txt, color='blue',sz=20,ht=25):  display(Markdown(f'<strong style="font_size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'))
