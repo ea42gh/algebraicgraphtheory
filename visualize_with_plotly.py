@@ -5,10 +5,11 @@ from collections import defaultdict
 import networkx as nx
 import plotly.graph_objects as go
 from typing import Any, List, Dict, Tuple, Union, Callable
+import numpy as np
 
 Vertex = Any
-Edge = Tuple[Vertex, Vertex]
-Num = Union[int, float]
+Edge   = Tuple[Vertex, Vertex]
+Num    = Union[int, float]
 
 
 class GraphVisualization:
@@ -29,6 +30,7 @@ class GraphVisualization:
         edge_width:             Union[Dict[Edge, Num], Callable, Num]                           = None,
         edge_color:             Union[Dict[Edge, str], Callable, str]                           = None,
         edge_opacity:           Num                                                             = None,
+        arrow_spec:             Union[Num,Tuple[Num,Num],Tuple[Num,Num,Num]]                    = None,  # <-----------------------
     ):
         # check dimensions
         if   all(len(pos.get(v, [])) == 2 for v in G): self.is_3d = False
@@ -50,6 +52,7 @@ class GraphVisualization:
             edge_width            = 4 if self.is_3d else 2,
             edge_color            = '#808080',
             edge_opacity          = 0.8,
+            arrow_spec            = None,                                                                   # <------------------------------------
         )
 
         # save settings
@@ -68,6 +71,7 @@ class GraphVisualization:
         self.edge_width                = edge_width
         self.edge_color                = edge_color
         self.edge_opacity              = edge_opacity
+        self.arrow_spec                = arrow_spec                                                   # <-------------------------------
 
     def _get_edge_traces(self) -> List[Union[go.Scatter, go.Scatter3d]]:
         # group all edges by (color, width)
@@ -97,7 +101,51 @@ class GraphVisualization:
                 opacity    = self._get_setting('edge_opacity'),
             )
 
+            if not (self.is_3d and self.arrow_spec != None):   # <------------------------------------------------
+                arrow_size = self.arrow_spec[0] if isinstance(self.arrow_spec,tuple) else self.arrow_spec
+                params |= { 'mode': 'lines+markers',
+                            'marker': dict( symbol="arrow", size=arrow_size, angleref="previous", ),
+                }
+
             traces += [go.Scatter3d(z=z, **params) if self.is_3d else go.Scatter(**params)]
+
+            if self.is_3d and self.arrow_spec is not None:                                                     # <----------------------------------------------------
+                arrow_sizeref = 0.5
+                if isinstance(self.arrow_spec,tuple):
+                    arrow_tip_ratio      = self.arrow_spec[1] #  0.1
+                    arrow_starting_ratio = self.arrow_spec[0] # 0.98
+                    if len(self.arrow_spec)==3:
+                        arrow_sizeref= self.arrow_spec[2]
+                else:
+                    arrow_tip_ratio      = 0.1
+                    arrow_starting_ratio = self.arrow_spec
+                print( arrow_starting_ratio, " ... ", arrow_tip_ratio )
+
+                cx, cy, cz, cu, cv, cw = [],[],[], [],[],[]
+                for u,v in edges:
+                    px =  [self.pos[v][0], self.pos[u][0]]
+                    py =  [self.pos[v][1], self.pos[u][1]]
+                    pz =  [self.pos[v][2], self.pos[u][2]]
+
+                    dx = px[1] - px[0]
+                    dy = py[1] - py[0]
+                    dz = pz[1] - pz[0]
+                    dp = np.linalg.norm([dx,dy,dz])
+
+                    cx += [px[0] + arrow_starting_ratio*dx]
+                    cy += [py[0] + arrow_starting_ratio*dy]
+                    cz += [pz[0] + arrow_starting_ratio*dz]
+
+                    cu += [arrow_tip_ratio*dx/dp]
+                    cv += [arrow_tip_ratio*dy/dp]
+                    cw += [arrow_tip_ratio*dz/dp]
+
+                traces += [ go.Cone( x=cx, y=cy, z=cz, u=cu, v=cv, w=cw, colorscale=[[0, color], [1, color]], opacity = self._get_setting('edge_opacity'),
+                                     showlegend=False, showscale=False,     sizemode="absolute", sizeref=arrow_sizeref,
+                )]
+        
+        showlegend=False,
+        showscale=False,
 
         return traces
 
