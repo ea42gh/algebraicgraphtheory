@@ -1,5 +1,6 @@
 # Original version: https://gist.github.com/mogproject/50668d3ca60188c50e6ef3f5f3ace101
 #                   https://users.cs.utah.edu/~yos/2021/02/02/plotly-python.html
+# added arrows and signal displays: ea42gh
 
 from collections import defaultdict
 import networkx as nx
@@ -119,7 +120,6 @@ class GraphVisualization:
                 else:
                     arrow_tip_ratio      = 0.1
                     arrow_starting_ratio = self.arrow_spec
-                print( arrow_starting_ratio, " ... ", arrow_tip_ratio )
 
                 cx, cy, cz, cu, cv, cw = [],[],[], [],[],[]
                 for u,v in edges:
@@ -266,3 +266,47 @@ class GraphVisualization:
         fig.add_traces(self._get_edge_traces())
         fig.add_trace(self._get_node_trace(showlabel, colorscale, showscale, colorbar_title, reversescale))
         return fig
+
+def graph_signal( s, x,y,z=None, color='red', width=2, size=8):
+    ''' vertical lines with markers of length proportional to a given signal s
+        the ordering of the signal s and the node positions x,y,z must be consistent.
+        color, width and size could be arrays
+    '''
+    nones = len(x)*[None]
+    if z is None:
+        ytop = np.add(y, s)
+        xpos = np.c_[x,    x, nones ]
+        ypos = np.c_[y, ytop, nones ]
+        trace_lines = go.Scatter(
+                        x=xpos.flatten(),
+                        y=ypos.flatten(),
+                        mode='lines',
+                        line=dict(color=color, width=width)
+        )
+        trace_markers = go.Scatter(
+            x=x,
+            y=ytop,
+            mode='markers',
+            marker=dict(color=color, size=size)
+        )
+
+    else:
+        ztop =  np.add(z, s)
+        xpos = np.c_[x,     x, nones ]  # Create an array of x positions for the data
+        ypos = np.c_[y,     y, nones ]  # Create an array of x positions for the data
+        zpos = np.c_[z,  ztop, nones ]  # Create an array of y positions for the data
+        trace_lines = go.Scatter3d(
+                        x=xpos.flatten(),
+                        y=ypos.flatten(),
+                        z=zpos.flatten(),
+            mode='lines',
+            line=dict(color=color, width=width)
+        )
+        trace_markers = go.Scatter3d(
+            x=x,
+            y=y,
+            z=ztop,
+            mode='markers',
+            marker=dict(color=color, size=size)
+        )
+    return [trace_lines, trace_markers]
