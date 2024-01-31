@@ -267,7 +267,7 @@ class GraphVisualization:
         fig.add_trace(self._get_node_trace(showlabel, colorscale, showscale, colorbar_title, reversescale))
         return fig
 # ===========================================================================================================================
-def graph_signal( s, x,y,z=None, line_color='red', marker_color='red', colorscale='Viridis', colorbar=dict(title='Signal'), width=2, size=8):
+def _graph_signal( s, x,y,z=None, line_color='red', marker_color='red', colorscale='Viridis', colorbar=dict(title='Signal'), width=2, size=8):
     ''' vertical lines with markers of length proportional to a given signal s
         the ordering of the signal s and the node positions x,y,z must be consistent.
         color, width and size could be arrays
@@ -310,3 +310,15 @@ def graph_signal( s, x,y,z=None, line_color='red', marker_color='red', colorscal
             marker=dict(color=marker_color, size=size, colorscale=colorscale, colorbar=colorbar)
         )
     return [trace_lines, trace_markers]
+
+def graph_signal( G, pos, signal, line_color='red', marker_color='red', colorscale='Viridis', colorbar=dict(title='Signal'), width=2, size=8):
+    is_3d = len( next(iter(pos.values())) ) == 3
+    x = [ pos[v][0] for v in G.nodes() ]
+    y = [ pos[v][1] for v in G.nodes() ]
+    z = [ pos[v][2] for v in G.nodes() ] if is_3d else None
+    s = [ signal[v] for v in G.nodes() ]
+
+    cl = [ line_color[v]   for v in G.nodes() ] if isinstance(line_color,  dict) else line_color
+    cm = [ marker_color[v] for v in G.nodes() ] if isinstance(marker_color,dict) else marker_color
+
+    return _graph_signal( s, x,y,z, line_color=cl, marker_color=cm, colorscale=colorscale, colorbar=colorbar, width=width, size=size)
