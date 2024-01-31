@@ -72,7 +72,7 @@ class GraphVisualization:
         self.edge_width                = edge_width
         self.edge_color                = edge_color
         self.edge_opacity              = edge_opacity
-        self.arrow_spec                = arrow_spec                                                   # <-------------------------------
+        self.arrow_spec                = arrow_spec
 
     def _get_edge_traces(self) -> List[Union[go.Scatter, go.Scatter3d]]:
         # group all edges by (color, width)
@@ -102,7 +102,7 @@ class GraphVisualization:
                 opacity    = self._get_setting('edge_opacity'),
             )
 
-            if not (self.is_3d and self.arrow_spec != None):   # <------------------------------------------------
+            if not (self.is_3d and self.arrow_spec != None):
                 arrow_size = self.arrow_spec[0] if isinstance(self.arrow_spec,tuple) else self.arrow_spec
                 params |= { 'mode': 'lines+markers',
                             'marker': dict( symbol="arrow", size=arrow_size, angleref="previous", ),
@@ -110,7 +110,7 @@ class GraphVisualization:
 
             traces += [go.Scatter3d(z=z, **params) if self.is_3d else go.Scatter(**params)]
 
-            if self.is_3d and self.arrow_spec is not None:                                                     # <----------------------------------------------------
+            if self.is_3d and self.arrow_spec is not None:
                 arrow_sizeref = 0.5
                 if isinstance(self.arrow_spec,tuple):
                     arrow_tip_ratio      = self.arrow_spec[1] #  0.1
@@ -266,8 +266,8 @@ class GraphVisualization:
         fig.add_traces(self._get_edge_traces())
         fig.add_trace(self._get_node_trace(showlabel, colorscale, showscale, colorbar_title, reversescale))
         return fig
-
-def graph_signal( s, x,y,z=None, color='red', width=2, size=8):
+# ===========================================================================================================================
+def graph_signal( s, x,y,z=None, line_color='red', marker_color='red', colorscale='Viridis', colorbar=dict(title='Signal'), width=2, size=8):
     ''' vertical lines with markers of length proportional to a given signal s
         the ordering of the signal s and the node positions x,y,z must be consistent.
         color, width and size could be arrays
@@ -281,13 +281,13 @@ def graph_signal( s, x,y,z=None, color='red', width=2, size=8):
                         x=xpos.flatten(),
                         y=ypos.flatten(),
                         mode='lines',
-                        line=dict(color=color, width=width)
+                        line=dict(color=line_color, width=width)
         )
         trace_markers = go.Scatter(
             x=x,
             y=ytop,
             mode='markers',
-            marker=dict(color=color, size=size)
+            marker=dict(color=marker_color, size=size, colorscale=colorscale, colorbar=colorbar)
         )
 
     else:
@@ -300,13 +300,13 @@ def graph_signal( s, x,y,z=None, color='red', width=2, size=8):
                         y=ypos.flatten(),
                         z=zpos.flatten(),
             mode='lines',
-            line=dict(color=color, width=width)
+            line=dict(color=line_color, width=width)
         )
         trace_markers = go.Scatter3d(
             x=x,
             y=y,
             z=ztop,
             mode='markers',
-            marker=dict(color=color, size=size)
+            marker=dict(color=marker_color, size=size, colorscale=colorscale, colorbar=colorbar)
         )
     return [trace_lines, trace_markers]
