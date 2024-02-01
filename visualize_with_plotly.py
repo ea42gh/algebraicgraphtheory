@@ -31,7 +31,7 @@ class GraphVisualization:
         edge_width:             Union[Dict[Edge, Num], Callable, Num]                           = None,
         edge_color:             Union[Dict[Edge, str], Callable, str]                           = None,
         edge_opacity:           Num                                                             = None,
-        arrow_spec:             Union[Num,Tuple[Num,Num],Tuple[Num,Num,Num]]                    = None,  # <-----------------------
+        arrow_spec:             Union[Num,Tuple[Num,Num],Tuple[Num,Num,Num]]                    = None,
     ):
         # check dimensions
         if   all(len(pos.get(v, [])) == 2 for v in G): self.is_3d = False
@@ -53,7 +53,7 @@ class GraphVisualization:
             edge_width            = 4 if self.is_3d else 2,
             edge_color            = '#808080',
             edge_opacity          = 0.8,
-            arrow_spec            = None,                                                                   # <------------------------------------
+            arrow_spec            = None,
         )
 
         # save settings
@@ -102,7 +102,7 @@ class GraphVisualization:
                 opacity    = self._get_setting('edge_opacity'),
             )
 
-            if not (self.is_3d and self.arrow_spec != None):
+            if (not self.is_3d) and (self.arrow_spec is not None):
                 arrow_size = self.arrow_spec[0] if isinstance(self.arrow_spec,tuple) else self.arrow_spec
                 params |= { 'mode': 'lines+markers',
                             'marker': dict( symbol="arrow", size=arrow_size, angleref="previous", ),
@@ -110,7 +110,7 @@ class GraphVisualization:
 
             traces += [go.Scatter3d(z=z, **params) if self.is_3d else go.Scatter(**params)]
 
-            if self.is_3d and self.arrow_spec is not None:
+            if self.is_3d and (self.arrow_spec is not None):
                 arrow_sizeref = 0.5
                 if isinstance(self.arrow_spec,tuple):
                     arrow_tip_ratio      = self.arrow_spec[1] #  0.1
@@ -291,7 +291,7 @@ def _graph_signal( s, x,y,z=None, line_color='red', marker_color='red', colorsca
         )
 
     else:
-        ztop =  np.add(z, s)
+        ztop = np.add(z, s)
         xpos = np.c_[x,     x, nones ]  # Create an array of x positions for the data
         ypos = np.c_[y,     y, nones ]  # Create an array of x positions for the data
         zpos = np.c_[z,  ztop, nones ]  # Create an array of y positions for the data
@@ -316,7 +316,7 @@ def graph_signal( G, pos, signal, line_color='red', marker_color='red', colorsca
     x = [ pos[v][0] for v in G.nodes() ]
     y = [ pos[v][1] for v in G.nodes() ]
     z = [ pos[v][2] for v in G.nodes() ] if is_3d else None
-    s = [ signal[v] for v in G.nodes() ]
+    s = [ signal[v] for v in G.nodes() ] if isinstance(signal,  dict) else signal # assumed a vector ordered like G.nodes()
 
     cl = [ line_color[v]   for v in G.nodes() ] if isinstance(line_color,  dict) else line_color
     cm = [ marker_color[v] for v in G.nodes() ] if isinstance(marker_color,dict) else marker_color
