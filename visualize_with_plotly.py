@@ -1,6 +1,11 @@
+# ==================================================================================================
 # Original version: https://gist.github.com/mogproject/50668d3ca60188c50e6ef3f5f3ace101
 #                   https://users.cs.utah.edu/~yos/2021/02/02/plotly-python.html
-# added arrows and signal displays: ea42gh
+# added arrows, signal displays and the PlotlyDisplay class: ea42gh
+# ==================================================================================================
+import holoviews as hv; hv.extension('bokeh', 'plotly', 'matplotlib', logo=False)
+import panel as pn;     pn.extension('plotly', 'katex', 'mathjax')
+import param
 
 from collections import defaultdict
 import networkx as nx
@@ -8,11 +13,12 @@ import plotly.graph_objects as go
 from typing import Any, List, Dict, Tuple, Union, Callable
 import numpy as np
 
+# ==================================================================================================
 Vertex = Any
 Edge   = Tuple[Vertex, Vertex]
 Num    = Union[int, float]
 
-
+# ==================================================================================================
 class GraphVisualization:
     def __init__(
         self,
@@ -310,7 +316,7 @@ def _graph_signal( s, x,y,z=None, line_color='red', marker_color='red', colorsca
             marker=dict(color=marker_color, size=size, colorscale=colorscale, colorbar=colorbar)
         )
     return [trace_lines, trace_markers]
-
+# -------------------------------------------------------------------------------------------------
 def graph_signal( G, pos, signal, line_color='red', marker_color='red', colorscale='Viridis', colorbar=dict(title='Signal'), width=2, size=8):
     is_3d = len( next(iter(pos.values())) ) == 3
     x = [ pos[v][0] for v in G.nodes() ]
@@ -322,3 +328,188 @@ def graph_signal( G, pos, signal, line_color='red', marker_color='red', colorsca
     cm = [ marker_color[v] for v in G.nodes() ] if isinstance(marker_color,dict) else marker_color
 
     return _graph_signal( s, x,y,z, line_color=cl, marker_color=cm, colorscale=colorscale, colorbar=colorbar, width=width, size=size)
+# =================================================================================================
+def _nx_planar_layout(G):
+    try:    return nx.planar_layout(G)
+    except nx.NetworkXException:
+        return nx.random_layout(G)
+# --------------------------------------------------------------------------------------------------------------
+class PlotlyDisplay(param.Parameterized):
+    # --------------------------------------------------------------------------------
+    reset_layout = param.Event(False, 'Reset Layout')
+
+    layout       = param.Selector(objects = [ nx.spring_layout, nx.spectral_layout,
+                                              _nx_planar_layout,
+                                              nx.circular_layout, nx.kamada_kawai_layout,
+                                              nx.random_layout,
+                                              nx.shell_layout, nx.fruchterman_reingold_layout,
+                                              nx.spiral_layout, nx.arf_layout
+                                            ], default= nx.spring_layout )
+    node_color  = param.Selector(objects = [ None, "lightgray", "lemonchiffon", "lightblue", "lightgreen", "pink", "khaki" ], default=None )
+    edge_color  = param.Selector(objects = [ None, "black",     "darkkhaki",    "blue",      "green", "darkorchid" ], default=None )
+
+    node_size   = param.Number(15,  bounds=(0,None), softbounds=(None,50))
+    edge_width  = param.Number( 4,  bounds=(0,None), softbounds=(None,30))
+
+    arrow_size             = param.Number( 0,    bounds=(0,None), softbounds=(None,5))
+    arrow_starting_ratio   = param.Number( 0.98,  bounds=(0,None), softbounds=(None,1))
+    arrow_tip_ratio        = param.Number( 0.1, bounds=(0,None), softbounds=(None,2))
+
+    allow_signal           = param.Boolean(False)
+    signal_display_option  = param.Selector( objects = [ "colorize_node", "show_vertical_bars"], default = "show_vertical_bars")
+    signal_cmap            = param.Selector( objects = ['viridis', 'hot', 'peach', 'reds_r', 'greys_r', 'blues_r', 'greens_r', 'earth'], default = 'viridis')
+    signal_marker_size     = param.Number( 3.5,  bounds=(0,None), softbounds=(None,30))
+    signal_bar_width       = param.Number( 2,  bounds=(0,None), softbounds=(None,20))
+
+    camera_r               = param.Number( 2, bounds=(0,None),     softbounds=(0,20))
+    camera_azimuth         = param.Number( 30., bounds=(-360,360), softbounds=(-360,360) )
+    camera_elevation       = param.Number( 30., bounds=(-90.,90),  softbounds=(-90,90) )
+
+    trigger_update = param.Event(False, precedence=-1)
+
+    # --------------------------------------------------------------------------------------------------------------
+    def __init__(self, G, pos=None, signal=None, **params):
+        super(PlotlyDisplay, self).__init__(**params )
+        self.G          = G
+        self.pos        = pos
+        self.custom_pos = pos
+        if pos is None: self._change_layout()
+        self.signal     = signal
+        self.inhibit    = False
+        self.set_view_point_from_params()
+        self._build_gui()
+
+    def _build_gui(self):
+        # collect the parameters into tabs
+        tab_general   = pn.Param(self, parameters=['reset_layout', 'layout'],                                show_name=False)
+        tab_styling   = pn.Param(self, parameters=['node_color', 'node_size', 'edge_color', 'edge_width',],  show_name=False)
+        tab_arrows    = pn.Param(self, parameters=['arrow_size', 'arrow_starting_ratio', 'arrow_tip_ratio'], show_name=False)
+        tab_signal    = pn.Param(self, parameters=['allow_signal', 'signal_display_option', 'signal_cmap', 
+                                                   'signal_marker_size', 'signal_bar_width'],                show_name=False)
+        tab_camera    = pn.Param(self, parameters=['camera_r', 'camera_azimuth', 'camera_elevation'],        show_name=False)
+
+        # create the tabs
+        self.controls = pn.Tabs(('General', tab_general), ('Styling', tab_styling), ('Arrows', tab_arrows),
+                                ('Signal',  tab_signal),  ('Camera',  tab_camera))
+
+    @param.depends('reset_layout', watch=True)
+    def custom_layout(self):
+        if self.custom_pos is None:
+            self._change_layout()
+        else:
+            self.pos = self.custom_pos
+            self.trigger_update = True
+
+    def _pos2d_to_3d( self, pos2d ):
+        self.pos  = { k : (*pos2d[k], 0.) for k in pos2d }
+
+    @param.depends('layout', watch=True)
+    def _change_layout(self):
+        self._pos2d_to_3d( self.layout(self.G) )
+
+    def show_signal(self, signal):
+        self.signal = None if signal is None else signal
+        if self.allow_signal: self.trigger_update = True
+
+    def _set_camera_params( self, r, azimuth, elevation,
+                     up     = dict(x=0, y=0, z=1),
+                     center = dict(x=0, y=0, z=0) ):
+        x,y,z = PlotlyDisplay.spherical_to_cartesian( r, azimuth, elevation )
+        self.camera_params = dict( up=up, center=center, eye=dict(x=x, y=y, z=z) )
+
+    def set_camera_controls_to_current_camera(self):
+        import math
+        up      = self.fig.layout.scene.camera.up
+        center  = self.fig.layout.scene.camera.center
+        eye     = self.fig.layout.scene.camera.eye
+
+        self.camera_params = dict( up=up, center=center, eye=eye )
+
+        x = eye['x']; y=eye['y']; z=eye['z']
+        self.inhibit = True
+        self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay.cartesian_to_spherical(x,y,z)
+
+    @param.depends( 'camera_r', 'camera_azimuth', 'camera_elevation', watch=True )
+    def set_view_point_from_params( self ):
+        self._set_camera_params( self.camera_r, self.camera_azimuth, self.camera_elevation )
+        if self.inhibit:
+            self.inhibit=False
+        else:
+            self.trigger_update = True
+
+    @param.depends('layout', 'trigger_update', 'node_color', 'node_size', 'edge_color', 'edge_width',
+                   'arrow_size', 'arrow_starting_ratio', 'arrow_tip_ratio',
+                   'allow_signal', 'signal_display_option', 'signal_cmap',
+                   'signal_marker_size', 'signal_bar_width',
+                  )
+    def _plot(self):
+        arrow_spec    = None if self.arrow_size == 0 else (self.arrow_starting_ratio , self.arrow_tip_ratio , self.arrow_size )
+        traces        = None
+        params        = dict()
+        node_color    = self.node_color
+
+        if self.allow_signal and self.signal is not None:
+            trace_params = dict()
+            if self.signal_display_option == "show_vertical_bars":
+                trace_params['line_color']   = "darkred"
+                trace_params['marker_color'] = "darkred"
+                trace_params['colorbar']     = None
+                traces = graph_signal( self.G, self.pos,
+                                       self.signal, width=self.signal_bar_width,size=self.signal_marker_size,
+                                       **trace_params)
+
+            elif self.signal_display_option == "colorize_node":
+                params['showscale']      = True
+                params['colorscale']     = self.signal_cmap
+                params['colorbar_title'] = 'Signal'
+                #params['coloraxis_colorbar'] = dict(
+                #        tickformatstops=[
+                #            {'dtickrange': [None, 1e-3],   'value': '.3e'},
+                #            {'dtickrange': [1e-3,   -0],   'value': '.3f'},
+                #            {'dtickrange': [0,       1],   'value': '0.3f'},
+                #            {'dtickrange': [1,      10],   'value': '0.1f'},
+                #            {'dtickrange': [10,   1000],   'value': '0.0f'},
+                #            {'dtickrange': [1000, None],   'value': '0.3e'},
+                #        ]
+                #    )
+                
+                for k in params.keys():
+                    if isinstance( params[k], tuple): params[k] = params[k][0]   # HUH???? WHY
+
+                self.foo = params
+
+                node_color               = self.signal
+
+        vis   = GraphVisualization(self.G, self.pos,
+                                     node_color = node_color,
+                                     node_size  = self.node_size,
+                                     edge_color = self.edge_color,
+                                     edge_width = self.edge_width,
+                                     arrow_spec = arrow_spec,
+                                  )
+
+        self.fig = vis.create_figure( scene_camera = self.camera_params, **params)
+        #self.fig.update_layout(scene_camera=camera_params)
+
+        if traces is not None: self.fig.add_traces(traces)
+
+        return pn.pane.Plotly(self.fig)
+
+    @staticmethod
+    def spherical_to_cartesian(r, azimuth, elevation):
+        import math
+        a = azimuth*np.pi/180.; e=elevation*np.pi/180
+        sa = math.sin(a); ca = math.cos(a)
+        se = math.sin(e); ce = math.cos(e)
+        x  = r * ce * ca
+        y  = r * ce * sa
+        z  = r * se
+        return x, y, z
+
+    @staticmethod
+    def cartesian_to_spherical(x, y, z):
+        import math
+        r         = math.hypot(x, y, z)
+        elevation = math.asin(z / r)
+        azimuth   = math.atan2(y, x)
+        return r, azimuth*180/np.pi, elevation*180/np.pi
