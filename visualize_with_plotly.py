@@ -351,17 +351,19 @@ class PlotlyDisplay(param.Parameterized):
     node_size   = param.Number(15,  bounds=(0,None), softbounds=(None,50))
     edge_width  = param.Number( 4,  bounds=(0,None), softbounds=(None,30))
 
-    arrow_size             = param.Number( 0,    bounds=(0,None), softbounds=(None,5))
+    arrow_size             = param.Number( 0,     bounds=(0,None), softbounds=(None,5))
     arrow_starting_ratio   = param.Number( 0.98,  bounds=(0,None), softbounds=(None,1))
-    arrow_tip_ratio        = param.Number( 0.1, bounds=(0,None), softbounds=(None,2))
+    arrow_tip_ratio        = param.Number( 0.1,   bounds=(0,None), softbounds=(None,2))
 
     allow_signal           = param.Boolean(False)
-    signal_display_option  = param.Selector( objects = [ "colorize_node", "show_vertical_bars"], default = "show_vertical_bars")
+    signal_display_option  = param.Selector( objects = [ "colorize_node", "show_vertical_bars"], default = "colorize_node")
     signal_cmap            = param.Selector( objects = ['viridis', 'hot', 'peach', 'reds_r', 'greys_r', 'blues_r', 'greens_r', 'earth'], default = 'viridis')
     signal_marker_size     = param.Number( 3.5,  bounds=(0,None), softbounds=(None,30))
-    signal_bar_width       = param.Number( 2,  bounds=(0,None), softbounds=(None,20))
+    signal_bar_width       = param.Number( 2,    bounds=(0,None), softbounds=(None,20))
 
-    camera_r               = param.Number( 2, bounds=(0,None),     softbounds=(0,20))
+    SAVE                   = param.Event(False)
+    RESET                  = param.Event(False)
+    camera_r               = param.Number( 2,   bounds=(0,None),   softbounds=(0,20))
     camera_azimuth         = param.Number( 30., bounds=(-360,360), softbounds=(-360,360) )
     camera_elevation       = param.Number( 30., bounds=(-90.,90),  softbounds=(-90,90) )
 
@@ -376,7 +378,10 @@ class PlotlyDisplay(param.Parameterized):
         if pos is None: self._change_layout()
         self.signal     = signal
         self.inhibit    = False
-        self.set_view_point_from_params()
+        self._set_camera_params( self.camera_r, self.camera_azimuth, self.camera_elevation,
+                                 up     = dict(x=0, y=0, z=1),
+                                 center = dict(x=0, y=0, z=0) )
+        self.saved_camera_params = self.camera_params
         self._build_gui()
 
     def _build_gui(self):
@@ -386,7 +391,8 @@ class PlotlyDisplay(param.Parameterized):
         tab_arrows    = pn.Param(self, parameters=['arrow_size', 'arrow_starting_ratio', 'arrow_tip_ratio'], show_name=False)
         tab_signal    = pn.Param(self, parameters=['allow_signal', 'signal_display_option', 'signal_cmap', 
                                                    'signal_marker_size', 'signal_bar_width'],                show_name=False)
-        tab_camera    = pn.Param(self, parameters=['camera_r', 'camera_azimuth', 'camera_elevation'],        show_name=False)
+        tab_camera    = pn.Param(self, parameters=['SAVE', 'RESET',
+                                                   'camera_r', 'camera_azimuth', 'camera_elevation'],        show_name=False)
 
         # create the tabs
         self.controls = pn.Tabs(('General', tab_general), ('Styling', tab_styling), ('Arrows', tab_arrows),
@@ -429,9 +435,25 @@ class PlotlyDisplay(param.Parameterized):
         self.inhibit = True
         self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay.cartesian_to_spherical(x,y,z)
 
+    @param.depends( 'SAVE', watch=True )
+    def _save_camera_params(self):
+        def cp(v): return dict( x = v['x'], y=v['y'], z=v['z'])
+        self.saved_camera_params = dict(
+                    up      = cp(self.fig.layout.scene.camera.up),
+                    center  = cp(self.fig.layout.scene.camera.center),
+                    eye     = cp(self.fig.layout.scene.camera.eye)
+        )
+
+    @param.depends( 'RESET', watch=True )
+    def _reset_camera_params(self):
+        self.camera_params = self.saved_camera_params.copy()
+        self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay._xyz_to_rae(self.camera_params['eye'])
+        self.trigger_update = True
+
     @param.depends( 'camera_r', 'camera_azimuth', 'camera_elevation', watch=True )
     def set_view_point_from_params( self ):
-        self._set_camera_params( self.camera_r, self.camera_azimuth, self.camera_elevation )
+        self._set_camera_params( self.camera_r, self.camera_azimuth, self.camera_elevation,
+                                 up = self.camera_params['up'], center = self.camera_params['center'] )
         if self.inhibit:
             self.inhibit=False
         else:
@@ -513,3 +535,6 @@ class PlotlyDisplay(param.Parameterized):
         elevation = math.asin(z / r)
         azimuth   = math.atan2(y, x)
         return r, azimuth*180/np.pi, elevation*180/np.pi
+    @staticmethod
+    def _xyz_to_rae( eye ):
+        return PlotlyDisplay.cartesian_to_spherical( eye['x'], eye['y'], eye['z'])
