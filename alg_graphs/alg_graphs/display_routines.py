@@ -197,7 +197,8 @@ def nxgraph_from_adjacencymatrix( adjacency_matrix, graph_type=nx.Graph ):
     rows, cols = np.where(am == 1)
     edges      = zip([i+1 for i in rows.tolist()], [j+1 for j in cols.tolist()])
     gr         = graph_type()
-    for k in range(am.size[0]): nxG.add_node(k)
+    nxG        = nx.Graph()
+    for k in range(am.shape[0]): nxG.add_node(k)
     gr.add_edges_from(edges)
     return gr
 # -----------------------------------------------------------------------------------------------

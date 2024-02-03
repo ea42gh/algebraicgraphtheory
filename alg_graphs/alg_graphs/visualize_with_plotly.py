@@ -195,7 +195,7 @@ class GraphVisualization:
             textposition         = self._get_setting('node_text_position'),
             opacity              = self._get_setting('node_opacity'),
         )
-        if len(self.node_color_range) == 1 : self.node_color_range = self.node_color_range[0] # ???
+        if self.node_color_range == (None,) : self.node_color_range = None # ???
         if self.node_color_range is not None:
             params['marker']['cmin'] = self.node_color_range[0]
             params['marker']['cmax'] = self.node_color_range[1]
