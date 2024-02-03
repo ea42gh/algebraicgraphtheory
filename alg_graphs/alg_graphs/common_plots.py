@@ -6,22 +6,22 @@ hv.extension('bokeh', logo=False)
 def _pr( txt, color='blue',sz=20,ht=25): return f'<strong style="font-size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'
 def pr( txt, color='blue',sz=20,ht=25):  display(Markdown(f'<strong style="font-size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'))
 # -----------------------------------------------------------------------------------------------
-def stem_plot(data, curve=False, baseline=True, marker=True, **args):
+def stem_plot(data, curve=False, baseline=True, basevalue=None, marker=True, **args):
+    if basevalue is None:  basevalue = 0
     data = np.array(data).reshape(len(data))
     x = list( range(1,len(data)+1))
-    y = np.zeros( len(data ))
+    y = np.full( len(data), basevalue)
     e = data
     vlines = [ np.array( [[x[i], y[i]], [x[i], e[i]]]) for i in range(len(x)) ]
 
+
     hs = hv.Path( vlines, ["vertex","value"], **args ).opts( show_legend=True, muted_alpha=0.)
-    if baseline: hs = hs * hv.HLine(0).opts(line_width=0.4)
+    if baseline: hs = hs * hv.HLine(basevalue).opts(line_width=0.4)
     if marker:   hs = hs * hv.Scatter((x,e), "vertex", "value", **args).opts(size=4, muted_alpha=0.)
     if curve:    hs = hs * hv.Curve((x,e), "vertex", "value",**args).opts(line_width=0.8, muted_alpha=0.)
     return hs
 # -----------------------------------------------------------------------------------------------
 def raster(a): return hv.Raster(np.array(a)).opts(cmap="Greys",xaxis=None,yaxis=None)
-# -----------------------------------------------------------------------------------------------
-def compute_phase(evals): return np.arctan2(np.imag(evals), np.real(evals))
 # -----------------------------------------------------------------------------------------------
 def show_eigval(evals,i):
     h = hv.Scatter( (np.real(evals), np.imag(evals)), "Re( λ )", "Im( λ )").opts( size=8, aspect='equal', tools=['hover'])*\

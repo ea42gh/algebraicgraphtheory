@@ -1,3 +1,9 @@
+from .matrix_routines import  \
+    compute_phase, \
+    format_matrix, \
+    normalized_laplacian_using_sympy, \
+    get_eigen_decomp_using_sympy
+
 from .display_routines import  \
     nx_from_pygsp, \
     make_colorbar, \
@@ -7,7 +13,6 @@ from .display_routines import  \
     nxgraph_from_adjacencymatrix, \
     draw_nxgraph, \
     draw_nxmultigraph, \
-    format_matrix, \
     NxDisplay
 
 from .visualize_with_plotly import \
@@ -22,6 +27,5 @@ from .common_plots import \
     pr, \
     stem_plot, \
     raster, \
-    compute_phase, \
     show_eigval, \
     show_eigdecomposition
