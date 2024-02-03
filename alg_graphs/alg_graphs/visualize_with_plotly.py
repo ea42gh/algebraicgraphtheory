@@ -195,6 +195,7 @@ class GraphVisualization:
             textposition         = self._get_setting('node_text_position'),
             opacity              = self._get_setting('node_opacity'),
         )
+        if len(self.node_color_range) == 1: self.node_color_range = self.node_color_range[0] # ???
         if self.node_color_range == (None,) : self.node_color_range = None # ???
         if self.node_color_range is not None:
             params['marker']['cmin'] = self.node_color_range[0]
@@ -379,14 +380,14 @@ class PlotlyDisplay(param.Parameterized):
     trigger_update = param.Event(False, precedence=-1)
 
     # --------------------------------------------------------------------------------------------------------------
-    def __init__(self, G, pos=None, signal=None, **params):
+    def __init__(self, G, pos=None, signal=None, signal_bounds=None, **params):
         super(PlotlyDisplay, self).__init__(**params )
         self.G                                = G
         self.pos                              = pos
         self.custom_pos                       = pos
         if pos is None: self._change_layout()
         self.signal                           = signal
-        self.signal_bounds                    = None
+        self.signal_bounds                    = signal_bounds
         self.inhibit                          = False
         self._set_camera_params( self.camera_r, self.camera_azimuth, self.camera_elevation,
                                  up     = dict(x=0, y=0, z=1),
