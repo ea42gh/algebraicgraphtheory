@@ -342,7 +342,8 @@ def _nx_planar_layout(G):
     except nx.NetworkXException:
         return nx.random_layout(G)
 # --------------------------------------------------------------------------------------------------------------
-class PlotlyDisplay(param.Parameterized):
+#class PlotlyDisplay(param.Parameterized):
+class PlotlyDisplay(pn.viewable.Viewer):
     # --------------------------------------------------------------------------------
     reset_layout = param.Event(False, 'Reset Layout')
 
@@ -454,6 +455,7 @@ class PlotlyDisplay(param.Parameterized):
                     center  = cp(self.fig.layout.scene.camera.center),
                     eye     = cp(self.fig.layout.scene.camera.eye)
         )
+        self.camera_params = self.saved_camera_params
 
     @param.depends( 'RESET', watch=True )
     def _reset_camera_params(self):
@@ -475,11 +477,11 @@ class PlotlyDisplay(param.Parameterized):
                    'allow_signal', 'signal_display_option', 'signal_cmap',
                    'signal_marker_size', 'signal_bar_width',
                   )
-    def _plot(self):
+    def view(self):
         arrow_spec    = None if self.arrow_size == 0 else (self.arrow_starting_ratio , self.arrow_tip_ratio , self.arrow_size )
         traces        = None
         params        = dict()
-        node_color    = self.node_color
+        node_color    = self.signal if self.allow_signal else self.node_color
 
         if self.allow_signal and self.signal is not None:
             trace_params = dict()
@@ -511,7 +513,7 @@ class PlotlyDisplay(param.Parameterized):
 
 
         vis   = GraphVisualization(self.G, self.pos,
-                                     node_color = self.signal,
+                                     node_color = node_color,
                                      node_size  = self.node_size,
                                      edge_color = self.edge_color,
                                      edge_width = self.edge_width,
