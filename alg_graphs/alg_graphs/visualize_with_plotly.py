@@ -381,7 +381,7 @@ class PlotlyDisplay(pn.viewable.Viewer):
     trigger_update = param.Event(False, precedence=-1)
 
     # --------------------------------------------------------------------------------------------------------------
-    def __init__(self, G, pos=None, signal=None, signal_bounds=None, **params):
+    def __init__(self, G, pos=None, signal=None, signal_bounds=None, eye=None, **params):
         super(PlotlyDisplay, self).__init__(**params )
         self.G                                = G
         self.pos                              = pos
@@ -389,12 +389,28 @@ class PlotlyDisplay(pn.viewable.Viewer):
         if pos is None: self._change_layout()
         self.signal                           = signal
         self.signal_bounds                    = signal_bounds
-        self.inhibit                          = False
-        self._set_camera_params( self.camera_r, self.camera_azimuth, self.camera_elevation,
+
+        # set up the camera
+        self.inhibit                          = True
+        if eye is None:
+            eye = (self.camera_r, self.camera_azimuth, self.camera_elevation )
+
+        self._set_camera_params( *eye,
                                  up     = dict(x=0, y=0, z=1),
                                  center = dict(x=0, y=0, z=0) )
+        with param.parameterized.discard_events(self):
+            self.camera_r         = eye[0]
+            self.camera_azimuth   = eye[1]
+            self.camera_elevation = eye[2]
+
+
         self.saved_camera_params = self.camera_params
+
+        #self._force_current_param_view()
+
+        # create the gui and the plot
         self._build_gui()
+        self._view()
 
     def _build_gui(self):
         # collect the parameters into tabs
@@ -434,6 +450,7 @@ class PlotlyDisplay(pn.viewable.Viewer):
                      center = dict(x=0, y=0, z=0) ):
         x,y,z = PlotlyDisplay.spherical_to_cartesian( r, azimuth, elevation )
         self.camera_params = dict( up=up, center=center, eye=dict(x=x, y=y, z=z) )
+        #print( "DBG: _set_camera_params", self.camera_params)
 
     def set_camera_controls_to_current_camera(self):
         import math
@@ -444,40 +461,66 @@ class PlotlyDisplay(pn.viewable.Viewer):
         self.camera_params = dict( up=up, center=center, eye=eye )
 
         x = eye['x']; y=eye['y']; z=eye['z']
-        self.inhibit = True
-        self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay.cartesian_to_spherical(x,y,z)
+        if True: #with param.parameterized.discard_events(self):
+            self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay.cartesian_to_spherical(x,y,z)
+        #print( "DBG: set_camera_controls_to_current_camera", self.camera_params)
+
+    def _force_current_param_view( self ):
+        x,y,z = PlotlyDisplay.spherical_to_cartesian( self.camera_r, self.camera_azimuth, self.camera_elevation )
+        self.fig.layout.scene.camera.up     = self.camera_params['up']
+        self.fig.layout.scene.camera.center = self.camera_params['center']
+        self.fig.layout.scene.camera.eye    = dict( x = x, y=y, z=z)
+        #print( "DBG: _force_current_param_view", self.camera_params)
+
+    def debug_camera(self):
+        print( f"gui parm: r={self.camera_r:.2f}, a={self.camera_azimuth:.2f}, e={self.camera_elevation:.2f}")
+        cp       = self.camera_params
+        scp      = self.saved_camera_params
+        d_actual =  dict(
+                        up      = self.fig.layout.scene.camera.up,
+                        center  = self.fig.layout.scene.camera.center,
+                        eye     = self.fig.layout.scene.camera.eye
+                    )
+        eye      = PlotlyDisplay.spherical_to_cartesian( self.camera_r, self.camera_azimuth, self.camera_elevation )
+        def sh_one( nm, a ):
+            print( ".  ", nm, f" {a['x']:.2f}, {a['y']:.2f}, {a['z']:.2f}" )
+        def sh( txt, a ):
+            print( txt )
+            sh_one( "eye    ", a['eye'])
+            #sh_one( "center ", a['center'])
+            #sh_one( "up     ", a['up'])
+        print( f"gui eye      {eye[0]:.2f}, {eye[1]:.2f}, {eye[2]:.2f}" )
+        sh("actual       ", d_actual)
+        sh("camera_params", cp)
+        sh("saved        ", scp)
 
     @param.depends( 'SAVE', watch=True )
     def _save_camera_params(self):
-        def cp(v): return dict( x = v['x'], y=v['y'], z=v['z'])
-        self.saved_camera_params = dict(
-                    up      = cp(self.fig.layout.scene.camera.up),
-                    center  = cp(self.fig.layout.scene.camera.center),
-                    eye     = cp(self.fig.layout.scene.camera.eye)
-        )
-        self.camera_params = self.saved_camera_params
+        self.set_camera_controls_to_current_camera()
+        self.saved_camera_params = self.camera_params
+        #print( "DBG: _save_camera_params", self.camera_params)
 
     @param.depends( 'RESET', watch=True )
     def _reset_camera_params(self):
         self.camera_params = self.saved_camera_params.copy()
-        self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay._xyz_to_rae(self.camera_params['eye'])
-        self.trigger_update = True
+        if True: #with param.parameterized.discard_events(self):
+            self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay._xyz_to_rae(self.camera_params['eye'])
+        self._force_current_param_view()
+        #self.trigger_update = True
+        #print( "DBG: _reset_camera_params", self.camera_params)
 
     @param.depends( 'camera_r', 'camera_azimuth', 'camera_elevation', watch=True )
     def set_view_point_from_params( self ):
         self._set_camera_params( self.camera_r, self.camera_azimuth, self.camera_elevation,
                                  up = self.camera_params['up'], center = self.camera_params['center'] )
+        #print( "DBG: set_view_point_from_params", self.camera_params)
         if self.inhibit:
             self.inhibit=False
         else:
-            self.trigger_update = True
-
-    @param.depends('layout', 'height', 'width', 'trigger_update', 'node_color', 'node_size', 'edge_color', 'edge_width',
-                   'arrow_size', 'arrow_starting_ratio', 'arrow_tip_ratio',
-                   'allow_signal', 'signal_display_option', 'signal_cmap',
-                   'signal_marker_size', 'signal_bar_width',
-                  )
-    def view(self):
+            self._force_current_param_view()
+            #   DBG CHANGE!!!    self.trigger_update = True
+    def _view(self):
+        #print( "DBG: _view")
         arrow_spec    = None if self.arrow_size == 0 else (self.arrow_starting_ratio , self.arrow_tip_ratio , self.arrow_size )
         traces        = None
         params        = dict()
@@ -526,7 +569,56 @@ class PlotlyDisplay(pn.viewable.Viewer):
 
         if traces is not None: self.fig.add_traces(traces)
 
+    @param.depends('layout', 'height', 'width', 'trigger_update', 'node_color', 'node_size', 'edge_color', 'edge_width',
+                   'arrow_size', 'arrow_starting_ratio', 'arrow_tip_ratio',
+                   'allow_signal', 'signal_display_option', 'signal_cmap',
+                   'signal_marker_size', 'signal_bar_width',
+                  )
+    def view(self):
+        #print( "DBG: view")
+        self._view()
         return pn.pane.Plotly(self.fig)
+
+    def clone(self):
+        obj                                                                                = PlotlyDisplay(self.G, self.pos)
+        obj.trigger_update        = False
+        obj.custom_pos            = self.custom_pos
+        obj.pos                   = self.pos
+        obj.inhibit               = False
+        obj.saved_camera_params   = self.saved_camera_params
+        obj.reset_layout          = self.reset_layout
+
+        obj.layout                = self.layout
+        obj.height                = self.height
+        obj.width                 = self.width
+        obj.node_color            = self.node_color
+        obj.edge_color            = self.edge_color
+
+        obj.node_size             = self.node_size
+        obj.edge_width            = self.edge_width
+
+        obj.arrow_size            = self.arrow_size
+        obj.arrow_starting_ratio  = self.arrow_starting_ratio
+        obj.arrow_tip_ratio       = self.arrow_tip_ratio
+
+        obj.signal                = self.signal
+        obj.signal_bounds         = self.signal_bounds
+        obj.allow_signal          = self.allow_signal
+        obj.signal_display_option = self.signal_display_option
+        obj.signal_cmap           = self.signal_cmap
+        obj.signal_marker_size    = self.signal_marker_size
+        obj.signal_bar_width      = self.signal_bar_width
+
+        obj.SAVE                  = self.SAVE
+        obj.RESET                 = self.RESET
+        obj.saved_camera_params   = self.saved_camera_params
+        obj.camera_params         = self.camera_params
+        obj.camera_r              = self.camera_r
+        obj.camera_azimuth        = self.camera_azimuth
+        obj.camera_elevation      = self.camera_elevation
+        obj._view()
+
+        return obj
 
     @staticmethod
     def spherical_to_cartesian(r, azimuth, elevation):
