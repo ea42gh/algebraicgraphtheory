@@ -6,14 +6,27 @@ hv.extension('bokeh', logo=False)
 def _pr( txt, color='blue',sz=20,ht=25): return f'<strong style="font-size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'
 def pr( txt, color='blue',sz=20,ht=25):  display(Markdown(f'<strong style="font-size:{sz}px;height:{ht}px;color:{color};">{txt}</strong>'))
 # -----------------------------------------------------------------------------------------------
+def is_iterable_of_iterables(obj):
+    from collections.abc import Iterable
+
+    if isinstance(obj, Iterable) and not isinstance(obj, (str, bytes)):
+        return any(isinstance(item, Iterable) for item in obj)
+    return False
+
 def stem_plot(data, curve=False, baseline=True, basevalue=None, marker=True, kdims=["x","y"], **args):
     if basevalue is None:  basevalue = 0
-    data = np.array(data).reshape(len(data))
-    x = list( range(1,len(data)+1))
-    y = np.full( len(data), basevalue)
-    e = data
-    vlines = [ np.array( [[x[i], y[i]], [x[i], e[i]]]) for i in range(len(x)) ]
 
+    if is_iterable_of_iterables(data):
+        x = data[0]
+        e = data[1]
+    else:
+        x = list( range(1,len(data)+1))
+        e = data
+        
+    e = np.array(e).reshape(len(e))
+    y = np.full( len(e), basevalue)
+
+    vlines = [ np.array( [[x[i], y[i]], [x[i], e[i]]]) for i in range(len(x)) ]
 
     hs = hv.Path( vlines, kdims, **args ).opts( show_legend=True, muted_alpha=0.)
     if baseline: hs = hs * hv.HLine(basevalue).opts(line_width=0.4)
