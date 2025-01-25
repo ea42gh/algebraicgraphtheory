@@ -8,6 +8,7 @@ import panel as pn;     pn.extension('plotly', 'katex', 'mathjax')
 import param
 
 from collections import defaultdict
+import copy
 import networkx as nx
 import plotly.graph_objects as go
 from typing import Any, List, Dict, Tuple, Union, Callable
@@ -195,7 +196,12 @@ class GraphVisualization:
             textposition         = self._get_setting('node_text_position'),
             opacity              = self._get_setting('node_opacity'),
         )
-        if len(self.node_color_range) == 1: self.node_color_range = self.node_color_range[0] # ???
+        if self.node_color_range is not None:
+            if len(self.node_color_range) == 1:
+                self.node_color_range = self.node_color_range[0]
+            elif self.node_color_range == (None,):
+                self.node_color_range = None
+
         if self.node_color_range == (None,) : self.node_color_range = None # ???
         if self.node_color_range is not None:
             params['marker']['cmin'] = self.node_color_range[0]
@@ -342,11 +348,8 @@ def _nx_planar_layout(G):
     except nx.NetworkXException:
         return nx.random_layout(G)
 # --------------------------------------------------------------------------------------------------------------
-#class PlotlyDisplay(param.Parameterized):
 class PlotlyDisplay(pn.viewable.Viewer):
     # --------------------------------------------------------------------------------
-    reset_layout = param.Event(False, 'Reset Layout')
-
     layout       = param.Selector(objects = [ nx.spring_layout, nx.spectral_layout,
                                               _nx_planar_layout,
                                               nx.circular_layout, nx.kamada_kawai_layout,
@@ -383,10 +386,14 @@ class PlotlyDisplay(pn.viewable.Viewer):
     # --------------------------------------------------------------------------------------------------------------
     def __init__(self, G, pos=None, signal=None, signal_bounds=None, eye=None, **params):
         super(PlotlyDisplay, self).__init__(**params )
-        self.G                                = G
-        self.pos                              = pos
+        self.G = G
+        if pos is None:
+            self._change_layout()
+        else:
+            self._pos2d_to_3d( pos )
+
         self.custom_pos                       = pos
-        if pos is None: self._change_layout()
+
         self.signal                           = signal
         self.signal_bounds                    = signal_bounds
 
@@ -413,8 +420,12 @@ class PlotlyDisplay(pn.viewable.Viewer):
         self._view()
 
     def _build_gui(self):
+        self.reset_layout                = pn.widgets.Button(name="Reset Layout")
+        self.reset_layout.on_click(self.custom_layout)
+
         # collect the parameters into tabs
-        tab_general   = pn.Param(self, parameters=['reset_layout', 'layout', 'height', 'width', ],           show_name=False)
+        tab_general   = pn.Param(self, parameters=[ 'layout', 'height', 'width', ],           show_name=False)
+        tab_general   = pn.Column( self.reset_layout, tab_general )
         tab_styling   = pn.Param(self, parameters=['node_color', 'node_size', 'edge_color', 'edge_width',],  show_name=False)
         tab_arrows    = pn.Param(self, parameters=['arrow_size', 'arrow_starting_ratio', 'arrow_tip_ratio'], show_name=False)
         tab_signal    = pn.Param(self, parameters=['allow_signal', 'signal_display_option', 'signal_cmap', 
@@ -426,16 +437,16 @@ class PlotlyDisplay(pn.viewable.Viewer):
         self.controls = pn.Tabs(('General', tab_general), ('Styling', tab_styling), ('Arrows', tab_arrows),
                                 ('Signal',  tab_signal),  ('Camera',  tab_camera))
 
-    @param.depends('reset_layout', watch=True)
-    def custom_layout(self):
+    def custom_layout(self,event):
         if self.custom_pos is None:
             self._change_layout()
         else:
             self.pos = self.custom_pos
-            self.trigger_update = True
+        self.view()
 
     def _pos2d_to_3d( self, pos2d ):
-        self.pos  = { k : (*pos2d[k], 0.) for k in pos2d }
+        if any(len(pos2d.get(v, [])) == 2 for v in self.G):
+            self.pos  = { k : (*pos2d[k], 0.) for k in pos2d }
 
     @param.depends('layout', watch=True)
     def _change_layout(self):
@@ -504,7 +515,7 @@ class PlotlyDisplay(pn.viewable.Viewer):
     def _reset_camera_params(self):
         self.camera_params = self.saved_camera_params.copy()
         if True: #with param.parameterized.discard_events(self):
-            self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay._xyz_to_rae(self.camera_params['eye'])
+            self.camera_r, self.camera_azimuth, self.camera_elevation = PlotlyDisplay._xyz_to_rae(self.camera_params['eye'], self.camera_params['center'])
         self._force_current_param_view()
         #self.trigger_update = True
         #print( "DBG: _reset_camera_params", self.camera_params)
@@ -556,11 +567,11 @@ class PlotlyDisplay(pn.viewable.Viewer):
 
 
         vis   = GraphVisualization(self.G, self.pos,
-                                     node_color = node_color,
-                                     node_size  = self.node_size,
-                                     edge_color = self.edge_color,
-                                     edge_width = self.edge_width,
-                                     arrow_spec = arrow_spec,
+                                     node_color       = node_color,
+                                     node_size        = self.node_size,
+                                     edge_color       = self.edge_color,
+                                     edge_width       = self.edge_width,
+                                     arrow_spec       = arrow_spec,
                                      node_color_range = self.signal_bounds,)
 
         self.fig = vis.create_figure( scene_camera = self.camera_params, height=self.height, width=self.width,
@@ -638,6 +649,7 @@ class PlotlyDisplay(pn.viewable.Viewer):
         elevation = math.asin(z / r)
         azimuth   = math.atan2(y, x)
         return r, azimuth*180/np.pi, elevation*180/np.pi
+
     @staticmethod
-    def _xyz_to_rae( eye ):
-        return PlotlyDisplay.cartesian_to_spherical( eye['x'], eye['y'], eye['z'])
+    def _xyz_to_rae( eye, center ):
+        return PlotlyDisplay.cartesian_to_spherical( eye['x']-center['x'], eye['y']-center['y'], eye['z']-center['z'])
