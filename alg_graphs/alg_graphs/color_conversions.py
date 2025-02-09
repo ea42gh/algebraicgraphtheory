@@ -108,6 +108,9 @@ def convert_hex_to_rgb(hex_color):
     return f'rgb({rgb[0]},{rgb[1]},{rgb[2]})'
 
 def convert_named_color_to_rgb(named_color):
-    rgb_tuple = to_rgb(named_color)
-    return f'rgb({int(rgb_tuple[0]*255)},{int(rgb_tuple[1]*255)},{int(rgb_tuple[2]*255)})'
-
+    try:
+        rgb_tuple = to_rgb(named_color)
+        return f'rgb({int(rgb_tuple[0]*255)},{int(rgb_tuple[1]*255)},{int(rgb_tuple[2]*255)})'
+    except ValueError:
+        warnings.warn(f"Invalid color name: {named_color}. Returning black.", UserWarning)
+        return "rgb(0,0,0)"  # Default fallback
