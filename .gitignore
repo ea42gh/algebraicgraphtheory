@@ -1,3 +1,4 @@
+alg_graphs/.coverage
 *.swp
 __pycache__
 **/*.ipynb_checkpoints/

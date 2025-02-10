@@ -3,10 +3,19 @@ alg_graphs: A Python package for graph algorithms and visualization.
 """
 
 from .graphvisualization_helpers import normalize_values
+from .color_conversions import (
+    convert_to_rgb, convert_to_rgb_batch, convert_rgba_to_rgb, 
+    convert_hsl_to_rgb, convert_hex_to_rgb, convert_named_color_to_rgb,
+    convert_rgb_to_rgb, convert_str_triplet_to_rgb, convert_triplet_to_rgb
+)
 
-#from .helpers import normalize_values, assign_colors
-#from .algorithms import shortest_path
-#from .visualization import GraphVisualization
-#
-__all__ = ["normalize_values", ]
+__all__ = [
+    "normalize_values",
+    "convert_to_rgb", "convert_to_rgb_batch", "convert_rgba_to_rgb",
+    "convert_hsl_to_rgb", "convert_hex_to_rgb", "convert_named_color_to_rgb",
+    "convert_rgb_to_rgb", "convert_str_triplet_to_rgb", "convert_triplet_to_rgb"
+]
 
+# ✅ Import functions into the package namespace (this ensures `dir(alg_graphs)` lists them)
+globals().update({name: eval(name) for name in __all__})
+print(__all__)
