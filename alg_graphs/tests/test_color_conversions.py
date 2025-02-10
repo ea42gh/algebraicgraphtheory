@@ -1,5 +1,9 @@
+# pytest tests/
+# pytest -vv tests/test_color_conversions.py::test_convert_to_rgb
+# 
 import pytest
 import warnings
+
 from alg_graphs.color_conversions import (
     convert_to_rgb, convert_to_rgb_batch, 
     convert_rgba_to_rgb, convert_hsl_to_rgb, 
@@ -46,7 +50,56 @@ def test_convert_tuple_list():
     assert convert_to_rgb((128, 128, 128)) == "rgb(128,128,128)"
     assert convert_to_rgb([64, 64, 64]) == "rgb(64,64,64)"
 
-# ✅ 6. Test batch conversion (dictionary & list)
+def test_convert_to_rgb():
+    """Ensure convert_to_rgb() correctly converts all supported formats while clamping values."""
+    
+    # ✅ 1. Test Valid RGB Strings
+    assert convert_to_rgb("rgb(255,255,255)") == "rgb(255,255,255)"
+    assert convert_to_rgb("rgb(0,0,0)") == "rgb(0,0,0)"
+    assert convert_to_rgb("rgb(100,150,200)") == "rgb(100,150,200)"
+    
+    # ✅ 2. Test Valid RGBA Strings (should remove alpha)
+    assert convert_to_rgb("rgba(255,0,0,0.5)") == "rgb(255,0,0)"
+    assert convert_to_rgb("rgba(100,150,200,0.7)") == "rgb(100,150,200)"
+    
+    # ✅ 3. Test Valid HEX Colors
+    assert convert_to_rgb("#00FF00") == "rgb(0,255,0)"
+    assert convert_to_rgb("#123456") == "rgb(18,52,86)"
+    assert convert_to_rgb("#abc") == "rgb(170,187,204)"  # 3-character HEX
+    
+    # ✅ 4. Test Valid HSL Colors
+    assert convert_to_rgb("hsl(60,100%,50%)") == "rgb(255,255,0)"
+    
+    # ✅ 5. Test Named Colors
+    assert convert_to_rgb("red") == "rgb(255,0,0)"
+    assert convert_to_rgb("blue") == "rgb(0,0,255)"
+    
+    # ✅ 6. Test Tuple & List Inputs
+    assert convert_to_rgb((255, 128, 64)) == "rgb(255,128,64)"
+    assert convert_to_rgb([50, 200, 100]) == "rgb(50,200,100)"
+
+    # ✅ 7. Clamping Cases
+    assert convert_to_rgb("rgb(300,255,255)") == "rgb(255,255,255)"
+    assert convert_to_rgb("rgb(-10,50,50)") == "rgb(0,50,50)"
+    assert convert_to_rgb((300, -50, 128)) == "rgb(255,0,128)"
+
+    # ✅ 8. Invalid Inputs (should return "rgb(0,0,0)" and emit warnings)
+    with pytest.warns(UserWarning):
+        assert convert_to_rgb("rgb(255,255)") == "rgb(0,0,0)"  # Missing one value
+
+    with pytest.warns(UserWarning):
+        assert convert_to_rgb("rgba(255,255,255)") == "rgb(0,0,0)"  # Missing alpha
+
+    with pytest.warns(UserWarning):
+        assert convert_to_rgb("invalid_color") == "rgb(0,0,0)"  # Not a valid format
+
+    with pytest.warns(UserWarning):
+        assert convert_to_rgb("#12G34F") == "rgb(0,0,0)"  # Invalid HEX
+
+    with pytest.warns(UserWarning):
+        assert convert_to_rgb(123) == "rgb(0,0,0)"  # Invalid type
+
+# ✅ 7. Test batch conversion (dictionary & list)
 def test_convert_to_rgb_batch():
     """Tests batch conversion from mixed formats, ensuring exceptions are caught and fallback is used."""
     colors_dict = {
@@ -77,12 +130,12 @@ def test_convert_to_rgb_batch():
         'node7': 'rgb(0,0,0)'  # Invalid input should still be black
     }
 
-# ✅ 7. Test empty batch input
+# ✅ 8. Test empty batch input
 def test_convert_to_rgb_batch_empty():
     """Tests batch conversion with empty inputs."""
     assert convert_to_rgb_batch({}) == {}
 
-# ✅ 8. Test invalid color formats
+# ✅ 9. Test invalid color formats
 def test_convert_invalid_colors():
     """Tests conversion of invalid inputs."""
     with pytest.warns(UserWarning):
@@ -94,13 +147,13 @@ def test_convert_invalid_colors():
     #with pytest.warns(UserWarning):
     #    assert convert_to_rgb("rgb(300,255,255)") == "rgb(255,255,255)"  # Capped at 255
 
-# ✅ 9. Test invalid named colors
+# ✅ 10. Test invalid named colors
 def test_invalid_named_color():
     """Tests conversion of invalid named colors."""
     with pytest.raises(ValueError):
         convert_hex_to_rgb("invalid")
 
-# ✅ 10. Test error handling (None, empty, invalid types)
+# ✅ 11. Test error handling (None, empty, invalid types)
 def test_convert_functions_error_handling():
     """Tests error handling for invalid inputs."""
     with pytest.warns(UserWarning):
@@ -144,4 +197,33 @@ def test_convert_to_rgb_batch_invalid_inputs():
     # ✅ Ensure the function correctly converts invalid colors to black
     assert result == {1:"rgb(0,0,0)",2:"rgb(0,0,0)",3:"rgb(255,255,255)"}
 
+
+def test_convert_rgb_out_of_range():
+    """Ensure out-of-range RGB values are capped correctly."""
+    assert convert_to_rgb("rgb(300,255,255)") == "rgb(255,255,255)"
+    assert convert_to_rgb("rgb(-10,50,50)") == "rgb(0,50,50)"
+
+    with pytest.warns(UserWarning):
+        convert_to_rgb("rgb(255,255)")  # Missing one value
+
+    with pytest.warns(UserWarning):
+        convert_to_rgb("rgb(,,)")  # Malformed RGB
+
+def test_convert_rgba_alpha_range():
+    """Ensure RGBA alpha values are validated properly."""
+    with pytest.raises(ValueError):
+        convert_rgba_to_rgb("rgba(255,255,255,2.0)")  # Alpha out of range
+
+    with pytest.raises(ValueError):
+        convert_rgba_to_rgb("rgba(255,0,0,-1.0)")  # Alpha out of range
+
+    with pytest.raises(ValueError):
+        convert_rgba_to_rgb("rgba(255,255,255)")  # Missing alpha
+
+def test_convert_hex_three_char():
+    """Ensure 3-character HEX codes expand properly."""
+    assert convert_hex_to_rgb("#abc") == "rgb(170,187,204)"
+
+    with pytest.raises(ValueError):
+        convert_hex_to_rgb("#12G34F")  # Invalid HEX character
 

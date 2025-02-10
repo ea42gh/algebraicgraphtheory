@@ -4,14 +4,14 @@ alg_graphs: A Python package for graph algorithms and visualization.
 
 from .graphvisualization_helpers import normalize_values
 from .color_conversions import (
-    convert_to_rgb, convert_to_rgb_batch, convert_rgba_to_rgb, 
+    convert_to_rgb, convert_rgb_to_rgb, convert_to_rgb_batch, convert_rgba_to_rgb, 
     convert_hsl_to_rgb, convert_hex_to_rgb, convert_named_color_to_rgb,
     convert_rgb_to_rgb, convert_str_triplet_to_rgb, convert_triplet_to_rgb
 )
 
 __all__ = [
     "normalize_values",
-    "convert_to_rgb", "convert_to_rgb_batch", "convert_rgba_to_rgb",
+    "convert_to_rgb", "convert_rgb_to_rgb", "convert_to_rgb_batch", "convert_rgba_to_rgb",
     "convert_hsl_to_rgb", "convert_hex_to_rgb", "convert_named_color_to_rgb",
     "convert_rgb_to_rgb", "convert_str_triplet_to_rgb", "convert_triplet_to_rgb"
 ]
