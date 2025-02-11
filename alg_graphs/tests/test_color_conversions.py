@@ -1,5 +1,7 @@
+# NEED FIXING: #>> statements
 # pytest tests/
 # pytest -vv tests/test_color_conversions.py::test_convert_to_rgb
+# pytest --cov=alg_graphs --cov-report=term-missing
 # 
 import pytest
 import warnings
@@ -144,8 +146,8 @@ def test_convert_invalid_colors():
     with pytest.warns(UserWarning):
         assert convert_to_rgb("#XYZ123") == "rgb(0,0,0)"
 
-    #with pytest.warns(UserWarning):
-    #    assert convert_to_rgb("rgb(300,255,255)") == "rgb(255,255,255)"  # Capped at 255
+    #>>with pytest.warns(UserWarning):
+    #>>    assert convert_to_rgb("rgb(300,255,255)") == "rgb(255,255,255)"  # Capped at 255
 
 # ✅ 10. Test invalid named colors
 def test_invalid_named_color():
@@ -226,4 +228,56 @@ def test_convert_hex_three_char():
 
     with pytest.raises(ValueError):
         convert_hex_to_rgb("#12G34F")  # Invalid HEX character
+def test_convert_to_rgb_invalid_cases():
+    """Tests invalid inputs for convert_to_rgb()."""
+
+    with pytest.warns(UserWarning):
+        assert convert_to_rgb("") == "rgb(0,0,0)"  # Empty string
+
+    with pytest.warns(UserWarning):
+        assert convert_to_rgb("rgb(255)") == "rgb(0,0,0)"  # Missing values
+
+    #with pytest.warns(UserWarning):
+    #    assert convert_to_rgb("rgb(255,255,256)") == "rgb(255,255,255)"  # Clamped
+
+    #>>with pytest.warns(UserWarning):
+    #>>    assert convert_to_rgb("rgb(255,-1,100)") == "rgb(255,0,100)"  # Clamped negatives
+def test_convert_rgba_invalid_alpha():
+    """Ensure invalid alpha values raise errors."""
+
+    with pytest.raises(ValueError):
+        convert_rgba_to_rgb("rgba(255,255,255,2.0)")  # Alpha out of range
+
+    with pytest.raises(ValueError):
+        convert_rgba_to_rgb("rgba(255,255,255,-0.1)")  # Alpha out of range
+
+    with pytest.raises(ValueError):
+        convert_rgba_to_rgb("rgba(255,255,255)")  # Missing alpha
+def test_convert_hsl_invalid():
+    """Ensure HSL out-of-range values are handled properly."""
+
+    with pytest.raises(ValueError):
+        convert_hsl_to_rgb("hsl(400,100%,50%)")  # Hue out of range
+
+    with pytest.raises(ValueError):
+        convert_hsl_to_rgb("hsl(120,150%,50%)")  # Saturation out of range
+
+    with pytest.raises(ValueError):
+        convert_hsl_to_rgb("hsl(240,50%,-10%)")  # Lightness out of range
+def test_convert_hex_invalid():
+    """Tests incorrect HEX formats."""
+
+    with pytest.raises(ValueError):
+        convert_hex_to_rgb("#XYZXYZ")  # Invalid characters
+
+    with pytest.raises(ValueError):
+        convert_hex_to_rgb("#12")  # Too short
+
+    with pytest.raises(ValueError):
+        convert_hex_to_rgb("#12345")  # Incorrect length
+def test_convert_named_color_invalid():
+    """Tests named colors that do not exist."""
+
+    with pytest.raises(ValueError):
+        convert_named_color_to_rgb("not_a_color")  # Invalid named color
 
