@@ -42,7 +42,7 @@ def convert_to_rgb(color):
         warnings.warn(f"Error processing '{color}': {str(e)}. Returning black.", UserWarning)
         return "rgb(0,0,0)"
 
-def convert_to_rgb_batch(colors):
+def convert_to_rgb_batch(colors:dict) -> dict:
     """
     Convert a dictionary of colors from various formats to RGB.
 
@@ -75,33 +75,19 @@ def convert_to_rgb_batch(colors):
                 return {k: convert_named_color_to_rgb(v) for k, v in colors.items()}
 
             if sample_color.startswith("rgb("):
-                rgb_pattern = re.compile(r"^rgb\((-?\d+),\s*(-?\d+),\s*(-?\d+)\)$")
-                if all(rgb_pattern.match(v.strip().lower()) for v in colors.values()):
-                    return {k: convert_rgb_to_rgb(v) for k, v in colors.items()}
+                return {k: convert_rgb_to_rgb(v) for k, v in colors.items()}
 
             if sample_color.startswith("rgba("):
-                rgba_pattern = re.compile(r"^rgba\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d*\.?\d+)\)$")
-                if all(rgba_pattern.match(v.strip().lower()) for v in colors.values()):
-                    try:
-                        return {k: convert_rgba_to_rgb(v) for k, v in colors.items()}
-                    except ValueError as e:
-                        warnings.warn(f"Batch RGBA conversion failed: {str(e)}. Falling back to individual conversion.", UserWarning)
+                return {k: convert_rgba_to_rgb(v) for k, v in colors.items()}
 
             if sample_color.startswith("hsl("):
-                hsl_pattern = re.compile(r"^hsl\((-?\d+),\s*(-?\d+)%?,\s*(-?\d+)%?\)$")
-                if all(hsl_pattern.match(v.strip().lower()) for v in colors.values()):
-                    try:
-                        return {k: convert_hsl_to_rgb(v) for k, v in colors.items()}
-                    except ValueError as e:
-                        warnings.warn(f"Batch HSL conversion failed: {str(e)}. Falling back to individual conversion.", UserWarning)
+                return {k: convert_hsl_to_rgb(v) for k, v in colors.items()}
 
             if sample_color.startswith("#"):
-                hex_pattern = re.compile(r"^#[0-9A-Fa-f]{3,6}$")
-                if all(hex_pattern.match(v) for v in colors.values()):
-                    try:
-                        return {k: convert_hex_to_rgb(v) for k, v in colors.items()}
-                    except ValueError as e:
-                        warnings.warn(f"Batch HEX conversion failed: {str(e)}. Falling back to individual conversion.", UserWarning)
+                return {k: convert_hex_to_rgb(v) for k, v in colors.items()}
+
+            warnings.warn(f"Unknown color format: {sample_color}.", UserWarning)
+            return {k: convert_to_rgb(v) for k, v in colors.items()}
 
     except Exception as e:
         warnings.warn(f"Unexpected error during batch conversion: {str(e)}. Falling back to individual conversion.", UserWarning)
@@ -252,22 +238,21 @@ def convert_rgba_to_rgb(rgba_color:str) -> str:
 def convert_hsl_to_rgb(hsl_color:str) -> str:
     """Converts an HSL string to an RGB string."""
     hsl_match = re.match(r"hsl\((-?\d+),(-?\d+)%?,(-?\d+)%?\)", hsl_color.strip().lower())
-    if not hsl_match:
-        raise ValueError(f"Invalid HSL color format: {hsl_color}")  # 🚀 Raise exception
-
+    if not hsl_match or not re.match(r"hsl\(-?\d+,\d+%,\d+%\)", hsl_color.strip().lower()):
+        raise ValueError(f"Invalid HSL color format: {hsl_color}")
+    
     h, s, l = map(int, hsl_match.groups())
-
     if not (0 <= h <= 360):
-        raise ValueError(f"Hue {h} is out of range (0-360). Clamping.", UserWarning)
+        raise ValueError(f"Hue {h} is out of range (0-360).")
     if not (0 <= s <= 100):
-        raise ValueError(f"Saturation {s}% is out of range (0-100%). Clamping.", UserWarning)
+        raise ValueError(f"Saturation {s}% is out of range (0-100%).")
     if not (0 <= l <= 100):
-        raise ValueError(f"Lightness {l}% is out of range (0-100%). Clamping.", UserWarning)
-
+        raise ValueError(f"Lightness {l}% is out of range (0-100%).")
+    
     h = max(0, min(360, h))  # Ensure hue is between 0-360
     s = max(0, min(100, s)) / 100  # Normalize saturation
     l = max(0, min(100, l)) / 100  # Normalize lightness
-
+    
     if s == 0:
         r = g = b = int(l * 255)
     else:
@@ -283,18 +268,50 @@ def convert_hsl_to_rgb(hsl_color:str) -> str:
             if t < 2/3:
                 return p + (q - p) * (2/3 - t) * 6
             return p
-
+        
         q = l * (1 + s) if l < 0.5 else l + s - l * s
         p = 2 * l - q
         r = hue_to_rgb(p, q, h / 360 + 1/3)
         g = hue_to_rgb(p, q, h / 360)
         b = hue_to_rgb(p, q, h / 360 - 1/3)
-
+        
         r = int(round(r * 255))
         g = int(round(g * 255))
         b = int(round(b * 255))
-
+    
     return f'rgb({r},{g},{b})'
+
+#     h = max(0, min(360, h))  # Ensure hue is between 0-360
+#     s = max(0, min(100, s)) / 100  # Normalize saturation
+#     l = max(0, min(100, l)) / 100  # Normalize lightness
+# 
+#     if s == 0:
+#         r = g = b = int(l * 255)
+#     else:
+#         def hue_to_rgb(p, q, t):
+#             if t < 0:
+#                 t += 1
+#             if t > 1:
+#                 t -= 1
+#             if t < 1/6:
+#                 return p + (q - p) * 6 * t
+#             if t < 1/2:
+#                 return q
+#             if t < 2/3:
+#                 return p + (q - p) * (2/3 - t) * 6
+#             return p
+# 
+#         q = l * (1 + s) if l < 0.5 else l + s - l * s
+#         p = 2 * l - q
+#         r = hue_to_rgb(p, q, h / 360 + 1/3)
+#         g = hue_to_rgb(p, q, h / 360)
+#         b = hue_to_rgb(p, q, h / 360 - 1/3)
+# 
+#         r = int(round(r * 255))
+#         g = int(round(g * 255))
+#         b = int(round(b * 255))
+# 
+#     return f'rgb({r},{g},{b})'
 
 def convert_hex_to_rgb(hex_color):
     """Convert a HEX color to an RGB string."""
