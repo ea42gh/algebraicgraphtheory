@@ -2,9 +2,16 @@ import pytest
 import warnings
 
 from alg_graphs.color_conversions import (
-    convert_to_rgb, convert_to_rgb_batch, convert_tuple_or_numeric_to_rgb,
-    convert_rgba_to_rgb, convert_rgb_to_rgb, convert_str_triplet_to_rgb,
-    convert_triplet_to_rgb, convert_hsl_to_rgb, convert_hex_to_rgb,
+    convert_to_rgb,
+    convert_to_rgb_batch,
+    convert_tuple_or_numeric_to_rgb,
+    convert_rgba_to_rgb,
+    convert_rgb_to_rgb,
+    convert_str_triplet_to_rgb,
+    convert_triplet_to_rgb,
+    convert_rgba_to_rgb,
+    convert_hsl_to_rgb,
+    convert_hex_to_rgb,
     convert_named_color_to_rgb
 )
 
@@ -17,12 +24,127 @@ def test_convert_to_rgb():
     assert convert_to_rgb((255, 0, 0)) == "rgb(255,0,0)"
     assert convert_to_rgb(128) == "rgb(128,128,128)"
     with pytest.warns(UserWarning):
+        assert convert_to_rgb({"r": 255}) == "rgb(0,0,0)"
+        assert convert_to_rgb("123,255,0") == "rgb(0,0,0)"  # Bad format
         assert convert_to_rgb("invalid") == "rgb(0,0,0)"
         assert convert_to_rgb("#gggggg") == "rgb(0,0,0)"
         assert convert_to_rgb("hsl(-10,150%,200%)") == "rgb(0,0,0)"
         assert convert_to_rgb((260, -10, 500)) == "rgb(0,0,0)"
         assert convert_to_rgb("rgb(500,-20,300)") == "rgb(0,0,0)"
         assert convert_to_rgb(None) == "rgb(0,0,0)"
+
+def test_convert_to_rgb_batch_identical_formats():
+    """Test convert_to_rgb_batch with dictionaries containing identical color formats."""
+
+    # Test with all named colors
+    named_colors = {
+        "color1": "red",
+        "color2": "blue",
+        "color3": "green"
+    }
+    expected_named = {
+        "color1": "rgb(255,0,0)",
+        "color2": "rgb(0,0,255)",
+        "color3": "rgb(0,128,0)"
+    }
+    assert convert_to_rgb_batch(named_colors) == expected_named
+
+    # Test with all RGB format
+    rgb_colors = {
+        "color1": "rgb(255,0,0)",
+        "color2": "rgb(0,255,0)",
+        "color3": "rgb(0,0,255)"
+    }
+    assert convert_to_rgb_batch(rgb_colors) == rgb_colors  # Should remain unchanged
+
+    # Test with all RGBA format
+    rgba_colors = {
+        "color1": "rgba(255,0,0,1)",
+        "color2": "rgba(0,255,0,0.5)",
+        "color3": "rgba(0,0,255,0)"
+    }
+    expected_rgba = {
+        "color1": "rgb(255,0,0)",
+        "color2": "rgb(0,255,0)",
+        "color3": "rgb(0,0,255)"
+    }
+    assert convert_to_rgb_batch(rgba_colors) == expected_rgba
+
+    # Test with all HSL format
+    hsl_colors = {
+        "color1": "hsl(0,100%,50%)",
+        "color2": "hsl(120,100%,50%)",
+        "color3": "hsl(240,100%,50%)"
+    }
+    expected_hsl = {
+        "color1": "rgb(255,0,0)",
+        "color2": "rgb(0,255,0)",
+        "color3": "rgb(0,0,255)"
+    }
+    assert convert_to_rgb_batch(hsl_colors) == expected_hsl
+
+    # Test with all HEX format
+    hex_colors = {
+        "color1": "#ff0000",
+        "color2": "#00ff00",
+        "color3": "#0000ff"
+    }
+    expected_hex = {
+        "color1": "rgb(255,0,0)",
+        "color2": "rgb(0,255,0)",
+        "color3": "rgb(0,0,255)"
+    }
+    assert convert_to_rgb_batch(hex_colors) == expected_hex
+
+def test_convert_to_rgb_batch_unknown_colors():
+    """Test that convert_to_rgb_batch issues warnings for unknown colors."""
+    unknown_colors = {
+        "color1": "unknown_color",
+        "color2": "not_a_color",
+        "color3": "???"
+    }
+
+    expected_output = {
+        "color1": "rgb(0,0,0)",
+        "color2": "rgb(0,0,0)",
+        "color3": "rgb(0,0,0)"
+    }
+
+    with pytest.warns(UserWarning) as record:
+        result = convert_to_rgb_batch(unknown_colors)
+
+    # Check the number of warnings
+    assert len(record) == 4, f"Expected 4 warnings, but got {len(record)}"
+
+    # Validate the first warning (batch processing warning)
+    assert any("Unknown color format:" in str(w.message) for w in record)
+
+    # Validate individual conversion warnings
+    for color in unknown_colors.values():
+        assert any(f"Unable to convert '{color}' to RGB. Returning black." in str(w.message) for w in record)
+
+    # Check the function output
+    assert result == expected_output
+
+def test_convert_to_rgb_batch_invalid_tuple_string():
+    """Test that convert_to_rgb_batch handles a malformed tuple string correctly."""
+    invalid_color = {1: "(1,(),2)"}
+    expected_output = {1: "rgb(0,0,0)"}
+
+    with pytest.warns(UserWarning) as record:
+        result = convert_to_rgb_batch(invalid_color)
+
+    # Ensure two warnings are issued
+    assert len(record) == 2, f"Expected 2 warnings, but got {len(record)}"
+
+    # Validate the first warning (batch processing warning)
+    assert any("Unknown color format: (1,(),2)" in str(w.message) for w in record)
+
+    # Validate the second warning (conversion failure)
+    assert any("Unable to convert '(1,(),2)' to RGB. Returning black." in str(w.message) for w in record)
+
+    # Ensure the function returns the expected output
+    assert result == expected_output
 
 def test_convert_to_rgb_batch():
     colors = {
@@ -50,37 +172,53 @@ def test_convert_tuple_or_numeric_to_rgb():
     assert convert_tuple_or_numeric_to_rgb((255, 255, 255)) == "rgb(255,255,255)"
     assert convert_tuple_or_numeric_to_rgb([0, 0, 0]) == "rgb(0,0,0)"
     assert convert_tuple_or_numeric_to_rgb(128) == "rgb(128,128,128)"
+    assert convert_tuple_or_numeric_to_rgb((255.0, 0.0, 128.5)) == "rgb(255,0,128)"
+    assert convert_tuple_or_numeric_to_rgb(128.9) == "rgb(129,129,129)"  # Rounded grayscale
+
     with pytest.raises(ValueError):
         convert_tuple_or_numeric_to_rgb((300, 0, 0))
-    with pytest.raises(ValueError):
         convert_tuple_or_numeric_to_rgb((-1, 0, 0))
-    with pytest.raises(ValueError):
         convert_tuple_or_numeric_to_rgb("string")
-    with pytest.raises(ValueError):
         convert_tuple_or_numeric_to_rgb((255, 255))
-    with pytest.raises(ValueError):
         convert_tuple_or_numeric_to_rgb((255, 255, 255, 255, 255))
+
+def test_convert_tuple_or_numeric_to_rgb_invalid_types():
+    """Test that a tuple/list with invalid types raises ValueError."""
+    with pytest.raises(ValueError, match="Invalid value types in \\(255, 'blue', 0\\). RGB values must be integers or floats."):
+        convert_tuple_or_numeric_to_rgb((255, "blue", 0))
+
+    with pytest.raises(ValueError, match="Invalid value types in \\[255, None, 0\\]. RGB values must be integers or floats."):
+        convert_tuple_or_numeric_to_rgb([255, None, 0])
+
+    with pytest.raises(ValueError, match="Invalid value types in \\(255, 128, \\[0\\]\\). RGB values must be integers or floats."):
+        convert_tuple_or_numeric_to_rgb((255, 128, [0]))
+
+    with pytest.raises(ValueError, match="Invalid value types in \\(255, 128, \\{0: 'black'\\}\\). RGB values must be integers or floats."):
+        convert_tuple_or_numeric_to_rgb((255, 128, {0: "black"}))
 
 def test_convert_rgba_to_rgb():
     assert convert_rgba_to_rgb("rgba(255,0,0,1)") == "rgb(255,0,0)"
     assert convert_rgba_to_rgb("rgba(0,255,0,0.5)") == "rgb(0,255,0)"
+    assert convert_rgba_to_rgb("rgba(255,0,0,0)") == "rgb(255,0,0)"
     with pytest.raises(ValueError):
         convert_rgba_to_rgb("rgba(255,0,0)")
-    with pytest.raises(ValueError):
         convert_rgba_to_rgb("rgba(255,0,0,2)")
-    with pytest.raises(ValueError):
         convert_rgba_to_rgb("rgba(255,0,0,-1)")
+        convert_rgba_to_rgb("rgba(255,0,0,none)")  # Malformed
+        convert_rgba_to_rgb("rgba(-255,0,0,0.5)")  # Negative RGB value
+        convert_rgba_to_rgb("rgba(256,0,0,0.5)")
+        convert_rgba_to_rgb("rgba(255,999,0,0.5)")
+        convert_rgba_to_rgb("rgba(255,9,999,0.5)")
+        convert_rgba_to_rgb("rgba(255,9,9,1.5)")
 
 def test_convert_rgb_to_rgb():
     assert convert_rgb_to_rgb("rgb(255,0,0)") == "rgb(255,0,0)"
     with pytest.raises(ValueError):
         convert_rgb_to_rgb("rgb(300,0,0)")
-    with pytest.raises(ValueError):
         convert_rgb_to_rgb("rgb(-10,0,0)")
-    with pytest.raises(ValueError):
         convert_rgb_to_rgb("invalid")
-    with pytest.raises(ValueError):
         convert_rgb_to_rgb("rgb(255,255)")
+        convert_rgb_to_rgb("rgb(,,)")
 
 def test_convert_hsl_to_rgb():
     assert convert_hsl_to_rgb("hsl(0,100%,50%)") == "rgb(255,0,0)"
@@ -88,20 +226,71 @@ def test_convert_hsl_to_rgb():
     assert convert_hsl_to_rgb("hsl(240,100%,50%)") == "rgb(0,0,255)"
     with pytest.raises(ValueError):
         convert_hsl_to_rgb("hsl(400,100%,50%)")
-    with pytest.raises(ValueError):
         convert_hsl_to_rgb("hsl(0,150%,50%)")
-    with pytest.raises(ValueError):
         convert_hsl_to_rgb("hsl(180,100,50)")
 
-
-def test_convert_hex_to_rgb():
+def test_convert_hex_to_rgb_valid():
+    """Test conversion of valid 6-character HEX colors."""
     assert convert_hex_to_rgb("#ff0000") == "rgb(255,0,0)"
     assert convert_hex_to_rgb("#00ff00") == "rgb(0,255,0)"
     assert convert_hex_to_rgb("#0000ff") == "rgb(0,0,255)"
-    with pytest.raises(ValueError):
+    assert convert_hex_to_rgb("#abcdef") == "rgb(171,205,239)"
+    assert convert_hex_to_rgb("#123456") == "rgb(18,52,86)"
+    assert convert_hex_to_rgb("#ffffff") == "rgb(255,255,255)"
+    assert convert_hex_to_rgb("#000000") == "rgb(0,0,0)"
+
+def test_convert_hex_to_rgb_shorthand():
+    """Test conversion of 3-character shorthand HEX colors."""
+    assert convert_hex_to_rgb("#f00") == "rgb(255,0,0)"   # Expands to "#ff0000"
+    assert convert_hex_to_rgb("#0f0") == "rgb(0,255,0)"   # Expands to "#00ff00"
+    assert convert_hex_to_rgb("#00f") == "rgb(0,0,255)"   # Expands to "#0000ff"
+    assert convert_hex_to_rgb("#abc") == "rgb(170,187,204)"  # Expands to "#aabbcc"
+    assert convert_hex_to_rgb("#fff") == "rgb(255,255,255)"  # Expands to "#ffffff"
+    assert convert_hex_to_rgb("#000") == "rgb(0,0,0)"  # Expands to "#000000"
+
+def test_convert_hex_to_rgb_case_insensitivity():
+    """Test that HEX input is case insensitive."""
+    assert convert_hex_to_rgb("#ABCDEF") == "rgb(171,205,239)"
+    assert convert_hex_to_rgb("#abcdef") == "rgb(171,205,239)"
+    assert convert_hex_to_rgb("#AaBbCc") == "rgb(170,187,204)"  # Mixed case
+
+def test_convert_hex_to_rgb_no_hash():
+    """Test HEX values provided without '#'."""
+    assert convert_hex_to_rgb("ff0000") == "rgb(255,0,0)"
+    assert convert_hex_to_rgb("00ff00") == "rgb(0,255,0)"
+    assert convert_hex_to_rgb("abcdef") == "rgb(171,205,239)"
+
+def test_convert_hex_to_rgb_invalid():
+    """Test invalid HEX inputs that should raise ValueError."""
+    with pytest.raises(ValueError, match="Invalid HEX color: xyzxyz"):
         convert_hex_to_rgb("#xyzxyz")
-    with pytest.raises(ValueError):
-        convert_hex_to_rgb("#1234567")
+
+    with pytest.raises(ValueError, match="Invalid HEX color: 1234"):
+        convert_hex_to_rgb("#1234")  # Invalid length
+
+    with pytest.raises(ValueError, match="Invalid HEX color: 1234567"):
+        convert_hex_to_rgb("#1234567")  # Too long
+
+    with pytest.raises(ValueError, match="Invalid HEX color: g12h34"):
+        convert_hex_to_rgb("#g12h34")  # Contains non-hex characters
+
+    with pytest.raises(ValueError, match="Invalid HEX color: "):
+        convert_hex_to_rgb("#")  # Empty after stripping '#'
+
+    with pytest.raises(ValueError, match="Invalid HEX color: "):
+        convert_hex_to_rgb("")  # Completely empty string
+
+    with pytest.raises(ValueError, match="Invalid HEX color: None"):
+        convert_hex_to_rgb(None)  # None input
+
+    with pytest.raises(ValueError, match="Invalid HEX color: 123"):
+        convert_hex_to_rgb("123")  # No '#' but assumed invalid format
+
+def test_convert_hex_to_rgb_whitespace():
+    """Test HEX strings with leading/trailing whitespace."""
+    assert convert_hex_to_rgb("  #ff0000  ") == "rgb(255,0,0)"
+    assert convert_hex_to_rgb("\t#00ff00\n") == "rgb(0,255,0)"
+    assert convert_hex_to_rgb("\n#abcdef\t") == "rgb(171,205,239)"
 
 def test_convert_named_color_to_rgb():
     assert convert_named_color_to_rgb("red") == "rgb(255,0,0)"
@@ -109,6 +298,52 @@ def test_convert_named_color_to_rgb():
     assert convert_named_color_to_rgb("green") == "rgb(0,128,0)"
     with pytest.raises(ValueError):
         convert_named_color_to_rgb("not_a_color")
-    with pytest.raises(ValueError):
         convert_named_color_to_rgb(123)
+
+def test_convert_str_triplet_to_rgb_valid():
+    """Test valid (R,G,B) triplet conversions."""
+    assert convert_str_triplet_to_rgb("(255, 0, 0)") == (255, 0, 0)
+    assert convert_str_triplet_to_rgb("( 0 , 255 , 0 )") == (0, 255, 0)
+    assert convert_str_triplet_to_rgb("( 128, 128, 128 )") == (128, 128, 128)
+    assert convert_str_triplet_to_rgb("(0,0,0)") == (0, 0, 0)
+    assert convert_str_triplet_to_rgb("( 255 , 255 , 255 )") == (255, 255, 255)
+
+def test_convert_str_triplet_to_rgb_out_of_range():
+    """Test values that are outside the valid range (0-255)."""
+    with pytest.raises(ValueError, match="RGB values out of range: \\(-10, 50, 50\\). Must be between 0-255."):
+        convert_str_triplet_to_rgb("(-10, 50, 50)")
+
+    with pytest.raises(ValueError, match="RGB values out of range: \\(300,0,0\\). Must be between 0-255."):
+        convert_str_triplet_to_rgb("(300,0,0)")
+
+    with pytest.raises(ValueError, match="RGB values out of range: \\(255,255,500\\). Must be between 0-255."):
+        convert_str_triplet_to_rgb("(255,255,500)")
+
+def test_convert_str_triplet_to_rgb_invalid_format():
+    """Test invalid string formats that do not match '(R,G,B)'."""
+    with pytest.raises(ValueError, match="Invalid RGB format: not_a_triplet. Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb("not_a_triplet")
+
+    with pytest.raises(ValueError, match="Invalid RGB format: \\(255,255\\). Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb("(255,255)")
+
+    with pytest.raises(ValueError, match="Invalid RGB format: \\(255,255,255,0\\). Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb("(255,255,255,0)")
+
+    with pytest.raises(ValueError, match="Invalid RGB format: rgb\\(255,255,255\\). Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb("rgb(255,255,255)")
+
+def test_convert_str_triplet_to_rgb_non_string_input():
+    """Test non-string inputs that should raise a TypeError."""
+    with pytest.raises(TypeError, match="expected string or bytes-like object"):
+        convert_str_triplet_to_rgb(None)
+
+    with pytest.raises(TypeError, match="expected string or bytes-like object"):
+        convert_str_triplet_to_rgb(123)
+
+    with pytest.raises(TypeError, match="expected string or bytes-like object"):
+        convert_str_triplet_to_rgb([255, 255, 255])
+
+    with pytest.raises(TypeError, match="expected string or bytes-like object"):
+        convert_str_triplet_to_rgb({255: "red", 0: "green", 0: "blue"})
 

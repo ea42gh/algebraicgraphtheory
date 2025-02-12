@@ -97,7 +97,7 @@ def convert_to_rgb_batch(colors:dict) -> dict:
 def convert_tuple_or_numeric_to_rgb(color):
     """
     Converts a tuple, list, or single numeric value to an RGB string.
-    
+
     Raises:
         ValueError: If any RGB values are out of range or if input format is invalid.
     """
@@ -124,17 +124,6 @@ def convert_tuple_or_numeric_to_rgb(color):
 
     else:
         raise ValueError(f"Unsupported input type: {color}. Expected tuple, list, int, or float.")
-
-def convert_rgba_to_rgb(rgba_color):
-    """Convert an RGBA string to an RGB string by removing the alpha channel."""
-    rgba = [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?', rgba_color)]
-    if len(rgba) != 4:
-        raise ValueError(f"Invalid RGBA format: {rgba_color}")
-    if not all(0 <= c <= 255 for c in rgba[:3]):
-        raise ValueError(f"RGB values out of range: {rgba_color}")
-    if not (0 <= rgba[3] <= 1):
-        raise ValueError(f"Alpha value out of range: {rgba_color}")
-    return f'rgb({int(rgba[0])},{int(rgba[1])},{int(rgba[2])})'
 
 def convert_rgb_to_rgb(color: str) -> str:
     """
@@ -234,13 +223,12 @@ def convert_rgba_to_rgb(rgba_color:str) -> str:
 
     return f'rgb({int(r)},{int(g)},{int(b)})'
 
-
 def convert_hsl_to_rgb(hsl_color:str) -> str:
     """Converts an HSL string to an RGB string."""
     hsl_match = re.match(r"hsl\((-?\d+),(-?\d+)%?,(-?\d+)%?\)", hsl_color.strip().lower())
     if not hsl_match or not re.match(r"hsl\(-?\d+,\d+%,\d+%\)", hsl_color.strip().lower()):
         raise ValueError(f"Invalid HSL color format: {hsl_color}")
-    
+
     h, s, l = map(int, hsl_match.groups())
     if not (0 <= h <= 360):
         raise ValueError(f"Hue {h} is out of range (0-360).")
@@ -248,11 +236,11 @@ def convert_hsl_to_rgb(hsl_color:str) -> str:
         raise ValueError(f"Saturation {s}% is out of range (0-100%).")
     if not (0 <= l <= 100):
         raise ValueError(f"Lightness {l}% is out of range (0-100%).")
-    
+
     h = max(0, min(360, h))  # Ensure hue is between 0-360
     s = max(0, min(100, s)) / 100  # Normalize saturation
     l = max(0, min(100, l)) / 100  # Normalize lightness
-    
+
     if s == 0:
         r = g = b = int(l * 255)
     else:
@@ -268,61 +256,40 @@ def convert_hsl_to_rgb(hsl_color:str) -> str:
             if t < 2/3:
                 return p + (q - p) * (2/3 - t) * 6
             return p
-        
+
         q = l * (1 + s) if l < 0.5 else l + s - l * s
         p = 2 * l - q
         r = hue_to_rgb(p, q, h / 360 + 1/3)
         g = hue_to_rgb(p, q, h / 360)
         b = hue_to_rgb(p, q, h / 360 - 1/3)
-        
+
         r = int(round(r * 255))
         g = int(round(g * 255))
         b = int(round(b * 255))
-    
-    return f'rgb({r},{g},{b})'
 
-#     h = max(0, min(360, h))  # Ensure hue is between 0-360
-#     s = max(0, min(100, s)) / 100  # Normalize saturation
-#     l = max(0, min(100, l)) / 100  # Normalize lightness
-# 
-#     if s == 0:
-#         r = g = b = int(l * 255)
-#     else:
-#         def hue_to_rgb(p, q, t):
-#             if t < 0:
-#                 t += 1
-#             if t > 1:
-#                 t -= 1
-#             if t < 1/6:
-#                 return p + (q - p) * 6 * t
-#             if t < 1/2:
-#                 return q
-#             if t < 2/3:
-#                 return p + (q - p) * (2/3 - t) * 6
-#             return p
-# 
-#         q = l * (1 + s) if l < 0.5 else l + s - l * s
-#         p = 2 * l - q
-#         r = hue_to_rgb(p, q, h / 360 + 1/3)
-#         g = hue_to_rgb(p, q, h / 360)
-#         b = hue_to_rgb(p, q, h / 360 - 1/3)
-# 
-#         r = int(round(r * 255))
-#         g = int(round(g * 255))
-#         b = int(round(b * 255))
-# 
-#     return f'rgb({r},{g},{b})'
+    return f'rgb({r},{g},{b})'
 
 def convert_hex_to_rgb(hex_color):
     """Convert a HEX color to an RGB string."""
-    hex_color = hex_color.lstrip("#")
-    if len(hex_color) == 3:  # Handle shorthand HEX
-        hex_color = "".join([c*2 for c in hex_color])
+    if not isinstance(hex_color, str):
+        raise ValueError(f"Invalid HEX color: {hex_color}")
+
+    hex_color = hex_color.strip()
+
+    if hex_color.startswith("#"):  # Ensure only valid shorthand HEX gets expanded
+        hex_color = hex_color.lstrip("#")
+        if len(hex_color) == 3:  # Expand shorthand only if it had '#'
+            hex_color = "".join([c * 2 for c in hex_color])
+
     if not re.match(r"^[0-9A-Fa-f]{6}$", hex_color):
         raise ValueError(f"Invalid HEX color: {hex_color}")
+
     r, g, b = [int(hex_color[i:i+2], 16) for i in (0, 2, 4)]
     return f"rgb({r},{g},{b})"
 
 def convert_named_color_to_rgb(named_color:str) -> str:
     rgb_tuple = to_rgb(named_color)
     return f'rgb({int(rgb_tuple[0]*255)},{int(rgb_tuple[1]*255)},{int(rgb_tuple[2]*255)})'
+
+
+# 106, 121, 126, 130-135, 139-146, 150-157, 161-165, 169-176, 196, 244-253, 270, 272, 280, 286, 288, 295, 301, 307

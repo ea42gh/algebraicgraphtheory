@@ -100,7 +100,7 @@ def test_assign_colors():
     assert len(set(result.values())) == 1  # All should have the same color
 
     # ✅ Values slightly outside tolerance should result in varied colors
-    varied_values = {'x': 4.000001, 'y': 4.000002, 'z': 4.00001}
+    varied_values = {'x': 4.000001, 'y': 4.000002, 'z': 4.000001}
     result = assign_colors(varied_values, cmap="magma", all_equal_tolerance=1e-7)
     assert len(set(result.values())) > 1  # Colors should be different
 

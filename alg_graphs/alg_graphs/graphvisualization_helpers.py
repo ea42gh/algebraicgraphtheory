@@ -4,7 +4,7 @@ import colorcet as cc
 import matplotlib.pyplot as plt
 from .color_conversions import convert_to_rgb_batch
 
-def all_values_equal(value_dict, tolerance=1e-6):
+def all_values_equal(value_dict:dict, tolerance=1e-6):
     """
     Checks if all numerical values in a dictionary are equal within a given tolerance.
 
