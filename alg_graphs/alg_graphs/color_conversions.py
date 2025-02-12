@@ -6,60 +6,35 @@ from matplotlib.colors import to_rgb, CSS4_COLORS
 def convert_to_rgb(color):
     """Convert a color from various formats to an RGB string 'rgb(R,G,B)', ensuring values are within range.
 
-    If the input is invalid, the function:
-    - Issues a warning.
-    - Returns 'rgb(0,0,0)'.
+    - Issues warnings instead of raising exceptions.
+    - Returns 'rgb(0,0,0)' for invalid inputs.
     """
     try:
+        if not isinstance(color, (str, tuple, list, int, float)):
+            warnings.warn(f"Invalid type {type(color)} for color: {color}. Returning black.", UserWarning)
+            return "rgb(0,0,0)"
+
         if isinstance(color, str):
             color = color.strip().lower()
 
-            # 1. Convert from Named Colors
             if color in CSS4_COLORS:
                 return convert_named_color_to_rgb(color)
 
-            # 2. Already in "rgb(R,G,B)" format
-            elif color.startswith('rgb(') and color.endswith(')'):
-                rgb = [min(255, max(0, int(float(x)))) for x in re.findall(r'-?\d+', color)]
-                if len(rgb) != 3:
-                    warnings.warn(f"Invalid RGB format: {color}. Returning black.", UserWarning)
-                    return "rgb(0,0,0)"
-                return f'rgb({rgb[0]},{rgb[1]},{rgb[2]})'
+            elif color.startswith("rgb("):
+                return convert_rgb_to_rgb(color)
 
-            # 3. Convert from HEX (#RRGGBB and #RGB)
+            elif color.startswith("rgba("):
+                return convert_rgba_to_rgb(color)
+
             elif color.startswith("#"):
-                hex_color = color.lstrip("#")
-                if len(hex_color) == 3:  # Expand shorthand HEX
-                    hex_color = "".join([c*2 for c in hex_color])
-                if not re.match(r"^[0-9A-Fa-f]{6}$", hex_color):
-                    warnings.warn(f"Invalid HEX color: {color}. Returning black.", UserWarning)
-                    return "rgb(0,0,0)"
-                r, g, b = [int(hex_color[i:i+2], 16) for i in (0, 2, 4)]
-                return f"rgb({r},{g},{b})"
+                return convert_hex_to_rgb(color)
 
-            # 4. Convert from "rgba(R,G,B,A)" (remove alpha)
-            elif color.startswith('rgba(') and color.endswith(')'):
-                rgba = [min(255, max(0, int(float(x)))) for x in re.findall(r'-?\d+', color)]
-                if len(rgba) < 4:
-                    warnings.warn(f"Invalid RGBA format: {color}. Returning black.", UserWarning)
-                    return "rgb(0,0,0)"
-                return f'rgb({rgba[0]},{rgba[1]},{rgba[2]})'
-
-            # 5. Convert from HSL
-            elif color.startswith("hsl(") and color.endswith(")"):
+            elif color.startswith("hsl("):
                 return convert_hsl_to_rgb(color)
-            else:
-                warnings.warn(f"Invalid color format: {color}. Returning black.", UserWarning)
-                return 'rgb(0,0,0)'
 
-        elif isinstance(color, (tuple,list)) and len(color) in (3, 4):
-            if all(isinstance(c, (int, np.integer)) and 0 <= c <= 255 for c in color[:3]):
-                return f"rgb({color[0]},{color[1]},{color[2]})"
-            elif all(isinstance(c, (float, np.floating)) and 0.0 <= c <= 1.0 for c in color[:3]):
-                r, g, b = [int(float(c) * 255) for c in color[:3]]
-                return f"rgb({r},{g},{b})"
+        elif isinstance(color, (tuple, list, int, float)):
+            return convert_tuple_or_numeric_to_rgb(color)
 
-        # ❌ Invalid input
         warnings.warn(f"Unable to convert '{color}' to RGB. Returning black.", UserWarning)
         return "rgb(0,0,0)"
 
@@ -67,86 +42,102 @@ def convert_to_rgb(color):
         warnings.warn(f"Error processing '{color}': {str(e)}. Returning black.", UserWarning)
         return "rgb(0,0,0)"
 
-
-#def convert_to_rgb(color:str) -> str:
-#    """
-#    Convert a color from various formats (HEX, RGB, RGBA, HSL, named colors) to RGB.
-#    """
-#    try:
-#        if isinstance(color, str):
-#            color = color.strip().lower()
-#
-#            if color in CSS4_COLORS:  # Use `CSS4_COLORS` for named colors
-#                rgb_tuple = to_rgb(color)
-#                return f'rgb({int(rgb_tuple[0]*255)},{int(rgb_tuple[1]*255)},{int(rgb_tuple[2]*255)})'
-#
-#            elif color.startswith("rgb(") and color.endswith(")"):
-#                rgb = [min(255, max(0, int(float(x)))) for x in re.findall(r'\d+(?:\.\d+)?', color)]
-#                return f'rgb({rgb[0]},{rgb[1]},{rgb[2]})'
-#
-#            elif color.startswith("rgba(") and color.endswith(")"):
-#                rgba = [min(255, max(0, int(float(x)))) for x in re.findall(r'\d+(?:\.\d+)?', color)]
-#                return f'rgb({rgba[0]},{rgba[1]},{rgba[2]})'
-#
-#            elif color.startswith("#"):
-#                return convert_hex_to_rgb(color)  # Handle HEX properly
-#
-#            elif color.startswith("hsl(") and color.endswith(")"):
-#                return convert_hsl_to_rgb(color)
-#
-#            else:
-#                warnings.warn(f"Invalid color format: {color}. Returning black.", UserWarning)
-#                return 'rgb(0,0,0)'
-#
-#        elif isinstance(color, (tuple, list)) and len(color) >= 3:
-#            return f'rgb({min(255, max(0, int(color[0])))},{min(255, max(0, int(color[1])))},{min(255, max(0, int(color[2])))})'
-#
-#        warnings.warn(f"Invalid color input: {color}. Returning black.", UserWarning)
-#        return "rgb(0,0,0)"
-#
-#    except Exception as e:
-#        warnings.warn(f"Unexpected error converting '{color}' to RGB: {str(e)}. Returning black.", UserWarning)
-#        return 'rgb(0,0,0)'
-
-def convert_to_rgb_batch(colors:dict) -> dict:
+def convert_to_rgb_batch(colors):
     """
     Convert a dictionary of colors from various formats to RGB.
 
     Args:
-    colors (dict or list): Colors in various formats (name, hex, rgb, rgba, hsl).
+        colors (dict): A dictionary of colors in a uniform format.
 
     Returns:
-    dict or list: Colors in RGB format 'rgb(r,g,b)'.
+        dict: A dictionary where each input color is converted to 'rgb(R,G,B)'.
 
-    Remark:
-        This function only throws warnings
+    Notes:
+        - Assumes all values in the input dictionary follow the same format.
+        - Catches errors from lower-level functions, issues warnings, and falls back to convert_to_rgb.
+        - Never raises exceptions.
     """
 
-    sample_color = next(iter(colors.values()), "No Value")
+    if not isinstance(colors, dict):
+        warnings.warn("Expected a dictionary of colors. Returning an empty dictionary.", UserWarning)
+        return {}
+
+    if not colors:
+        return {}
+
+    sample_color = next(iter(colors.values()), None)
 
     try:
         if isinstance(sample_color, str):
-            if sample_color.startswith("rgb("):
-                return {k: convert_rgb_to_rgb(v) for k, v in colors.items()}
-            if sample_color.startswith("rgba("):
-                return {k: convert_rgba_to_rgb(v) for k, v in colors.items()}
-            if sample_color.startswith("hsl("):
-                return {k: convert_hsl_to_rgb(v) for k, v in colors.items()}
-            if sample_color.startswith("#"):
-                return {k: convert_hex_to_rgb(v) for k, v in colors.items()}
-            if sample_color in CSS4_COLORS:  # Named colors check
-                return {k: convert_named_color_to_rgb(v) for k, v in colors.items()}
-            return {k: convert_str_triplet_to_rgb(v) for k, v in colors.items()}
-        else:
-            if isinstance(sample_color, tuple) and len(sample_color) == 3 and all(isinstance(c, int) for c in sample_color):
-                return {k: convert_triplet_to_rgb(v) for k, v in colors.items()}
-            warnings.warn(f"Expected a a dictionary of color:str, returning dict() ", UserWarning)
-            return {}
+            sample_color = sample_color.strip().lower()
 
-    except ValueError:
-        # If batch conversion fails, fall back to per-item conversion
-        warnings.warn(f"mixed color entries, returning best values", UserWarning)
-        return {k: convert_to_rgb(v) for k, v in colors.items()}
+            if sample_color in CSS4_COLORS:
+                return {k: convert_named_color_to_rgb(v) for k, v in colors.items()}
+
+            if sample_color.startswith("rgb("):
+                rgb_pattern = re.compile(r"^rgb\((-?\d+),\s*(-?\d+),\s*(-?\d+)\)$")
+                if all(rgb_pattern.match(v.strip().lower()) for v in colors.values()):
+                    return {k: convert_rgb_to_rgb(v) for k, v in colors.items()}
+
+            if sample_color.startswith("rgba("):
+                rgba_pattern = re.compile(r"^rgba\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d*\.?\d+)\)$")
+                if all(rgba_pattern.match(v.strip().lower()) for v in colors.values()):
+                    try:
+                        return {k: convert_rgba_to_rgb(v) for k, v in colors.items()}
+                    except ValueError as e:
+                        warnings.warn(f"Batch RGBA conversion failed: {str(e)}. Falling back to individual conversion.", UserWarning)
+
+            if sample_color.startswith("hsl("):
+                hsl_pattern = re.compile(r"^hsl\((-?\d+),\s*(-?\d+)%?,\s*(-?\d+)%?\)$")
+                if all(hsl_pattern.match(v.strip().lower()) for v in colors.values()):
+                    try:
+                        return {k: convert_hsl_to_rgb(v) for k, v in colors.items()}
+                    except ValueError as e:
+                        warnings.warn(f"Batch HSL conversion failed: {str(e)}. Falling back to individual conversion.", UserWarning)
+
+            if sample_color.startswith("#"):
+                hex_pattern = re.compile(r"^#[0-9A-Fa-f]{3,6}$")
+                if all(hex_pattern.match(v) for v in colors.values()):
+                    try:
+                        return {k: convert_hex_to_rgb(v) for k, v in colors.items()}
+                    except ValueError as e:
+                        warnings.warn(f"Batch HEX conversion failed: {str(e)}. Falling back to individual conversion.", UserWarning)
+
+    except Exception as e:
+        warnings.warn(f"Unexpected error during batch conversion: {str(e)}. Falling back to individual conversion.", UserWarning)
+
+    return {k: convert_to_rgb(v) for k, v in colors.items()}
+
+def convert_tuple_or_numeric_to_rgb(color):
+    """
+    Converts a tuple, list, or single numeric value to an RGB string.
+    
+    Raises:
+        ValueError: If any RGB values are out of range or if input format is invalid.
+    """
+    if isinstance(color, (tuple, list)):
+        if len(color) not in (3, 4):
+            raise ValueError(f"Invalid tuple/list length: {color}. Expected (R,G,B) or (R,G,B,A).")
+
+        if not all(isinstance(c, (int, float)) for c in color[:3]):
+            raise ValueError(f"Invalid value types in {color}. RGB values must be integers or floats.")
+
+        r, g, b = color[:3]
+
+        # Strict check: No clamping, must be valid range
+        if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
+            raise ValueError(f"RGB values out of range in {color}. Must be between 0 and 255.")
+
+        return f"rgb({int(r)},{int(g)},{int(b)})"
+
+    elif isinstance(color, (int, float)):  # Single numeric input (gray-scale)
+        if not (0 <= color <= 255):
+            raise ValueError(f"Gray-scale value {color} out of range (0-255).")
+        gray = int(round(color))
+        return f"rgb({gray},{gray},{gray})"
+
+    else:
+        raise ValueError(f"Unsupported input type: {color}. Expected tuple, list, int, or float.")
 
 def convert_rgba_to_rgb(rgba_color):
     """Convert an RGBA string to an RGB string by removing the alpha channel."""
@@ -314,23 +305,6 @@ def convert_hex_to_rgb(hex_color):
         raise ValueError(f"Invalid HEX color: {hex_color}")
     r, g, b = [int(hex_color[i:i+2], 16) for i in (0, 2, 4)]
     return f"rgb({r},{g},{b})"
-
-#def convert_hex_to_rgb(hex_color:str) -> str:
-#    """Convert a HEX color code to an RGB string.
-#
-#    Raises:
-#        ValueError: If the input is not a valid 3- or 6-character HEX code.
-#    """
-#    hex_color = hex_color.lstrip("#")
-#
-#    if not re.fullmatch(r"[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}", hex_color):
-#        raise ValueError(f"Invalid HEX color format: {hex_color}")
-#
-#    if len(hex_color) == 3:
-#        hex_color = "".join([c * 2 for c in hex_color])
-#
-#    r, g, b = [int(hex_color[i:i+2], 16) for i in (0, 2, 4)]
-#    return f"rgb({r},{g},{b})"
 
 def convert_named_color_to_rgb(named_color:str) -> str:
     rgb_tuple = to_rgb(named_color)

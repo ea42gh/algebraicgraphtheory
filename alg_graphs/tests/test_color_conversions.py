@@ -85,6 +85,14 @@ def test_convert_to_rgb():
     assert convert_to_rgb("rgb(-10,50,50)") == "rgb(0,50,50)"
     assert convert_to_rgb((300, -50, 128)) == "rgb(255,0,128)"
 
+    # Grayscale cases
+    assert convert_to_rgb(123) == "rgb(123,123,123)"  # NEW EXPECTED OUTPUT
+    assert convert_to_rgb(0) == "rgb(0,0,0)"  # Edge case: 0 should remain black
+    assert convert_to_rgb(255) == "rgb(255,255,255)"  # Edge case: max value should remain white
+    assert convert_to_rgb(300) == "rgb(255,255,255)"  # Clamping behavior (previously unsupported)
+    assert convert_to_rgb(-10) == "rgb(0,0,0)"  # Clamping negative values
+
+
     # ✅ 8. Invalid Inputs (should return "rgb(0,0,0)" and emit warnings)
     with pytest.warns(UserWarning):
         assert convert_to_rgb("rgb(255,255)") == "rgb(0,0,0)"  # Missing one value
@@ -97,9 +105,6 @@ def test_convert_to_rgb():
 
     with pytest.warns(UserWarning):
         assert convert_to_rgb("#12G34F") == "rgb(0,0,0)"  # Invalid HEX
-
-    with pytest.warns(UserWarning):
-        assert convert_to_rgb(123) == "rgb(0,0,0)"  # Invalid type
 
 # ✅ 7. Test batch conversion (dictionary & list)
 def test_convert_to_rgb_batch():
