@@ -17,7 +17,8 @@ from .color_conversions import (
     convert_rgba_to_rgb,
     convert_hsl_to_rgb,
     convert_hex_to_rgb,
-    convert_named_color_to_rgb
+    convert_named_color_to_rgb,
+    convert_rgb_to_hex
 )
 
 __all__ = [
@@ -33,6 +34,7 @@ __all__ = [
     "convert_hsl_to_rgb",
     "convert_hex_to_rgb",
     "convert_named_color_to_rgb",
+    "convert_rgb_to_hex",
 ]
 
 # ✅ Import functions into the package namespace (this ensures `dir(alg_graphs)` lists them)

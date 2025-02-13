@@ -12,7 +12,8 @@ from alg_graphs.color_conversions import (
     convert_rgba_to_rgb,
     convert_hsl_to_rgb,
     convert_hex_to_rgb,
-    convert_named_color_to_rgb
+    convert_named_color_to_rgb,
+    convert_rgb_to_hex,
 )
 
 def test_convert_to_rgb():
@@ -167,6 +168,9 @@ def test_convert_to_rgb_batch():
         assert convert_to_rgb_batch(colors) == expected
         assert convert_to_rgb_batch("invalid") == {}
         assert convert_to_rgb_batch({}) == {}
+
+    colors = {"a": None, "b": None, "c": None}  # All values are None
+    assert convert_to_rgb_batch(colors) == {}  # Should return an empty dictionary
 
 def test_convert_tuple_or_numeric_to_rgb():
     assert convert_tuple_or_numeric_to_rgb((255, 255, 255)) == "rgb(255,255,255)"
@@ -563,3 +567,32 @@ def test_convert_triplet_to_rgb_out_of_range():
     with pytest.raises(ValueError, match="RGB values out of range: \\(255, 255, -1\\). Must be between 0-255."):
         convert_triplet_to_rgb((255, 255, -1))  # B < 0
 
+import pytest
+
+def test_rgb_to_hex_invalid_inputs():
+    """Test that rgb_to_hex raises ValueError on invalid inputs."""
+    
+    with pytest.raises(ValueError, match="Invalid RGB format: 255,0,0"):
+        convert_rgb_to_hex("255,0,0")  # String instead of tuple
+
+    with pytest.raises(ValueError, match="Invalid RGB format: \\(255, 0\\)"):
+        convert_rgb_to_hex((255, 0))  # Missing one value
+
+    with pytest.raises(ValueError, match="Invalid RGB format: \\(255, 0, 0, 128\\)"):
+        convert_rgb_to_hex((255, 0, 0, 128))  # Extra value
+
+    with pytest.raises(ValueError, match="RGB values out of range or invalid: \\(255, -5, 300\\)"):
+        convert_rgb_to_hex((255, -5, 300))  # Out-of-range values
+
+    with pytest.raises(ValueError, match="RGB values out of range or invalid: \\(255, 'blue', 0\\)"):
+        convert_rgb_to_hex((255, "blue", 0))  # Non-integer value
+
+def test_rgb_to_hex_valid_execution():
+    """Test that the function correctly formats RGB tuples to HEX."""
+    assert convert_rgb_to_hex((0, 0, 0)) == "#000000"  # Black
+    assert convert_rgb_to_hex((255, 255, 255)) == "#ffffff"  # White
+    assert convert_rgb_to_hex((255, 0, 0)) == "#ff0000"  # Red
+    assert convert_rgb_to_hex((0, 255, 0)) == "#00ff00"  # Green
+    assert convert_rgb_to_hex((0, 0, 255)) == "#0000ff"  # Blue
+    assert convert_rgb_to_hex((127, 127, 127)) == "#7f7f7f"  # Mid-gray
+    assert convert_rgb_to_hex((4, 128, 255)) == "#0480ff"  # Test leading zeros

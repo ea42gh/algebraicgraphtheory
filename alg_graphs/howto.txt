@@ -1,4 +1,5 @@
 # Running pytest:
  pytest tests/
  pytest -vv tests/test_color_conversions.py::test_convert_str_triplet_to_rgb_out_of_range
+ pytest -vv tests/test_graphvisualization_helpers.py::test_assign_colors
  pytest --cov=alg_graphs --cov-report=term-missing

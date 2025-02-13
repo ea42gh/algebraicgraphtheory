@@ -42,7 +42,7 @@ def convert_to_rgb(color):
         warnings.warn(f"Error processing '{color}': {str(e)}. Returning black.", UserWarning)
         return "rgb(0,0,0)"
 
-def convert_to_rgb_batch(colors:dict) -> dict:
+def convert_to_rgb_batch(colors: dict) -> dict:
     """
     Convert a dictionary of colors from various formats to RGB.
 
@@ -64,8 +64,13 @@ def convert_to_rgb_batch(colors:dict) -> dict:
 
     if not colors:
         return {}
+    print("DBG: Input to convert_to_rgb_batch:", colors)  # Debugging
 
     sample_color = next(iter(colors.values()), None)
+    print("DBG: Sample color in convert_to_rgb_batch:", sample_color)  # Debugging
+
+    if sample_color is None:
+        return {}  # Ensure an empty dictionary is returned if all values are None
 
     try:
         if isinstance(sample_color, str):
@@ -90,9 +95,10 @@ def convert_to_rgb_batch(colors:dict) -> dict:
             return {k: convert_to_rgb(v) for k, v in colors.items()}
 
     except Exception as e:
-        warnings.warn(f"Unexpected error during batch conversion: {str(e)}. Falling back to individual conversion.", UserWarning)
+        warnings.warn(f"Error converting colors: {e}. Falling back to convert_to_rgb.", UserWarning)
+        return {k: convert_to_rgb(v) for k, v in colors.items()} if colors else {}
 
-    return {k: convert_to_rgb(v) for k, v in colors.items()}
+    return {}
 
 def convert_tuple_or_numeric_to_rgb(color):
     """
@@ -294,3 +300,27 @@ def convert_hex_to_rgb(hex_color):
 def convert_named_color_to_rgb(named_color:str) -> str:
     rgb_tuple = to_rgb(named_color)
     return f'rgb({int(rgb_tuple[0]*255)},{int(rgb_tuple[1]*255)},{int(rgb_tuple[2]*255)})'
+
+def convert_rgb_to_hex(rgb:str) -> str:
+    """
+    Converts an RGB tuple to HEX format.
+
+    Args:
+        rgb (tuple[int, int, int]): A tuple containing three integers (R, G, B).
+
+    Returns:
+        str: The HEX representation of the color.
+
+    Raises:
+        ValueError: If the input is not a valid (R, G, B) tuple.
+    """
+    # Ensure input is a tuple of exactly three values
+    if not (isinstance(rgb, tuple) and len(rgb) == 3):
+        raise ValueError(f"Invalid RGB format: {rgb}. Expected a tuple of three integers (R, G, B).")
+
+    # Ensure all values are integers in the range [0, 255]
+    if not all(isinstance(c, int) and 0 <= c <= 255 for c in rgb):
+        raise ValueError(f"RGB values out of range or invalid: {rgb}. Must be integers between 0 and 255.")
+
+    # Convert to HEX format
+    return "#{:02x}{:02x}{:02x}".format(rgb[0], rgb[1], rgb[2])

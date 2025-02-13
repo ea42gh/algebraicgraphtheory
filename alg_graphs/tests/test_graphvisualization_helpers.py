@@ -6,14 +6,14 @@ from alg_graphs.graphvisualization_helpers import (
     all_values_equal, normalize_values, compute_node_size, compute_edge_width, assign_colors
 )
 from alg_graphs.color_conversions import (
-    convert_to_rgb, convert_to_rgb_batch, 
-    convert_rgba_to_rgb, convert_hsl_to_rgb, 
+    convert_to_rgb, convert_to_rgb_batch,
+    convert_rgba_to_rgb, convert_hsl_to_rgb,
     convert_hex_to_rgb, convert_named_color_to_rgb
 )
 
 def test_all_values_equal():
     """Tests if all_values_equal correctly identifies nearly equal values."""
-    
+
     # ✅ All values are exactly the same
     values = {'a': 5, 'b': 5, 'c': 5}
     assert all_values_equal(values) is True
@@ -82,10 +82,11 @@ def test_compute_edge_width():
 
 def test_assign_colors():
     """Tests color assignment with batch conversion and tolerance-based equality detection."""
-    
+
     # ✅ Basic case with different values
     values = {'a': 1, 'b': 3, 'c': 5}
     result = assign_colors(values, cmap="viridis")
+
     assert isinstance(result, dict)
     assert all(v.startswith("rgb(") for v in result.values())  # Ensures correct RGB format
 
@@ -115,7 +116,84 @@ def test_assign_colors():
     # ✅ Handle None values (they should be ignored)
     mixed_values = {'a': 1, 'b': None, 'c': 3}
     result = assign_colors(mixed_values, cmap="plasma")
+
     assert isinstance(result, dict)
-    assert 'b' in result  # Ensure the key is there
-    assert result['b'] == "rgb(128,128,128)"  # Default gray for None
+    assert 'b' not in result  # 'b' should be removed
+    assert 'a' in result and 'c' in result  # Other keys should remain
+    assert all(v.startswith("rgb(") for v in result.values())  # Ensure correct RGB format
+
+def test_assign_colors_single_color():
+    """Test that assign_colors returns the same color for identical values."""
+
+    uniform_values = {'a': 5, 'b': 5, 'c': 5}  # All values are identical
+    result = assign_colors(uniform_values, cmap="viridis")
+
+    assert isinstance(result, dict)
+    assert len(set(result.values())) == 1  # All should have the same color
+    assert all(v.startswith("rgb(") for v in result.values())  # Ensures valid format
+
+def test_assign_colors_identical_values():
+    """Test that assign_colors assigns a single color when all values normalize to the same value."""
+
+    # All values are identical → They will normalize to the same number
+    uniform_values = {'a': 5, 'b': 5, 'c': 5}
+
+    result = assign_colors(uniform_values, cmap="viridis")
+
+    # Ensure all entries in result have the same color
+    assert isinstance(result, dict)
+    assert len(set(result.values())) == 1  # All colors should be identical
+    assert all(v.startswith("rgb(") for v in result.values())  # Ensure valid RGB format
+
+def test_assign_colors_fallback_to_gray():
+    """Test that assign_colors falls back to gray if convert_to_rgb_batch() returns an empty dict."""
+    
+    # These values normalize to the same number (all become 0.5)
+    values = {'a': 3, 'b': 3, 'c': 3}
+
+    # Force convert_to_rgb_batch() to return an empty dictionary
+    from unittest.mock import patch
+    with patch("alg_graphs.graphvisualization_helpers.convert_to_rgb_batch", return_value={}):
+        result = assign_colors(values, cmap="viridis")
+
+    # Ensure all entries get the default gray color
+    assert isinstance(result, dict)
+    assert all(v == "rgb(128,128,128)" for v in result.values())  # Ensure fallback is triggered
+
+def test_assign_colors_identical_normalized_values():
+    """Test that assign_colors assigns a single color when all normalized values are identical."""
+    
+    # These values normalize to the same number (all become 0.5)
+    values = {'a': 3, 'b': 3, 'c': 3}
+
+    result = assign_colors(values, cmap="viridis")
+
+    # Ensure all entries in result have the same color
+    assert isinstance(result, dict)
+    assert len(set(result.values())) == 1  # All colors should be identical
+    assert all(v.startswith("rgb(") for v in result.values())  # Ensure valid RGB format
+
+def test_normalize_values_empty_dict():
+    """Test that an empty dictionary returns an empty dictionary."""
+    assert normalize_values({}, 0, 1) == {}  # Case 1: Empty input
+
+def test_normalize_values_all_invalid():
+    """Test that a dictionary with only None or invalid values returns an empty dictionary with a warning."""
+    with pytest.warns(UserWarning, match="All values are None or invalid. Returning an empty dictionary."):
+        assert normalize_values({"a": None, "b": "invalid", "c": []}, 0, 1) == {}  # Case 2: All invalid
+
+def test_normalize_values_with_failing_equalizer():
+    """Test normalize_values with an equalizer that raises an exception."""
+
+    def failing_equalizer(x):
+        raise ValueError("Intentional failure")
+
+    values = {'a': 1, 'b': 4, 'c': 9}
+
+    with pytest.warns(UserWarning, match="Equalizer function failed: Intentional failure. Using raw values."):
+        result = normalize_values(values, 0, 1, equalizer=failing_equalizer)
+
+    # The function should fall back to normalizing the raw values
+    expected = {'a': 0.0, 'b': 0.375, 'c': 1.0}  # Normalized without transformation
+    assert result == expected
 
