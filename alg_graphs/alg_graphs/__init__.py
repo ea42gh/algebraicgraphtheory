@@ -2,7 +2,7 @@
 alg_graphs: A Python package for graph algorithms and visualization.
 """
 
-from .graphvisualization_helpers import (
+from .assign_colors_and_sizes import (
     all_values_equal, normalize_values, compute_node_size, compute_edge_width, assign_colors
 )
 
