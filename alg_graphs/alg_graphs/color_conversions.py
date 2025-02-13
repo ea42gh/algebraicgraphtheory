@@ -93,7 +93,7 @@ def convert_to_rgb_batch(colors: dict) -> dict:
             return {k: convert_to_rgb(v) for k, v in colors.items()}
 
     except Exception as e:
-        warnings.warn(f"Error converting colors: {e}. Falling back to convert_to_rgb.", UserWarning)
+        #warnings.warn(f"Error converting colors: {e}. Falling back to convert_to_rgb.", UserWarning)
         return {k: convert_to_rgb(v) for k, v in colors.items()} if colors else {}
 
     return {}
