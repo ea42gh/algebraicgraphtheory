@@ -183,7 +183,7 @@ def test_convert_tuple_or_numeric_to_rgb():
 
 def test_convert_tuple_or_numeric_to_rgb_invalid_length():
     """Test that tuples/lists with invalid lengths raise ValueError."""
-    
+
     with pytest.raises(ValueError, match="Invalid tuple/list length: \\(255, 255\\). Expected \\(R,G,B\\) or \\(R,G,B,A\\)."):
         convert_tuple_or_numeric_to_rgb((255, 255))  # Only 2 values
 
@@ -211,6 +211,43 @@ def test_convert_tuple_or_numeric_to_rgb_invalid_types():
     with pytest.raises(ValueError, match="Invalid value types in \\(255, 128, \\{0: 'black'\\}\\). RGB values must be integers or floats."):
         convert_tuple_or_numeric_to_rgb((255, 128, {0: "black"}))
 
+    with pytest.raises(ValueError, match="Unsupported input type: blue. Expected tuple, list, int, or float."):
+        convert_tuple_or_numeric_to_rgb("blue")  # String input
+
+    with pytest.raises(ValueError, match="Unsupported input type: None. Expected tuple, list, int, or float."):
+        convert_tuple_or_numeric_to_rgb(None)  # None input
+
+    with pytest.raises(ValueError, match="Unsupported input type: \\{255: 'red', 0: 'green'\\}. Expected tuple, list, int, or float."):
+        convert_tuple_or_numeric_to_rgb({255: "red", 0: "green"})  # Dictionary input
+
+    with pytest.raises(ValueError, match="Unsupported input type: True. Expected tuple, list, int, or float."):
+        convert_tuple_or_numeric_to_rgb(True)  # Boolean input
+
+    with pytest.raises(ValueError):
+        convert_tuple_or_numeric_to_rgb({255, 0, 0})  # Set input
+
+def test_convert_tuple_or_numeric_to_rgb_grayscale():
+    """Test that single numeric values are correctly converted to grayscale RGB."""
+
+    # Valid grayscale values (int and float)
+    assert convert_tuple_or_numeric_to_rgb(0) == "rgb(0,0,0)"
+    assert convert_tuple_or_numeric_to_rgb(128) == "rgb(128,128,128)"
+    assert convert_tuple_or_numeric_to_rgb(255) == "rgb(255,255,255)"
+    assert convert_tuple_or_numeric_to_rgb(200.5) == "rgb(200,200,200)"  # Float should round down
+
+    # Out-of-range values should raise ValueError
+    with pytest.raises(ValueError, match="Gray-scale value -10 out of range \\(0-255\\)."):
+        convert_tuple_or_numeric_to_rgb(-10)
+
+    with pytest.raises(ValueError, match="Gray-scale value 300 out of range \\(0-255\\)."):
+        convert_tuple_or_numeric_to_rgb(300)
+
+    with pytest.raises(ValueError, match="Gray-scale value -1.5 out of range \\(0-255\\)."):
+        convert_tuple_or_numeric_to_rgb(-1.5)
+
+    with pytest.raises(ValueError, match="Gray-scale value 256.2 out of range \\(0-255\\)."):
+        convert_tuple_or_numeric_to_rgb(256.2)
+
 def test_convert_rgba_to_rgb():
     assert convert_rgba_to_rgb("rgba(255,0,0,1)") == "rgb(255,0,0)"
     assert convert_rgba_to_rgb("rgba(0,255,0,0.5)") == "rgb(0,255,0)"
@@ -224,7 +261,7 @@ def test_convert_rgba_to_rgb():
 
 def test_convert_rgba_to_rgb_out_of_range_rgb():
     """Test that RGB values outside the range 0-255 raise ValueError."""
-    
+
     with pytest.raises(ValueError, match="RGB values out of range in 'rgba\\(300,0,0,1\\)': \\(300, 0, 0\\). Must be between 0–255."):
         convert_rgba_to_rgb("rgba(300,0,0,1)")  # R > 255
 
@@ -240,6 +277,19 @@ def test_convert_rgba_to_rgb_out_of_range_rgb():
     with pytest.raises(ValueError, match="RGB values out of range in 'rgba\\(500,500,500,0.5\\)': \\(500, 500, 500\\). Must be between 0–255."):
         convert_rgba_to_rgb("rgba(500,500,500,0.5)")  # All values > 255
 
+    with pytest.raises(ValueError, match=r"Alpha value out of range in 'rgba\(255,0,0,1.5\)': 1.5. Must be between 0–1."):
+        convert_rgba_to_rgb("rgba(255,0,0,1.5)")  # Alpha > 1
+
+    with pytest.raises(ValueError, match=r"Alpha value out of range in 'rgba\(255,0,0,-0.2\)': -0.2. Must be between 0–1."):
+        convert_rgba_to_rgb("rgba(255,0,0,-0.2)")  # Alpha < 0
+
+    with pytest.raises(ValueError, match=r"Alpha value out of range in 'rgba\(0,255,0,2\)': 2.0. Must be between 0–1."):
+        convert_rgba_to_rgb("rgba(0,255,0,2)")  # Alpha = 2 (invalid)
+
+    with pytest.raises(ValueError, match=r"Alpha value out of range in 'rgba\(100,100,100,-1\)': -1.0. Must be between 0–1."):
+        convert_rgba_to_rgb("rgba(100,100,100,-1)")  # Alpha = -1 (invalid)
+
+
 def test_convert_rgb_to_rgb():
     assert convert_rgb_to_rgb("rgb(255,0,0)") == "rgb(255,0,0)"
     with pytest.raises(ValueError):
@@ -248,6 +298,20 @@ def test_convert_rgb_to_rgb():
         convert_rgb_to_rgb("invalid")
         convert_rgb_to_rgb("rgb(255,255)")
         convert_rgb_to_rgb("rgb(,,)")
+    with pytest.raises(ValueError, match="Invalid RGB format: 255,0,0. Expected 'rgb\\(R,G,B\\)'."):
+        convert_rgb_to_rgb("255,0,0")  # Missing "rgb()"
+
+    with pytest.raises(ValueError):
+        convert_rgb_to_rgb("rgb(255,0)")  # Missing one value
+
+    with pytest.raises(ValueError):
+        convert_rgb_to_rgb("rgb(255,0,0,128)")  # Extra value
+
+    with pytest.raises(ValueError):
+        convert_rgb_to_rgb("rgb(255,red,0)")  # Contains a string
+
+    with pytest.raises(ValueError):
+        convert_rgb_to_rgb("rgb 255,0,0")  # Missing parentheses
 
 def test_convert_hsl_to_rgb():
     assert convert_hsl_to_rgb("hsl(0,100%,50%)") == "rgb(255,0,0)"
@@ -257,6 +321,32 @@ def test_convert_hsl_to_rgb():
         convert_hsl_to_rgb("hsl(400,100%,50%)")
         convert_hsl_to_rgb("hsl(0,150%,50%)")
         convert_hsl_to_rgb("hsl(180,100,50)")
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(not_a_number,50%,50%\)"):
+        convert_hsl_to_rgb("hsl(not_a_number,50%,50%)")  # Invalid first value
+
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(120,50\)"):
+        convert_hsl_to_rgb("hsl(120,50)")  # Missing third value
+
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(120,50%,\)"):
+        convert_hsl_to_rgb("hsl(120,50%,)")  # Missing third value after comma
+
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(120,,50%\)"):
+        convert_hsl_to_rgb("hsl(120,,50%)")  # Missing second value
+
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(120,50,50\)"):
+        convert_hsl_to_rgb("hsl(120,50,50)")  # Missing percent signs on 2nd and 3rd values
+
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl120,50%,50%\)"):
+        convert_hsl_to_rgb("hsl120,50%,50%)")  # Missing opening parenthesis
+
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(120,50%,50%"):
+        convert_hsl_to_rgb("hsl(120,50%,50%")  # Missing closing parenthesis
+
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: 120,50%,50%"):
+        convert_hsl_to_rgb("120,50%,50%")  # Missing `hsl()` wrapper
+
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(120, 50, 50%\)"):
+        convert_hsl_to_rgb("hsl(120, 50, 50%)")  # Second value missing `%`
 
 def test_convert_hex_to_rgb_valid():
     """Test conversion of valid 6-character HEX colors."""
@@ -321,6 +411,40 @@ def test_convert_hex_to_rgb_whitespace():
     assert convert_hex_to_rgb("\t#00ff00\n") == "rgb(0,255,0)"
     assert convert_hex_to_rgb("\n#abcdef\t") == "rgb(171,205,239)"
 
+def test_convert_hsl_to_rgb_grayscale():
+    """Test that HSL with saturation 0% converts to grayscale correctly."""
+    
+    assert convert_hsl_to_rgb("hsl(0,0%,50%)") == "rgb(127,127,127)"  # Middle gray
+    assert convert_hsl_to_rgb("hsl(120,0%,100%)") == "rgb(255,255,255)"  # Pure white
+    assert convert_hsl_to_rgb("hsl(240,0%,0%)") == "rgb(0,0,0)"  # Pure black
+
+def test_hue_to_rgb_t():
+    """Test that hue_to_rgb correctly handles t > 1 by wrapping it with t -= 1."""
+    
+    # H = 300 should cause t > 1 for some calculations
+    assert convert_hsl_to_rgb("hsl(300,100%,50%)") == "rgb(255,0,255)"  # Magenta
+
+    assert convert_hsl_to_rgb("hsl(60,100%,50%)") == "rgb(255,255,0)"  # Yellow
+
+
+def test_convert_hsl_to_rgb_out_of_range_saturation_lightness():
+    """Test that out-of-range saturation and lightness values raise a ValueError."""
+
+    # Out-of-range saturation values
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(120,-10%,50%\)"):
+        convert_hsl_to_rgb("hsl(120,-10%,50%)")  # Saturation < 0%
+
+    with pytest.raises(ValueError, match=r"Saturation 120% is out of range \(0-100%\)."):
+        convert_hsl_to_rgb("hsl(120,120%,50%)")  # Saturation > 100% (should pass format check)
+
+    # Out-of-range lightness values
+    with pytest.raises(ValueError, match=r"Invalid HSL color format: hsl\(240,50%,-5%\)"):
+        convert_hsl_to_rgb("hsl(240,50%,-5%)")  # Lightness < 0% (invalid format)
+
+    with pytest.raises(ValueError, match=r"Lightness 150% is out of range \(0-100%\)."):
+        convert_hsl_to_rgb("hsl(240,50%,150%)")  # Lightness > 100% (should pass format check)
+
+
 def test_convert_named_color_to_rgb():
     assert convert_named_color_to_rgb("red") == "rgb(255,0,0)"
     assert convert_named_color_to_rgb("blue") == "rgb(0,0,255)"
@@ -363,6 +487,14 @@ def test_convert_str_triplet_to_rgb_invalid_inputs():
     with pytest.raises(ValueError, match="Invalid RGB format: \\{255: 'red', 0: 'green', 1: 'blue'\\}. Expected '\\(R,G,B\\)'."):
         convert_str_triplet_to_rgb({255: "red", 0: "green", 1: "blue"})
 
+    with pytest.raises(ValueError, match=r"Invalid RGB format: rgb\(255,255,255\). Expected '\(R,G,B\)'."):
+        convert_str_triplet_to_rgb("rgb(255,255,255)")  # Wrong format (should not include 'rgb')
+
+    with pytest.raises(ValueError, match=r"Invalid RGB format: \(255,,0\). Expected '\(R,G,B\)'."):
+        convert_str_triplet_to_rgb("(255,,0)")  # Missing middle value
+
+    with pytest.raises(ValueError, match=r"Invalid RGB format: \(255,red,0\). Expected '\(R,G,B\)'."):
+        convert_str_triplet_to_rgb("(255,red,0)")  # Non-numeric value
 
 def test_convert_str_triplet_to_rgb_non_string_input():
     """Test non-string inputs that should raise a ValueError."""

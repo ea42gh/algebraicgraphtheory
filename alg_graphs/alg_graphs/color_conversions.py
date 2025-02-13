@@ -101,6 +101,9 @@ def convert_tuple_or_numeric_to_rgb(color):
     Raises:
         ValueError: If any RGB values are out of range or if input format is invalid.
     """
+    if isinstance(color, bool):  # Explicitly reject boolean values
+        raise ValueError(f"Unsupported input type: {color}. Expected tuple, list, int, or float.")
+
     if isinstance(color, (tuple, list)):
         if len(color) not in (3, 4):
             raise ValueError(f"Invalid tuple/list length: {color}. Expected (R,G,B) or (R,G,B,A).")
@@ -204,6 +207,7 @@ def convert_triplet_to_rgb(color: tuple[int, int, int]) -> str:
         raise ValueError(f"RGB values out of range: {color}. Must be between 0-255.")
 
     return f"rgb({color[0]},{color[1]},{color[2]})"
+
 def convert_rgba_to_rgb(rgba_color: str) -> str:
     """Convert an RGBA string to an RGB string by removing the alpha channel."""
     # Extract numerical values from the RGBA string
@@ -290,6 +294,3 @@ def convert_hex_to_rgb(hex_color):
 def convert_named_color_to_rgb(named_color:str) -> str:
     rgb_tuple = to_rgb(named_color)
     return f'rgb({int(rgb_tuple[0]*255)},{int(rgb_tuple[1]*255)},{int(rgb_tuple[2]*255)})'
-
-
-# 121, 126, 146, 175, 222, 230, 236, 238, 245, 251, 257
