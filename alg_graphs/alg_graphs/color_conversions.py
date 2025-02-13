@@ -64,10 +64,8 @@ def convert_to_rgb_batch(colors: dict) -> dict:
 
     if not colors:
         return {}
-    print("DBG: Input to convert_to_rgb_batch:", colors)  # Debugging
 
     sample_color = next(iter(colors.values()), None)
-    print("DBG: Sample color in convert_to_rgb_batch:", sample_color)  # Debugging
 
     if sample_color is None:
         return {}  # Ensure an empty dictionary is returned if all values are None
