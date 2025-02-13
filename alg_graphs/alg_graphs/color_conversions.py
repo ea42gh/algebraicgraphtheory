@@ -165,6 +165,9 @@ def convert_str_triplet_to_rgb(color: str) -> tuple[int, int, int]:
     Raises:
         ValueError: If the input is not a valid (R,G,B) formatted string.
     """
+    if not isinstance(color, str):
+        raise ValueError(f"Invalid RGB format: {color}. Expected '(R,G,B)'.")
+
     rgb_pattern = re.compile(r"^\(\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\s*\)$")
 
     match = rgb_pattern.match(color)
@@ -201,15 +204,11 @@ def convert_triplet_to_rgb(color: tuple[int, int, int]) -> str:
         raise ValueError(f"RGB values out of range: {color}. Must be between 0-255.")
 
     return f"rgb({color[0]},{color[1]},{color[2]})"
-
-def convert_rgba_to_rgb(rgba_color:str) -> str:
-    """Convert an RGBA string to an RGB string by removing the alpha channel.
-
-    Raises:
-        ValueError: If the input is not a valid RGBA string.
-    """
+def convert_rgba_to_rgb(rgba_color: str) -> str:
+    """Convert an RGBA string to an RGB string by removing the alpha channel."""
     # Extract numerical values from the RGBA string
-    rgba = [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?', rgba_color)]
+    rgba_values = re.findall(r'-?\d+(?:\.\d+)?', rgba_color)
+    rgba = [int(x) if i < 3 else float(x) for i, x in enumerate(rgba_values)]  # Convert first 3 values to int, last to float
 
     if len(rgba) != 4:
         raise ValueError(f"Invalid RGBA color format: '{rgba_color}'. Expected format: 'rgba(R,G,B,A)'.")
@@ -217,11 +216,12 @@ def convert_rgba_to_rgb(rgba_color:str) -> str:
     r, g, b, a = rgba  # Extract values
 
     if not all(0 <= c <= 255 for c in (r, g, b)):
-        raise ValueError(f"RGB values out of range in '{rgba_color}': {r, g, b}. Must be between 0–255.")
+        raise ValueError(f"RGB values out of range in '{rgba_color}': ({r}, {g}, {b}). Must be between 0–255.")
+
     if not (0 <= a <= 1):
         raise ValueError(f"Alpha value out of range in '{rgba_color}': {a}. Must be between 0–1.")
 
-    return f'rgb({int(r)},{int(g)},{int(b)})'
+    return f"rgb({r},{g},{b})"
 
 def convert_hsl_to_rgb(hsl_color:str) -> str:
     """Converts an HSL string to an RGB string."""
@@ -292,4 +292,4 @@ def convert_named_color_to_rgb(named_color:str) -> str:
     return f'rgb({int(rgb_tuple[0]*255)},{int(rgb_tuple[1]*255)},{int(rgb_tuple[2]*255)})'
 
 
-# 106, 121, 126, 130-135, 139-146, 150-157, 161-165, 169-176, 196, 244-253, 270, 272, 280, 286, 288, 295, 301, 307
+# 121, 126, 146, 175, 222, 230, 236, 238, 245, 251, 257

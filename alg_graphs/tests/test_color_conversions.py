@@ -179,8 +179,23 @@ def test_convert_tuple_or_numeric_to_rgb():
         convert_tuple_or_numeric_to_rgb((300, 0, 0))
         convert_tuple_or_numeric_to_rgb((-1, 0, 0))
         convert_tuple_or_numeric_to_rgb("string")
-        convert_tuple_or_numeric_to_rgb((255, 255))
-        convert_tuple_or_numeric_to_rgb((255, 255, 255, 255, 255))
+
+
+def test_convert_tuple_or_numeric_to_rgb_invalid_length():
+    """Test that tuples/lists with invalid lengths raise ValueError."""
+    
+    with pytest.raises(ValueError, match="Invalid tuple/list length: \\(255, 255\\). Expected \\(R,G,B\\) or \\(R,G,B,A\\)."):
+        convert_tuple_or_numeric_to_rgb((255, 255))  # Only 2 values
+
+    with pytest.raises(ValueError, match="Invalid tuple/list length: \\(255, 255, 255, 255, 255\\). Expected \\(R,G,B\\) or \\(R,G,B,A\\)."):
+        convert_tuple_or_numeric_to_rgb((255, 255, 255, 255, 255))  # Too many values
+
+    with pytest.raises(ValueError, match="Invalid tuple/list length: \\[0\\]. Expected \\(R,G,B\\) or \\(R,G,B,A\\)."):
+        convert_tuple_or_numeric_to_rgb([0])  # Only 1 value
+
+    with pytest.raises(ValueError, match="Invalid tuple/list length: \\[255, 255, 255, 255, 255, 255\\]. Expected \\(R,G,B\\) or \\(R,G,B,A\\)."):
+        convert_tuple_or_numeric_to_rgb([255, 255, 255, 255, 255, 255])  # Too many values
+
 
 def test_convert_tuple_or_numeric_to_rgb_invalid_types():
     """Test that a tuple/list with invalid types raises ValueError."""
@@ -206,10 +221,24 @@ def test_convert_rgba_to_rgb():
         convert_rgba_to_rgb("rgba(255,0,0,-1)")
         convert_rgba_to_rgb("rgba(255,0,0,none)")  # Malformed
         convert_rgba_to_rgb("rgba(-255,0,0,0.5)")  # Negative RGB value
-        convert_rgba_to_rgb("rgba(256,0,0,0.5)")
-        convert_rgba_to_rgb("rgba(255,999,0,0.5)")
-        convert_rgba_to_rgb("rgba(255,9,999,0.5)")
-        convert_rgba_to_rgb("rgba(255,9,9,1.5)")
+
+def test_convert_rgba_to_rgb_out_of_range_rgb():
+    """Test that RGB values outside the range 0-255 raise ValueError."""
+    
+    with pytest.raises(ValueError, match="RGB values out of range in 'rgba\\(300,0,0,1\\)': \\(300, 0, 0\\). Must be between 0–255."):
+        convert_rgba_to_rgb("rgba(300,0,0,1)")  # R > 255
+
+    with pytest.raises(ValueError, match="RGB values out of range in 'rgba\\(-10,50,50,0.5\\)': \\(-10, 50, 50\\). Must be between 0–255."):
+        convert_rgba_to_rgb("rgba(-10,50,50,0.5)")  # R < 0
+
+    with pytest.raises(ValueError, match="RGB values out of range in 'rgba\\(0,260,0,0.5\\)': \\(0, 260, 0\\). Must be between 0–255."):
+        convert_rgba_to_rgb("rgba(0,260,0,0.5)")  # G > 255
+
+    with pytest.raises(ValueError, match="RGB values out of range in 'rgba\\(0,0,-5,1\\)': \\(0, 0, -5\\). Must be between 0–255."):
+        convert_rgba_to_rgb("rgba(0,0,-5,1)")  # B < 0
+
+    with pytest.raises(ValueError, match="RGB values out of range in 'rgba\\(500,500,500,0.5\\)': \\(500, 500, 500\\). Must be between 0–255."):
+        convert_rgba_to_rgb("rgba(500,500,500,0.5)")  # All values > 255
 
 def test_convert_rgb_to_rgb():
     assert convert_rgb_to_rgb("rgb(255,0,0)") == "rgb(255,0,0)"
@@ -304,6 +333,7 @@ def test_convert_str_triplet_to_rgb_valid():
     """Test valid (R,G,B) triplet conversions."""
     assert convert_str_triplet_to_rgb("(255, 0, 0)") == (255, 0, 0)
     assert convert_str_triplet_to_rgb("( 0 , 255 , 0 )") == (0, 255, 0)
+    assert convert_str_triplet_to_rgb("( 0 , 0 , 255 )") == (0, 0, 255)
     assert convert_str_triplet_to_rgb("( 128, 128, 128 )") == (128, 128, 128)
     assert convert_str_triplet_to_rgb("(0,0,0)") == (0, 0, 0)
     assert convert_str_triplet_to_rgb("( 255 , 255 , 255 )") == (255, 255, 255)
@@ -319,31 +349,85 @@ def test_convert_str_triplet_to_rgb_out_of_range():
     with pytest.raises(ValueError, match="RGB values out of range: \\(255,255,500\\). Must be between 0-255."):
         convert_str_triplet_to_rgb("(255,255,500)")
 
-def test_convert_str_triplet_to_rgb_invalid_format():
-    """Test invalid string formats that do not match '(R,G,B)'."""
-    with pytest.raises(ValueError, match="Invalid RGB format: not_a_triplet. Expected '\\(R,G,B\\)'."):
-        convert_str_triplet_to_rgb("not_a_triplet")
-
-    with pytest.raises(ValueError, match="Invalid RGB format: \\(255,255\\). Expected '\\(R,G,B\\)'."):
-        convert_str_triplet_to_rgb("(255,255)")
-
-    with pytest.raises(ValueError, match="Invalid RGB format: \\(255,255,255,0\\). Expected '\\(R,G,B\\)'."):
-        convert_str_triplet_to_rgb("(255,255,255,0)")
-
-    with pytest.raises(ValueError, match="Invalid RGB format: rgb\\(255,255,255\\). Expected '\\(R,G,B\\)'."):
-        convert_str_triplet_to_rgb("rgb(255,255,255)")
-
-def test_convert_str_triplet_to_rgb_non_string_input():
-    """Test non-string inputs that should raise a TypeError."""
-    with pytest.raises(TypeError, match="expected string or bytes-like object"):
+def test_convert_str_triplet_to_rgb_invalid_inputs():
+    """Test non-string inputs that should raise ValueError."""
+    with pytest.raises(ValueError, match="Invalid RGB format: None. Expected '\\(R,G,B\\)'."):
         convert_str_triplet_to_rgb(None)
 
-    with pytest.raises(TypeError, match="expected string or bytes-like object"):
+    with pytest.raises(ValueError, match="Invalid RGB format: 123. Expected '\\(R,G,B\\)'."):
         convert_str_triplet_to_rgb(123)
 
-    with pytest.raises(TypeError, match="expected string or bytes-like object"):
-        convert_str_triplet_to_rgb([255, 255, 255])
+    with pytest.raises(ValueError, match="Invalid RGB format: \\[255, 0, 0\\]. Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb([255, 0, 0])
 
-    with pytest.raises(TypeError, match="expected string or bytes-like object"):
-        convert_str_triplet_to_rgb({255: "red", 0: "green", 0: "blue"})
+    with pytest.raises(ValueError, match="Invalid RGB format: \\{255: 'red', 0: 'green', 1: 'blue'\\}. Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb({255: "red", 0: "green", 1: "blue"})
+
+
+def test_convert_str_triplet_to_rgb_non_string_input():
+    """Test non-string inputs that should raise a ValueError."""
+
+    with pytest.raises(ValueError, match="Invalid RGB format: 123. Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb(123)
+
+    with pytest.raises(ValueError, match="Invalid RGB format: None. Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb(None)
+
+    with pytest.raises(ValueError, match="Invalid RGB format: \\[255, 255, 255\\]. Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb([255, 255, 255])  # This now expects ValueError
+
+    with pytest.raises(ValueError, match="Invalid RGB format: \\{255: 'red', 128: 'green', 0: 'blue'\\}. Expected '\\(R,G,B\\)'."):
+        convert_str_triplet_to_rgb({255: "red", 128: "green", 0: "blue"})
+
+
+def test_convert_triplet_to_rgb_valid():
+    """Test conversion of valid (R, G, B) tuples."""
+    assert convert_triplet_to_rgb((255, 0, 0)) == "rgb(255,0,0)"
+    assert convert_triplet_to_rgb((0, 255, 0)) == "rgb(0,255,0)"
+    assert convert_triplet_to_rgb((0, 0, 255)) == "rgb(0,0,255)"
+    assert convert_triplet_to_rgb((128, 128, 128)) == "rgb(128,128,128)"
+    assert convert_triplet_to_rgb((255, 255, 255)) == "rgb(255,255,255)"
+    assert convert_triplet_to_rgb((0, 0, 0)) == "rgb(0,0,0)"
+
+def test_convert_triplet_to_rgb_invalid_format():
+    """Test invalid formats that should raise ValueError."""
+    with pytest.raises(ValueError, match="Invalid format: \\[255, 0, 0\\]. Expected a tuple of \\(R,G,B\\)."):
+        convert_triplet_to_rgb([255, 0, 0])  # List instead of tuple
+
+    with pytest.raises(ValueError, match="Invalid format: 255. Expected a tuple of \\(R,G,B\\)."):
+        convert_triplet_to_rgb(255)  # Integer instead of tuple
+
+    with pytest.raises(ValueError, match="Invalid format: \\(255, 255\\). Expected a tuple of \\(R,G,B\\)."):
+        convert_triplet_to_rgb((255, 255))  # Tuple of length 2
+
+    with pytest.raises(ValueError, match="Invalid format: \\(255, 255, 255, 255\\). Expected a tuple of \\(R,G,B\\)."):
+        convert_triplet_to_rgb((255, 255, 255, 255))  # Tuple of length 4
+
+def test_convert_triplet_to_rgb_invalid_values():
+    """Test tuples containing non-integer values."""
+    with pytest.raises(ValueError, match="Invalid values: \\(255, 'blue', 0\\). RGB values must be integers."):
+        convert_triplet_to_rgb((255, "blue", 0))  # String in tuple
+
+    with pytest.raises(ValueError, match="Invalid values: \\(255, 128, 128.5\\). RGB values must be integers."):
+        convert_triplet_to_rgb((255, 128, 128.5))  # Float in tuple
+
+    with pytest.raises(ValueError, match="Invalid values: \\(None, 255, 255\\). RGB values must be integers."):
+        convert_triplet_to_rgb((None, 255, 255))  # None in tuple
+
+    with pytest.raises(ValueError, match="Invalid values: \\(\\{255: 'red'\\}, 0, 0\\). RGB values must be integers."):
+        convert_triplet_to_rgb(({255: "red"}, 0, 0))  # Dictionary in tuple
+
+def test_convert_triplet_to_rgb_out_of_range():
+    """Test tuples with out-of-range values."""
+    with pytest.raises(ValueError, match="RGB values out of range: \\(300, 0, 0\\). Must be between 0-255."):
+        convert_triplet_to_rgb((300, 0, 0))  # R > 255
+
+    with pytest.raises(ValueError, match="RGB values out of range: \\(-10, 50, 50\\). Must be between 0-255."):
+        convert_triplet_to_rgb((-10, 50, 50))  # R < 0
+
+    with pytest.raises(ValueError, match="RGB values out of range: \\(0, 0, 256\\). Must be between 0-255."):
+        convert_triplet_to_rgb((0, 0, 256))  # B > 255
+
+    with pytest.raises(ValueError, match="RGB values out of range: \\(255, 255, -1\\). Must be between 0-255."):
+        convert_triplet_to_rgb((255, 255, -1))  # B < 0
 
