@@ -1,5 +1,3 @@
-import param
-import networkx as nx
 import numpy as np
 import plotly.graph_objects as go
 import warnings
@@ -8,11 +6,9 @@ import panel as pn
 import matplotlib.pyplot as plt
 from collections import defaultdict
 
-
 class GraphVisualization(pn.viewable.Viewer):
     """
     Visualizes a graph in 2D or 3D with nodes, edges, and optional arrows.
-    Optimized to precompute positions for efficiency.
     """
 
     # Node properties
@@ -30,7 +26,7 @@ class GraphVisualization(pn.viewable.Viewer):
                                      default="rgb(169,169,169)", doc="Edge color mapping.")
 
     edge_opacity = param.Number(default=0.8, bounds=(0, 1), doc="Edge opacity.")
-    show_edges = param.Boolean(default=True, doc="Show edges.")
+    show_edges   = param.Boolean(default=True, doc="Show edges.")
 
     # Colormaps
     node_cmap = param.String(default="CET_L17", doc="Colormap for node colors (if numeric).")
@@ -48,7 +44,7 @@ class GraphVisualization(pn.viewable.Viewer):
 
     # Visibility options
     show_node_labels = param.Boolean(default=True, doc="Show node labels.")
-    show_nodes = param.Boolean(default=True, doc="Show nodes.")
+    show_nodes       = param.Boolean(default=True, doc="Show nodes.")
 
     # Arrow parameters
     arrow_params = param.Dict(default={}, doc="Arrow parameters (modifies arrow_spec).")
@@ -76,22 +72,30 @@ class GraphVisualization(pn.viewable.Viewer):
         self._edge_width_cache = {}
 
         # Arrow specifications
+        #self._old_arrow_spec = {
+        #    "enabled": False,
+        #    "offset": 0.5,
+        #    "tip_scale": 0.1,
+        #    "tip_scale_2d": 1.0,
+        #    "sizeref": 0.6,
+        #}
         self._arrow_spec = {
-            "enabled": False,
-            "offset": 0.5,
-            "tip_scale": 0.1,
-            "tip_scale_2d": 1.0,
-            "sizeref": 0.5
+            "enabled": True,          # Toggle arrows on/off
+            "offset_fraction": 0.52,  # Fractional Position along edge (0=start, 1=end)
+            "style": 3,               # Arrowhead style
+            "head_size": 1.5,         # Arrowhead scale
+            "shaft_length": 0.02,     # Shaft extension beyond arrowhead (2D only)
+            "arrow_width":  1.0       # shaft and arrow thickness
         }
         self._process_arrow_spec()
-        self.signal_values = None
 
         # Store the graph
         self._G = G
-
         if pos is None:
             pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
         self.modify_pos(pos)
+
+        self.signal_values = None
 
         self._initializing = False  # End initialization phase
     # ----------------------------------------------------------------------
@@ -116,7 +120,7 @@ class GraphVisualization(pn.viewable.Viewer):
             return
 
         # Store new positions
-        self.pos = new_pos
+        self.pos       = new_pos
         self.edge_list = list(self._G.edges())  # Ensure stable edge order
 
         # Detect 2D vs. 3D layout
@@ -148,12 +152,10 @@ class GraphVisualization(pn.viewable.Viewer):
         self.edge_y = np.array(edge_y)
         self.edge_z = np.array(edge_z)
 
-        # ✅ Restore all functionality:
         self._set_edge_color()  # Precompute edge colors (OGV method)
         self._set_edge_width()  # Precompute edge widths (missing in last version, restoring it)
-        self._process_arrow_spec()  # Ensure arrows update correctly
+        #self._process_arrow_spec()  # Ensure arrows update correctly
 
-        # ✅ If using 3D, update default camera view
         if hasattr(self, "fig") and self.fig is not None and self._is_3d:
             if "scene" not in self.fig.layout:
                 self.fig.layout["scene"] = {}
@@ -174,7 +176,7 @@ class GraphVisualization(pn.viewable.Viewer):
             warnings.warn("Invalid arrow_params format. Expected a dictionary.")
             return
 
-        valid_keys = {"enabled", "offset", "tip_scale", "tip_scale_2d", "sizeref"}
+        valid_keys = {"enabled", "offset_fraction", "style", "head_size", "shaft_length", "arrow_width"}
         invalid_keys = set(self.arrow_params.keys()) - valid_keys
 
         if invalid_keys:
@@ -220,23 +222,28 @@ class GraphVisualization(pn.viewable.Viewer):
 
         self._edge_width_cache = {
             edge: self._get_attribute_value("edge_width", edge, 1.0, cmap=self.edge_width_cmap)
-            for edge in self.edge_list  # ✅ Now using cached edge info
+            for edge in self.edge_list
         }
     # ----------------------------------------------------------------------
     def _set_edge_color(self):
         """
         Computes and caches edge colors based on the `edge_color` parameter.
 
+        - Uses `self.edge_list` for consistent edge ordering.
         - If `edge_color` is a string, applies it to all edges.
         - If `edge_color` is a dictionary, uses edge-specific colors.
         - If `edge_color` is a function, calls it with each edge.
         - If `edge_color` contains numeric values, applies `edge_cmap`.
         - Stores the result in `self._edge_color_cache` for fast access.
         """
-        self._edge_color_cache = {
+        if not hasattr(self, "edge_list"):
+            self.edge_list = list(self._G.edges())
+
+        colors = {
             edge: self._get_attribute_value("edge_color", edge, "rgb(10,10,10)", cmap=self.edge_cmap)
-            for edge in self._G.edges()
+            for edge in self.edge_list
         }
+        self._edge_color_cache = convert_to_rgb_batch(colors)
     # ----------------------------------------------------------------------
     def _get_attribute_value(self, attr_name, key, default=None, cmap=None, normalization=None):
         """
@@ -310,6 +317,7 @@ class GraphVisualization(pn.viewable.Viewer):
             return []
 
         if not hasattr(self, "edge_x") or not hasattr(self, "edge_y"):
+            print("DBG: _create_edg_traces warns!")
             warnings.warn("Edge coordinate cache not initialized. Call `modify_pos()` first.")
             return []
 
@@ -343,7 +351,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 "x": batch["x"],
                 "y": batch["y"],
                 "mode": "lines",
-                "line": dict(color=color, width=width),  # ✅ Uses cached width
+                "line": dict(color=color, width=width),
                 "opacity": self.edge_opacity,
                 "name": "Edges",
             }
@@ -403,173 +411,161 @@ class GraphVisualization(pn.viewable.Viewer):
     # ----------------------------------------------------------------------
     def _create_2d_arrows(self):
         """
-        Generates 2D arrow annotations for directed edges.
+        Creates 2D arrow annotations using `_arrow_spec`.
 
-        Uses precomputed edge coordinates (`self.edge_x`, `self.edge_y`) and edge colors
-        (`self.precomputed_colors`) for efficiency.
-
-        - **Directed graphs (`self._G.is_directed() is True`)**:
-          - Arrows are added for directed edges.
-          - If both `(source, target)` and `(target, source)` exist, two arrows are drawn.
-        - **Undirected graphs (`self._G.is_directed() is False`)**:
-          - Each edge gets a single arrow.
+        Uses:
+        - `enabled`: Toggles arrows on/off.
+        - `offset_fraction`: Determines arrow placement along the edge.
+        - `style`: Controls arrowhead style (Plotly enum).
+        - `head_size`: Sets the arrowhead size.
+        - `shaft_length`: Controls how far the shaft extends beyond the arrowhead.
 
         Returns:
-            list: A list of Plotly annotation dictionaries for arrows.
+            list: A list of Plotly annotations for 2D arrows.
         """
         if not self._arrow_spec.get("enabled", False):
-            return []  # Arrows are disabled
-
-        if not hasattr(self, "edge_x") or not hasattr(self, "edge_y") or not hasattr(self, "precomputed_colors"):
-            warnings.warn("Edge coordinate cache not initialized. Call `modify_pos()` first.")
             return []
 
-        # Retrieve arrow parameters
-        offset = self._arrow_spec.get("offset", 0.5)
-        tip_scale = self._arrow_spec.get("tip_scale_2d", 1.0)
-        directed_graph = self._G.is_directed()
+        # ✅ Fetch `_arrow_spec` values
+        offset       = self._arrow_spec.get("offset_fraction", 0.525)
+        style        = self._arrow_spec.get("style", 3)
+        head_size    = self._arrow_spec.get("head_size", 1.5)
+        shaft_length = self._arrow_spec.get("shaft_length", 0.02)
+        arrow_width  = self._arrow_spec.get("arrow_width", 1.)
 
-        arrow_annotations = []
-        edge_index = 0
+        # ✅ Batch fetch all edge colors (arrowhead matches edge color)
+        edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
 
-        for source, target in self.edge_list:
-            x0, x1 = self.edge_x[edge_index], self.edge_x[edge_index + 1]
-            y0, y1 = self.edge_y[edge_index], self.edge_y[edge_index + 1]
-            edge_index += 3
+        # ✅ Convert cached edge positions to NumPy arrays
+        edge_x = np.array(self.edge_x).reshape(-1, 3)
+        edge_y = np.array(self.edge_y).reshape(-1, 3)
 
-            # Compute direction vector
-            dx, dy = x1 - x0, y1 - y0
+        # ✅ Dictionary to batch arrows by color
+        arrow_batches = defaultdict(list)
+
+        # ✅ Process each edge
+        for i, (source, target) in enumerate(self.edge_list):
+            start_x, start_y = edge_x[i, 0], edge_y[i, 0]
+            end_x, end_y = edge_x[i, 1], edge_y[i, 1]
+
+            dx, dy = end_x - start_x, end_y - start_y
             d = np.hypot(dx, dy)
             if d == 0:
-                continue  # Skip zero-length arrows
+                continue  # Skip degenerate cases
 
-            # Compute arrowhead position (offset from source)
-            head_x = x0 + offset * dx
-            head_y = y0 + offset * dy
-            tail_x = head_x - (0.075 * dx / d)
-            tail_y = head_y - (0.075 * dy / d)
+            # ✅ Compute normalized direction vector
+            norm_dx, norm_dy = dx / d, dy / d
 
-            # Get precomputed edge color
-            edge_color = self.precomputed_colors[(source, target)]
+            # ✅ Compute arrow position (fixed size, no scaling by edge length)
+            head_x = start_x + offset * dx
+            head_y = start_y + offset * dy
 
-            # Add forward arrow
-            arrow_annotations.append(
+            # ✅ Compute shaft position using `shaft_length`
+            tail_x = head_x - (shaft_length * norm_dx)
+            tail_y = head_y - (shaft_length * norm_dy)
+
+            # ✅ Retrieve edge color (arrowhead matches edge)
+            arrow_color = edge_colors[(source, target)]
+
+            # ✅ Add to color batch
+            arrow_batches[arrow_color].append(
                 dict(
                     x=head_x, y=head_y,
                     ax=tail_x, ay=tail_y,
                     xref="x", yref="y",
                     axref="x", ayref="y",
                     showarrow=True,
-                    arrowhead=3,
-                    arrowsize=tip_scale,
-                    arrowwidth=1.0,
-                    arrowcolor=edge_color,
+                    arrowhead=style,
+                    arrowsize=head_size,
+                    arrowwidth=arrow_width,
+                    arrowcolor=arrow_color
                 )
             )
 
-            # **Handle bidirectional arrows (only for directed graphs)**
-            if directed_graph and (target, source) in self.edge_list:
-                head_x_rev = x1 - offset * dx
-                head_y_rev = y1 - offset * dy
-                tail_x_rev = head_x_rev + (0.075 * dx / d)
-                tail_y_rev = head_y_rev + (0.075 * dy / d)
-
-                arrow_annotations.append(
-                    dict(
-                        x=head_x_rev, y=head_y_rev,
-                        ax=tail_x_rev, ay=tail_y_rev,
-                        xref="x", yref="y",
-                        axref="x", ayref="y",
-                        showarrow=True,
-                        arrowhead=3,
-                        arrowsize=tip_scale,
-                        arrowwidth=1.0,
-                        arrowcolor=self.precomputed_colors[(target, source)],
-                    )
-                )
-
-        return arrow_annotations
+        # Convert batches into a single list of annotations
+        return sum(arrow_batches.values(), [])
     # ----------------------------------------------------------------------
     def _create_3d_arrows(self):
         """
-        Generates 3D arrow traces for directed edges using Plotly's `go.Cone()`.
+        Creates 3D arrow traces using `_arrow_spec`, batching by color.
 
-        Uses precomputed edge coordinates (`self.edge_x`, `self.edge_y`, `self.edge_z`)
-        and edge colors (`self.precomputed_colors`) for efficiency.
-
-        - **Directed graphs (`self._G.is_directed() is True`)**:
-          - Arrows are added for directed edges.
-          - If both `(source, target)` and `(target, source)` exist, two arrows are drawn.
-        - **Undirected graphs (`self._G.is_directed() is False`)**:
-          - Each edge gets a single arrow.
+        Uses:
+        - `enabled`: Toggles arrows on/off.
+        - `offset_fraction`: Determines arrow placement along the edge.
+        - `head_size`: Controls arrowhead (cone) size.
+        - `arrow_width`: Controls arrow shaft thickness.
 
         Returns:
-            list: A list of `go.Cone()` traces for 3D arrows.
+            list: A list of Plotly cone traces for 3D arrows.
         """
         if not self._arrow_spec.get("enabled", False):
             return []
 
-        if not hasattr(self, "edge_x") or not hasattr(self, "edge_y") or not hasattr(self, "edge_z") or not hasattr(self, "precomputed_colors"):
-            warnings.warn("Edge coordinate cache not initialized. Call `modify_pos()` first.")
-            return []
+        # ✅ Fetch `_arrow_spec` values
+        offset = self._arrow_spec.get("offset_fraction", 0.525)
+        head_size = self._arrow_spec.get("head_size", 1.5)  # ✅ Fixed size, no scaling by edge length
+        arrow_width = self._arrow_spec.get("arrow_width", 1.0)  # ✅ Controls shaft thickness
 
-        # Retrieve arrow parameters
-        offset = self._arrow_spec.get("offset", 0.5)
-        sizeref = self._arrow_spec.get("sizeref", 0.5)
-        directed_graph = self._G.is_directed()
+        # ✅ Batch fetch all edge colors (arrowhead matches edge color)
+        edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
 
-        arrow_x, arrow_y, arrow_z = [], [], []
-        u, v, w = [], [], []
-        colors = []
+        # ✅ Convert cached edge positions to NumPy arrays
+        edge_x = np.array(self.edge_x).reshape(-1, 3)
+        edge_y = np.array(self.edge_y).reshape(-1, 3)
+        edge_z = np.array(self.edge_z).reshape(-1, 3)
 
-        edge_index = 0
-        for source, target in self.edge_list:
-            x0, x1 = self.edge_x[edge_index], self.edge_x[edge_index + 1]
-            y0, y1 = self.edge_y[edge_index], self.edge_y[edge_index + 1]
-            z0, z1 = self.edge_z[edge_index], self.edge_z[edge_index + 1]
-            edge_index += 3
+        # ✅ Dictionary to batch arrows by color
+        arrow_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "u": [], "v": [], "w": []})
 
-            # Compute direction vector
-            dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+        # ✅ Process each edge
+        for i, (source, target) in enumerate(self.edge_list):
+            start_x, start_y, start_z = edge_x[i, 0], edge_y[i, 0], edge_z[i, 0]
+            end_x, end_y, end_z = edge_x[i, 1], edge_y[i, 1], edge_z[i, 1]
+
+            dx, dy, dz = end_x - start_x, end_y - start_y, end_z - start_z
             d = np.linalg.norm([dx, dy, dz])
             if d == 0:
-                continue  # Skip zero-length arrows
+                continue  # Skip degenerate cases
 
-            # Compute arrowhead position (offset from target)
-            arrow_x.append(x1 - offset * dx)
-            arrow_y.append(y1 - offset * dy)
-            arrow_z.append(z1 - offset * dz)
+            # ✅ Compute normalized direction vector
+            norm_dx, norm_dy, norm_dz = dx / d, dy / d, dz / d
 
-            u.append(dx / d)
-            v.append(dy / d)
-            w.append(dz / d)
+            # ✅ Compute arrow position (fixed size, no scaling by edge length)
+            head_x = start_x + offset * dx
+            head_y = start_y + offset * dy
+            head_z = start_z + offset * dz
 
-            # Match arrow color to precomputed edge color
-            colors.append(self.precomputed_colors[(source, target)])
+            # ✅ Retrieve edge color (arrowhead matches edge)
+            arrow_color = edge_colors[(source, target)]
 
-            # **Handle bidirectional arrows (only for directed graphs)**
-            if directed_graph and (target, source) in self.edge_list:
-                arrow_x.append(x0 + offset * dx)
-                arrow_y.append(y0 + offset * dy)
-                arrow_z.append(z0 + offset * dz)
+            # ✅ Add arrow data to batch
+            arrow_batches[arrow_color]["x"].append(head_x)
+            arrow_batches[arrow_color]["y"].append(head_y)
+            arrow_batches[arrow_color]["z"].append(head_z)
+            arrow_batches[arrow_color]["u"].append(norm_dx)
+            arrow_batches[arrow_color]["v"].append(norm_dy)
+            arrow_batches[arrow_color]["w"].append(norm_dz)
 
-                u.append(-dx / d)
-                v.append(-dy / d)
-                w.append(-dz / d)
+        # ✅ Convert batches into a single list of cone traces
+        arrow_traces = []
+        for color, batch in arrow_batches.items():
+            arrow_traces.append(
+                go.Cone(
+                    x=batch["x"],
+                    y=batch["y"],
+                    z=batch["z"],
+                    u=batch["u"],
+                    v=batch["v"],
+                    w=batch["w"],
+                    sizemode="absolute",
+                    sizeref=head_size,  # ✅ Fixed arrowhead size
+                    anchor="tail",
+                    colorscale=[[0, color], [1, color]],
+                    showscale=False
+                )
+            )
 
-                colors.append(self.precomputed_colors[(target, source)])
-
-        # Return a Plotly `go.Cone` trace for 3D arrows
-        return go.Cone(
-            x=arrow_x, y=arrow_y, z=arrow_z,
-            u=u, v=v, w=w,
-            sizemode="absolute",
-            sizeref=sizeref,
-            anchor="tip",
-            colorscale=[[0, color] for color in colors],  # Match arrows to edge colors
-            hoverinfo = None,
-            showscale=False
-        )
+        return arrow_traces
     # ----------------------------------------------------------------------
     def create_figure(self, **params):
         """
@@ -648,16 +644,8 @@ class GraphVisualization(pn.viewable.Viewer):
         if not hasattr(self, "_edge_color_cache"):
             self._set_edge_color()  # Ensure cache is initialized
 
-        # Try to get the edge color directly
-        color = self._edge_color_cache.get(edge)
-
-        # If missing, check the reverse edge for undirected graphs
-        if color is None and not self._G.is_directed():
-            color = self._edge_color_cache.get((edge[1], edge[0]))
-
-        # Use the default color if still missing
-        return color if color else self.default_edge_color
-    # ----------------------------------------------------------------------
+        return self._edge_color_cache.get(edge, self._edge_color_cache.get((edge[1], edge[0]), "rgb(10,10,10)"))
+        # ----------------------------------------------------------------------
     # Placeholder for _update_nodes_only()
     def _update_nodes_only(self):
         """Efficiently updates only node traces."""
