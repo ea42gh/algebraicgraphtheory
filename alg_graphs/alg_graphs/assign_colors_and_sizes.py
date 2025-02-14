@@ -100,3 +100,4 @@ def assign_colors(value_dict: dict, cmap="viridis", equalizer=None, all_equal_to
         result = convert_to_rgb_batch(color_mapping)
 
     return result if result else {key: "rgb(128,128,128)" for key in value_dict}  # Ensure valid return
+# 18-21, 26-54, 57, 60, 65-102

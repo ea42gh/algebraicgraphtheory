@@ -3,3 +3,9 @@
  pytest -vv tests/test_color_conversions.py::test_convert_str_triplet_to_rgb_out_of_range
  pytest -vv tests/test_graphvisualization_helpers.py::test_assign_colors
  pytest --cov=alg_graphs --cov-report=term-missing
+ pytest --cov=alg_graphs --cov-report=term-missing tests/test_graphproperties.py
+
+alg_graphs/assign_colors_and_sizes.py      57     47    18%   18-21, 26-54, 57, 60, 65-102
+alg_graphs/color_conversions.py           170    155     9%   12-43, 61-99, 108-133, 149-160, 175-189, 204-213, 218-232, 236-278, 282-296, 299-300, 316-324
+alg_graphs/graphproperties.py              35     14    60%   33, 46-49, 62, 74-76, 88-90, 103, 115-116
+

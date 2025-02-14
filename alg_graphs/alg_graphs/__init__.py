@@ -1,6 +1,16 @@
 """
 alg_graphs: A Python package for graph algorithms and visualization.
 """
+from .graphproperties import (
+    compute_node_centrality,
+    compute_graph_diameter,
+    compute_shortest_paths,
+    remove_isolated_nodes,
+    convert_to_unweighted_graph,
+    assign_random_edge_weights,
+    assign_node_community_labels  
+)
+
 
 from .assign_colors_and_sizes import (
     all_values_equal, normalize_values, compute_node_size, compute_edge_width, assign_colors
@@ -35,6 +45,13 @@ __all__ = [
     "convert_hex_to_rgb",
     "convert_named_color_to_rgb",
     "convert_rgb_to_hex",
+    "compute_node_centrality",
+    "compute_graph_diameter",
+    "compute_shortest_paths",
+    "remove_isolated_nodes",
+    "convert_to_unweighted_graph",
+    "assign_random_edge_weights",
+    "assign_node_community_labels",
 ]
 
 # ✅ Import functions into the package namespace (this ensures `dir(alg_graphs)` lists them)
