@@ -1,6 +1,8 @@
 """
 alg_graphs: A Python package for graph algorithms and visualization.
 """
+from .graphvisualization import GraphVisualization
+
 from .graphproperties import (
     compute_node_centrality,
     compute_graph_diameter,
@@ -52,6 +54,7 @@ __all__ = [
     "convert_to_unweighted_graph",
     "assign_random_edge_weights",
     "assign_node_community_labels",
+    "GraphVisualization",
 ]
 
 # ✅ Import functions into the package namespace (this ensures `dir(alg_graphs)` lists them)
