@@ -10,13 +10,20 @@ class GraphVisualization(pn.viewable.Viewer):
     """
     Visualizes a graph in 2D or 3D with nodes, edges, and optional arrows.
     """
+    show_nodes        = param.Boolean(default=True,                 doc="Toggle node visibility")
+    show_node_labels  = param.Boolean(default=True, doc="Show node labels.")
+    node_size         = param.ClassSelector(class_=(int, float, dict, types.FunctionType),
+                                    default=15, doc="Node size mapping.")
+    node_color        = param.ClassSelector(class_=(str, dict, types.FunctionType),
+                                     default="rgb(173,216,230)",    doc="Node color mapping.")
+    node_opacity      = param.Number(default=1.0, bounds=(0, 1),    doc="Node transparency")
+    node_line_width   = param.Number(default=1.0, bounds=(0, None), doc="Outline thickness")
+    node_symbol       = param.String(default="circle",              doc="Node shape (e.g., 'circle', 'square')")
+    node_textposition = param.String(default="middle center",       doc="Label position")
+    node_textfont     = param.Dict(default={"color": "black", "size": 14, "family": "Arial"}, doc="Label font settings")
 
     # Node properties
     node_text = param.Parameter(default=None, doc="Node labels: str, dict, or function.")
-    node_size = param.ClassSelector(class_=(int, float, dict, types.FunctionType),
-                                    default=15, doc="Node size mapping.")
-    node_color = param.ClassSelector(class_=(str, dict, types.FunctionType),
-                                     default="rgb(173,216,230)", doc="Node color mapping.")
 
     # Edge properties
 
@@ -42,9 +49,6 @@ class GraphVisualization(pn.viewable.Viewer):
     # Signal scaling
     signal_scale = param.Number(default=1.0, bounds=(0, None), doc="Scale for normalized signal values.")
 
-    # Visibility options
-    show_node_labels = param.Boolean(default=True, doc="Show node labels.")
-    show_nodes       = param.Boolean(default=True, doc="Show nodes.")
 
     # Arrow parameters
     arrow_params = param.Dict(default={}, doc="Arrow parameters (modifies arrow_spec).")
@@ -55,6 +59,7 @@ class GraphVisualization(pn.viewable.Viewer):
         "center": {"x": 0, "y": 0, "z": 0},
         "eye": {"x": 1.0, "y": 1.0, "z": 0.8}
     }, doc="Camera settings for 3D mode.")
+
     # ======================================================================
     def __init__(self, G, pos=None, **params):
         """
@@ -115,7 +120,8 @@ class GraphVisualization(pn.viewable.Viewer):
         Raises:
             Warning: If `new_pos` is invalid or missing nodes.
         """
-        if not self._validate_pos(new_pos, self._G):
+        print("DBG: new_pos", new_pos)
+        if not self._validate_pos(new_pos):
             warnings.warn("Invalid pos dictionary. Must be {node_id: position} for all nodes.")
             return
 
@@ -187,120 +193,260 @@ class GraphVisualization(pn.viewable.Viewer):
             if key in self.arrow_params:
                 self._arrow_spec[key] = self.arrow_params[key]
     # ----------------------------------------------------------------------
-    # Placeholder for _validate_pos()
-    def _validate_pos(self, pos, G):
-        """Checks if a position dictionary is valid."""
-        return True  # Placeholder return
-    # ----------------------------------------------------------------------
-    def _get_edge_width(self, edge):
+    def _validate_pos(self, pos):
         """
-        Retrieves the width of a given edge from the precomputed width cache.
-
-        - Ensures bidirectional edges in undirected graphs have the same width.
-        - Falls back to a default width if not found.
+        Validates the pos dictionary.
 
         Args:
-            edge (tuple): The edge (source, target).
+            pos (dict): Node positions dictionary.
 
         Returns:
-            float: The width of the edge.
+            bool: True if pos is valid, False otherwise.
         """
-        return self._edge_width_cache.get(edge, self._edge_width_cache.get((edge[1], edge[0]), 1.0))
+        if not isinstance(pos, dict):
+            return False
+
+        if set(pos.keys()) != set(self._G.nodes()):
+            return False
+
+        if not all(isinstance(p, (tuple, list, np.ndarray)) and len(p) in (2, 3) for p in pos.values()):
+            return False
+
+        return True
+    # ----------------------------------------------------------------------
+    def _set_attribute_cache(self, attribute, default_value, cmap=None):
+        """
+        Caches attributes (like node_color, node_size, edge_color, edge_width)
+        to avoid repeated computation.
+        """
+        cache_name = f"_{attribute}_cache"
+        cache = {
+            entity: self._get_attribute_value(attribute, entity, default_value, cmap=cmap)
+            for entity in (self._G.nodes() if "node" in attribute else self._G.edges())
+        }
+        setattr(self, cache_name, cache)
+    # ----------------------------------------------------------------------
+    def _get_cached_attribute(self, attribute, entity, default_value):
+        """
+        Retrieves cached attribute values, ensuring efficiency.
+        """
+        cache_name = f"_{attribute}_cache"
+        if not hasattr(self, cache_name):
+            self._set_attribute_cache(attribute, default_value)  # Regenerate cache if missing
+        cache = getattr(self, cache_name)
+        return cache.get(entity, default_value) if cache is not None else default_value
+    # ----------------------------------------------------------------------
+    def _get_attribute_value(self, attribute, entity, default, cmap=None):
+        """
+        Generalized function to retrieve attribute values for nodes and edges.
+
+        Supports:
+        - Fixed values (int, float, str)
+        - Dictionary lookups (handles undirected edges)
+        - Callables (dynamically computed values)
+        - Numerical values mapped via colormap (if applicable)
+
+        Args:
+            attribute (str): Name of the attribute ('node_size', 'node_color', etc.).
+            entity: The node or edge being queried.
+            default: Default value if no specific value is found.
+            cmap (str, optional): If the attribute contains numerical values, apply this colormap.
+
+        Returns:
+            The computed value for the node or edge.
+        """
+        param_value = getattr(self, attribute, default)
+
+        # ✅ Fixed values: Return directly
+        if isinstance(param_value, (int, float, str)):
+            return param_value
+
+        # ✅ Dictionary lookup (supports undirected edges)
+        if isinstance(param_value, dict):
+            value = param_value.get(entity, param_value.get((entity[1], entity[0]), default) if isinstance(entity, tuple) else default)
+
+            # ✅ Apply colormap if numerical
+            if cmap and isinstance(value, (int, float)):
+                if not hasattr(self, f"_{attribute}_map"):
+                    setattr(self, f"_{attribute}_map", assign_colors(param_value, cmap=cmap))
+                return getattr(self, f"_{attribute}_map").get(entity, default)
+
+            return value
+
+        # ✅ Function evaluation
+        if isinstance(param_value, types.FunctionType):
+            try:
+                return param_value(entity)  # Execute function
+            except Exception as e:
+                warnings.warn(f"Function `{attribute}` failed for {entity}: {e}. Using default.")
+                return default
+
+        warnings.warn(f"Invalid format for `{attribute}` ({type(param_value)}). Using default.")
+        return default
+    # ----------------------------------------------------------------------
+    def _get_node_color(self, node):
+        return self._get_cached_attribute("node_color", node, "rgb(173,216,230)")
+    # ----------------------------------------------------------------------
+    def _get_node_size(self, node):
+        return self._get_cached_attribute("node_size", node, 15)
+    # ----------------------------------------------------------------------
+    def _get_edge_color(self, edge):
+        return self._get_cached_attribute("edge_color", edge, "rgb(10,10,10)")
+    # ----------------------------------------------------------------------
+    def _get_edge_width(self, edge):
+        return self._get_cached_attribute("edge_width", edge, 2.0)
+    # ----------------------------------------------------------------------
+    def _get_edge_style(self, edge):
+        """
+        Returns the edge style (solid or dashed).
+
+        Args:
+            edge (tuple): Edge (source, target)
+
+        Returns:
+            str: 'solid' or 'dash'
+        """
+        edge_style = self._arrow_spec.get("arrow_style", "solid")
+
+        if isinstance(edge_style, dict):
+            return edge_style.get(edge, edge_style.get((edge[1], edge[0]), "solid"))
+
+        return edge_style
+    # ----------------------------------------------------------------------
+    @pn.depends("node_color")
+    def _set_node_color(self):
+        """
+        Updates cached node colors based on `node_color` parameter.
+        """
+        colors = {node: self._get_attribute_value("node_color", node, "rgb(173,216,230)", cmap=self.node_cmap)
+                  for node in self._G.nodes()}
+        self._node_color_cache = convert_to_rgb_batch(colors)
+    # ----------------------------------------------------------------------
+    @pn.depends("node_size")
+    def _set_node_size(self):
+        """
+        Updates cached node sizes based on `node_size` parameter.
+        """
+        sizes = {node: self._get_attribute_value("node_size", node, 15) for node in self._G.nodes()}
+        self._node_size_cache = sizes
+    # ----------------------------------------------------------------------
+    @pn.depends("edge_color")
+    def _set_edge_color(self):
+        """
+        Updates cached edge colors based on `edge_color` parameter.
+        """
+        colors = {edge: self._get_attribute_value("edge_color", edge, "rgb(10,10,10)", cmap=self.edge_cmap)
+                  for edge in self._G.edges()}
+        self._edge_color_cache = convert_to_rgb_batch(colors)
     # ----------------------------------------------------------------------
     @pn.depends("edge_width")
     def _set_edge_width(self):
         """
-        Computes and caches edge widths based on the `edge_width` parameter.
-
-        - Uses `_get_attribute_value()` to retrieve or compute widths.
-        - Supports dictionaries, functions, and numeric colormap mappings.
-        - Uses `self.edge_list` for efficiency.
-        - Stores the result in `self._edge_width_cache` for fast access.
+        Updates cached edge widths based on `edge_width` parameter.
         """
-        if not hasattr(self, "edge_list"):
-            self.edge_list = list(self._G.edges())  # Ensure stable edge order
-
-        self._edge_width_cache = {
-            edge: self._get_attribute_value("edge_width", edge, 1.0, cmap=self.edge_width_cmap)
-            for edge in self.edge_list
-        }
+        sizes = {edge: self._get_attribute_value("edge_width", edge, 2.0) for edge in self._G.edges()}
+        self._edge_width_cache = sizes
     # ----------------------------------------------------------------------
-    def _set_edge_color(self):
+    def _create_node_traces(self):
         """
-        Computes and caches edge colors based on the `edge_color` parameter.
+        Creates batched node traces for visualization.
 
-        - Uses `self.edge_list` for consistent edge ordering.
-        - If `edge_color` is a string, applies it to all edges.
-        - If `edge_color` is a dictionary, uses edge-specific colors.
-        - If `edge_color` is a function, calls it with each edge.
-        - If `edge_color` contains numeric values, applies `edge_cmap`.
-        - Stores the result in `self._edge_color_cache` for fast access.
-        """
-        if not hasattr(self, "edge_list"):
-            self.edge_list = list(self._G.edges())
-
-        colors = {
-            edge: self._get_attribute_value("edge_color", edge, "rgb(10,10,10)", cmap=self.edge_cmap)
-            for edge in self.edge_list
-        }
-        self._edge_color_cache = convert_to_rgb_batch(colors)
-    # ----------------------------------------------------------------------
-    def _get_attribute_value(self, attr_name, key, default=None, cmap=None, normalization=None):
-        """
-        Retrieves an attribute value for a given key (e.g., edge or node).
-
-        - If `attr_name` is a single value, return it for all keys.
-        - If `attr_name` is a dictionary, look up the key.
-        - If `attr_name` is a function, call it with the key.
-        - If `attr_name` contains numeric values, apply `cmap` for color mapping.
-        - If `normalization` is provided, normalize the value before applying `cmap`.
-
-        Args:
-            attr_name (str): The attribute name (e.g., "edge_color").
-            key (tuple or any): The key (e.g., an edge or node).
-            default (any, optional): Default value if attribute is not found.
-            cmap (callable, optional): A colormap function for numeric values.
-            normalization (tuple, optional): (min, max) range for normalizing numeric values.
+        Features:
+        - Uses cached node colors and sizes (_get_node_color, _get_node_size).
+        - Uses `self._G.nodes()` instead of a missing `self.node_list`.
+        - Uses `self._is_3d` instead of `self.is_3d` for 3D mode detection.
+        - Batches nodes by color to minimize Plotly traces.
+        - Ensures compatibility with OGV while optimizing performance.
 
         Returns:
-            The computed or retrieved attribute value.
+            list: A list of Plotly scatter traces for node visualization.
         """
-        # Retrieve attribute value
-        attr_value = getattr(self, attr_name, default)
-
-        # Case 1: If `attr_value` is a single value, apply it to all keys
-        if isinstance(attr_value, str) or isinstance(attr_value, (int, float)):
-            return attr_value
-
-        # Case 2: If `attr_value` is a dictionary, look up key-specific value
-        if isinstance(attr_value, dict):
-            val = attr_value.get(key, attr_value.get((key[1], key[0]), default))  # Support bidirectional lookup for edges
-
-        # Case 3: If `attr_value` is a function, compute value dynamically
-        elif callable(attr_value):
-            try:
-                val = attr_value(key)
-            except Exception as e:
-                warnings.warn(f"Failed to compute {attr_name} for {key}: {e}")
-                return default
-        else:
-            return default  # Fallback if none of the above cases apply
-
-        # Case 4: If value is numeric and `cmap` is provided, apply colormap
-        if cmap and isinstance(val, (int, float)):
-            if normalization:
-                min_val, max_val = normalization
-                val = (val - min_val) / (max_val - min_val) if max_val != min_val else 0.5  # Normalize
-            return cmap(val)
-
-        return val
-    # ----------------------------------------------------------------------
-    # Placeholder for _create_node_trace()
-    def _create_node_traces(self):
-        """Generates node scatter plot traces (to be optimized later)."""
-        if not self.show_nodes:
+        if not self.show_nodes and not self.show_node_labels:
             return []
-        pass
+
+        # ✅ Fetch PyViz-controlled parameters
+        node_symbol = self.node_symbol
+        node_opacity = self.node_opacity
+        line_width = self.node_line_width
+        textposition = self.node_textposition
+        textfont = self.node_textfont
+
+        # ✅ Convert cached node positions to NumPy arrays
+        node_x = np.array(self.node_x)
+        node_y = np.array(self.node_y)
+        node_z = np.array(self.node_z) if self._is_3d else None
+
+        # ✅ Get node list from the graph
+        node_list = list(self._G.nodes())
+
+        # ✅ Dictionary to batch nodes by color
+        node_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "nodes": [], "sizes": [], "texts": []})
+
+        # ✅ Process each node
+        for i, node in enumerate(node_list):
+            x, y = node_x[i], node_y[i]
+            z = node_z[i] if self._is_3d else None
+
+            # ✅ Use cached values instead of manual lookup
+            node_color = self._get_node_color(node)
+            node_size = self._get_node_size(node)
+
+            # ✅ Determine text labels
+            if self.show_node_labels:
+                if isinstance(self.node_text, dict) and node in self.node_text:
+                    text_label = self.node_text[node]
+                elif callable(self.node_text):
+                    try:
+                        text_label = self.node_text(node)
+                    except Exception:
+                        text_label = str(node)
+                else:
+                    text_label = str(node)
+            else:
+                text_label = None
+
+            # ✅ Add node to its color batch
+            node_batches[node_color]["x"].append(x)
+            node_batches[node_color]["y"].append(y)
+            node_batches[node_color]["sizes"].append(node_size)
+            node_batches[node_color]["texts"].append(text_label)
+            if self._is_3d:
+                node_batches[node_color]["z"].append(z)
+            node_batches[node_color]["nodes"].append(node)
+
+        # ✅ Convert batches into Plotly scatter traces
+        node_traces = []
+        for color, batch in node_batches.items():
+            marker_dict = {
+                "size": batch["sizes"],
+                "symbol": node_symbol,
+                "opacity": node_opacity,
+                "color": color,
+                "line": dict(width=line_width, color="black"),
+            }
+
+            text_params = {
+                "text": batch["texts"] if self.show_node_labels else None,
+                "textposition": textposition,
+                "textfont": textfont,
+            }
+
+            trace_args = {
+                "x": batch["x"],
+                "y": batch["y"],
+                "mode": "markers+text" if self.show_node_labels else "markers",
+                "marker": marker_dict,
+                "hoverinfo": "text",
+                **text_params,
+            }
+
+            if self._is_3d:
+                trace_args["z"] = batch["z"]
+                node_traces.append(go.Scatter3d(**trace_args))
+            else:
+                node_traces.append(go.Scatter(**trace_args))
+
+        return node_traces
     # ----------------------------------------------------------------------
     def _create_edge_traces(self):
         """
@@ -391,23 +537,6 @@ class GraphVisualization(pn.viewable.Viewer):
                 return default_size
 
         return arrow_size  # Single numeric value
-    # ----------------------------------------------------------------------
-    def _get_edge_style(self, edge):
-        """
-        Returns the edge style (solid or dashed).
-
-        Args:
-            edge (tuple): Edge (source, target)
-
-        Returns:
-            str: 'solid' or 'dash'
-        """
-        edge_style = self._arrow_spec.get("arrow_style", "solid")
-
-        if isinstance(edge_style, dict):
-            return edge_style.get(edge, edge_style.get((edge[1], edge[0]), "solid"))
-
-        return edge_style
     # ----------------------------------------------------------------------
     def _create_2d_arrows(self):
         """
@@ -628,24 +757,6 @@ class GraphVisualization(pn.viewable.Viewer):
         self.fig.update_layout(**layout_settings)
         return self.fig
     # ----------------------------------------------------------------------
-    def _get_edge_color(self, edge):
-        """
-        Retrieves the color of a given edge from the precomputed color cache.
-
-        - Ensures bidirectional edges in undirected graphs have the same color.
-        - Falls back to `default_edge_color` if color is not found.
-
-        Args:
-            edge (tuple): The edge (source, target).
-
-        Returns:
-            str: The color of the edge.
-        """
-        if not hasattr(self, "_edge_color_cache"):
-            self._set_edge_color()  # Ensure cache is initialized
-
-        return self._edge_color_cache.get(edge, self._edge_color_cache.get((edge[1], edge[0]), "rgb(10,10,10)"))
-        # ----------------------------------------------------------------------
     # Placeholder for _update_nodes_only()
     def _update_nodes_only(self):
         """Efficiently updates only node traces."""
@@ -660,4 +771,5 @@ class GraphVisualization(pn.viewable.Viewer):
     def debug(self):
         """Prints debugging information about the visualization."""
         pass
+
 
