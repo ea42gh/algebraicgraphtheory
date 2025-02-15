@@ -3,6 +3,7 @@ import plotly.graph_objects as go
 import warnings
 import types
 import panel as pn
+import param
 import matplotlib.pyplot as plt
 from collections import defaultdict
 
@@ -70,39 +71,29 @@ class GraphVisualization(pn.viewable.Viewer):
             pos (dict, optional): Node positions as {node: (x, y) or (x, y, z)}.
             **params: Additional visualization parameters.
         """
-        self._initializing = True  # Flag to indicate initialization phase
-        super().__init__(**params)
+        with param.parameterized.discard_events(self):
+            super().__init__(**params)
 
-        self.edge_width_cmap   = plt.cm.Blues  # Default to identity mapping
-        self._edge_width_cache = {}
+            self.edge_width_cmap   = plt.cm.Blues  # Default to identity mapping
+            self._edge_width_cache = {}
 
-        # Arrow specifications
-        #self._old_arrow_spec = {
-        #    "enabled": False,
-        #    "offset": 0.5,
-        #    "tip_scale": 0.1,
-        #    "tip_scale_2d": 1.0,
-        #    "sizeref": 0.6,
-        #}
-        self._arrow_spec = {
-            "enabled": True,          # Toggle arrows on/off
-            "offset_fraction": 0.52,  # Fractional Position along edge (0=start, 1=end)
-            "style": 3,               # Arrowhead style
-            "head_size": 1.5,         # Arrowhead scale
-            "shaft_length": 0.02,     # Shaft extension beyond arrowhead (2D only)
-            "arrow_width":  1.0       # shaft and arrow thickness
-        }
-        self._process_arrow_spec()
+            self._arrow_spec = {
+                "enabled": True,          # Toggle arrows on/off
+                "offset_fraction": 0.52,  # Fractional Position along edge (0=start, 1=end)
+                "style": 3,               # Arrowhead style
+                "head_size": 1.5,         # Arrowhead scale
+                "shaft_length": 0.02,     # Shaft extension beyond arrowhead (2D only)
+                "arrow_width":  1.0       # shaft and arrow thickness
+            }
+            self._process_arrow_spec()
 
-        # Store the graph
-        self._G = G
-        if pos is None:
-            pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
-        self.modify_pos(pos)
+            # Store the graph
+            self._G = G
+            if pos is None:
+                pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
+            self.modify_pos(pos)
 
-        self.signal_values = None
-
-        self._initializing = False  # End initialization phase
+            self.signal_values = None
     # ----------------------------------------------------------------------
     def modify_pos(self, new_pos):
         """
@@ -120,7 +111,6 @@ class GraphVisualization(pn.viewable.Viewer):
         Raises:
             Warning: If `new_pos` is invalid or missing nodes.
         """
-        print("DBG: new_pos", new_pos)
         if not self._validate_pos(new_pos):
             warnings.warn("Invalid pos dictionary. Must be {node_id: position} for all nodes.")
             return
@@ -257,15 +247,15 @@ class GraphVisualization(pn.viewable.Viewer):
         """
         param_value = getattr(self, attribute, default)
 
-        # ✅ Fixed values: Return directly
+        #  Fixed values: Return directly
         if isinstance(param_value, (int, float, str)):
             return param_value
 
-        # ✅ Dictionary lookup (supports undirected edges)
+        #  Dictionary lookup (supports undirected edges)
         if isinstance(param_value, dict):
             value = param_value.get(entity, param_value.get((entity[1], entity[0]), default) if isinstance(entity, tuple) else default)
 
-            # ✅ Apply colormap if numerical
+            #  Apply colormap if numerical
             if cmap and isinstance(value, (int, float)):
                 if not hasattr(self, f"_{attribute}_map"):
                     setattr(self, f"_{attribute}_map", assign_colors(param_value, cmap=cmap))
@@ -273,7 +263,7 @@ class GraphVisualization(pn.viewable.Viewer):
 
             return value
 
-        # ✅ Function evaluation
+        #  Function evaluation
         if isinstance(param_value, types.FunctionType):
             try:
                 return param_value(entity)  # Execute function
@@ -364,34 +354,34 @@ class GraphVisualization(pn.viewable.Viewer):
         if not self.show_nodes and not self.show_node_labels:
             return []
 
-        # ✅ Fetch PyViz-controlled parameters
-        node_symbol = self.node_symbol
+        #  Fetch PyViz-controlled parameters
+        node_symbol  = self.node_symbol
         node_opacity = self.node_opacity
-        line_width = self.node_line_width
+        line_width   = self.node_line_width
         textposition = self.node_textposition
-        textfont = self.node_textfont
+        textfont     = self.node_textfont
 
-        # ✅ Convert cached node positions to NumPy arrays
+        #  Convert cached node positions to NumPy arrays
         node_x = np.array(self.node_x)
         node_y = np.array(self.node_y)
         node_z = np.array(self.node_z) if self._is_3d else None
 
-        # ✅ Get node list from the graph
+        #  Get node list from the graph
         node_list = list(self._G.nodes())
 
-        # ✅ Dictionary to batch nodes by color
+        #  Dictionary to batch nodes by color
         node_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "nodes": [], "sizes": [], "texts": []})
 
-        # ✅ Process each node
+        #  Process each node
         for i, node in enumerate(node_list):
             x, y = node_x[i], node_y[i]
-            z = node_z[i] if self._is_3d else None
+            z    = node_z[i] if self._is_3d else None
 
-            # ✅ Use cached values instead of manual lookup
+            #  Use cached values instead of manual lookup
             node_color = self._get_node_color(node)
-            node_size = self._get_node_size(node)
+            node_size  = self._get_node_size(node)
 
-            # ✅ Determine text labels
+            #  Determine text labels
             if self.show_node_labels:
                 if isinstance(self.node_text, dict) and node in self.node_text:
                     text_label = self.node_text[node]
@@ -405,7 +395,7 @@ class GraphVisualization(pn.viewable.Viewer):
             else:
                 text_label = None
 
-            # ✅ Add node to its color batch
+            #  Add node to its color batch
             node_batches[node_color]["x"].append(x)
             node_batches[node_color]["y"].append(y)
             node_batches[node_color]["sizes"].append(node_size)
@@ -414,7 +404,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 node_batches[node_color]["z"].append(z)
             node_batches[node_color]["nodes"].append(node)
 
-        # ✅ Convert batches into Plotly scatter traces
+        #  Convert batches into Plotly scatter traces
         node_traces = []
         for color, batch in node_batches.items():
             marker_dict = {
@@ -437,6 +427,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 "mode": "markers+text" if self.show_node_labels else "markers",
                 "marker": marker_dict,
                 "hoverinfo": "text",
+                "name": "Nodes",
                 **text_params,
             }
 
@@ -555,24 +546,24 @@ class GraphVisualization(pn.viewable.Viewer):
         if not self._arrow_spec.get("enabled", False):
             return []
 
-        # ✅ Fetch `_arrow_spec` values
+        #  Fetch `_arrow_spec` values
         offset       = self._arrow_spec.get("offset_fraction", 0.525)
         style        = self._arrow_spec.get("style", 3)
         head_size    = self._arrow_spec.get("head_size", 1.5)
         shaft_length = self._arrow_spec.get("shaft_length", 0.02)
         arrow_width  = self._arrow_spec.get("arrow_width", 1.)
 
-        # ✅ Batch fetch all edge colors (arrowhead matches edge color)
+        #  Batch fetch all edge colors (arrowhead matches edge color)
         edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
 
-        # ✅ Convert cached edge positions to NumPy arrays
+        #  Convert cached edge positions to NumPy arrays
         edge_x = np.array(self.edge_x).reshape(-1, 3)
         edge_y = np.array(self.edge_y).reshape(-1, 3)
 
-        # ✅ Dictionary to batch arrows by color
+        #  Dictionary to batch arrows by color
         arrow_batches = defaultdict(list)
 
-        # ✅ Process each edge
+        #  Process each edge
         for i, (source, target) in enumerate(self.edge_list):
             start_x, start_y = edge_x[i, 0], edge_y[i, 0]
             end_x, end_y = edge_x[i, 1], edge_y[i, 1]
@@ -582,21 +573,21 @@ class GraphVisualization(pn.viewable.Viewer):
             if d == 0:
                 continue  # Skip degenerate cases
 
-            # ✅ Compute normalized direction vector
+            #  Compute normalized direction vector
             norm_dx, norm_dy = dx / d, dy / d
 
-            # ✅ Compute arrow position (fixed size, no scaling by edge length)
+            #  Compute arrow position (fixed size, no scaling by edge length)
             head_x = start_x + offset * dx
             head_y = start_y + offset * dy
 
-            # ✅ Compute shaft position using `shaft_length`
+            #  Compute shaft position using `shaft_length`
             tail_x = head_x - (shaft_length * norm_dx)
             tail_y = head_y - (shaft_length * norm_dy)
 
-            # ✅ Retrieve edge color (arrowhead matches edge)
+            #  Retrieve edge color (arrowhead matches edge)
             arrow_color = edge_colors[(source, target)]
 
-            # ✅ Add to color batch
+            #  Add to color batch
             arrow_batches[arrow_color].append(
                 dict(
                     x=head_x, y=head_y,
@@ -630,23 +621,23 @@ class GraphVisualization(pn.viewable.Viewer):
         if not self._arrow_spec.get("enabled", False):
             return []
 
-        # ✅ Fetch `_arrow_spec` values
-        offset = self._arrow_spec.get("offset_fraction", 0.525)
-        head_size = self._arrow_spec.get("head_size", 1.5)  # ✅ Fixed size, no scaling by edge length
-        arrow_width = self._arrow_spec.get("arrow_width", 1.0)  # ✅ Controls shaft thickness
+        #  Fetch `_arrow_spec` values
+        offset      = self._arrow_spec.get("offset_fraction", 0.525)
+        head_size   = self._arrow_spec.get("head_size", 1.5)  #  Fixed size, no scaling by edge length
+        arrow_width = self._arrow_spec.get("arrow_width", 1.0)  #  Controls shaft thickness
 
-        # ✅ Batch fetch all edge colors (arrowhead matches edge color)
+        #  Batch fetch all edge colors (arrowhead matches edge color)
         edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
 
-        # ✅ Convert cached edge positions to NumPy arrays
+        #  Convert cached edge positions to NumPy arrays
         edge_x = np.array(self.edge_x).reshape(-1, 3)
         edge_y = np.array(self.edge_y).reshape(-1, 3)
         edge_z = np.array(self.edge_z).reshape(-1, 3)
 
-        # ✅ Dictionary to batch arrows by color
+        #  Dictionary to batch arrows by color
         arrow_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "u": [], "v": [], "w": []})
 
-        # ✅ Process each edge
+        #  Process each edge
         for i, (source, target) in enumerate(self.edge_list):
             start_x, start_y, start_z = edge_x[i, 0], edge_y[i, 0], edge_z[i, 0]
             end_x, end_y, end_z = edge_x[i, 1], edge_y[i, 1], edge_z[i, 1]
@@ -656,18 +647,18 @@ class GraphVisualization(pn.viewable.Viewer):
             if d == 0:
                 continue  # Skip degenerate cases
 
-            # ✅ Compute normalized direction vector
+            #  Compute normalized direction vector
             norm_dx, norm_dy, norm_dz = dx / d, dy / d, dz / d
 
-            # ✅ Compute arrow position (fixed size, no scaling by edge length)
+            #  Compute arrow position (fixed size, no scaling by edge length)
             head_x = start_x + offset * dx
             head_y = start_y + offset * dy
             head_z = start_z + offset * dz
 
-            # ✅ Retrieve edge color (arrowhead matches edge)
+            #  Retrieve edge color (arrowhead matches edge)
             arrow_color = edge_colors[(source, target)]
 
-            # ✅ Add arrow data to batch
+            #  Add arrow data to batch
             arrow_batches[arrow_color]["x"].append(head_x)
             arrow_batches[arrow_color]["y"].append(head_y)
             arrow_batches[arrow_color]["z"].append(head_z)
@@ -675,7 +666,7 @@ class GraphVisualization(pn.viewable.Viewer):
             arrow_batches[arrow_color]["v"].append(norm_dy)
             arrow_batches[arrow_color]["w"].append(norm_dz)
 
-        # ✅ Convert batches into a single list of cone traces
+        #  Convert batches into a single list of cone traces
         arrow_traces = []
         for color, batch in arrow_batches.items():
             arrow_traces.append(
@@ -687,14 +678,22 @@ class GraphVisualization(pn.viewable.Viewer):
                     v=batch["v"],
                     w=batch["w"],
                     sizemode="absolute",
-                    sizeref=head_size,  # ✅ Fixed arrowhead size
-                    anchor="tail",
+                    sizeref = head_size * arrow_width,
+                    anchor  = "tail",
                     colorscale=[[0, color], [1, color]],
-                    showscale=False
+                    showscale=False,
+                    hoverinfo=None,
+                    name="3D Arrows"
                 )
             )
 
         return arrow_traces
+    # ----------------------------------------------------------------------
+    def show_arrows(self, yes=True):
+        """Enable or disable arrows without modifying other arrow settings."""
+        self.arrow_params = {"enabled": yes}
+        self._process_arrow_spec()  # Ensure the spec updates correctly
+        #self._update_arrows_only()  # Ensure the figure updates
     # ----------------------------------------------------------------------
     def create_figure(self, **params):
         """
@@ -711,9 +710,12 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             go.Figure: A Plotly figure containing the graph visualization.
         """
-        for key, value in params.items():
-            if hasattr(self, key):
-                object.__setattr__(self, key, value)
+        with param.parameterized.discard_events(self):
+            self.param._watchers = []
+
+            for key, value in params.items():
+                if hasattr(self, key):
+                    object.__setattr__(self, key, value)
 
         self.fig = go.Figure()
 
@@ -748,7 +750,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 yaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
                 zaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
                 bgcolor="rgba(0,0,0,0)",
-                camera=self.camera_view if hasattr(self, "camera_view") else default_camera  # ✅ Apply camera settings
+                camera=self.camera_view if hasattr(self, "camera_view") else default_camera  #  Apply camera settings
             )
         else:
             layout_settings["xaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
@@ -757,19 +759,147 @@ class GraphVisualization(pn.viewable.Viewer):
         self.fig.update_layout(**layout_settings)
         return self.fig
     # ----------------------------------------------------------------------
-    # Placeholder for _update_nodes_only()
+    @param.depends(
+        "node_size", "node_color", "node_text", "show_nodes", "arrow_params",
+        "show_node_labels", "node_opacity", "node_symbol", watch=True
+    )
     def _update_nodes_only(self):
-        """Efficiently updates only node traces."""
-        pass
+        """
+        Efficiently update only the node traces without re-rendering the entire figure.
+
+        Triggers update when any relevant node attribute changes:
+        - `node_size`, `node_color`, `node_text`: Visual appearance
+        - `pos`: Node positions
+        - `show_nodes`, `show_node_labels`: Visibility settings
+        - `node_opacity`, `node_symbol`: Style adjustments
+
+        Ensures:
+        - Old node traces are removed before adding updated ones.
+        - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
+        """
+        if not hasattr(self, "fig") or self.fig is None:
+            return  # No figure to update
+
+        #  Remove old node traces
+        self.fig.data = [trace for trace in self.fig.data if trace.name != "Nodes"]
+
+        #  Generate new node traces
+        node_traces = self._create_node_traces()
+
+        #  Add updated node traces to the figure
+        if node_traces:
+            for trace in node_traces:
+                self.fig.add_trace(trace)
     # ----------------------------------------------------------------------
-    # Placeholder for _update_edges_only()
+    @param.depends("edge_color", "edge_width", "show_edges", watch=True)
     def _update_edges_only(self):
-        """Efficiently updates only edge traces."""
-        pass
+        """
+        Efficiently updates the edge traces without re-rendering the entire figure.
+
+        Triggers update when:
+        - `edge_color` changes (updates edge colors).
+        - `edge_width` changes (updates edge thickness).
+        - `show_edges` changes (toggles edge visibility).
+
+        Ensures:
+        - Old edge traces are removed before adding updated ones.
+        - If `show_edges` is False, edges are hidden instead of removed.
+        - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
+        """
+        if not hasattr(self, "fig") or self.fig is None:
+            return  # No figure to update
+
+        #  Remove old edge traces
+        self.fig.data = [trace for trace in self.fig.data if not trace.name.startswith("Edges")]
+
+        #  If edges are disabled, return early
+        if not self.show_edges:
+            return
+
+        #  Generate new edge traces
+        edge_traces = self._create_edge_traces()
+
+        #  Add updated edge traces to the figure
+        if edge_traces:
+            self.fig.add_traces(edge_traces)
     # ----------------------------------------------------------------------
-    # Placeholder for debug()
+    @param.depends("arrow_params", "edge_color", watch=True)
+    def _update_arrows_only(self):
+        """
+        Ensures that arrows are updated correctly without duplicates.
+
+        Triggers update when:
+        - `arrow_spec` changes (modifies arrow appearance).
+        - `edge_color` changes (arrows inherit edge colors).
+        - `show_arrows` changes (toggles arrows on/off).
+
+        Ensures:
+        - Old arrow traces are removed before adding updated ones.
+        - If `show_arrows` is False, arrows are hidden instead of removed.
+        - Properly handles both 2D and 3D arrow updates.
+        """
+        if not hasattr(self, "fig") or self.fig is None:
+            return  # No figure to update
+
+        self.fig.data = [trace for trace in self.fig.data if trace.name != "3D Arrows"]
+        if "annotations" in self.fig.layout and self.fig.layout.annotations:
+            self.fig.layout.annotations = [
+                annotation for annotation in self.fig.layout.annotations
+                if "arrowhead" not in annotation  # Keeps only non-arrow annotations
+            ]
+
+        #  If arrows are disabled, return early
+        if not self.show_arrows:
+            return
+
+        #  Add new arrows based on current settings
+        if self._is_3d:
+            arrow_traces = self._create_arrows_3d()
+            if arrow_traces:
+                self.fig.add_traces(arrow_traces)
+        else:
+            arrow_annotations = self._create_arrows_2d()
+            self.fig.update_layout(annotations=arrow_annotations)
+    # ----------------------------------------------------------------------
+    def _update_figure(self):
+        """
+        Updates the entire figure by calling all `_update_*` functions.
+
+        Ensures:
+        - Nodes, edges, and arrows are updated in the correct order.
+        - The entire figure is refreshed exactly **once** per change.
+        """
+        if not hasattr(self, "fig") or self.fig is None:
+            return
+        self._update_nodes_only()
+        self._update_edges_only()
+        self._update_arrows_only()
+    # ----------------------------------------------------------------------
+    @param.depends(
+        "node_size", "node_color", "edge_width", "edge_color",
+        "arrow_params", "colorbar_source", watch=True
+    )
+    def view(self):
+        """
+        Ensures `update_figure()` is executed before rendering the figure.
+
+        - No longer directly depends on `node_size`, `node_color`, etc.
+        - Instead, it waits for `update_figure()` to complete.
+        - This guarantees a fully updated figure before display.
+        """
+        if not hasattr(self, "fig") or self.fig is None:
+            self._create_figure()
+        else:
+            self._update_figure()  #  Ensure updates are applied before returning the figure
+        return pn.pane.Plotly(self.fig)  # Use `self.fig`, already updated
+    # ----------------------------------------------------------------------
+    def __panel__(self):
+        return self.view
+    # ----------------------------------------------------------------------
     def debug(self):
-        """Prints debugging information about the visualization."""
-        pass
+        print( "LAYOUT ==============================================================")
+        print( self.fig.layout)
+        print( "DATA =================================================================")
+        print( self.fig.data)
 
 
