@@ -28,41 +28,41 @@ class GraphVisualization(pn.viewable.Viewer):
 
     # Edge properties
 
-    edge_width = param.ClassSelector(class_=(int, float, dict, types.FunctionType),
+    edge_width   = param.ClassSelector(class_=(int, float, dict, types.FunctionType),
                                      default=2.0, doc="Edge width mapping.")
-    edge_color = param.ClassSelector(class_=(str, dict, types.FunctionType),
+    edge_color   = param.ClassSelector(class_=(str, dict, types.FunctionType),
                                      default="rgb(169,169,169)", doc="Edge color mapping.")
 
     edge_opacity = param.Number(default=0.8, bounds=(0, 1), doc="Edge opacity.")
     show_edges   = param.Boolean(default=True, doc="Show edges.")
 
     # Colormaps
-    node_cmap = param.String(default="CET_L17", doc="Colormap for node colors (if numeric).")
-    edge_cmap = param.String(default="Viridis", doc="Colormap for edge colors (if numeric).")
+    node_cmap    = param.String(default="CET_L17", doc="Colormap for node colors (if numeric).")
+    edge_cmap    = param.String(default="Viridis", doc="Colormap for edge colors (if numeric).")
 
     # Colorbar options
-    colorbar_source = param.ObjectSelector(default=None, objects=[None, "node", "edge", "signal"],
+    colorbar_source  = param.ObjectSelector(default=None, objects=[None, "node", "edge", "signal"],
                                            doc="Determines which colorbar to display.")
     node_showscale   = param.Boolean(default=False, doc="Show colorbar for nodes.")
     edge_showscale   = param.Boolean(default=False, doc="Show colorbar for edges.")
     signal_showscale = param.Boolean(default=False, doc="Show colorbar for signals.")
 
     # Signal scaling
-    signal_scale = param.Number(default=1.0, bounds=(0, None), doc="Scale for normalized signal values.")
+    signal_scale     = param.Number(default=1.0, bounds=(0, None), doc="Scale for normalized signal values.")
 
 
     # Arrow parameters
-    arrow_params = param.Dict(default={}, doc="Arrow parameters (modifies arrow_spec).")
+    arrow_params     = param.Dict(default={}, doc="Arrow parameters (modifies arrow_spec).")
 
     # Camera settings (for 3D mode)
-    camera_view = param.Dict(default={
+    camera_view      = param.Dict(default={
         "up": {"x": 0, "y": 0, "z": 1},
         "center": {"x": 0, "y": 0, "z": 0},
         "eye": {"x": 1.0, "y": 1.0, "z": 0.8}
     }, doc="Camera settings for 3D mode.")
 
     # ======================================================================
-    def __init__(self, G, pos=None, **params):
+    def __init__(self, G, pos=None, fig_size=(400,400), **params):
         """
         Initializes the GraphVisualization class.
 
@@ -74,8 +74,7 @@ class GraphVisualization(pn.viewable.Viewer):
         with param.parameterized.discard_events(self):
             super().__init__(**params)
 
-            self.edge_width_cmap   = plt.cm.Blues  # Default to identity mapping
-            self._edge_width_cache = {}
+            self.fig_size=fig_size
 
             self._arrow_spec = {
                 "enabled": True,          # Toggle arrows on/off
@@ -92,6 +91,12 @@ class GraphVisualization(pn.viewable.Viewer):
             if pos is None:
                 pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
             self.modify_pos(pos)
+
+            #self.edge_width_cmap   = plt.cm.Blues  # Default to identity mapping
+            self._set_node_color()
+            self._set_node_size()
+            self._set_edge_color()
+            self._set_edge_width()
 
             self.signal_values = None
     # ----------------------------------------------------------------------
@@ -148,6 +153,27 @@ class GraphVisualization(pn.viewable.Viewer):
         self.edge_y = np.array(edge_y)
         self.edge_z = np.array(edge_z)
 
+        self.graph_bbox = {
+            "min_x": np.min(self.node_x), "max_x": np.max(self.node_x),
+            "min_y": np.min(self.node_y), "max_y": np.max(self.node_y),
+            "min_z": np.min(self.node_z) if self._is_3d else 0,
+            "max_z": np.max(self.node_z) if self._is_3d else 0
+        }
+       # **Cache the average edge length**
+        edge_lengths = [
+            np.linalg.norm([
+                self.edge_x[i] - self.edge_x[i + 1],
+                self.edge_y[i] - self.edge_y[i + 1],
+                self.edge_z[i] - self.edge_z[i + 1]
+            ])
+            for i in range(0, len(self.edge_x) - 2, 3)  # Step by 3 to get valid edges
+        ]
+        self.avg_edge_length = np.mean(edge_lengths) if edge_lengths else np.linalg.norm([
+            self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
+            self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
+            self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
+        ]) * 0.1  # Fallback to 10% of graph extent
+
         self._set_edge_color()  # Precompute edge colors (OGV method)
         self._set_edge_width()  # Precompute edge widths (missing in last version, restoring it)
         #self._process_arrow_spec()  # Ensure arrows update correctly
@@ -162,7 +188,7 @@ class GraphVisualization(pn.viewable.Viewer):
         """Read-only access to the internal `_arrow_spec` dictionary."""
         return self._arrow_spec.copy()
     # ----------------------------------------------------------------------
-    @param.depends("arrow_params", watch=True)
+    @param.depends("arrow_params")
     def _process_arrow_spec(self):
         """
         Ensures `_arrow_spec` is updated based on `arrow_params`,
@@ -605,7 +631,7 @@ class GraphVisualization(pn.viewable.Viewer):
         # Convert batches into a single list of annotations
         return sum(arrow_batches.values(), [])
     # ----------------------------------------------------------------------
-    def _create_3d_arrows(self):
+    def _create_3d_arrows(self, auto_scale_arrows=True):
         """
         Creates 3D arrow traces using `_arrow_spec`, batching by color.
 
@@ -614,6 +640,10 @@ class GraphVisualization(pn.viewable.Viewer):
         - `offset_fraction`: Determines arrow placement along the edge.
         - `head_size`: Controls arrowhead (cone) size.
         - `arrow_width`: Controls arrow shaft thickness.
+        - `auto_scale_arrows`: Dynamically scales arrows based on graph size.
+
+        Args:
+            auto_scale_arrows (bool): Whether to scale arrow sizes dynamically.
 
         Returns:
             list: A list of Plotly cone traces for 3D arrows.
@@ -621,23 +651,35 @@ class GraphVisualization(pn.viewable.Viewer):
         if not self._arrow_spec.get("enabled", False):
             return []
 
-        #  Fetch `_arrow_spec` values
-        offset      = self._arrow_spec.get("offset_fraction", 0.525)
-        head_size   = self._arrow_spec.get("head_size", 1.5)  #  Fixed size, no scaling by edge length
-        arrow_width = self._arrow_spec.get("arrow_width", 1.0)  #  Controls shaft thickness
+        # Fetch `_arrow_spec` values
+        offset = self._arrow_spec.get("offset_fraction", 0.525)
+        head_size = self._arrow_spec.get("head_size", 1.5)  # Fixed size by default
+        arrow_width = self._arrow_spec.get("arrow_width", 1.0)  # Controls shaft thickness
 
-        #  Batch fetch all edge colors (arrowhead matches edge color)
+        # **Scale arrows dynamically if auto_scale_arrows=True**
+        if auto_scale_arrows:
+            graph_extent = np.linalg.norm([
+                self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
+                self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
+                self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
+            ])
+
+            scale_factor = max(graph_extent * 0.05, self.avg_edge_length * 0.2)
+            head_size   *= scale_factor
+            arrow_width *= scale_factor
+
+        # Batch fetch all edge colors (arrowhead matches edge color)
         edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
 
-        #  Convert cached edge positions to NumPy arrays
+        # Convert cached edge positions to NumPy arrays
         edge_x = np.array(self.edge_x).reshape(-1, 3)
         edge_y = np.array(self.edge_y).reshape(-1, 3)
         edge_z = np.array(self.edge_z).reshape(-1, 3)
 
-        #  Dictionary to batch arrows by color
+        # Dictionary to batch arrows by color
         arrow_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "u": [], "v": [], "w": []})
 
-        #  Process each edge
+        # Process each edge
         for i, (source, target) in enumerate(self.edge_list):
             start_x, start_y, start_z = edge_x[i, 0], edge_y[i, 0], edge_z[i, 0]
             end_x, end_y, end_z = edge_x[i, 1], edge_y[i, 1], edge_z[i, 1]
@@ -647,18 +689,18 @@ class GraphVisualization(pn.viewable.Viewer):
             if d == 0:
                 continue  # Skip degenerate cases
 
-            #  Compute normalized direction vector
+            # Compute normalized direction vector
             norm_dx, norm_dy, norm_dz = dx / d, dy / d, dz / d
 
-            #  Compute arrow position (fixed size, no scaling by edge length)
+            # Compute arrow position (fixed size, no scaling by edge length)
             head_x = start_x + offset * dx
             head_y = start_y + offset * dy
             head_z = start_z + offset * dz
 
-            #  Retrieve edge color (arrowhead matches edge)
+            # Retrieve edge color (arrowhead matches edge)
             arrow_color = edge_colors[(source, target)]
 
-            #  Add arrow data to batch
+            # Add arrow data to batch
             arrow_batches[arrow_color]["x"].append(head_x)
             arrow_batches[arrow_color]["y"].append(head_y)
             arrow_batches[arrow_color]["z"].append(head_z)
@@ -666,7 +708,7 @@ class GraphVisualization(pn.viewable.Viewer):
             arrow_batches[arrow_color]["v"].append(norm_dy)
             arrow_batches[arrow_color]["w"].append(norm_dz)
 
-        #  Convert batches into a single list of cone traces
+        # Convert batches into a single list of cone traces
         arrow_traces = []
         for color, batch in arrow_batches.items():
             arrow_traces.append(
@@ -678,8 +720,8 @@ class GraphVisualization(pn.viewable.Viewer):
                     v=batch["v"],
                     w=batch["w"],
                     sizemode="absolute",
-                    sizeref = head_size * arrow_width,
-                    anchor  = "tail",
+                    sizeref=head_size * arrow_width,
+                    anchor="tail",
                     colorscale=[[0, color], [1, color]],
                     showscale=False,
                     hoverinfo=None,
@@ -695,7 +737,7 @@ class GraphVisualization(pn.viewable.Viewer):
         self._process_arrow_spec()  # Ensure the spec updates correctly
         #self._update_arrows_only()  # Ensure the figure updates
     # ----------------------------------------------------------------------
-    def create_figure(self, **params):
+    def create_figure(self, fig_size=None, **params):
         """
         Creates a Plotly figure with nodes, edges, and arrows.
         - integrates param settings
@@ -711,11 +753,12 @@ class GraphVisualization(pn.viewable.Viewer):
             go.Figure: A Plotly figure containing the graph visualization.
         """
         with param.parameterized.discard_events(self):
-            self.param._watchers = []
-
             for key, value in params.items():
                 if hasattr(self, key):
                     object.__setattr__(self, key, value)
+
+        if fig_size is not None:
+            self.fig_size=fig_size
 
         self.fig = go.Figure()
 
@@ -742,6 +785,8 @@ class GraphVisualization(pn.viewable.Viewer):
             margin=dict(l=0, r=0, t=0, b=0),
             plot_bgcolor="rgba(0,0,0,0)",
             paper_bgcolor="rgba(0,0,0,0)",
+            height=self.fig_size[0],
+            width=self.fig_size[1],
         )
 
         if self._is_3d:
@@ -761,7 +806,7 @@ class GraphVisualization(pn.viewable.Viewer):
     # ----------------------------------------------------------------------
     @param.depends(
         "node_size", "node_color", "node_text", "show_nodes", "arrow_params",
-        "show_node_labels", "node_opacity", "node_symbol", watch=True
+        "show_node_labels", "node_opacity", "node_symbol"
     )
     def _update_nodes_only(self):
         """
@@ -777,6 +822,7 @@ class GraphVisualization(pn.viewable.Viewer):
         - Old node traces are removed before adding updated ones.
         - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
         """
+        print("DBG _update nodes fired")
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
@@ -791,7 +837,7 @@ class GraphVisualization(pn.viewable.Viewer):
             for trace in node_traces:
                 self.fig.add_trace(trace)
     # ----------------------------------------------------------------------
-    @param.depends("edge_color", "edge_width", "show_edges", watch=True)
+    @param.depends("edge_color", "edge_width", "show_edges")
     def _update_edges_only(self):
         """
         Efficiently updates the edge traces without re-rendering the entire figure.
@@ -806,6 +852,8 @@ class GraphVisualization(pn.viewable.Viewer):
         - If `show_edges` is False, edges are hidden instead of removed.
         - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
         """
+        print("DBG _update edges fired")
+
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
@@ -823,7 +871,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if edge_traces:
             self.fig.add_traces(edge_traces)
     # ----------------------------------------------------------------------
-    @param.depends("arrow_params", "edge_color", watch=True)
+    @param.depends("arrow_params", "edge_color")
     def _update_arrows_only(self):
         """
         Ensures that arrows are updated correctly without duplicates.
@@ -831,13 +879,14 @@ class GraphVisualization(pn.viewable.Viewer):
         Triggers update when:
         - `arrow_spec` changes (modifies arrow appearance).
         - `edge_color` changes (arrows inherit edge colors).
-        - `show_arrows` changes (toggles arrows on/off).
+        - `arrow_params` changes (e.g., toggles arrows on/off).
 
         Ensures:
         - Old arrow traces are removed before adding updated ones.
-        - If `show_arrows` is False, arrows are hidden instead of removed.
         - Properly handles both 2D and 3D arrow updates.
         """
+        print("DBG _update arrows fired")
+
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
@@ -849,7 +898,7 @@ class GraphVisualization(pn.viewable.Viewer):
             ]
 
         #  If arrows are disabled, return early
-        if not self.show_arrows:
+        if not self._arrow_spec["enabled"]:
             return
 
         #  Add new arrows based on current settings
@@ -869,15 +918,18 @@ class GraphVisualization(pn.viewable.Viewer):
         - Nodes, edges, and arrows are updated in the correct order.
         - The entire figure is refreshed exactly **once** per change.
         """
+        print("DBG _update all fired")
+
         if not hasattr(self, "fig") or self.fig is None:
             return
         self._update_nodes_only()
         self._update_edges_only()
         self._update_arrows_only()
+        self.view()
     # ----------------------------------------------------------------------
     @param.depends(
         "node_size", "node_color", "edge_width", "edge_color",
-        "arrow_params", "colorbar_source", watch=True
+        "arrow_params", "colorbar_source"
     )
     def view(self):
         """
@@ -889,8 +941,7 @@ class GraphVisualization(pn.viewable.Viewer):
         """
         if not hasattr(self, "fig") or self.fig is None:
             self._create_figure()
-        else:
-            self._update_figure()  #  Ensure updates are applied before returning the figure
+        print("DBG view fired")
         return pn.pane.Plotly(self.fig)  # Use `self.fig`, already updated
     # ----------------------------------------------------------------------
     def __panel__(self):
