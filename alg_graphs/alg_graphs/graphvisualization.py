@@ -1,3 +1,4 @@
+import networkx as nx
 import numpy as np
 import plotly.graph_objects as go
 import warnings
@@ -6,6 +7,7 @@ import panel as pn
 import param
 import matplotlib.pyplot as plt
 from collections import defaultdict
+from .color_conversions import convert_to_rgb_batch
 
 class GraphVisualization(pn.viewable.Viewer):
     """

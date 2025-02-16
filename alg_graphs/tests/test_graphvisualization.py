@@ -1,18 +1,23 @@
 import pytest
 import networkx as nx
 import numpy as np
+import plotly.graph_objects as go
+
 
 from alg_graphs.graphvisualization import (
     GraphVisualization
 )
-#from alg_graphs.assign_colors_and_sizes import (
-#    all_values_equal, normalize_values, compute_node_size, compute_edge_width, assign_colors
-#)
-#from alg_graphs.color_conversions import (
-#    convert_to_rgb, convert_to_rgb_batch,
-#    convert_rgba_to_rgb, convert_hsl_to_rgb,
-#    convert_hex_to_rgb, convert_named_color_to_rgb
-#)
+from alg_graphs.assign_colors_and_sizes import (
+    all_values_equal, normalize_values, compute_node_size, compute_edge_width, assign_colors
+)
+from alg_graphs.color_conversions import (
+    convert_to_rgb, convert_to_rgb_batch,
+    convert_rgba_to_rgb, convert_hsl_to_rgb,
+    convert_hex_to_rgb, convert_named_color_to_rgb
+)
+from alg_graphs.color_conversions import (
+    convert_to_rgb_batch
+)
 
 @pytest.fixture
 def sample_graph():
@@ -85,7 +90,7 @@ def test_gv_create_figure(sample_graph):
 def test_gv_node_traces(sample_graph):
     """Ensure _create_node_trace() generates valid node scatter traces."""
     gv = GraphVisualization(sample_graph)
-    trace = gv._create_node_trace()
+    trace = gv._create_node_traces()
 
     assert trace is not None
     assert isinstance(trace, (go.Scatter, go.Scatter3d))
