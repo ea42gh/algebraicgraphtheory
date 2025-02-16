@@ -50,9 +50,6 @@ Core Design:
   - Allows for predefined execution sequences for each state.
   - Supports custom hooks that trigger additional logic after state execution.
 
-Usage:
-------
-"""
 Usage Examples:
 ----------------
 This section demonstrates how to use the GraphState class to define execution chains, 
@@ -132,7 +129,7 @@ class GraphState:
         INIT = 0
         IDLE = 1
         FINAL_RENDER = 2
-
+    # ----------------------------------------------------------------------
     def __init__(self, viz):
         """Initialize GraphState with an execution graph and locking mechanism."""
         self.viz = viz  # Reference to visualization instance
@@ -147,7 +144,7 @@ class GraphState:
         self.current_state = self.State.INIT  # ✅ Initial state assignment
 
         print("[DEBUG] GraphState initialized.")
-
+    # ----------------------------------------------------------------------
     def add_state(self, state_name):
         """ Adds a new custom state dynamically."""
         if hasattr(self.State, state_name):
@@ -159,32 +156,32 @@ class GraphState:
         setattr(self.State, state_name, state_id)
         self.custom_states[state_name] = state_id
 
-
+    # ----------------------------------------------------------------------
     def add_param(self, param_name, state):
         """ Registers a parameter with a corresponding state transition."""
         self.param_to_state[param_name] = state
+    # ----------------------------------------------------------------------
+    def add_execution_chain(self, state, function_sequence, priority=0):
+        """Define execution sequence for a given state, ensuring that dependencies and priorities are set correctly."""
+        previous_chain = self.state_sequences.get(state, {}).get("functions", [])
+        previous_priority = self.state_sequences.get(state, {}).get("priority", 0)
 
-        def add_execution_chain(self, state, function_sequence, priority=0):
-            """Define execution sequence for a given state, ensuring that dependencies and priorities are set correctly."""
-            previous_chain = self.state_sequences.get(state, {}).get("functions", [])
-            previous_priority = self.state_sequences.get(state, {}).get("priority", 0)
+        # ✅ Remove old execution chain before adding a new one
+        self.execution_graph.remove_nodes_from(previous_chain)
 
-            # ✅ Remove old execution chain before adding a new one
-            self.execution_graph.remove_nodes_from(previous_chain)
+        # ✅ Replace the execution chain with the new one
+        self.state_sequences[state] = {"functions": function_sequence, "priority": priority}
 
-            # ✅ Replace the execution chain with the new one
-            self.state_sequences[state] = {"functions": function_sequence, "priority": priority}
+        # ✅ Update the dependency graph
+        for func in function_sequence:
+            self.execution_graph.add_node(func)
+            for dep in function_sequence:
+                if dep != func:
+                    self.execution_graph.add_edge(dep, func)
 
-            # ✅ Update the dependency graph
-            for func in function_sequence:
-                self.execution_graph.add_node(func)
-                for dep in function_sequence:
-                    if dep != func:
-                        self.execution_graph.add_edge(dep, func)
-
-            print(f"[DEBUG] Previous execution chain for state {state}: {previous_chain} (Priority: {previous_priority})")
-            print(f"[DEBUG] Updated execution chain for state {state}: {function_sequence} (Priority: {priority})")
-
+        print(f"[DEBUG] Previous execution chain for state {state}: {previous_chain} (Priority: {previous_priority})")
+        print(f"[DEBUG] Updated execution chain for state {state}: {function_sequence} (Priority: {priority})")
+    # ----------------------------------------------------------------------
     def add_execution_chain(self, state: int, functions: list[str], priority: int = 0):
         """
         Registers an ordered list of functions to execute when a given state is triggered.
@@ -200,7 +197,7 @@ class GraphState:
         self.state_sequences[state] = functions
         self.state_priorities[state] = priority
         print(f"[DEBUG] Updated execution chain for state {state}: {functions} (Priority: {priority})")
-
+    # ----------------------------------------------------------------------
     def add_hook(self, state, hook_function):
         """✅ Registers a hook function to execute after a state's function sequence."""
         if state not in self.state_sequences:
@@ -208,11 +205,11 @@ class GraphState:
 
         self.state_sequences[state]["hooks"].append(hook_function)
         print(f"[DEBUG] Hook added for state {state}")
-
+    # ----------------------------------------------------------------------
     def _requires_render(self):
         """ Determines whether a render update is required."""
         return bool(self.pending_updates)
-
+    # ----------------------------------------------------------------------
     def param_changed(self, param_name):
         """✅ Handles parameter changes and schedules execution."""
         if param_name not in self.param_to_state:
@@ -227,8 +224,7 @@ class GraphState:
         if not self._scheduled:
             self._scheduled = True
             asyncio.create_task(self.run())
-
-    #<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+    # ----------------------------------------------------------------------
     async def run(self):
         """
         Executes the function sequences based on the pending updates.
@@ -268,14 +264,14 @@ class GraphState:
         self.pending_updates.clear()
         print("[DEBUG] Execution completed, state reset.")
 
-    #>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+     # -------------------------------------------------------------------
     def debug_execution_flow(self):
         """ Displays the execution graph for debugging."""
         print("\n--- Execution Flow Graph ---")
         for start, end in self.execution_graph.edges:
             print(f"{start} → {end}")
         print("--- End of Execution Flow ---\n")
-
+    # ----------------------------------------------------------------------
     def debug_print(self):
         """ Displays the registered states, parameters, and execution chains."""
         print("\n--- GraphState Debug Info ---")
@@ -295,7 +291,12 @@ class GraphState:
         for state, data in self.state_sequences.items():
             state_name = [name for name, val in self.State.__dict__.items() if val == state]
             state_name = state_name[0] if state_name else "UNKNOWN"
-            print(f"    {state_name}: {data['functions']} (Priority: {data['priority']})")
+
+            # Ensure `data` is structured properly
+            functions = data.get("functions", [])
+            priority = data.get("priority", 0)
+
+            print(f"    {state_name}: {functions} (Priority: {priority})")
 
         print("\n--- End of Debug Info ---\n")
 
