@@ -617,3 +617,74 @@ def test_validate_transitions():
 
     logger.info(f"[TEST PASSED] {test_name}")
 
+def test_verify_integrity_valid_state(state_machine, caplog):
+    test_name = "test_verify_integrity_valid_state"
+    logger.info(f"[TEST START] {test_name}")
+    state_machine.param_to_state = {"param_1": 1, "param_2": 2}
+    state_machine.state_sequences = {1: {"functions": ["func_A"]}, 2: {"functions": ["func_B"]}}
+    
+    with caplog.at_level(logging.WARNING):
+        state_machine.verify_integrity()
+    
+    assert "[INVALID]" not in caplog.text
+
+def test_verify_integrity_missing_state(state_machine, caplog):
+    test_name = "test_verify_integrity_missing_state"
+    logger.info(f"[TEST START] {test_name}")
+    state_machine.param_to_state = {"param_1": 1}
+    state_machine.state_sequences = {}
+    
+    with caplog.at_level(logging.WARNING):
+        state_machine.verify_integrity()
+    
+    assert "[INVALID] Undefined state '1' for parameter 'param_1'" in caplog.text
+
+def test_verify_integrity_invalid_execution_sequence(state_machine, caplog):
+    test_name = "test_verify_integrity_invalid_execution_sequence"
+    logger.info(f"[TEST START] {test_name}")
+    state_machine.state_sequences = {1: {"functions": "not_a_list"}}
+    
+    with caplog.at_level(logging.WARNING):
+        state_machine.verify_integrity()
+    
+    assert "[INVALID] Execution sequence for state '1' is missing or not a list." in caplog.text
+
+def test_verify_integrity_invalid_transition(state_machine, caplog):
+    test_name = "test_verify_integrity_invalid_transition"
+    logger.info(f"[TEST START] {test_name}")
+    state_machine.state_transitions = {("param_1", 1): 99}
+    state_machine.state_sequences = {1: {"functions": ["func_A"]}}
+    
+    with caplog.at_level(logging.WARNING):
+        state_machine.verify_integrity()
+    
+    assert "[INVALID] Transition from '1' to undefined state '99' for param 'param_1'" in caplog.text
+
+@pytest.mark.asyncio
+async def test_param_changed_enqueue(state_machine):
+    test_name = "test_param_changed_enqueue"
+    logger.info(f"[TEST START] {test_name}")
+    await state_machine.param_changed("param_1")
+    assert not state_machine.execution_queue.empty()
+
+@pytest.mark.asyncio
+async def test_param_changed_prevents_duplicates(state_machine, caplog):
+    test_name = "test_param_changed_prevents_duplicates"
+    logger.info(f"[TEST START] {test_name}")
+    await state_machine.param_changed("param_1")
+    await state_machine.param_changed("param_1")
+    
+    assert state_machine.execution_queue.qsize() == 1
+    assert "[SKIP] param_1 already in queue." in caplog.text
+
+@pytest.mark.asyncio
+async def test_run_executes_queued_updates(state_machine, caplog):
+    test_name = "test_run_executes_queued_updates"
+    logger.info(f"[TEST START] {test_name}")
+    await state_machine.execution_queue.put("param_1")
+    await state_machine.execution_queue.put("param_2")
+    
+    await state_machine.run()
+    assert state_machine.execution_queue.empty()
+    assert "[RUN] Processing queued updates" in caplog.text
+
