@@ -2,42 +2,67 @@ import asyncio
 import logging
 import networkx as nx
 import json
+import traceback
+from datetime import datetime
 
-# ---------------------------------------------------------------
-# 🔹 Structured Logging Setup (Writes to state_machine.log)
-# ---------------------------------------------------------------
+# ===================================================================================================================
+# Structured Logging Setup (Writes to state_machine.log)
+# -------------------------------------------------------------------------------------------------------------------
+def log_exception(exception, msg=""):
+    """Logs exceptions with stack trace."""
+    logger.critical(f"{msg} | {str(exception)}")
+    logger.critical(traceback.format_exc())
+# -------------------------------------------------------------------------------------------------------------------
 def setup_logging():
-    """
-    Configures logging to write to 'state_machine.log' and print logs to console.
-    Ensures previous handlers are cleared before adding new ones.
-    """
+    """Configures structured logging for state transitions."""
     import sys
 
     logger = logging.getLogger("ParamStateMachine")
     logger.setLevel(logging.DEBUG)
 
-    # Fix: Remove existing handlers to prevent duplicate logs
     if logger.hasHandlers():
         logger.handlers.clear()
 
-    file_handler = logging.FileHandler("state_machine.log", mode="w")  # "w" = overwrite, "a" = append
+    file_handler = logging.FileHandler("state_machine.log", mode="w")
     file_handler.setLevel(logging.DEBUG)
     file_formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     file_handler.setFormatter(file_formatter)
     logger.addHandler(file_handler)
 
-    # Fix: Create a console handler for printing logs
-    console_handler   = logging.StreamHandler(sys.stdout)
+    console_handler = logging.StreamHandler(sys.stdout)
     console_formatter = logging.Formatter("[%(levelname)s] %(message)s")
-
     console_handler.setLevel(logging.DEBUG)
     console_handler.setFormatter(console_formatter)
     logger.addHandler(console_handler)
 
-    return logger  # Return configured logger
+    return logger
+
 
 logger = setup_logging()
 
+
+# ===================================================================================================================
+# Param Statemachine Implementation
+# ===================================================================================================================
+class AppError(Exception):
+    """Base class for application errors."""
+    pass
+
+# -------------------------------------------------------------------------------------------------------------------
+class TransitionError(AppError):
+    """Raised when an invalid state transition occurs."""
+    
+    def __init__(self, message, current_state, attempted_state):
+        super().__init__(f"{message} [Current: {current_state} → Attempted: {attempted_state}]")
+
+# -------------------------------------------------------------------------------------------------------------------
+class InvalidStateError(AppError):
+    """Raised when an undefined state is encountered."""
+    
+    def __init__(self, state):
+        super().__init__(f"Invalid state detected: {state}")
+
+# ===================================================================================================================
 class ParamStateMachine:
     """
     ParamStateMachine: A Finite State Machine (FSM) for Controlling Execution Order in Graph-Based Visualization.
@@ -55,7 +80,7 @@ class ParamStateMachine:
     - Graph-based visualization of execution dependencies.
     - Interactive debug console for live state inspection.
     """
-
+    # ---------------------------------------------------------------------------------------------------------------
     class State:
         """Defines the finite states of the execution process."""
         INIT = 0
@@ -63,6 +88,7 @@ class ParamStateMachine:
         RUNNING = 2
         FINAL_RENDER = 3
 
+    # ---------------------------------------------------------------------------------------------------------------
     def __init__(self, viz):
         """Initializes ParamStateMachine."""
         self.viz = viz
@@ -80,16 +106,19 @@ class ParamStateMachine:
 
         logger.debug("[INIT] ParamStateMachine initialized.")
 
+    # ---------------------------------------------------------------------------------------------------------------
     def add_param(self, param_name, state):
         """Registers a parameter with a corresponding state transition."""
         self.param_to_state[param_name] = state
 
+    # ---------------------------------------------------------------------------------------------------------------
     def add_execution_chain(self, state, function_sequence, priority=0):
         """Registers a function sequence for execution when a state is triggered."""
         self.state_sequences[state] = {"functions": function_sequence, "priority": priority}
         for i in range(len(function_sequence) - 1):
             self.execution_graph.add_edge(function_sequence[i], function_sequence[i + 1])
 
+    # ---------------------------------------------------------------------------------------------------------------
     def param_changed(self, param_name):
         """Handles a parameter change and triggers execution if a transition is defined."""
         logger.debug(f"[PARAM CHANGE] Received change request for {param_name}")
@@ -108,6 +137,7 @@ class ParamStateMachine:
         else:
             logger.debug("[RUN] Execution already in progress, pending updates queued")
 
+    # ---------------------------------------------------------------------------------------------------------------
     def define_param_transition(self, param_name, start_state, end_state=None, function_sequence=None, priority=0):
         """Defines a state transition triggered by a parameter change.
 
@@ -133,6 +163,7 @@ class ParamStateMachine:
         if not function_sequence:
             self.state_transitions[(param_name, start_state)] = end_state  
 
+    # ---------------------------------------------------------------------------------------------------------------
     async def run(self):
         """Executes function sequences for pending updates.
 
@@ -199,95 +230,13 @@ class ParamStateMachine:
         finally:
             self.running = False  
 
+    # ---------------------------------------------------------------------------------------------------------------
     def set_recovery_chain(self, recovery_funcs, recovery_state):
         """Defines a recovery sequence in case of execution failure."""
         self.recovery_chain = recovery_funcs
         self.recovery_state = recovery_state
 
-    def param_changed(self, param_name):
-        """Handles a parameter change and triggers execution if a transition is defined."""
-        logger.debug(f"[PARAM CHANGE] Received change request for {param_name}")
-
-        if param_name not in self.param_to_state:
-            logger.warning(f"[IGNORE] Unknown parameter: {param_name}")
-            return  
-
-        self.pending_updates.add(param_name)
-        logger.debug(f"[UPDATE] Added {param_name} to pending updates: {self.pending_updates}")
-
-        # Ensure execution is not triggered multiple times while it is already running
-        if not self.running:
-            logger.debug("[RUN] Initiating execution cycle")
-            asyncio.create_task(self.run())
-        else:
-            logger.debug("[RUN] Execution already in progress, pending updates queued")
-
-    async def run(self):
-        """Executes function sequences for pending updates.
-
-        Ensures state-only transitions occur even when no functions exist.
-        Handles errors gracefully by preventing exceptions from halting execution.
-        """
-        try:
-            if self.running:
-                logger.debug("[RUN] Execution already in progress. Exiting duplicate call.")
-                return
-
-            self.running = True  
-            logger.debug(f"[RUN] Starting execution with pending updates: {self.pending_updates}")
-
-            if not self.pending_updates:
-                logger.debug("[RUN] No pending updates. Exiting.")
-                self.running = False  
-                return
-
-            if self.current_state == self.State.INIT:
-                logger.debug("[STATE] Transitioning from INIT to IDLE")
-                self.current_state = self.State.IDLE  
-
-            execution_states = {self.param_to_state[param] for param in self.pending_updates}
-            sorted_states = sorted(execution_states, key=lambda s: self.state_priorities.get(s, 0), reverse=True)
-            logger.debug(f"[SORTED STATES] {sorted_states}")
-
-            updates_to_process = self.pending_updates.copy()  # ✅ Fix: Process a copy of the updates
-            self.pending_updates.clear()  # ✅ Fix: Avoid duplicate executions  
-
-            for param_name in updates_to_process:
-                state = self.param_to_state.get(param_name, None)
-                if state is None:
-                    continue
-
-                logger.debug(f"[STATE] Processing state {state}")
-                execution_chain = self.state_sequences.get(state, {}).get("functions", [])
-
-                if execution_chain:
-                    logger.info(f"[EXEC] Executing chain: {execution_chain}")
-                    for func in execution_chain:
-                        if hasattr(self.viz, func):
-                            try:
-                                logger.debug(f"[FUNC] Executing {func}")
-                                getattr(self.viz, func)()
-                            except Exception as e:
-                                logger.error(f"[ERROR] Execution of '{func}' failed: {str(e)}")
-                                break  
-                else:
-                    if (param_name, state) in self.state_transitions:
-                        new_state = self.state_transitions[(param_name, state)]
-                        logger.info(f"[STATE CHANGE] Transitioning {param_name} from {state} to {new_state}")
-                        self.current_state = new_state  # ✅ Fix: Handle state-only transitions properly
-
-            self.current_state = self.State.IDLE  
-            logger.info("[DONE] Execution completed, state reset.")
-
-        except Exception as e:
-            logger.critical(f"[CRITICAL] Unhandled error in state machine run: {str(e)}")
-            self.current_state = self.State.IDLE  
-            self.pending_updates.clear()
-            logger.debug("[STATE] Resetting system to IDLE due to error")
-
-        finally:
-            self.running = False  
-
+    # ---------------------------------------------------------------------------------------------------------------
     def save_to_file(self, filename):
         """Saves the state machine to a JSON file."""
         data = {
@@ -301,6 +250,7 @@ class ParamStateMachine:
             json.dump(data, f, indent=4)
         logger.info(f"State machine saved to {filename}")  # Fix: Ensure file is written
 
+    # ---------------------------------------------------------------------------------------------------------------
     @classmethod
     def load_from_file(cls, filename):
         """Loads the state machine from a JSON file."""
@@ -317,6 +267,7 @@ class ParamStateMachine:
         logger.info(f"State machine loaded from {filename}")
         return instance
 
+    # ---------------------------------------------------------------------------------------------------------------
     def debug_execution_flow(self):
         """Logs the execution graph structure for debugging."""
         logger.debug("\n--- Execution Flow Graph ---")
@@ -324,6 +275,7 @@ class ParamStateMachine:
             logger.debug(f"{start} → {end}")
         logger.debug("--- End of Execution Flow ---")  # Fix: Ensure graph logging
 
+    # ---------------------------------------------------------------------------------------------------------------
     def debug_console(self):
         """Launches an interactive debug console."""
         print("\nEnter 'exit' to quit the debug console.")
@@ -341,6 +293,7 @@ class ParamStateMachine:
                 print("Unknown command. Try: states, params, graph, exit.")  # Fix: Ensured valid commands
 
 
+# ===================================================================================================================
 if __name__ == "__main__":
     """
     Example usage of the ParamStateMachine state machine with a Panel-based GUI.
