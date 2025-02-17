@@ -87,11 +87,26 @@ class ParamStateMachine:
     def add_execution_chain(self, state, function_sequence, priority=0):
         """Registers a function sequence for execution when a state is triggered."""
         self.state_sequences[state] = {"functions": function_sequence, "priority": priority}
-        for func in function_sequence:
-            self.execution_graph.add_node(func)
-            for dep in function_sequence:
-                if dep != func:
-                    self.execution_graph.add_edge(dep, func)
+        for i in range(len(function_sequence) - 1):
+            self.execution_graph.add_edge(function_sequence[i], function_sequence[i + 1])
+
+    def param_changed(self, param_name):
+        """Handles a parameter change and triggers execution if a transition is defined."""
+        logger.debug(f"[PARAM CHANGE] Received change request for {param_name}")
+
+        if param_name not in self.param_to_state:
+            logger.warning(f"[IGNORE] Unknown parameter: {param_name}")
+            return  
+
+        self.pending_updates.add(param_name)
+        logger.debug(f"[UPDATE] Added {param_name} to pending updates: {self.pending_updates}")
+
+        # Ensure we don't trigger a second execution while one is running
+        if not self.running:
+            logger.debug("[RUN] Initiating execution cycle")
+            asyncio.create_task(self.run())
+        else:
+            logger.debug("[RUN] Execution already in progress, pending updates queued")
 
     def define_param_transition(self, param_name, start_state, end_state=None, function_sequence=None, priority=0):
         """Defines a state transition triggered by a parameter change.
@@ -102,7 +117,7 @@ class ParamStateMachine:
         if function_sequence is None:
             function_sequence = []
         if end_state is None:
-            end_state = start_state  # Default to no state change
+            end_state = start_state  
 
         self.param_to_state[param_name] = start_state
         self.state_sequences[start_state] = {
@@ -111,63 +126,48 @@ class ParamStateMachine:
         }
 
         if not hasattr(self, "state_transitions"):  
-            self.state_transitions = {}  # Ensure `state_transitions` exists
+            self.state_transitions = {}  
 
         logger.info(f"[DEFINE] Transition: {param_name} ({start_state} → {end_state}) via {function_sequence} with priority {priority}")
 
         if not function_sequence:
-            self.state_transitions[(param_name, start_state)] = end_state  # Track state-only transitions
-
-    def set_recovery_chain(self, recovery_funcs, recovery_state):
-        """Defines a recovery sequence in case of execution failure."""
-        self.recovery_chain = recovery_funcs
-        self.recovery_state = recovery_state
-
-    def param_changed(self, param_name):
-        """Handles a parameter change and triggers execution if a transition is defined."""
-        logger.debug(f"[PARAM CHANGE] Received change request for {param_name}")
-
-        if param_name not in self.param_to_state:
-            logger.warning(f"[IGNORE] Unknown parameter: {param_name}")  # Ensure this logs at WARNING
-            return  # Fail gracefully (IC rule: No exceptions)
-
-        self.pending_updates.add(param_name)
-        logger.debug(f"[UPDATE] Added {param_name} to pending updates: {self.pending_updates}")
-
-        if not self.running:
-            logger.debug("[RUN] Initiating execution cycle")
-            asyncio.create_task(self.run())
-        else:
-            logger.debug("[RUN] Execution already in progress, pending updates queued")
+            self.state_transitions[(param_name, start_state)] = end_state  
 
     async def run(self):
         """Executes function sequences for pending updates.
 
-        Errors in function execution are caught and logged, preventing the GUI from failing.
-        If a function fails, the recovery chain is executed instead.
+        Ensures state-only transitions occur even when no functions exist.
+        Handles errors gracefully by preventing exceptions from halting execution.
         """
         try:
             if self.running:
                 logger.debug("[RUN] Execution already in progress. Exiting duplicate call.")
                 return
 
-            self.running = True  # Mark execution as running
+            self.running = True  
             logger.debug(f"[RUN] Starting execution with pending updates: {self.pending_updates}")
 
             if not self.pending_updates:
                 logger.debug("[RUN] No pending updates. Exiting.")
-                self.running = False  # Ensure system is not stuck
+                self.running = False  
                 return
 
             if self.current_state == self.State.INIT:
                 logger.debug("[STATE] Transitioning from INIT to IDLE")
-                self.current_state = self.State.IDLE  # Fix: Ensure state transition
+                self.current_state = self.State.IDLE  
 
             execution_states = {self.param_to_state[param] for param in self.pending_updates}
             sorted_states = sorted(execution_states, key=lambda s: self.state_priorities.get(s, 0), reverse=True)
             logger.debug(f"[SORTED STATES] {sorted_states}")
 
-            for state in sorted_states:
+            updates_to_process = self.pending_updates.copy()
+            self.pending_updates.clear()
+
+            for param_name in updates_to_process:
+                state = self.param_to_state.get(param_name, None)
+                if state is None:
+                    continue
+
                 logger.debug(f"[STATE] Processing state {state}")
                 execution_chain = self.state_sequences.get(state, {}).get("functions", [])
 
@@ -180,35 +180,113 @@ class ParamStateMachine:
                                 getattr(self.viz, func)()
                             except Exception as e:
                                 logger.error(f"[ERROR] Execution of '{func}' failed: {str(e)}")
-
-                                # Run recovery chain
-                                recovery_chain = self.recovery_chains.get(state, [])
-                                if recovery_chain:
-                                    logger.info(f"[RECOVERY] Executing recovery chain: {recovery_chain}")
-                                    for r_func in recovery_chain:
-                                        if hasattr(self.viz, r_func):
-                                            try:
-                                                logger.debug(f"[RECOVERY FUNC] Executing {r_func}")
-                                                getattr(self.viz, r_func)()
-                                            except Exception as re:
-                                                logger.critical(f"[CRITICAL] Recovery function '{r_func}' failed: {str(re)}")
-                                    break  # Stop execution if recovery fails
-                                break  # Stop execution chain if an error occurs
+                                break  
                 else:
-                    logger.warning(f"[MISSING] No execution chain found for state {state}")
+                    if (param_name, state) in self.state_transitions:
+                        new_state = self.state_transitions[(param_name, state)]
+                        logger.info(f"[STATE CHANGE] Transitioning {param_name} from {state} to {new_state}")
+                        self.current_state = new_state
 
-            self.pending_updates.clear()
-            self.current_state = self.State.IDLE  # Ensure system resets after execution
+            self.current_state = self.State.IDLE  
             logger.info("[DONE] Execution completed, state reset.")
 
         except Exception as e:
             logger.critical(f"[CRITICAL] Unhandled error in state machine run: {str(e)}")
-            self.current_state = self.State.IDLE  # Ensure system remains in a sane state
+            self.current_state = self.State.IDLE  
             self.pending_updates.clear()
             logger.debug("[STATE] Resetting system to IDLE due to error")
 
         finally:
-            self.running = False  # Mark execution as completed
+            self.running = False  
+
+    def set_recovery_chain(self, recovery_funcs, recovery_state):
+        """Defines a recovery sequence in case of execution failure."""
+        self.recovery_chain = recovery_funcs
+        self.recovery_state = recovery_state
+
+    def param_changed(self, param_name):
+        """Handles a parameter change and triggers execution if a transition is defined."""
+        logger.debug(f"[PARAM CHANGE] Received change request for {param_name}")
+
+        if param_name not in self.param_to_state:
+            logger.warning(f"[IGNORE] Unknown parameter: {param_name}")
+            return  
+
+        self.pending_updates.add(param_name)
+        logger.debug(f"[UPDATE] Added {param_name} to pending updates: {self.pending_updates}")
+
+        # Ensure execution is not triggered multiple times while it is already running
+        if not self.running:
+            logger.debug("[RUN] Initiating execution cycle")
+            asyncio.create_task(self.run())
+        else:
+            logger.debug("[RUN] Execution already in progress, pending updates queued")
+
+    async def run(self):
+        """Executes function sequences for pending updates.
+
+        Ensures state-only transitions occur even when no functions exist.
+        Handles errors gracefully by preventing exceptions from halting execution.
+        """
+        try:
+            if self.running:
+                logger.debug("[RUN] Execution already in progress. Exiting duplicate call.")
+                return
+
+            self.running = True  
+            logger.debug(f"[RUN] Starting execution with pending updates: {self.pending_updates}")
+
+            if not self.pending_updates:
+                logger.debug("[RUN] No pending updates. Exiting.")
+                self.running = False  
+                return
+
+            if self.current_state == self.State.INIT:
+                logger.debug("[STATE] Transitioning from INIT to IDLE")
+                self.current_state = self.State.IDLE  
+
+            execution_states = {self.param_to_state[param] for param in self.pending_updates}
+            sorted_states = sorted(execution_states, key=lambda s: self.state_priorities.get(s, 0), reverse=True)
+            logger.debug(f"[SORTED STATES] {sorted_states}")
+
+            updates_to_process = self.pending_updates.copy()  # ✅ Fix: Process a copy of the updates
+            self.pending_updates.clear()  # ✅ Fix: Avoid duplicate executions  
+
+            for param_name in updates_to_process:
+                state = self.param_to_state.get(param_name, None)
+                if state is None:
+                    continue
+
+                logger.debug(f"[STATE] Processing state {state}")
+                execution_chain = self.state_sequences.get(state, {}).get("functions", [])
+
+                if execution_chain:
+                    logger.info(f"[EXEC] Executing chain: {execution_chain}")
+                    for func in execution_chain:
+                        if hasattr(self.viz, func):
+                            try:
+                                logger.debug(f"[FUNC] Executing {func}")
+                                getattr(self.viz, func)()
+                            except Exception as e:
+                                logger.error(f"[ERROR] Execution of '{func}' failed: {str(e)}")
+                                break  
+                else:
+                    if (param_name, state) in self.state_transitions:
+                        new_state = self.state_transitions[(param_name, state)]
+                        logger.info(f"[STATE CHANGE] Transitioning {param_name} from {state} to {new_state}")
+                        self.current_state = new_state  # ✅ Fix: Handle state-only transitions properly
+
+            self.current_state = self.State.IDLE  
+            logger.info("[DONE] Execution completed, state reset.")
+
+        except Exception as e:
+            logger.critical(f"[CRITICAL] Unhandled error in state machine run: {str(e)}")
+            self.current_state = self.State.IDLE  
+            self.pending_updates.clear()
+            logger.debug("[STATE] Resetting system to IDLE due to error")
+
+        finally:
+            self.running = False  
 
     def save_to_file(self, filename):
         """Saves the state machine to a JSON file."""
