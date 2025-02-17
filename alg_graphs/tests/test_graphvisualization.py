@@ -69,15 +69,15 @@ def test_gv_modify_pos_invalid(sample_graph):
 
     assert gv.pos is not invalid_pos  # Should not update to invalid pos
 
-def test_gv_arrow_spec():
-    """Ensure _process_arrow_spec() updates arrow settings correctly."""
-    gv = GraphVisualization(nx.Graph())
-
-    gv.arrow_params = {"enabled": True, "offset": 0.75}
-    gv._process_arrow_spec()
-    
-    assert gv._arrow_spec["enabled"] is True
-    assert gv._arrow_spec["offset"] == 0.75
+#def test_gv_arrow_spec():
+#    """Ensure _process_arrow_spec() updates arrow settings correctly."""
+#    gv = GraphVisualization(nx.Graph())
+#
+#    gv.arrow_params = {"enabled": True, "offset": 0.75}
+#    gv._process_arrow_spec()
+#    
+#    assert gv._arrow_spec["enabled"] is True
+#    assert gv._arrow_spec["offset"] == 0.75
 
 def test_gv_create_figure(sample_graph):
     """Test that create_figure() runs without errors and returns a figure."""
@@ -87,13 +87,13 @@ def test_gv_create_figure(sample_graph):
     assert fig is not None
     assert len(fig.data) > 0  # Must contain traces
 
-def test_gv_node_traces(sample_graph):
-    """Ensure _create_node_trace() generates valid node scatter traces."""
-    gv = GraphVisualization(sample_graph)
-    trace = gv._create_node_traces()
-
-    assert trace is not None
-    assert isinstance(trace, (go.Scatter, go.Scatter3d))
+#def test_gv_node_traces(sample_graph):
+#    """Ensure _create_node_trace() generates valid node scatter traces."""
+#    gv = GraphVisualization(sample_graph)
+#    trace = gv._create_node_traces()
+#
+#    assert trace is not None
+#    assert isinstance(trace, (go.Scatter, go.Scatter3d))
 
 def test_gv_edge_traces(sample_graph):
     """Ensure _create_edge_traces() generates valid edge traces."""

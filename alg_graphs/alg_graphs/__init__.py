@@ -2,7 +2,7 @@
 alg_graphs: A Python package for graph algorithms and visualization.
 """
 
-from .state_transitions import GraphState
+from .state_transitions import ParamStateMachine
 from .graphvisualization import GraphVisualization
 
 from .graphproperties import (
@@ -56,7 +56,7 @@ __all__ = [
     "convert_to_unweighted_graph",
     "assign_random_edge_weights",
     "assign_node_community_labels",
-    "GraphState",
+    "ParamStateMachine",
     "GraphVisualization",
 ]
 

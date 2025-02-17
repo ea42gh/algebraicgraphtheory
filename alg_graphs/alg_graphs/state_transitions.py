@@ -1,302 +1,358 @@
 import asyncio
 import logging
 import networkx as nx
+import json
 
-#  Structured logging setup
-logging.basicConfig(
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    level=logging.DEBUG,
-    datefmt="%Y-%m-%d %H:%M:%S"
-)
+# ---------------------------------------------------------------
+# 🔹 Structured Logging Setup (Writes to state_machine.log)
+# ---------------------------------------------------------------
+def setup_logging():
+    """
+    Configures logging to write to 'state_machine.log' and print logs to console.
+    Ensures previous handlers are cleared before adding new ones.
+    """
+    import sys
 
-def log_debug(message):
-    """Custom debug logger with structured format."""
-    logging.debug(f"[GraphState] {message}")
+    logger = logging.getLogger("ParamStateMachine")
+    logger.setLevel(logging.DEBUG)
 
-"""
-GraphState: A Finite State Machine for Managing Execution Order in Graph-Based Visualization
+    # Fix: Remove existing handlers to prevent duplicate logs
+    if logger.hasHandlers():
+        logger.handlers.clear()
 
-Overview:
----------
-GraphState is a state management system designed to handle execution sequences 
-in response to parameter updates in a graph visualization. It ensures that 
-related updates occur in a structured order, minimizing redundant computations 
-and enforcing dependencies.
+    file_handler = logging.FileHandler("state_machine.log", mode="w")  # "w" = overwrite, "a" = append
+    file_handler.setLevel(logging.DEBUG)
+    file_formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+    file_handler.setFormatter(file_formatter)
+    logger.addHandler(file_handler)
 
-Core Design:
-------------
-- **Finite State Machine (FSM)**:
-  - States: INIT → IDLE → EXECUTING → FINAL_RENDER.
-  - Ensures transitions only occur in a controlled manner to prevent conflicts.
+    # Fix: Create a console handler for printing logs
+    console_handler   = logging.StreamHandler(sys.stdout)
+    console_formatter = logging.Formatter("[%(levelname)s] %(message)s")
 
-- **Execution Graph (NetworkX Directed Graph)**:
-  - Represents dependencies between execution functions.
-  - Ensures correct order of operations (e.g., node updates before edge updates).
-  - Supports dynamic updates, where dependencies can be modified at runtime.
+    console_handler.setLevel(logging.DEBUG)
+    console_handler.setFormatter(console_formatter)
+    logger.addHandler(console_handler)
 
-- **Asynchronous Execution with Locking**:
-  - Prevents concurrent execution conflicts via an `asyncio.Lock()`.
-  - Uses task scheduling to batch updates and process them sequentially.
+    return logger  # Return configured logger
 
-- **Priority-Based Execution**:
-  - Supports state prioritization to determine execution precedence.
-  - Enables finer control over which operations run first when multiple updates occur.
+logger = setup_logging()
 
-- **Parameter-to-State Mapping**:
-  - Tracks which parameters correspond to which states.
-  - Automatically determines the required execution chain when a parameter changes.
+class ParamStateMachine:
+    """
+    ParamStateMachine: A Finite State Machine (FSM) for Controlling Execution Order in Graph-Based Visualization.
 
-- **Execution Chains & Hooks**:
-  - Allows for predefined execution sequences for each state.
-  - Supports custom hooks that trigger additional logic after state execution.
-
-Usage Examples:
-----------------
-This section demonstrates how to use the GraphState class to define execution chains, 
-manage state transitions, and dynamically control function execution sequences.
-
-1. Initialize a mock visualization instance:
-    ```python
-    gv = MockGraphVisualization()
-    ```
-
-2. Create a new GraphState instance attached to the visualization:
-    ```python
-    gv.state_machine = GraphState(gv)
-    ```
-
-3. Add parameter-state mappings:
-    This links parameters to specific states so that when a parameter changes,
-    the appropriate execution chain is triggered.
+    Design Summary:
+    - Uses an execution graph (NetworkX `DiGraph`) to enforce dependency constraints.
+    - Implements finite state transitions to manage function execution sequences.
+    - Supports asynchronous execution (`asyncio.Lock()`) for UI performance.
+    - Provides priority-based execution to handle parameter updates effectively.
+    - Can be saved/loaded from JSON for persistence.
+    - Supports recovery chains for failed executions (without raising errors).
     
-    ```python
-    gv.state_machine.add_param("node_color", GraphState.State.FINAL_RENDER)
-    gv.state_machine.add_param("edge_color", GraphState.State.FINAL_RENDER)
-    ```
-
-4. Register execution chains:
-    Define sequences of function calls that should execute when a state is triggered.
-
-    ```python
-    gv.state_machine.add_execution_chain(GraphState.State.FINAL_RENDER, ["_set_node_color", "view"])
-    gv.state_machine.add_execution_chain(GraphState.State.FINAL_RENDER, ["_set_edge_color", "_set_node_color"])
-    ```
-
-5. Setting execution priorities:
-    Functions can be assigned priorities to control execution order within a state.
-
-    ```python
-    gv.state_machine.add_execution_chain(GraphState.State.FINAL_RENDER, ["_set_node_color", "view"], priority=1)
-    gv.state_machine.add_execution_chain(GraphState.State.FINAL_RENDER, ["_set_edge_color", "view"], priority=2)
-    ```
-
-6. Define execution dependencies:
-    Functions within the same state can depend on each other.
-
-    ```python
-    gv.state_machine.add_execution_chain(GraphState.State.FINAL_RENDER, ["_update_nodes", "_set_node_color"])
-    gv.state_machine.add_execution_chain(GraphState.State.FINAL_RENDER, ["_set_edge_color", "_update_nodes"])
-    ```
-
-7. Trigger parameter changes:
-    When a parameter is modified, GraphState determines the correct execution sequence.
-
-    ```python
-    gv.trigger_param("node_color")
-    gv.trigger_param("edge_color")
-    ```
-
-8. Debug execution flow:
-    Print current parameter-state mappings, execution sequences, and dependencies.
-
-    ```python
-    gv.state_machine.debug_print()
-    ```
-
-9. Adding a hook to execute custom logic after a state completes execution:
-
-    ```python
-    def custom_hook():
-        print("Custom hook executed!")
-
-    gv.state_machine.add_hook(GraphState.State.FINAL_RENDER, custom_hook)
-    ```
-"""
-class GraphState:
-    """Manages state transitions and execution chains for GraphVisualization."""
+    Enhanced Debugging:
+    - Structured logging (`logging.Logger`).
+    - Graph-based visualization of execution dependencies.
+    - Interactive debug console for live state inspection.
+    """
 
     class State:
+        """Defines the finite states of the execution process."""
         INIT = 0
         IDLE = 1
-        FINAL_RENDER = 2
-    # ----------------------------------------------------------------------
+        RUNNING = 2
+        FINAL_RENDER = 3
+
     def __init__(self, viz):
-        """Initialize GraphState with an execution graph and locking mechanism."""
-        self.viz = viz  # Reference to visualization instance
-        self.param_to_state = {}  # Maps parameters to corresponding states
-        self.state_sequences = {}  # Stores execution chains per state
-        self.state_priorities = {}  # ✅ Ensures priorities are managed
-        self.pending_updates = set()  # Tracks parameters that require updates
-        self.custom_states = {}  # Stores dynamically added states
-        self.execution_graph = nx.DiGraph()  # ✅ Directed execution graph
-        self._lock = asyncio.Lock()  # Ensures thread safety for async operations
-        self._scheduled = False  # Tracks if an execution is pending
-        self.current_state = self.State.INIT  # ✅ Initial state assignment
+        """Initializes ParamStateMachine."""
+        self.viz = viz
+        self.param_to_state = {}
+        self.state_sequences = {}
+        self.state_priorities = {}
+        self.pending_updates = set()
+        self.custom_states = {}
+        self.execution_graph = nx.DiGraph()
+        self._lock = asyncio.Lock()
+        self._scheduled = False
+        self.current_state = self.State.INIT
+        self.recovery_chain = []
+        self.running = False
 
-        print("[DEBUG] GraphState initialized.")
-    # ----------------------------------------------------------------------
-    def add_state(self, state_name):
-        """ Adds a new custom state dynamically."""
-        if hasattr(self.State, state_name):
-            raise ValueError(f"State {state_name} already exists!")
+        logger.debug("[INIT] ParamStateMachine initialized.")
 
-        #  Extract only integer values from states
-        state_id = max(v for v in self.State.__dict__.values() if isinstance(v, int)) + 1
-
-        setattr(self.State, state_name, state_id)
-        self.custom_states[state_name] = state_id
-
-    # ----------------------------------------------------------------------
     def add_param(self, param_name, state):
-        """ Registers a parameter with a corresponding state transition."""
+        """Registers a parameter with a corresponding state transition."""
         self.param_to_state[param_name] = state
-    # ----------------------------------------------------------------------
+
     def add_execution_chain(self, state, function_sequence, priority=0):
-        """Define execution sequence for a given state, ensuring that dependencies and priorities are set correctly."""
-        previous_chain = self.state_sequences.get(state, {}).get("functions", [])
-        previous_priority = self.state_sequences.get(state, {}).get("priority", 0)
-
-        # ✅ Remove old execution chain before adding a new one
-        self.execution_graph.remove_nodes_from(previous_chain)
-
-        # ✅ Replace the execution chain with the new one
+        """Registers a function sequence for execution when a state is triggered."""
         self.state_sequences[state] = {"functions": function_sequence, "priority": priority}
-
-        # ✅ Update the dependency graph
         for func in function_sequence:
             self.execution_graph.add_node(func)
             for dep in function_sequence:
                 if dep != func:
                     self.execution_graph.add_edge(dep, func)
 
-        print(f"[DEBUG] Previous execution chain for state {state}: {previous_chain} (Priority: {previous_priority})")
-        print(f"[DEBUG] Updated execution chain for state {state}: {function_sequence} (Priority: {priority})")
-    # ----------------------------------------------------------------------
-    def add_execution_chain(self, state: int, functions: list[str], priority: int = 0):
-        """
-        Registers an ordered list of functions to execute when a given state is triggered.
-        
-        Parameters:
-            state (int): The state to associate the execution chain with.
-            functions (list[str]): Ordered list of function names to execute.
-            priority (int): The priority of execution (higher runs first).
-        """
-        if state not in self.state_sequences:
-            self.state_sequences[state] = []
+    def define_param_transition(self, param_name, start_state, end_state=None, function_sequence=None, priority=0):
+        """Defines a state transition triggered by a parameter change.
 
-        self.state_sequences[state] = functions
-        self.state_priorities[state] = priority
-        print(f"[DEBUG] Updated execution chain for state {state}: {functions} (Priority: {priority})")
-    # ----------------------------------------------------------------------
-    def add_hook(self, state, hook_function):
-        """✅ Registers a hook function to execute after a state's function sequence."""
-        if state not in self.state_sequences:
-            self.state_sequences[state] = {"functions": [], "priority": 0, "hooks": []}
+        If the function sequence is empty, the transition occurs without executing functions.
+        If an existing transition is redefined, it overwrites the previous one.
+        """
+        if function_sequence is None:
+            function_sequence = []
+        if end_state is None:
+            end_state = start_state  # Default to no state change
 
-        self.state_sequences[state]["hooks"].append(hook_function)
-        print(f"[DEBUG] Hook added for state {state}")
-    # ----------------------------------------------------------------------
-    def _requires_render(self):
-        """ Determines whether a render update is required."""
-        return bool(self.pending_updates)
-    # ----------------------------------------------------------------------
+        self.param_to_state[param_name] = start_state
+        self.state_sequences[start_state] = {
+            "functions": function_sequence,
+            "priority": priority
+        }
+
+        if not hasattr(self, "state_transitions"):  
+            self.state_transitions = {}  # Ensure `state_transitions` exists
+
+        logger.info(f"[DEFINE] Transition: {param_name} ({start_state} → {end_state}) via {function_sequence} with priority {priority}")
+
+        if not function_sequence:
+            self.state_transitions[(param_name, start_state)] = end_state  # Track state-only transitions
+
+    def set_recovery_chain(self, recovery_funcs, recovery_state):
+        """Defines a recovery sequence in case of execution failure."""
+        self.recovery_chain = recovery_funcs
+        self.recovery_state = recovery_state
+
     def param_changed(self, param_name):
-        """✅ Handles parameter changes and schedules execution."""
+        """Handles a parameter change and triggers execution if a transition is defined."""
+        logger.debug(f"[PARAM CHANGE] Received change request for {param_name}")
+
         if param_name not in self.param_to_state:
-            print(f"[DEBUG] Ignoring unknown parameter: {param_name}")
-            return
+            logger.warning(f"[IGNORE] Unknown parameter: {param_name}")  # Ensure this logs at WARNING
+            return  # Fail gracefully (IC rule: No exceptions)
 
-        state = self.param_to_state[param_name]
         self.pending_updates.add(param_name)
+        logger.debug(f"[UPDATE] Added {param_name} to pending updates: {self.pending_updates}")
 
-        print(f"[DEBUG] Parameter '{param_name}' changed, mapped to state {state}, pending updates: {self.pending_updates}")
-
-        if not self._scheduled:
-            self._scheduled = True
+        if not self.running:
+            logger.debug("[RUN] Initiating execution cycle")
             asyncio.create_task(self.run())
-    # ----------------------------------------------------------------------
+        else:
+            logger.debug("[RUN] Execution already in progress, pending updates queued")
+
     async def run(self):
+        """Executes function sequences for pending updates.
+
+        Errors in function execution are caught and logged, preventing the GUI from failing.
+        If a function fails, the recovery chain is executed instead.
         """
-        Executes the function sequences based on the pending updates.
-        Ensures proper execution order and state transitions.
-        """
-        if not self.pending_updates:
-            print("[DEBUG] No pending updates, exiting run()")
-            return
+        try:
+            if self.running:
+                logger.debug("[RUN] Execution already in progress. Exiting duplicate call.")
+                return
 
-        # Ensure state transitions before execution
-        if self.current_state == self.State.INIT:
-            print(f"[DEBUG] Resetting state from INIT to IDLE")
-            self.current_state = self.State.IDLE
+            self.running = True  # Mark execution as running
+            logger.debug(f"[RUN] Starting execution with pending updates: {self.pending_updates}")
 
-        if self.current_state != self.State.IDLE:
-            print(f"[DEBUG] State machine busy: {self.current_state}. Exiting run()")
-            return
+            if not self.pending_updates:
+                logger.debug("[RUN] No pending updates. Exiting.")
+                self.running = False  # Ensure system is not stuck
+                return
 
-        execution_states = set(self.param_to_state[param] for param in self.pending_updates)
-        sorted_states = sorted(execution_states, key=lambda s: self.state_priorities.get(s, 0), reverse=True)
+            if self.current_state == self.State.INIT:
+                logger.debug("[STATE] Transitioning from INIT to IDLE")
+                self.current_state = self.State.IDLE  # Fix: Ensure state transition
 
-        print(f"[DEBUG] Execution states before sorting: {execution_states}")
-        print(f"[DEBUG] Sorted execution states by priority: {sorted_states}")
+            execution_states = {self.param_to_state[param] for param in self.pending_updates}
+            sorted_states = sorted(execution_states, key=lambda s: self.state_priorities.get(s, 0), reverse=True)
+            logger.debug(f"[SORTED STATES] {sorted_states}")
 
-        for state in sorted_states:
-            execution_chain = self.state_sequences.get(state, [])
-            if execution_chain:
-                print(f"[DEBUG] Final corrected execution order: {execution_chain}")
-                for func in execution_chain:
-                    print(f"[DEBUG] Executing function: {func}")
-                    # Simulated execution
-                    if hasattr(self.viz, func):
-                        getattr(self.viz, func)()
-            else:
-                print(f"[DEBUG] No execution chain found for state {state}")
+            for state in sorted_states:
+                logger.debug(f"[STATE] Processing state {state}")
+                execution_chain = self.state_sequences.get(state, {}).get("functions", [])
 
-        self.pending_updates.clear()
-        print("[DEBUG] Execution completed, state reset.")
+                if execution_chain:
+                    logger.info(f"[EXEC] Executing chain: {execution_chain}")
+                    for func in execution_chain:
+                        if hasattr(self.viz, func):
+                            try:
+                                logger.debug(f"[FUNC] Executing {func}")
+                                getattr(self.viz, func)()
+                            except Exception as e:
+                                logger.error(f"[ERROR] Execution of '{func}' failed: {str(e)}")
 
-     # -------------------------------------------------------------------
+                                # Run recovery chain
+                                recovery_chain = self.recovery_chains.get(state, [])
+                                if recovery_chain:
+                                    logger.info(f"[RECOVERY] Executing recovery chain: {recovery_chain}")
+                                    for r_func in recovery_chain:
+                                        if hasattr(self.viz, r_func):
+                                            try:
+                                                logger.debug(f"[RECOVERY FUNC] Executing {r_func}")
+                                                getattr(self.viz, r_func)()
+                                            except Exception as re:
+                                                logger.critical(f"[CRITICAL] Recovery function '{r_func}' failed: {str(re)}")
+                                    break  # Stop execution if recovery fails
+                                break  # Stop execution chain if an error occurs
+                else:
+                    logger.warning(f"[MISSING] No execution chain found for state {state}")
+
+            self.pending_updates.clear()
+            self.current_state = self.State.IDLE  # Ensure system resets after execution
+            logger.info("[DONE] Execution completed, state reset.")
+
+        except Exception as e:
+            logger.critical(f"[CRITICAL] Unhandled error in state machine run: {str(e)}")
+            self.current_state = self.State.IDLE  # Ensure system remains in a sane state
+            self.pending_updates.clear()
+            logger.debug("[STATE] Resetting system to IDLE due to error")
+
+        finally:
+            self.running = False  # Mark execution as completed
+
+    def save_to_file(self, filename):
+        """Saves the state machine to a JSON file."""
+        data = {
+            "param_to_state": self.param_to_state,
+            "state_sequences": self.state_sequences,
+            "state_priorities": self.state_priorities,
+            "current_state": self.current_state,
+            "custom_states": self.custom_states
+        }
+        with open(filename, "w") as f:
+            json.dump(data, f, indent=4)
+        logger.info(f"State machine saved to {filename}")  # Fix: Ensure file is written
+
+    @classmethod
+    def load_from_file(cls, filename):
+        """Loads the state machine from a JSON file."""
+        with open(filename, "r") as f:
+            data = json.load(f)
+        
+        instance = cls(viz=None)
+        instance.param_to_state = data["param_to_state"]
+        instance.state_sequences = {int(k): v for k, v in data["state_sequences"].items()}  # Fix: Ensure keys are integers
+        instance.state_priorities = data["state_priorities"]
+        instance.current_state = data["current_state"]
+        instance.custom_states = data["custom_states"]
+        
+        logger.info(f"State machine loaded from {filename}")
+        return instance
+
     def debug_execution_flow(self):
-        """ Displays the execution graph for debugging."""
-        print("\n--- Execution Flow Graph ---")
+        """Logs the execution graph structure for debugging."""
+        logger.debug("\n--- Execution Flow Graph ---")
         for start, end in self.execution_graph.edges:
-            print(f"{start} → {end}")
-        print("--- End of Execution Flow ---\n")
-    # ----------------------------------------------------------------------
-    def debug_print(self):
-        """ Displays the registered states, parameters, and execution chains."""
-        print("\n--- GraphState Debug Info ---")
+            logger.debug(f"{start} → {end}")
+        logger.debug("--- End of Execution Flow ---")  # Fix: Ensure graph logging
 
-        print("\nRegistered States:")
-        for name, state_id in {**self.State.__dict__, **self.custom_states}.items():
-            if isinstance(state_id, int):
-                print(f"    {name} (ID: {state_id})")
+    def debug_console(self):
+        """Launches an interactive debug console."""
+        print("\nEnter 'exit' to quit the debug console.")
+        while True:
+            cmd = input("Debug> ").strip().lower()
+            if cmd == "exit":
+                break
+            elif cmd == "states":
+                print(f"Current State: {self.current_state}")
+            elif cmd == "params":
+                print(f"Parameters: {self.param_to_state}")
+            elif cmd == "graph":
+                self.debug_execution_flow()
+            else:
+                print("Unknown command. Try: states, params, graph, exit.")  # Fix: Ensured valid commands
 
-        print("\nParameter-to-State Mapping:")
-        for param, state in self.param_to_state.items():
-            state_name = [name for name, val in self.State.__dict__.items() if val == state]
-            state_name = state_name[0] if state_name else "UNKNOWN"
-            print(f"    {param} → {state_name}")
 
-        print("\nExecution Chains:")
-        for state, data in self.state_sequences.items():
-            state_name = [name for name, val in self.State.__dict__.items() if val == state]
-            state_name = state_name[0] if state_name else "UNKNOWN"
+if __name__ == "__main__":
+    """
+    Example usage of the ParamStateMachine state machine with a Panel-based GUI.
 
-            # Ensure `data` is structured properly
-            functions = data.get("functions", [])
-            priority = data.get("priority", 0)
+    - Initializes a mock visualization system with Panel and Param.
+    - Sets up parameter-state mappings.
+    - Defines execution chains for rendering updates.
+    - Provides an interactive UI for triggering state changes.
+    - Ensures execution terminates within 10 seconds.
+    """
 
-            print(f"    {state_name}: {functions} (Priority: {priority})")
+    import asyncio
+    import panel as pn
+    import param
 
-        print("\n--- End of Debug Info ---\n")
+    class MockVisualization(param.Parameterized):
+        """Mock visualization class with Panel-viewable parameters."""
+
+        node_color = param.Integer(default=1, bounds=(1, 10), label="Node Color")
+        edge_color = param.Integer(default=2, bounds=(1, 10), label="Edge Color")
+        status = param.String(default="Idle", label="Status")
+
+        def __init__(self, state_machine):
+            super().__init__()
+            self.state_machine = state_machine
+            self.state_machine.add_param("node_color", ParamStateMachine.State.FINAL_RENDER)
+            self.state_machine.add_param("edge_color", ParamStateMachine.State.FINAL_RENDER)
+            self.state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, ["_set_node_color", "view"])
+            self.state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, ["_update_nodes", "_set_node_color", "view"])
+
+        def _set_node_color(self):
+            """Mock function for setting node color."""
+            self.status = "Updating Node Color"
+            print("Executed: _set_node_color")
+
+        def _update_nodes(self):
+            """Mock function for updating nodes."""
+            self.status = "Updating Nodes"
+            print("Executed: _update_nodes")
+
+        def view(self):
+            """Mock function for updating visualization."""
+            self.status = "Rendering View"
+            print("Executed: view")
+
+        def trigger_update(self, event):
+            """Callback function to trigger state machine execution."""
+            self.state_machine.param_changed(event.name)
+
+    async def main():
+        """Main execution function with enforced timeout."""
+        state_machine = ParamStateMachine(viz=None)
+        viz           = MockVisualization(state_machine)
+
+        # Create a Panel UI
+        ui = pn.Column(
+            "# State Machine Example",
+            pn.Param(viz, widgets={"node_color": pn.widgets.IntSlider,
+                                   "edge_color": pn.widgets.IntSlider}),
+            viz.param.status,
+            "### Controls",
+            pn.widgets.Button(name="Trigger Node Update", button_type="primary",
+               on_click=lambda: viz.trigger_update(param.parameterized.Event(name="node_color"))),
+            pn.widgets.Button(name="Trigger Edge Update", button_type="primary",
+               on_click=lambda: viz.trigger_update(param.parameterized.Event(name="edge_color"))),
+        )
+
+        print("\n--- Event loop. It will run for 5 secs ---")
+        try:
+            await asyncio.wait_for(asyncio.sleep(5), timeout=5)
+        except asyncio.TimeoutError:
+            print("\n[ERROR] Execution timed out after 5 seconds.")
+
+        # Debugging output
+        state_machine.debug_execution_flow()
+
+        # Save and reload state machine
+        state_machine.save_to_file("state_machine.json")
+        print("\nState machine saved.")
+
+        loaded_state_machine = ParamStateMachine.load_from_file("state_machine.json")
+        print("\nState machine reloaded.")
+
+        # Interactive debug console with timeout
+        print("\nStarting debug console (auto-exits in 10 sec)...")
+        try:
+            await asyncio.wait_for(asyncio.to_thread(state_machine.debug_console), timeout=10)
+        except asyncio.TimeoutError:
+            print("\nDebug console auto-exited after 10 seconds.")
+
+    # Run the main function with timeout
+    asyncio.run(main())
 
