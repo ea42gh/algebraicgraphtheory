@@ -1,0 +1,19 @@
+### **Instructions Compliance (IC)**  
+
+1. **New functions must be supersets** of previous ones (retain all existing functionality).  
+2. **Example class (for `__main__`) must remain intact and fully functional** (including `MockVisualization`).  
+3. **Mock class (for pytest) must be preserved** (ensures testability).  
+4. **Always apply IC when emitting code** (no breaking changes).  
+5. **Include a star rating** for all emitted code.  
+6. **Maintain class docstrings** with **terse summaries of design and usage**.  
+7. **New classes must be supersets** (retain all previous capabilities).  
+8. **Do not include icons** (such as checkmarks) in code comments.  
+9. **Log output must be written to `state_machine.log`, covering all major execution events.**  
+10. **Ensure `__main__` execution terminates within 10 seconds** (prevents hanging).  
+11. **The state machine class must be named `ParamStateMachine`** (use this name going forward).  
+12. **`ParamStateMachine` should not raise errors** (handle failures gracefully without exceptions).  
+13. **When printing only class member functions, indent by 4 spaces** (for easy cut-and-paste).  
+14. **Verify that every member function is included and retains its original functionality.**  
+15. **Ensure all tests follow a structured methodology with proper assertions and logging.**  
+16. **Ensure async functions handle execution flow correctly, including error handling, cancellation, and scheduling.**  
+
