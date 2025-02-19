@@ -140,7 +140,7 @@ class ParamStateMachine:
         logger.debug(f"[ADD PARAM] Attempting to register parameter '{param_name}' with state '{state}'.")
 
         if param_name in self.param_to_state:
-            logger.warning(f"[WARNING] Parameter '{param_name}' is already registered. Overwriting is not recommended.")
+            logger.warning(f"Parameter '{param_name}' is already registered. Overwriting is not recommended.")
 
         self.param_to_state[param_name] = state
         logger.info(f"[SUCCESS] Parameter '{param_name}' registered with state '{state}'.")
@@ -153,7 +153,7 @@ class ParamStateMachine:
         logger.debug(f"[ADD CHAIN] Registering execution chain for state '{state}' with priority {priority}.")
         
         if state in self.state_sequences:
-            logger.warning(f"[WARNING] State '{state}' already has an execution chain. Overwriting.")
+            logger.warning(f"State '{state}' already has an execution chain. Overwriting.")
 
         self.state_sequences[state] = {"functions": function_sequence, "priority": priority}
 
@@ -259,7 +259,7 @@ class ParamStateMachine:
                             logger.debug(f"[EXECUTION COMPLETE] Function sequence finished for '{param_name}'.")
 
                         except Exception as e:
-                            logger.error(f"[ERROR] Function sequence failed for '{param_name}'. Triggering recovery.")
+                            logger.error(f"Function sequence failed for '{param_name}'. Triggering recovery.")
                             await self._handle_execution_error(param_name)
                             logger.debug(f"[RECOVERY] Recovery initiated for '{param_name}'.")
                             return
@@ -277,7 +277,7 @@ class ParamStateMachine:
                 logger.info(f"[RUN COMPLETE] Execution cycle finished. Final state: {self.current_state}.")
 
         except Exception as e:
-            logger.critical(f"[CRITICAL] Execution error: {str(e)}")
+            logger.critical(f"Execution error: {str(e)}")
             await self._handle_execution_error(None)
             logger.debug("[ERROR HANDLING] Recovery process initiated.")
 
@@ -296,7 +296,7 @@ class ParamStateMachine:
         """
 
         if param_name is None or start_state is None:
-            logger.error(f"[ERROR] Invalid transition definition for {param_name}: start_state={start_state}, end_state={end_state}")
+            logger.error(f"Invalid transition definition for {param_name}: start_state={start_state}, end_state={end_state}")
             return
 
         logger.debug(f"[TRANSITION] Defining transition for '{param_name}' from '{start_state}' → '{end_state or start_state}'.")
@@ -350,11 +350,11 @@ class ParamStateMachine:
             func = getattr(self.viz, func_name, None) or getattr(self, func_name, None)
     
             if func is None:
-                logger.error(f"[ERROR] Function '{func_name}' does not exist. Skipping execution.")
+                logger.error(f"Function '{func_name}' does not exist. Skipping execution.")
                 continue
     
             if not callable(func):
-                logger.warning(f"[WARNING] Function '{func_name}' is not callable. Skipping execution.")
+                logger.warning(f"Function '{func_name}' is not callable. Skipping execution.")
                 continue
     
             try:
@@ -371,7 +371,7 @@ class ParamStateMachine:
                 logger.info(f"[SUCCESS] Executed function: {func_name}")
     
             except Exception as e:
-                logger.critical(f"[CRITICAL] Execution error in function: {func_name} | {e}", exc_info=True)
+                logger.critical(f"Execution error in function: {func_name} | {e}", exc_info=True)
 
         logger.info(f"[COMPLETE] Function sequence execution finished. Executed: {executed_functions}")
 
@@ -382,10 +382,15 @@ class ParamStateMachine:
 
         # Log the error occurrence
         if function_name:
-            logger.error(f"[ERROR] Function '{function_name}' encountered an execution error: {error}", exc_info=True)
+            logger.debug("Entering _handle_execution_error before logging error.")
+            logger.error(
+                f"Function '{function_name}' encountered an execution error: {error}",
+                exc_info=error if isinstance(error, BaseException) else None
+            )
         else:
-            logger.error(f"[ERROR] Unhandled execution error: {error}", exc_info=True)
+            logger.error(f"Unhandled execution error: {error}", exc_info=True)
 
+        logger.debug("[TRACEBACK] Full error details:\n" + traceback.format_exc())
         # Recovery process if a recovery chain exists
         if self.recovery_chain:
             logger.info("[RECOVERY] Initiating recovery sequence.")
@@ -400,12 +405,12 @@ class ParamStateMachine:
                             else:
                                 func()  # Call normal functions
                         else:
-                            logger.warning(f"[WARNING] Recovery function '{recovery_func}' is not callable. Skipping.")
+                            logger.warning(f"Recovery function '{recovery_func}' is not callable. Skipping.")
                     else:
-                        logger.warning(f"[WARNING] Recovery function '{recovery_func}' not found in visualization module.")
+                        logger.warning(f"Recovery function '{recovery_func}' not found in visualization module.")
                 logger.info("[RECOVERY COMPLETE] Recovery sequence executed successfully.")
             except Exception as recovery_error:
-                logger.critical(f"[CRITICAL] Recovery sequence failed: {recovery_error}", exc_info=True)
+                logger.critical(f"Recovery sequence failed: {recovery_error}", exc_info=True)
         else:
             logger.info("[RECOVERY] No recovery sequence defined. Execution will not be retried.")
 
@@ -416,11 +421,11 @@ class ParamStateMachine:
         logger.info(f"[RECOVERY SETUP] Defining recovery chain: {recovery_sequence}")
 
         if not isinstance(recovery_sequence, list):
-            logger.error("[ERROR] Recovery sequence must be a list of function names.")
+            logger.error("Recovery sequence must be a list of function names.")
             return
 
         if self.recovery_chain:
-            logger.warning("[WARNING] Overwriting existing recovery chain.")
+            logger.warning("Overwriting existing recovery chain.")
 
         self.recovery_chain = recovery_sequence
 
