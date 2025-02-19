@@ -102,7 +102,7 @@ async def test_execute_function_sequence_failure(state_machine, mock_viz, caplog
 # 6️⃣ Error Handling Tests
 def test_handle_execution_error(state_machine, caplog):
     """Check that errors are logged correctly."""
-    state_machine._handle_execution_error(Exception("Test Error"), "test_function")
+    await state_machine._handle_execution_error(Exception("Test Error"), "test_function")
     assert "[ERROR] Execution error in function 'test_function'" in caplog.text
 
 # 7️⃣ File I/O Tests
@@ -273,5 +273,64 @@ def test_load_from_corrupt_file(mock_json_load, state_machine, caplog):
     state_machine.load_from_file("test.json")
 
     assert "[LOAD ERROR] File 'test.json' not found." in caplog.text, "[TEST FAILED] Expected file load failure log."
+
+
+@pytest.mark.asyncio
+async def test_handle_execution_error(state_machine, caplog):
+    """Comprehensive test for handling execution errors with and without recovery sequences."""
+
+    # Mocking the logging
+    caplog.set_level("DEBUG")
+
+    # Case 1: Basic Error Logging
+    await state_machine._handle_execution_error(Exception("Test Error"), "test_function")
+    assert "[ERROR] Execution error in function 'test_function'" in caplog.text
+    assert "[TRACEBACK] Full error details:" in caplog.text
+
+    # Reset logs
+    caplog.clear()
+
+    # Case 2: Execution Error without Function Name
+    await state_machine._handle_execution_error(Exception("Unhandled Test Error"))
+    assert "[ERROR] Unhandled execution error: Unhandled Test Error" in caplog.text
+    assert "[TRACEBACK] Full error details:" in caplog.text
+
+    # Reset logs
+    caplog.clear()
+
+    # Case 3: Error Handling with a Recovery Sequence
+    state_machine.viz = Mock()
+    state_machine.viz.recover_func = Mock()
+    state_machine.recovery_chain = ["recover_func"]
+
+    await state_machine._handle_execution_error(Exception("Test Error"))
+    
+    assert "[RECOVERY] Attempting to execute recovery sequence." in caplog.text
+    assert "[RECOVERY] Executing recovery function: recover_func" in caplog.text
+    assert "[RECOVERY COMPLETE] Recovery sequence executed successfully." in caplog.text
+
+    # Ensure the recovery function was actually called
+    state_machine.viz.recover_func.assert_called_once()
+
+    # Reset logs
+    caplog.clear()
+
+    # Case 4: Recovery Function Fails
+    state_machine.viz.recover_func.side_effect = Exception("Recovery Failed")
+
+    await state_machine._handle_execution_error(Exception("Test Error"))
+
+    assert "[RECOVERY] Attempting to execute recovery sequence." in caplog.text
+    assert "[CRITICAL] Recovery sequence failed: Recovery Failed" in caplog.text
+
+    # Reset logs
+    caplog.clear()
+
+    # Case 5: No Recovery Sequence Defined
+    state_machine.recovery_chain = []
+
+    await state_machine._handle_execution_error(Exception("Test Error"))
+
+    assert "[RECOVERY] No recovery sequence defined. Execution will not be retried." in caplog.text
 
 
