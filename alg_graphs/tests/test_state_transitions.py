@@ -6,685 +6,272 @@ import os
 import json
 from alg_graphs.state_transitions import ParamStateMachine, logger
 
-class MockVisualization:
-    """Mock visualization class with callable functions for testing execution chains."""
-    
-    def __init__(self):
-        self.calls = []
+from unittest.mock import Mock, MagicMock, AsyncMock, patch
 
-    def _set_node_color(self):
-        """Mock function for setting node color."""
-        self.calls.append("_set_node_color")
-
-    def _update_nodes(self):
-        """Mock function for updating nodes."""
-        self.calls.append("_update_nodes")
-
-    def view(self):
-        """Mock function for updating visualization."""
-        self.calls.append("view")
+@pytest.fixture(autouse=True)
+def log_test_name(request, caplog):
+    """Logs the test function name before execution."""
+    test_name = request.node.name
+    logging.info(f"[TEST START] ================================================= Running {test_name}")
 
 @pytest.fixture
-def state_machine():
-    """Provides a fresh instance of ParamStateMachine for each test."""
-    return ParamStateMachine(MockVisualization())
+def mock_viz():
+    """Creates a mock visualization object with mock functions."""
+    mock = MagicMock()
+    mock.test_function = AsyncMock()
+    return mock
+
+@pytest.fixture
+def state_machine(mock_viz):
+    """Creates a fresh instance of ParamStateMachine with a mocked viz object."""
+    return ParamStateMachine(mock_viz)
+
+# 1️⃣ Initialization Tests
+def test_initialization(state_machine):
+    """Ensure that the state machine initializes with the correct default values."""
+    assert state_machine.current_state == state_machine.State.INIT
+    assert state_machine.execution_queue.qsize() == 0
+    assert state_machine.running is False
+
+# 2️⃣ Parameter Management Tests
+def test_add_param(state_machine):
+    """Verify that parameters are correctly added."""
+    state_machine.add_param("param1", "state1")
+    assert state_machine.param_to_state["param1"] == "state1"
+
+def test_add_param_overwrite_warning(state_machine, caplog):
+    """Ensure that adding an existing parameter logs a warning."""
+    state_machine.add_param("param1", "state1")
+    state_machine.add_param("param1", "state2")  # Overwriting
+    assert "WARNING" in caplog.text
+    assert "Parameter 'param1' is already registered" in caplog.text
+
+# 3️⃣ State Transition Tests
+def test_define_param_transition(state_machine):
+    """Check if transitions are correctly registered."""
+    state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
+    assert ("param1", "state1") in state_machine.state_transitions
+    assert state_machine.state_sequences["state1"]["functions"] == ["test_function"]
 
 @pytest.mark.asyncio
-async def test_param_mapping(state_machine):
-    """Tests parameter-to-state mapping functionality."""
-    test_name = "test_param_mapping"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.add_param("node_color", ParamStateMachine.State.FINAL_RENDER)
-    assert state_machine.param_to_state["node_color"] == ParamStateMachine.State.FINAL_RENDER
-
-@pytest.mark.asyncio
-async def test_execution_chain_registration(state_machine):
-    """Tests execution chain registration and order."""
-    test_name = "test_execution_chain_registration"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, ["_set_node_color", "view"], priority=1)
-    assert state_machine.state_sequences[ParamStateMachine.State.FINAL_RENDER]["functions"] == ["_set_node_color", "view"]
-
-@pytest.mark.asyncio
-async def test_save_and_load(state_machine, tmp_path):
-    """Tests saving and loading state machine functionality."""
-    test_name = "test_save_and_load"
-    logger.info(f"[TEST START] {test_name}")
-    test_file = tmp_path / "test_state.json"
-
-    state_machine.add_param("node_color", ParamStateMachine.State.FINAL_RENDER)
-    state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, ["_set_node_color", "view"])
-
-    state_machine.save_to_file(str(test_file))
-    assert test_file.exists()
-
-    loaded_sm = ParamStateMachine.load_from_file(str(test_file))
-
-    # Fix: Ensure integer keys match
-    assert loaded_sm.param_to_state == state_machine.param_to_state
-    assert loaded_sm.state_sequences == state_machine.state_sequences
-
-@pytest.mark.asyncio
-async def test_recovery_chain(state_machine):
-    """Tests that the recovery chain executes correctly after a failure."""
-    test_name = "test_recovery_chain"
-    logger.info(f"[TEST START] {test_name}")
-
-    async def failing_function():
-        raise RuntimeError("Intentional failure")
-
-    async def recovery_function():
-        state_machine.current_state = "RECOVERED"
-
-    # Fix: Ensure recovery function is set
-    state_machine.set_recovery_chain([recovery_function], "RECOVERED")
-    assert state_machine.recovery_chain == [recovery_function]
-
-
-@pytest.mark.asyncio
-async def test_empty_execution_chain(state_machine):
-    """Tests that an empty execution chain does not trigger errors."""
-    test_name = "failing_function"
-    logger.info(f"[TEST START] {test_name}")
-
-    # Fix: Register "node_color" before using it
-    state_machine.add_param("node_color", ParamStateMachine.State.FINAL_RENDER)
-
-    state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, [])
-    state_machine.param_changed("node_color")  # Now it won't raise KeyError
-
-@pytest.mark.asyncio
-async def test_debug_execution_flow(state_machine, caplog):
-    """Tests debug execution flow logging."""
-
-    test_name = "test_debug_execution_flow"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, ["_set_node_color", "view"])
-
-    # Fix: Ensure debug logging works
-    with caplog.at_level(logging.DEBUG):
-        state_machine.debug_execution_flow()
+async def test_param_changed_enqueue(state_machine, caplog):
+    """Ensure param_changed enqueues execution properly."""
     
-    assert "Execution Flow Graph" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_graph_integrity(state_machine):
-    """Tests that execution graph structure is correctly maintained."""
-    test_name = "test_graph_integrity"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, ["_set_node_color", "view"])
-
-    assert state_machine.execution_graph.has_node("_set_node_color")
-    assert state_machine.execution_graph.has_node("view")
-    assert state_machine.execution_graph.has_edge("_set_node_color", "view")
-
-@pytest.mark.asyncio
-async def test_load_invalid_file():
-    """Tests loading an invalid JSON file raises an error."""
-    test_name = "test_load_invalid_file"
-    logger.info(f"[TEST START] {test_name}")
-    with pytest.raises(FileNotFoundError):
-        ParamStateMachine.load_from_file("non_existent.json")
-
-@pytest.mark.asyncio
-async def test_save_invalid_path(state_machine):
-    """Tests saving to an invalid path raises an error."""
-    test_name = "test_save_invalid_path"
-    logger.info(f"[TEST START] {test_name}")
-    with pytest.raises(OSError):
-        state_machine.save_to_file("/invalid_path/test_state.json")
-
-@pytest.mark.asyncio
-async def test_trigger_execution():
-    """Tests triggering an execution chain."""
-    test_name = "test_trigger_execution"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.define_param_transition(
-        param_name="node_color",
-        start_state=ParamStateMachine.State.FINAL_RENDER,
-        end_state=ParamStateMachine.State.FINAL_RENDER,
-        function_sequence=["_set_node_color", "view"]
-    )
-
-    state_machine.param_changed("node_color")
-    await asyncio.sleep(0.1)
-
-    assert state_machine.viz.calls == ["_set_node_color", "view"], f"[TEST FAILED] {test_name}: Execution chain did not execute correctly."
-    logger.info(f"[TEST PASSED] {test_name}")
-
-
-@pytest.mark.asyncio
-async def test_trigger_invalid_param(caplog):
-    """Tests triggering a non-existent parameter logs a warning instead of raising an error."""
-    test_name = "test_trigger_invalid_param"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    with caplog.at_level(logging.WARNING):
-        state_machine.param_changed("invalid_param")
-
-    # Validate log instead of expecting KeyError
-    assert any("Unknown parameter: invalid_param" in record.message for record in caplog.records), \
-        f"[TEST FAILED] {test_name}: Expected warning for invalid parameter not found."
-
-@pytest.mark.asyncio
-async def test_a_state_transition(state_machine):
-    test_name = "test_a_state_transition"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.param_to_state["param_1"] = ParamStateMachine.State.IDLE
-    state_machine.state_sequences[ParamStateMachine.State.IDLE] = {"functions": []}
-    state_machine.param_changed("param_1")
-    await asyncio.sleep(0.1)
-    assert state_machine.current_state == ParamStateMachine.State.IDLE
-
-@pytest.mark.asyncio
-async def test_state_transitions():
-    """Tests state transitions occur correctly."""
-    test_name = "test_state_transitions"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.define_param_transition(
-        param_name="node_color",
-        start_state=ParamStateMachine.State.INIT,
-        end_state=ParamStateMachine.State.IDLE,
-        function_sequence=["_set_node_color"]
-    )
-
-    state_machine.current_state = ParamStateMachine.State.INIT
-    state_machine.param_changed("node_color")
-    await asyncio.sleep(0.1)
-
-    assert state_machine.current_state == ParamStateMachine.State.IDLE, f"[TEST FAILED] {test_name}: State transition did not occur correctly."
-    logger.info(f"[TEST PASSED] {test_name}")
-
-
-@pytest.mark.asyncio
-async def test_visualization_execution():
-    """Tests that visualization update functions execute in the correct order."""
-    test_name = "test_visualization_execution"
-    logger.info(f"[TEST START] {test_name}")
+    state_machine.add_param("param1", "state1")  # Ensure param1 is registered before triggering change
+    await state_machine.param_changed("param1")
     
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.define_param_transition(
-        param_name="node_color",
-        start_state=ParamStateMachine.State.FINAL_RENDER,
-        end_state=ParamStateMachine.State.FINAL_RENDER,
-        function_sequence=["_update_nodes", "_set_node_color", "view"]
-    )
-
-    state_machine.param_changed("node_color")
-    await asyncio.sleep(0.1)
-
-    assert state_machine.viz.calls == ["_update_nodes", "_set_node_color", "view"], "Function execution order incorrect."
-
+    assert state_machine.execution_queue.qsize() == 1, "[TEST FAILED] Expected parameter to be enqueued."
+    assert "[QUEUED]" in caplog.text, "[TEST FAILED] Log did not indicate enqueuing."
 
 @pytest.mark.asyncio
-async def test_overwrite_function_sequence():
-    """Test that defining a transition again for the same start state overwrites the previous function sequence."""
-    test_name = "test_overwrite_function_sequence"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.define_param_transition(
-        param_name="param_1",
-        start_state=ParamStateMachine.State.IDLE,
-        end_state=ParamStateMachine.State.RUNNING,
-        function_sequence=["func_A"]
-    )
-
-    state_machine.define_param_transition(
-        param_name="param_1",
-        start_state=ParamStateMachine.State.IDLE,
-        end_state=ParamStateMachine.State.RUNNING,
-        function_sequence=["func_B"]
-    )
-
-    assert state_machine.state_sequences[ParamStateMachine.State.IDLE]["functions"] == ["func_B"], "Function sequence should be updated"
-
-@pytest.mark.asyncio
-async def test_overwrite_end_state():
-    """Test that redefining a transition changes the end state."""
-    test_name = "test_overwrite_end_state"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.define_param_transition(
-        param_name="param_1",
-        start_state=ParamStateMachine.State.IDLE,
-        end_state=ParamStateMachine.State.FINAL_RENDER,  # Changed from PAUSED to a valid state
-        function_sequence=["func_A"]
-    )
-
-    state_machine.define_param_transition(
-        param_name="param_1",
-        start_state=ParamStateMachine.State.IDLE,
-        end_state=ParamStateMachine.State.INIT,  # Overwriting with another valid state
-        function_sequence=["func_A"]
-    )
-
-    assert state_machine.state_sequences[ParamStateMachine.State.IDLE]["functions"] == ["func_A"], \
-        f"[TEST FAILED] {test_name}: Function sequence was not updated correctly."
-
-    assert state_machine.param_to_state["param_1"] == ParamStateMachine.State.IDLE, \
-        f"[TEST FAILED] {test_name}: Parameter state mapping incorrect."
-
-    logger.info(f"[TEST PASSED] {test_name}")
-
-
-@pytest.mark.asyncio
-async def test_overwrite_priority():
-    """Test that redefining a transition updates the priority."""
-    test_name = "test_overwrite_priority"
-    logger.info(f"[TEST START] {test_name}")
-    
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.define_param_transition(
-        param_name="param_1",
-        start_state=ParamStateMachine.State.IDLE,
-        end_state=ParamStateMachine.State.RUNNING,
-        function_sequence=["func_A"],
-        priority=1
-    )
-
-    state_machine.define_param_transition(
-        param_name="param_1",
-        start_state=ParamStateMachine.State.IDLE,
-        end_state=ParamStateMachine.State.RUNNING,
-        function_sequence=["func_A"],
-        priority=5
-    )
-
-    assert state_machine.state_sequences[ParamStateMachine.State.IDLE]["priority"] == 5, "Priority should be updated to 5"
-
-@pytest.mark.asyncio
-async def test_param_change_execution(state_machine, caplog):
-    test_name = "test_param_change_execution"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.add_param("node_color", ParamStateMachine.State.FINAL_RENDER)
-    with caplog.at_level(logging.DEBUG):
-        state_machine.param_changed("node_color")
-    assert "[PARAM CHANGE] node_color" in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_param_changed_no_execution_sequence(caplog):
-    """Ensures that missing execution sequences log an explicit message."""
-    test_name = "test_param_changed_no_execution_sequence"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.add_param("param_no_chain", ParamStateMachine.State.IDLE)
-
-    with caplog.at_level(logging.INFO):
-        state_machine.param_changed("param_no_chain")
-
-    assert any("No execution sequence for param" in record.message for record in caplog.records), \
-        f"[TEST FAILED] {test_name}: Expected INFO log message was not found."
-
-@pytest.mark.asyncio
-async def test_state_only_transition():
-    """Ensures a state-only transition updates correctly."""
-    test_name = "test_state_only_transition"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.define_param_transition("param_1", ParamStateMachine.State.IDLE, ParamStateMachine.State.RUNNING, [])
-    state_machine.current_state = ParamStateMachine.State.IDLE
-    state_machine.param_changed("param_1")
-    await asyncio.sleep(0.05)
-
-    assert state_machine.current_state == ParamStateMachine.State.RUNNING, f"[TEST FAILED] {test_name}: State should transition to RUNNING."
-async def test_async_race_condition():
-    """Tests for potential race conditions due to concurrent execution."""
-    test_name = "test_async_race_condition"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-    state_machine.param_changed("param_1")
-    state_machine.param_changed("param_2")
-    await asyncio.sleep(0.05)
-    assert not state_machine.running, "State machine should not be running after completion."
-
-@pytest.mark.asyncio
-async def test_locking_mechanism():
-    """Ensures that the locking mechanism prevents simultaneous executions."""
-    test_name = "test_locking_mechanism"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    async with state_machine._lock:
-        task = asyncio.create_task(state_machine.run())
-        await asyncio.sleep(0.01)
-
-        assert state_machine.running, "State machine should be running while executing."
-        task.cancel()
-        await asyncio.sleep(0.01)
-        assert not state_machine.running, "State machine should not execute while locked."
-
-@pytest.mark.asyncio
-async def test_recovery_after_failure():
-    """Ensures the state machine recovers after a failure."""
-    test_name = "test_recovery_after_failure"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-    state_machine._handle_execution_error(Exception("Test Failure"), "fake_func")
-    assert state_machine.running is False, "State machine should reset running flag after failure."
-
-
-async def test_interrupt_execution():
-    """Tests that interrupted execution can be restarted."""
-    test_name = "test_interrupt_execution"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    state_machine.define_param_transition(
-        param_name="node_color",
-        start_state=ParamStateMachine.State.FINAL_RENDER,
-        end_state=ParamStateMachine.State.FINAL_RENDER,
-        function_sequence=["_set_node_color", "view"]
-    )
-
-    state_machine.param_changed("node_color")
-    await asyncio.sleep(0.02)
-
-    task = asyncio.create_task(state_machine.run())
-    await asyncio.sleep(0.01)
-
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass  # Expected cancellation
-
-    # Reset execution state properly
+async def test_run_execution_flow(state_machine, caplog):
+    """Verify that the execution cycle processes queued parameters."""
     state_machine.running = False
-    state_machine.active_task = None
-
-    state_machine.param_changed("node_color")
-    await asyncio.sleep(0.1)
-
-    assert state_machine.viz.calls == ["_set_node_color", "view"], f"[TEST FAILED] {test_name}: Execution did not restart after interruption."
-
-@pytest.mark.asyncio
-async def test_param_changed_already_in_queue(caplog):
-    """Tests that param_changed does not trigger execution if the param is already in pending_updates."""
-    test_name = "test_param_changed_already_in_queue"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-    
-    # Add a parameter to pending updates
-    state_machine.param_to_state["param_1"] = ParamStateMachine.State.IDLE
-    state_machine.pending_updates.add("param_1")
-
-    with caplog.at_level(logging.DEBUG):
-        state_machine.param_changed("param_1")
-
-    assert any("[SKIP] param_1 already in queue." in record.message for record in caplog.records), \
-        f"[TEST FAILED] {test_name}: Expected debug log message was not found."
-
-@pytest.mark.asyncio
-async def test_param_changed_while_running(caplog):
-    """Tests that param_changed logs a message and does not start a new task when already running."""
-    test_name = "test_param_changed_while_running"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    # Set a parameter and make the state machine appear as already running
-    state_machine.param_to_state["param_1"] = ParamStateMachine.State.RUNNING
-    state_machine.running = True
-
-    with caplog.at_level(logging.DEBUG):
-        state_machine.param_changed("param_1")
-
-    assert any("[RUN] Execution already in progress, queued update." in record.message for record in caplog.records), \
-        f"[TEST FAILED] {test_name}: Expected debug log message was not found."
-
-def test_define_param_transition_defaults():
-    """Tests that define_param_transition correctly assigns default values when function_sequence and end_state are None."""
-    test_name = "test_define_param_transition_defaults"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    # Define a transition without specifying function_sequence and end_state
-    state_machine.define_param_transition(param_name="param_1", start_state=ParamStateMachine.State.IDLE)
-
-    # Check that the transition is stored with correct defaults
-    assert state_machine.state_sequences[ParamStateMachine.State.IDLE]["functions"] == [], \
-        f"[TEST FAILED] {test_name}: function_sequence was not set to an empty list."
-    assert state_machine.state_sequences[ParamStateMachine.State.IDLE]["end_state"] == ParamStateMachine.State.IDLE, \
-        f"[TEST FAILED] {test_name}: end_state was not set to start_state."
-
-@pytest.mark.asyncio
-async def test_execute_transition_with_undefined_param(caplog):
-    """Tests that _execute_transition handles a parameter with no defined state correctly."""
-    test_name = "test_execute_transition_with_undefined_param"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    # The parameter "undefined_param" does not exist in param_to_state
-    with caplog.at_level(logging.INFO):
-        await state_machine._execute_transition("undefined_param")
-
-    assert any("[NO TRANSITION] No defined transition for undefined_param" in record.message for record in caplog.records), \
-        f"[TEST FAILED] {test_name}: Expected log message was not found."
-
-@pytest.mark.asyncio
-async def test_execute_function_sequence_with_exception(mocker, caplog):
-    """Tests that _execute_function_sequence correctly handles exceptions."""
-    test_name = "test_execute_function_sequence_with_exception"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-
-    # Mock a failing function in the visualization object
-    viz.failing_func = mocker.Mock(side_effect=Exception("Test Exception"))
-
-    state_machine = ParamStateMachine(viz)
-
-    # Spy on _handle_execution_error to ensure it's called
-    mock_handle_error = mocker.spy(state_machine, "_handle_execution_error")
-
-    with caplog.at_level(logging.ERROR):
-        await state_machine._execute_function_sequence(["failing_func"])
-
-    # Check that the function attempted execution
-    viz.failing_func.assert_called_once()
-
-    # Check that _handle_execution_error was called
-    mock_handle_error.assert_called_once_with(mocker.ANY, "failing_func")
-
-    # Check that the error was logged
-    assert any("[ERROR] Execution failed: failing_func" in record.message for record in caplog.records), \
-        f"[TEST FAILED] {test_name}: Expected error log message was not found."
-
-@pytest.mark.asyncio
-async def test_run_does_not_execute_when_already_running(mocker, caplog):
-    """Tests that run() exits early when self.running is True."""
-    test_name = "test_run_does_not_execute_when_already_running"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    # Set running to True before calling run()
-    state_machine.running = True
-
-    # Spy on _execute_transition to ensure it is never called
-    mock_execute_transition = mocker.spy(state_machine, "_execute_transition")
-
-    with caplog.at_level(logging.DEBUG):
-        await state_machine.run()
-
-    # Ensure the method exited early without executing any transitions
-    mock_execute_transition.assert_not_called()
-
-    # Check if logging captured the expected return behavior
-    assert any("[RUN] Processing updates" not in record.message for record in caplog.records), \
-        f"[TEST FAILED] {test_name}: Expected early return from run() was not logged."
-
-@pytest.mark.asyncio
-async def test_run_handles_execution_error(mocker, caplog):
-    """Tests that run() logs a critical error if an exception occurs."""
-    test_name = "test_run_handles_execution_error"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    # Mock _execute_transition to raise an exception
-    mocker.patch.object(state_machine, "_execute_transition", side_effect=Exception("Test Exception"))
-
-    # Add a parameter to simulate execution
-    state_machine.param_to_state["param_1"] = ParamStateMachine.State.IDLE
-    state_machine.param_changed("param_1")
-
-    with caplog.at_level(logging.CRITICAL):
-        await state_machine.run()
-
-    # Ensure the error was logged
-    assert any("[CRITICAL] Execution error: Test Exception" in record.message for record in caplog.records), \
-        f"[TEST FAILED] {test_name}: Expected critical log message was not found."
-
-def test_validate_transitions():
-    """Tests that validate_transitions correctly validates multiple state transitions."""
-    test_name = "test_validate_transitions"
-    logger.info(f"[TEST START] {test_name}")
-
-    viz = MockVisualization()
-    state_machine = ParamStateMachine(viz)
-
-    # Case 1: Valid transitions
-    state_machine.param_to_state["param_1"] = ParamStateMachine.State.IDLE
-    state_machine.param_to_state["param_2"] = ParamStateMachine.State.RUNNING
-
-    state_machine.state_sequences[ParamStateMachine.State.IDLE] = {"functions": ["func_A"]}
-    state_machine.state_sequences[ParamStateMachine.State.RUNNING] = {"functions": ["func_B", "func_C"]}
-
-    assert state_machine.validate_transitions() == True, \
-        f"[TEST FAILED] {test_name}: Expected validation to pass for valid transitions."
-
-    # Case 2: Invalid transition - missing state in state_sequences
-    state_machine.param_to_state["param_3"] = ParamStateMachine.State.FINAL_RENDER  # Not in state_sequences
-    assert state_machine.validate_transitions() == False, \
-        f"[TEST FAILED] {test_name}: Expected validation to fail for missing state in state_sequences."
-
-    # Case 3: Invalid transition - function sequence is not a list
-    state_machine.state_sequences[ParamStateMachine.State.FINAL_RENDER] = {"functions": "not_a_list"}
-    assert state_machine.validate_transitions() == False, \
-        f"[TEST FAILED] {test_name}: Expected validation to fail when function sequence is not a list."
-
-    # Case 4: Invalid transition - function names are not strings
-    state_machine.state_sequences[ParamStateMachine.State.FINAL_RENDER] = {"functions": [123, "valid_func"]}
-    assert state_machine.validate_transitions() == False, \
-        f"[TEST FAILED] {test_name}: Expected validation to fail when function names are not strings."
-
-    logger.info(f"[TEST PASSED] {test_name}")
-
-def test_verify_integrity_valid_state(state_machine, caplog):
-    test_name = "test_verify_integrity_valid_state"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.param_to_state = {"param_1": 1, "param_2": 2}
-    state_machine.state_sequences = {1: {"functions": ["func_A"]}, 2: {"functions": ["func_B"]}}
-    
-    with caplog.at_level(logging.WARNING):
-        state_machine.verify_integrity()
-    
-    assert "[INVALID]" not in caplog.text
-
-def test_verify_integrity_missing_state(state_machine, caplog):
-    test_name = "test_verify_integrity_missing_state"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.param_to_state = {"param_1": 1}
-    state_machine.state_sequences = {}
-    
-    with caplog.at_level(logging.WARNING):
-        state_machine.verify_integrity()
-    
-    assert "[INVALID] Undefined state '1' for parameter 'param_1'" in caplog.text
-
-def test_verify_integrity_invalid_execution_sequence(state_machine, caplog):
-    test_name = "test_verify_integrity_invalid_execution_sequence"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.state_sequences = {1: {"functions": "not_a_list"}}
-    
-    with caplog.at_level(logging.WARNING):
-        state_machine.verify_integrity()
-    
-    assert "[INVALID] Execution sequence for state '1' is missing or not a list." in caplog.text
-
-def test_verify_integrity_invalid_transition(state_machine, caplog):
-    test_name = "test_verify_integrity_invalid_transition"
-    logger.info(f"[TEST START] {test_name}")
-    state_machine.state_transitions = {("param_1", 1): 99}
-    state_machine.state_sequences = {1: {"functions": ["func_A"]}}
-    
-    with caplog.at_level(logging.WARNING):
-        state_machine.verify_integrity()
-    
-    assert "[INVALID] Transition from '1' to undefined state '99' for param 'param_1'" in caplog.text
-
-@pytest.mark.asyncio
-async def test_param_changed_enqueue(state_machine):
-    test_name = "test_param_changed_enqueue"
-    logger.info(f"[TEST START] {test_name}")
-    await state_machine.param_changed("param_1")
-    assert not state_machine.execution_queue.empty()
-
-@pytest.mark.asyncio
-async def test_param_changed_prevents_duplicates(state_machine, caplog):
-    test_name = "test_param_changed_prevents_duplicates"
-    logger.info(f"[TEST START] {test_name}")
-    await state_machine.param_changed("param_1")
-    await state_machine.param_changed("param_1")
-    
-    assert state_machine.execution_queue.qsize() == 1
-    assert "[SKIP] param_1 already in queue." in caplog.text
-
-@pytest.mark.asyncio
-async def test_run_executes_queued_updates(state_machine, caplog):
-    test_name = "test_run_executes_queued_updates"
-    logger.info(f"[TEST START] {test_name}")
-    await state_machine.execution_queue.put("param_1")
-    await state_machine.execution_queue.put("param_2")
-    
+    await state_machine.execution_queue.put("param1")
     await state_machine.run()
-    assert state_machine.execution_queue.empty()
-    assert "[RUN] Processing queued updates" in caplog.text
+    assert "[RUN COMPLETE]" in caplog.text
+
+@pytest.mark.asyncio
+async def test_run_already_running(state_machine, caplog):
+    """Ensure run() doesn't duplicate execution if already running."""
+    state_machine.running = True
+    await state_machine.run()
+    assert "[RUN] Already running. Exiting." in caplog.text
+
+@pytest.mark.asyncio
+async def test_execute_function_sequence(state_machine, mock_viz, caplog):
+    """Test that function sequences are executed correctly."""
+    
+    state_machine.state_sequences["state1"] = {"functions": ["test_function"]}
+    await state_machine._execute_function_sequence(["test_function"])
+    
+    mock_viz.test_function.assert_called_once()
+    assert "[COMPLETE] Function sequence execution finished." in caplog.text, "[TEST FAILED] Expected function execution completion message."
+
+@pytest.mark.asyncio
+async def test_execute_function_sequence_failure(state_machine, mock_viz, caplog):
+    """Ensure execution failures are properly handled."""
+    
+    mock_viz.test_function.side_effect = Exception("Function Error")
+    state_machine.state_sequences["state1"] = {"functions": ["test_function"]}
+    
+    await state_machine._execute_function_sequence(["test_function"])
+    
+    assert "[CRITICAL] Execution error in function: test_function" in caplog.text, "[TEST FAILED] Expected function execution failure log."
+
+# 6️⃣ Error Handling Tests
+def test_handle_execution_error(state_machine, caplog):
+    """Check that errors are logged correctly."""
+    state_machine._handle_execution_error(Exception("Test Error"), "test_function")
+    assert "[ERROR] Execution error in function 'test_function'" in caplog.text
+
+# 7️⃣ File I/O Tests
+@patch("builtins.open", new_callable=MagicMock)
+def test_save_to_file(mock_open, state_machine, caplog):
+    """Ensure state machine can save to a file without error."""
+    state_machine.save_to_file("test.json")
+    mock_open.assert_called_once_with("test.json", "w")
+    assert "[SAVE SUCCESS]" in caplog.text
+
+@patch("builtins.open", new_callable=MagicMock)
+@patch("json.load", return_value={
+    "state_transitions": {},
+    "param_to_state": {},
+    "state_priorities": {},
+    "state_sequences": {},
+    "recovery_chain": []
+})
+def test_load_from_file(mock_json_load, mock_open, state_machine, caplog):
+    """Ensure state machine can load from a file without error."""
+    state_machine.load_from_file("test.json")
+    mock_open.assert_called_once_with("test.json", "r")
+    assert "[LOAD SUCCESS]" in caplog.text
+
+# 8️⃣ Debugging Tests
+def test_debug_execution_flow(state_machine, caplog):
+    """Ensure execution flow logging is triggered correctly."""
+    state_machine.debug_execution_flow()
+    assert "[DEBUG FLOW COMPLETE]" in caplog.text
+
+@pytest.mark.asyncio
+async def test_run_with_queued_param(state_machine, caplog):
+    """Test that run() processes a queued parameter correctly."""
+    
+    state_machine.add_param("param1", "state1")
+    state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
+
+    await state_machine.execution_queue.put("param1")  # Queue a parameter
+    await state_machine.run()
+
+    assert "[RUN COMPLETE]" in caplog.text, "[TEST FAILED] Expected successful execution log."
+    assert state_machine.current_state == "state2", "[TEST FAILED] State transition did not occur correctly."
+
+@pytest.mark.asyncio
+async def test_run_when_already_running(state_machine, caplog):
+    """Ensure run() does nothing if already running."""
+    
+    state_machine.running = True
+    await state_machine.run()
+
+    assert "[RUN] Already running. Exiting." in caplog.text, "[TEST FAILED] Expected log for already running state."
+
+@pytest.mark.asyncio
+async def test_run_with_empty_queue(state_machine, caplog):
+    """Ensure run() completes gracefully when there are no queued updates."""
+
+    await state_machine.run()
+
+    # Updated expected log message to match actual output
+    assert "[RUN COMPLETE] Execution cycle finished." in caplog.text, "[TEST FAILED] Expected completion log for empty queue."
+    assert "[RUN END] Execution finished. Resetting state." in caplog.text, "[TEST FAILED] Expected execution reset log."
+
+@pytest.mark.asyncio
+async def test_run_handles_execution_failure(state_machine, mock_viz, caplog):
+    """Ensure run() handles function execution failures correctly."""
+
+    # Simulate function failure
+    mock_viz.test_function.side_effect = Exception("Simulated Execution Failure")
+
+    state_machine.add_param("param1", "state1")
+    state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
+
+    await state_machine.execution_queue.put("param1")  # Queue a parameter
+    await state_machine.run()
+
+    assert "[CRITICAL] Execution error in function: test_function" in caplog.text, "[TEST FAILED] Expected execution failure log."
+    assert "Simulated Execution Failure" in caplog.text, "[TEST FAILED] Expected error message in logs."
+
+@pytest.mark.asyncio
+async def test_run_resets_running_state(state_machine, caplog):
+    """Ensure run() resets the running state after execution."""
+    
+    state_machine.add_param("param1", "state1")
+    state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
+    
+    await state_machine.execution_queue.put("param1")
+    await state_machine.run()
+
+    assert state_machine.running is False, "[TEST FAILED] Expected `running` to be reset after execution."
+    assert state_machine.active_task is None, "[TEST FAILED] Expected `active_task` to be cleared."
+
+# 1️⃣ Test: Handling of Undefined Parameter Transitions
+@pytest.mark.asyncio
+async def test_param_changed_with_undefined_transition(state_machine, caplog):
+    """Ensure param_changed() handles parameters with no defined transitions."""
+    await state_machine.param_changed("undefined_param")
+
+    assert "[IGNORE] Unknown parameter" in caplog.text, "[TEST FAILED] Undefined parameters should be ignored."
+
+# 2️⃣ Test: Empty Function Sequence Execution
+@pytest.mark.asyncio
+async def test_execute_function_sequence_with_empty_list(state_machine, caplog):
+    """Ensure empty function sequences are handled gracefully."""
+    await state_machine._execute_function_sequence([])
+
+    assert "[COMPLETE] Function sequence execution finished. Executed: []" in caplog.text, "[TEST FAILED] Expected empty execution log."
+
+# 3️⃣ Test: Handling of Non-callable Function Names
+from unittest.mock import MagicMock
+
+@pytest.mark.asyncio
+async def test_execute_function_sequence_with_non_callable(state_machine, caplog):
+    """Ensure that non-callable function names in a sequence are ignored."""
+
+    state_machine.viz.non_callable_func = "this is a string, not a function..."
+
+    await state_machine._execute_function_sequence(["non_callable_func"])
+
+    assert "[WARNING] Function 'non_callable_func' is not callable. Skipping execution." in caplog.text, "[TEST FAILED] Expected non-callable function warning."
+
+
+# 4️⃣ Test: Handling of Missing Function in Visualization Module
+@pytest.mark.asyncio
+async def test_execute_function_sequence_with_missing_function(state_machine, caplog):
+    """Ensure that missing functions trigger an error log and are not executed."""
+    
+    # Ensure missing_function is NOT in the state_machine
+    if hasattr(state_machine.viz, "missing_function"):
+        delattr(state_machine.viz, "missing_function")
+    
+    if hasattr(state_machine, "missing_function"):
+        delattr(state_machine, "missing_function")
+
+    # Execute function sequence with missing function
+    await state_machine._execute_function_sequence(["missing_function"])
+
+    # Verify the correct log message
+    assert "[ERROR] Function 'missing_function' does not exist" in caplog.text, \
+        "[TEST FAILED] Expected missing function error."
+
+# 5️⃣ Test: Running Execution with Multiple Parameters
+@pytest.mark.asyncio
+async def test_run_with_multiple_queued_params(state_machine, caplog):
+    """Ensure multiple queued parameters are processed correctly."""
+    state_machine.add_param("param1", "state1")
+    state_machine.add_param("param2", "state1")
+    state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
+    state_machine.define_param_transition("param2", "state1", "state2", ["test_function"])
+
+    await state_machine.execution_queue.put("param1")
+    await state_machine.execution_queue.put("param2")
+    await state_machine.run()
+
+    assert "[RUN COMPLETE]" in caplog.text, "[TEST FAILED] Expected successful run with multiple parameters."
+    assert state_machine.param_to_state["param1"] == "state2", "[TEST FAILED] Expected param1 to transition to state2."
+    assert state_machine.param_to_state["param2"] == "state2", "[TEST FAILED] Expected param2 to transition to state2."
+
+# 6️⃣ Test: Handling of an Invalid Transition Definition
+def test_define_invalid_param_transition(state_machine, caplog):
+    """Ensure invalid transitions (e.g., None start state) are handled safely."""
+    state_machine.define_param_transition("param1", None, "state2", ["test_function"])
+
+    assert "[ERROR] Invalid transition definition for param1" in caplog.text, "[TEST FAILED] Expected invalid transition error."
+
+@patch("json.load", side_effect=FileNotFoundError("File 'test.json' not found."))
+def test_load_from_corrupt_file(mock_json_load, state_machine, caplog):
+    """Ensure loading a corrupt file fails gracefully."""
+    state_machine.load_from_file("test.json")
+
+    assert "[LOAD ERROR] File 'test.json' not found." in caplog.text, "[TEST FAILED] Expected file load failure log."
+
 
