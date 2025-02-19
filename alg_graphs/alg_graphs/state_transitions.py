@@ -260,7 +260,7 @@ class ParamStateMachine:
 
                         except Exception as e:
                             logger.error(f"[ERROR] Function sequence failed for '{param_name}'. Triggering recovery.")
-                            await self._handle_failure(param_name)
+                            await self._handle_execution_error(param_name)
                             logger.debug(f"[RECOVERY] Recovery initiated for '{param_name}'.")
                             return
 
@@ -278,7 +278,7 @@ class ParamStateMachine:
 
         except Exception as e:
             logger.critical(f"[CRITICAL] Execution error: {str(e)}")
-            await self._handle_failure(None)
+            await self._handle_execution_error(None)
             logger.debug("[ERROR HANDLING] Recovery process initiated.")
 
         finally:
@@ -376,37 +376,39 @@ class ParamStateMachine:
         logger.info(f"[COMPLETE] Function sequence execution finished. Executed: {executed_functions}")
 
     # ---------------------------------------------------------------------------------------------------------------
-    # EGB FIX: WHAT HAPPENED TO THIS FUNCTION new version is very different
-    def _handle_execution_error(self, error, function_name=None):
-        """Handles errors encountered during function execution."""
-        
+    async def _handle_execution_error(self, error, function_name=None):
+        """Handles errors encountered during function execution asynchronously."""
+        logger.info("[START] Handling execution error")
+
         # Log the error occurrence
         if function_name:
-            logger.error(f"[ERROR] Execution error in function '{function_name}': {error}")
+            logger.error(f"[ERROR] Function '{function_name}' encountered an execution error: {error}", exc_info=True)
         else:
-            logger.error(f"[ERROR] Unhandled execution error: {error}")
+            logger.error(f"[ERROR] Unhandled execution error: {error}", exc_info=True)
 
-        # Log the full exception traceback for debugging
-        logger.debug("[TRACEBACK] Full error details:", exc_info=True)
-
-        # Log any potential recovery actions if applicable
+        # Recovery process if a recovery chain exists
         if self.recovery_chain:
-            logger.info("[RECOVERY] Attempting to execute recovery sequence.")
+            logger.info("[RECOVERY] Initiating recovery sequence.")
             try:
                 for recovery_func in self.recovery_chain:
-                    if hasattr(self.viz, recovery_func) and callable(getattr(self.viz, recovery_func)):
-                        logger.debug(f"[RECOVERY] Executing recovery function: {recovery_func}")
-                        getattr(self.viz, recovery_func)()
+                    if hasattr(self.viz, recovery_func):
+                        func = getattr(self.viz, recovery_func)
+                        if callable(func):
+                            logger.debug(f"[RECOVERY] Executing recovery function: {recovery_func}")
+                            if asyncio.iscoroutinefunction(func):
+                                await func()  # Await async functions
+                            else:
+                                func()  # Call normal functions
+                        else:
+                            logger.warning(f"[WARNING] Recovery function '{recovery_func}' is not callable. Skipping.")
+                    else:
+                        logger.warning(f"[WARNING] Recovery function '{recovery_func}' not found in visualization module.")
                 logger.info("[RECOVERY COMPLETE] Recovery sequence executed successfully.")
             except Exception as recovery_error:
                 logger.critical(f"[CRITICAL] Recovery sequence failed: {recovery_error}", exc_info=True)
         else:
             logger.info("[RECOVERY] No recovery sequence defined. Execution will not be retried.")
 
-    def _new_handle_execution_error(self, exception, func_name):
-        """Handles execution errors gracefully."""
-        logger.error(f"[ERROR] Execution failed: {func_name}")
-        log_exception(exception, f"Execution error in function: {func_name}")
     # ---------------------------------------------------------------------------------------------------------------
     def set_recovery_chain(self, recovery_sequence):
         """Defines a recovery sequence to be executed in case of failure."""
@@ -649,4 +651,4 @@ if __name__ == "__main__":
     # Run the main function with timeout
     asyncio.run(main())
 
-# 13-14, 112-114, 118-119, 123-128, 132-133, 153-165, 173-174, 178-179, 189, 194-218, 253-263, 277-280, 299, 301, 327-328, 345-346, 352-353, 384, 391-399, 405-406, 411-426, 448-449, 473-478, 484-514, 533, 540-552, 557-647
+#  13-14, 112-114, 118-119, 123-128, 132-133, 153-165, 178-179, 189, 261-265, 279-282, 305, 307, 333-334, 387, 394-402, 408-409, 414-429, 451-452, 478-481, 487-517, 536
