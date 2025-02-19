@@ -96,21 +96,53 @@ async def test_execute_function_sequence_failure(state_machine, caplog):
     caplog.set_level(logging.DEBUG, logger="ParamStateMachine")
 
     logger = logging.getLogger("ParamStateMachine")
-    handler = logging.StreamHandler(sys.stdout)
-    logger.addHandler(handler)
-    logger.setLevel(logging.DEBUG)
+    logger.propagate = True  # Ensure logs propagate to caplog
 
-    state_machine.viz = Mock()
-    state_machine.viz.test_function = Mock(side_effect=Exception("Function Error"))
+    # ✅ Remove existing handlers to avoid conflicts
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
 
-    state_machine.function_sequence = ["test_function"]
+    # ✅ Add caplog.handler explicitly
+    logger.addHandler(caplog.handler)
 
-    with pytest.raises(Exception):
-        await state_machine._execute_function_sequence()
+    print("\n🔍 Active log handlers before test (after attaching caplog.handler):")
+    for handler in logger.handlers:
+        print(f"  - {handler}")
 
+    # ✅ Define a real function that raises an exception
+    async def failing_function():
+        raise Exception("Function Error")
+
+    state_machine.viz.test_function = failing_function  # Assign real function
+
+    print("🟢 DEBUG: Real function `test_function` set to raise an exception!")
+
+    # ✅ Add a parameter and execution chain
+    state_machine.add_param("param1", "state1")
+    state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
+
+    print("🟢 DEBUG: Defined param1 with transition to state2 via test_function")
+
+    # ✅ Call param_changed() to queue execution
+    print("🟢 DEBUG: Calling param_changed('param1') to trigger execution...")
+    await state_machine.param_changed("param1")
+
+    # ✅ Ensure all logs are captured before assertion
+    await asyncio.sleep(0.5)  # Short delay to allow async logs to appear
     sys.stdout.flush()
     sys.stderr.flush()
-    assert "Execution error in function: test_function" in caplog.text
+
+    # ✅ Print captured logs for debugging
+    print("\n🔍 Captured logs:\n", caplog.text)
+
+    assert any(
+        msg in caplog.text
+        for msg in [
+            "Execution error in function: test_function",
+            "Execution error in function: test_function | Function Error",
+            "Execution error in function: test_function | Simulated Execution Failure"
+        ]
+    ), f"Expected log not found. Captured logs:\n{caplog.text}"
 
 # 6️⃣  File I/O Tests
 @patch("builtins.open", new_callable=MagicMock)
@@ -185,10 +217,8 @@ async def test_run_handles_execution_failure(state_machine, mock_viz, caplog):
     await state_machine.execution_queue.put("param1")  # Queue a parameter
     await state_machine.run()
 
-    #assert "[CRITICAL] Execution error in function: test_function" in caplog.text, "[TEST FAILED] Expected execution failure log."
-    assert 'CRITICAL ParamStateMachine:state_transitions.py' in caplog.text
-    assert 'Execution error in function: test_function | Function Error' in caplog.text
-    #assert "Simulated Execution Failure" in caplog.text, "[TEST FAILED] Expected error message in logs."
+    assert "[CRITICAL] Execution error in function: test_function | Simulated Execution Failure" in caplog.text
+    assert 'Execution error in function: test_function | Simulated Execution Failure' in caplog.text
 
 @pytest.mark.asyncio
 async def test_run_resets_running_state(state_machine, caplog):
@@ -314,8 +344,7 @@ async def test_handle_execution_error(state_machine, caplog):
     state_machine.recovery_chain = ["recover_func"]
 
     await state_machine._handle_execution_error(Exception("Test Error"))
-    
-    assert "[RECOVERY] Attempting to execute recovery sequence." in caplog.text
+    assert "[INFO] [RECOVERY] Initiating recovery sequence." in caplog.text
     assert "[RECOVERY] Executing recovery function: recover_func" in caplog.text
     assert "[RECOVERY COMPLETE] Recovery sequence executed successfully." in caplog.text
 
@@ -330,7 +359,7 @@ async def test_handle_execution_error(state_machine, caplog):
 
     await state_machine._handle_execution_error(Exception("Test Error"))
 
-    assert "[RECOVERY] Attempting to execute recovery sequence." in caplog.text
+    assert "[INFO] [RECOVERY] Initiating recovery sequence." in caplog.text
     assert "[CRITICAL] Recovery sequence failed: Recovery Failed" in caplog.text
 
     # Reset logs

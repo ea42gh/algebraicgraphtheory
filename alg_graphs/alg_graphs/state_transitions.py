@@ -35,6 +35,8 @@ def setup_logging():
     console_handler.setFormatter(console_formatter)
     logger.addHandler(console_handler)
 
+    logging.basicConfig(format="%(levelname)s: %(message)s", level=logging.DEBUG, force=True)
+
     return logger
 
 
@@ -342,6 +344,7 @@ class ParamStateMachine:
     
         logger.info(f"[START] Executing function sequence: {function_sequence}")
         logger.debug(f"[DEBUG] Executing function sequence: {function_sequence}")
+
     
         executed_functions = []
         for func_name in function_sequence:
@@ -351,15 +354,17 @@ class ParamStateMachine:
     
             if func is None:
                 logger.error(f"Function '{func_name}' does not exist. Skipping execution.")
+
                 continue
     
             if not callable(func):
                 logger.warning(f"Function '{func_name}' is not callable. Skipping execution.")
+
                 continue
     
             try:
                 logger.debug(f"[EXECUTE] About to call function: {func_name}")
-    
+
                 result = func()
     
                 logger.debug(f"[EXECUTE] Finished calling: {func_name}")
