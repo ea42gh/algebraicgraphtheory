@@ -293,7 +293,8 @@ async def test_execute_function_sequence_with_non_callable(state_machine, caplog
 
     await state_machine._execute_function_sequence(["non_callable_func"])
 
-    assert "[WARNING] Function 'non_callable_func' is not callable. Skipping execution." in caplog.text, "[TEST FAILED] Expected non-callable function warning."
+    expected_log = "[WARNING] [INVALID] Function 'non_callable_func' is not callable. Skipping."
+    assert expected_log in caplog.text, f"[TEST FAILED] Expected non-callable function warning, but got:\n{caplog.text}"
 
 
 # 4️⃣ Test: Handling of Missing Function in Visualization Module
@@ -302,18 +303,18 @@ async def test_execute_function_sequence_with_missing_function(state_machine, ca
     """Ensure that missing functions trigger an error log and are not executed."""
     
     # Ensure missing_function is NOT in the state_machine
-    if hasattr(state_machine.viz, "missing_function"):
-        delattr(state_machine.viz, "missing_function")
-    
     if hasattr(state_machine, "missing_function"):
         delattr(state_machine, "missing_function")
+    if hasattr(state_machine.viz, "missing_function"):
+        delattr(state_machine.viz, "missing_function")
 
     # Execute function sequence with missing function
     await state_machine._execute_function_sequence(["missing_function"])
 
     # Verify the correct log message
-    assert "[ERROR] Function 'missing_function' does not exist" in caplog.text, \
-        "[TEST FAILED] Expected missing function error."
+    expected_log = "[MISSING] Function 'missing_function' not found. Skipping."
+    
+    assert expected_log in caplog.text, f"[TEST FAILED] Expected missing function warning, but got:\n{caplog.text}"
 
 # 5️⃣ Test: Running Execution with Multiple Parameters
 @pytest.mark.asyncio
@@ -568,8 +569,7 @@ async def test_run_with_param_state_function_sequence(state_machine, caplog):
     state_machine.viz.funcB.assert_called_once()
 
     # Ensure logs confirm execution
-    assert "[SUCCESS] Executed function: funcA" in caplog.text
-    assert "[SUCCESS] Executed function: funcB" in caplog.text
+    assert "[COMPLETE] Function sequence execution finished. Executed: ['funcA', 'funcB']" in caplog.text
 
 @pytest.mark.asyncio
 async def test_run_handles_execution_error(state_machine, caplog):
@@ -804,11 +804,11 @@ def setup_state_machine(state_machine):
     
     # ❌ Case 3: Execution sequence is not a list
     (lambda sm: sm.state_sequences.update({"state1": {"functions": "not a list"}}), 
-     False, "[INVALID] Execution sequence is not a list for state 'state1'."),
+     False, "[WARNING] [INVALID SEQUENCE] Execution sequence for state 'state1' is not a list."),
     
     # ❌ Case 4: Execution sequence contains non-string function
     (lambda sm: sm.state_sequences["state1"]["functions"].append(123), 
-     False, "[INVALID] Function name should be a string: 123"),
+     False, "[WARNING] [INVALID FUNCTION] Function '123' in state 'state1' should be a string."),
 ])
 def test_validate_transitions(state_machine, caplog, modify_machine, expected_result, expected_log):
     """Test validate_transitions() under different scenarios."""
