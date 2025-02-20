@@ -108,17 +108,27 @@ class ParamStateMachine:
         logger.debug("[VALIDATION] Starting integrity check.")
 
         required_dicts = ["state_transitions", "param_to_state", "state_sequences", "state_priorities"]
-        missing_attrs = [attr for attr in required_dicts if not hasattr(self, attr)]
 
-        if missing_attrs:
-            for attr in missing_attrs:
-                logger.warning(f"[INVALID] Missing attribute: {attr}. Creating default empty dictionary.")
-                setattr(self, attr, {})
+        # Debug: Check if state_sequences exists before validation
+        if hasattr(self, "state_sequences"):
+            logger.debug("[DEBUG] state_sequences exists BEFORE validation.")
+
+        for attr in required_dicts:
+            if not hasattr(self, attr):
+                logger.warning(f"[INVALID] Missing attribute: {attr}. Creating default empty dictionary.")  # LOG FIRST
+                setattr(self, attr, {})  # THEN CREATE ATTRIBUTE
+
+        # Debug: Check if state_sequences exists after creating required attributes
+        if hasattr(self, "state_sequences"):
+            logger.debug("[DEBUG] state_sequences exists AFTER attribute setup.")
 
         # Validate state mappings
         for param, state in self.param_to_state.items():
             if state not in self.state_sequences:
                 logger.warning(f"[INVALID] Undefined state '{state}' for parameter '{param}'.")
+
+        # Debug: Log the full content of state_sequences before execution validation
+        logger.debug(f"[DEBUG] Full state_sequences content before validation: {self.state_sequences}")
 
         # Validate execution sequences
         for state, sequence in self.state_sequences.items():
@@ -129,13 +139,19 @@ class ParamStateMachine:
                     if not isinstance(func, str):
                         logger.warning(f"[INVALID] Function '{func}' in state '{state}' is not a valid string identifier.")
 
+        # Debug: Log the full state_transitions before validation
+        logger.debug(f"[DEBUG] Full state_transitions content before validation: {self.state_transitions}")
+
         # Validate state transitions
         for (param, start_state), end_state in self.state_transitions.items():
             if end_state not in self.state_sequences:
                 logger.warning(f"[INVALID] Transition from '{start_state}' to undefined state '{end_state}' for param '{param}'.")
 
-        logger.info("[VALIDATION] State integrity check completed successfully.")
+        # Debug: Final check before returning
+        if hasattr(self, "state_sequences"):
+            logger.error("[ERROR] state_sequences STILL EXISTS after validation!")
 
+        logger.info("[VALIDATION] State integrity check completed successfully.")
     # ---------------------------------------------------------------------------------------------------------------
     def add_param(self, param_name, state):
         """Registers a parameter with a corresponding state transition."""
@@ -297,14 +313,26 @@ class ParamStateMachine:
         """Executes a sequence of visualization update functions asynchronously."""
 
         logger.info(f"[START] Executing function sequence: {function_sequence}")
-        logger.debug(f"[DEBUG] Executing function sequence: {function_sequence}")
+        logger.debug(f"Executing function sequence: {function_sequence}")
 
+        # 🔍 DEBUG ADDED: Ensure function_sequence is a list
+        if not isinstance(function_sequence, list):
+            logger.error(f"function_sequence is not a list! Found: {type(function_sequence)} - Value: {function_sequence}")
+            return
 
         executed_functions = []
         for func_name in function_sequence:
-            logger.debug(f"[DEBUG] Checking function: {func_name}")
+            logger.debug(f"Checking function: {func_name}")
+            # 🔍 DEBUG ADDED: Ensure func_name is a string
+            if not isinstance(func_name, str):
+                logger.error(f"Invalid function name type: {type(func_name)} - Value: {func_name}")
+                continue
 
             func = getattr(self.viz, func_name, None) or getattr(self, func_name, None)
+            # 🔍 DEBUG ADDED: Log available functions before checking existence
+            logger.debug(f"Available functions in self.viz: {dir(self.viz)}")
+            logger.debug(f"Available functions in self: {dir(self)}")
+
 
             if func is None:
                 logger.error(f"Function '{func_name}' does not exist. Skipping execution.")
@@ -322,6 +350,8 @@ class ParamStateMachine:
                 result = func()
 
                 logger.debug(f"[EXECUTE] Finished calling: {func_name}")
+                # 🔍 DEBUG ADDED: Log return type of function
+                logger.debug(f"Function '{func_name}' returned type: {type(result)}")
 
                 if asyncio.iscoroutine(result):
                     await result  # Await async functions
@@ -388,11 +418,11 @@ class ParamStateMachine:
             logger.info("[RECOVERY] Initiating recovery sequence.")
             try:
                 for recovery_func in self.recovery_chain:
-                    logger.debug(f"[DEBUG] Available recovery functions: {dir(self.viz)}")
+                    logger.debug(f"Available recovery functions: {dir(self.viz)}")
 
                     if hasattr(self.viz, recovery_func):
                         func = getattr(self.viz, recovery_func)
-                        logger.debug(f"[DEBUG] Found recovery function: {func}")
+                        logger.debug(f"Found recovery function: {func}")
 
                         if callable(func):
                             logger.debug(f"[RECOVERY] Executing recovery function: {recovery_func}")
