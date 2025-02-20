@@ -153,7 +153,7 @@ class ParamStateMachine:
         logger.debug(f"[ADD CHAIN] Registering execution chain for state '{start_state}' with priority {priority}.")
 
         if not isinstance(param, str) or not isinstance(start_state, str):
-            logger.error(f"[ERROR] Invalid parameter or state: param='{param}', state='{start_state}'. Execution chain not registered.")
+            logger.error(f"Invalid parameter or state: param='{param}', state='{start_state}'. Execution chain not registered.")
             return  # Prevent invalid inputs
 
         logger.debug(f"[ADD CHAIN] Registering execution chain for (param='{param}', state='{start_state}') with priority {priority}.")
@@ -271,7 +271,7 @@ class ParamStateMachine:
         """Defines a state transition for a specific parameter with its unique function sequence."""
 
         if param_name is None or start_state is None:
-            logger.error(f"[ERROR] Invalid transition definition: param={param_name}, start_state={start_state}")
+            logger.error(f"Invalid transition definition: param={param_name}, start_state={start_state}")
             return
 
         logger.debug(f"[TRANSITION] Defining transition for (param='{param_name}', start_state='{start_state}') → '{end_state or start_state}'.")
@@ -336,6 +336,37 @@ class ParamStateMachine:
 
     # ---------------------------------------------------------------------------------------------------------------
     async def _handle_execution_error(self, error, function_name=None):
+        """Handles execution errors and attempts recovery."""
+
+        try:
+            raise error        # Re-raise the error to ensure traceback captures it
+        except Exception:
+            function_name = function_name if function_name else "Unhandled execution error"
+            error_traceback = traceback.format_exc()
+            logger.error( f"Executing recovery function: {function_name}: {error}\n[TRACEBACK] Full error details:\n{error_traceback}")
+
+        if not self.recovery_chain:
+            logger.info("[RECOVERY] No recovery sequence defined. Execution will not be retried.")
+            return
+
+        logger.info("[RECOVERY] Initiating recovery sequence.")
+
+        for recovery_func in self.recovery_chain:
+            func = getattr(self.viz, recovery_func, None)
+
+            if not callable(func):
+                logger.warning(f"Recovery function '{recovery_func}' not found or is not callable in visualization module. Skipping.")
+                continue
+
+            try:
+                logger.info(f"[RECOVERY] Executing '{recovery_func}'")
+                await func() if asyncio.iscoroutinefunction(func) else func()
+            except Exception as recovery_error:
+                logger.critical(f"[RECOVERY ERROR] Failed '{recovery_func}': {recovery_error}", exc_info=True)
+
+        logger.info("[RECOVERY COMPLETE] Recovery process finished.")
+
+    async def _old__handle_execution_error(self, error, function_name=None):
         """Handles errors encountered during function execution asynchronously."""
 
         logger.info("[START] Handling execution error")
@@ -602,7 +633,7 @@ class ParamStateMachine:
 #        try:
 #            await asyncio.wait_for(asyncio.sleep(5), timeout=5)
 #        except asyncio.TimeoutError:
-#            print("\n[ERROR] Execution timed out after 5 seconds.")
+#            print("\n Execution timed out after 5 seconds.")
 #
 #        # Debugging output
 #        state_machine.debug_execution_flow()
@@ -625,5 +656,5 @@ class ParamStateMachine:
 #    asyncio.run(main())
 #
 #13-14, 114-116, 120-121, 125-130, 134-135,
-# 259-262, 369, 
+# 259-262, 369,
 # 426-427, 455-456, 511, 518-530
