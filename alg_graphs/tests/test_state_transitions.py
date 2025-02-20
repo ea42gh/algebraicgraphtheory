@@ -62,6 +62,39 @@ def test_add_param_overwrite_warning(state_machine, caplog):
     assert "WARNING" in caplog.text
     assert "Parameter 'param1' is already registered" in caplog.text
 
+@pytest.mark.asyncio
+async def test_add_param_auto_registers_state(state_machine, caplog):
+    """
+    Ensures that when a parameter is added, its state is automatically registered
+    and a self-loop transition is created if missing.
+    """
+
+    param_name = "param1"
+    state_name = "stateA"
+
+    #  Step 1: Add the parameter
+    state_machine.add_param(param_name, state_name)
+
+    #  Step 2: Verify the parameter is stored correctly
+    assert state_machine.param_to_state[param_name] == state_name, \
+        f"[TEST FAILED] Parameter '{param_name}' was not registered correctly."
+
+    #  Step 3: Check if the state transition was added
+    assert (param_name, state_name) in state_machine.state_transitions, \
+        f"[TEST FAILED] State '{state_name}' was not auto-registered for parameter '{param_name}'."
+
+    #  Step 4: Ensure the transition is a self-loop
+    assert state_machine.state_transitions[(param_name, state_name)] == state_name, \
+        f"[TEST FAILED] Auto-registered transition for '{state_name}' is incorrect."
+
+    #  Step 5: Verify logging messages
+    assert f"[SUCCESS] Parameter '{param_name}' registered with state '{state_name}'." in caplog.text, \
+        "[TEST FAILED] Expected success message missing in logs."
+
+    assert f"[AUTO REGISTER] Added missing state '{state_name}' as self-transition." in caplog.text, \
+        "[TEST FAILED] Auto-registration log missing."
+
+
 def test_define_param_transition(state_machine):
     """Test defining a parameter transition with a function sequence."""
 
@@ -78,13 +111,22 @@ def test_define_param_transition(state_machine):
     # Ensure the parameter is correctly registered with its start state
     assert state_machine.param_to_state["param1"] == "state1"
 
+# 6️⃣ Test: Handling of an Invalid Transition Definition
+def test_define_invalid_param_transition(state_machine, caplog):
+    """Test defining a parameter transition with an invalid start state."""
+
+    state_machine.define_param_transition("param1", None, "state2", ["test_function"])
+
+    # Ensure the expected error message is in the logs
+    assert "Invalid transition definition: param=param1, start_state=None" in caplog.text
+
 @pytest.mark.asyncio
 async def test_param_changed_enqueue(state_machine, caplog):
     """Ensure param_changed enqueues execution properly."""
-    
+
     state_machine.add_param("param1", "state1")  # Ensure param1 is registered before triggering change
     await state_machine.param_changed("param1")
-    
+
     assert state_machine.execution_queue.qsize() == 1, "[TEST FAILED] Expected parameter to be enqueued."
     assert "[QUEUED]" in caplog.text, "[TEST FAILED] Log did not indicate enqueuing."
 
@@ -107,15 +149,15 @@ async def test_run_already_running(state_machine, caplog):
 async def test_execute_function_sequence(state_machine):
     """Test that execute_function_sequence calls the expected function."""
     mock_func = MagicMock()
-    
+
     #  Register function correctly
     state_machine.state_sequences = {"test_state": {"functions": ["test_function"]}}
     state_machine.viz.test_function = mock_func  #  Ensure accessibility
-   
+
     #  Run execution sequence
     function_sequence = state_machine.state_sequences["test_state"]["functions"]
     await state_machine._execute_function_sequence(function_sequence)  #  Now it's a list
-    
+
     #  Ensure the function was called
     mock_func.assert_called_once()
 
@@ -135,7 +177,7 @@ async def test_execute_function_sequence_failure(state_machine, caplog):
     #  Add caplog.handler explicitly
     logger.addHandler(caplog.handler)
 
-    print("\n🔍 Active log handlers before test (after attaching caplog.handler):")
+    print("\n Active log handlers before test (after attaching caplog.handler):")
     for handler in logger.handlers:
         print(f"  - {handler}")
 
@@ -163,7 +205,7 @@ async def test_execute_function_sequence_failure(state_machine, caplog):
     sys.stderr.flush()
 
     #  Print captured logs for debugging
-    print("\n🔍 Captured logs:\n", caplog.text)
+    print("\n Captured logs:\n", caplog.text)
 
     assert any(
         msg in caplog.text
@@ -205,7 +247,7 @@ def test_debug_execution_flow(state_machine, caplog):
 @pytest.mark.asyncio
 async def test_run_with_queued_param(state_machine, caplog):
     """Test that run() processes a queued parameter correctly."""
-    
+
     state_machine.add_param("param1", "state1")
     state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
 
@@ -218,7 +260,7 @@ async def test_run_with_queued_param(state_machine, caplog):
 @pytest.mark.asyncio
 async def test_run_when_already_running(state_machine, caplog):
     """Ensure run() does nothing if already running."""
-    
+
     state_machine.running = True
     await state_machine.run()
 
@@ -237,7 +279,7 @@ async def test_run_with_empty_queue(state_machine, caplog):
 @pytest.mark.asyncio
 async def test_run_handles_execution_failure(state_machine, mock_viz, caplog):
     """Ensure run() handles function execution failures correctly."""
-    
+
     #  Simulate function failure
     mock_viz.test_function.side_effect = Exception("Simulated Execution Failure")
     state_machine.viz = mock_viz  #  Ensure the mock is set
@@ -245,10 +287,10 @@ async def test_run_handles_execution_failure(state_machine, mock_viz, caplog):
     #  Register a transition with `test_function`
     state_machine.add_param("param1", "state1")
     state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
-    
+
     await state_machine.execution_queue.put("param1")  #  Queue a parameter
     await state_machine.run()
-    
+
     #  Ensure execution failure was logged
     error_log = "[CRITICAL] Execution error in function: test_function | Simulated Execution Failure"
     assert error_log in caplog.text, f"Expected log '{error_log}' but got: {caplog.text}"
@@ -256,10 +298,10 @@ async def test_run_handles_execution_failure(state_machine, mock_viz, caplog):
 @pytest.mark.asyncio
 async def test_run_resets_running_state(state_machine, caplog):
     """Ensure run() resets the running state after execution."""
-    
+
     state_machine.add_param("param1", "state1")
     state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
-    
+
     await state_machine.execution_queue.put("param1")
     await state_machine.run()
 
@@ -301,7 +343,7 @@ async def test_execute_function_sequence_with_non_callable(state_machine, caplog
 @pytest.mark.asyncio
 async def test_execute_function_sequence_with_missing_function(state_machine, caplog):
     """Ensure that missing functions trigger an error log and are not executed."""
-    
+
     # Ensure missing_function is NOT in the state_machine
     if hasattr(state_machine, "missing_function"):
         delattr(state_machine, "missing_function")
@@ -313,7 +355,7 @@ async def test_execute_function_sequence_with_missing_function(state_machine, ca
 
     # Verify the correct log message
     expected_log = "[MISSING] Function 'missing_function' not found. Skipping."
-    
+
     assert expected_log in caplog.text, f"[TEST FAILED] Expected missing function warning, but got:\n{caplog.text}"
 
 # 5️⃣ Test: Running Execution with Multiple Parameters
@@ -333,14 +375,6 @@ async def test_run_with_multiple_queued_params(state_machine, caplog):
     assert state_machine.param_to_state["param1"] == "state2", "[TEST FAILED] Expected param1 to transition to state2."
     assert state_machine.param_to_state["param2"] == "state2", "[TEST FAILED] Expected param2 to transition to state2."
 
-# 6️⃣ Test: Handling of an Invalid Transition Definition
-def test_define_invalid_param_transition(state_machine, caplog):
-    """Test defining a parameter transition with an invalid start state."""
-
-    state_machine.define_param_transition("param1", None, "state2", ["test_function"])
-
-    # Ensure the expected error message is in the logs
-    assert "Invalid transition definition: param=param1, start_state=None" in caplog.text
 
 @patch("json.load", side_effect=FileNotFoundError("File 'test.json' not found."))
 def test_load_from_corrupt_file(mock_json_load, state_machine, caplog):
@@ -352,13 +386,13 @@ def test_load_from_corrupt_file(mock_json_load, state_machine, caplog):
 @pytest.mark.asyncio
 async def test_handle_execution_error(state_machine, caplog):
     """Comprehensive test for handling execution errors with and without recovery sequences."""
-    
+
     # Mocking the logging
     caplog.set_level("DEBUG")
 
     # Case 1: Basic Error Logging
     await state_machine._handle_execution_error(Exception("Test Error"), "test_function")
-    
+
     # Updated to match actual log format
     assert "[ERROR] Executing recovery function: test_function: Test Error" in caplog.text
     assert "Exception: Test Error" in caplog.text  # Ensure traceback is captured
@@ -366,10 +400,10 @@ async def test_handle_execution_error(state_machine, caplog):
 
     # Reset logs
     caplog.clear()
-    
+
     # Case 2: Execution Error without Function Name
     await state_machine._handle_execution_error(Exception("Unhandled Test Error"))
-    
+
     # Updated assertion to match actual log format
     assert "[ERROR] Executing recovery function: Unhandled execution error: Unhandled Test Error" in caplog.text
     assert "[TRACEBACK] Full error details:" in caplog.text
@@ -383,7 +417,7 @@ async def test_handle_execution_error(state_machine, caplog):
     state_machine.recovery_chain = ["recover_func"]
 
     await state_machine._handle_execution_error(Exception("Test Error"))
-    
+
     # Updated to match actual log format
     assert "[INFO] [RECOVERY] Initiating recovery sequence." in caplog.text
     assert "[INFO] [RECOVERY] Executing 'recover_func'" in caplog.text
@@ -418,7 +452,7 @@ async def test_handle_execution_error(state_machine, caplog):
 
 def test_add_execution_chain_valid(state_machine):
     """Test adding a valid execution chain."""
-    
+
     state_machine.add_execution_chain("param1", "stateA", ["funcA", "funcB"], priority=2)
 
     assert ("param1", "stateA") in state_machine.state_sequences
@@ -430,10 +464,10 @@ def test_add_execution_chain_valid(state_machine):
 
 def test_add_execution_chain_overwrite(state_machine, caplog):
     """Test that adding a new execution chain overwrites the previous one."""
-    
+
     # First execution chain
     state_machine.add_execution_chain("param1", "stateA", ["funcA"])
-    
+
     # Overwrite with a new function sequence
     state_machine.add_execution_chain("param1", "stateA", ["funcB", "funcC"])
 
@@ -455,7 +489,7 @@ def test_add_execution_chain_empty_sequence(state_machine, caplog):
 
     assert "[SUCCESS] Execution chain for (param='param1', state='stateA') registered: []" in caplog.text
 
-def test_add_execution_chain_invalid_inputs(state_machine, caplog):
+def test_add_execution_chain_further_invalid_inputs(state_machine, caplog):
     """Test handling of invalid inputs."""
     # Test None as state
     state_machine.add_execution_chain(None, ["funcA", "funcB"])
@@ -483,7 +517,7 @@ def test_execution_graph_updates_correctly(state_machine):
 
 def test_add_execution_chain_multiple_states(state_machine):
     """Test adding execution chains for multiple states."""
-    
+
     state_machine.add_execution_chain("param1", "stateA", ["funcA", "funcB"])
     state_machine.add_execution_chain("param2", "stateB", ["funcC", "funcD"])
 
@@ -495,7 +529,7 @@ def test_add_execution_chain_multiple_states(state_machine):
 
 def test_add_execution_chain_no_duplicate_edges(state_machine):
     """Ensure duplicate execution chains do not create redundant graph edges."""
-    
+
     state_machine.add_execution_chain("param1", "stateA", ["funcA", "funcB"])
     state_machine.add_execution_chain("param1", "stateA", ["funcA", "funcB"])  # Adding same chain twice
 
@@ -523,7 +557,95 @@ def test_add_execution_chain_different_params_same_state(state_machine):
     assert state_machine.state_sequences[("param1", "stateX")]["functions"] == ["funcA"]
     assert state_machine.state_sequences[("param2", "stateX")]["functions"] == ["funcB"]
 
-def test_execution_graph_updates_correctly(state_machine):
+
+@pytest.mark.asyncio
+async def test_add_execution_chain_registers_missing_states(state_machine, caplog):
+    """
+    Ensures that missing start and end states are automatically registered
+    when adding an execution chain.
+    """
+    param = "param1"
+    start_state = "missing_start_state"
+    end_state = "missing_end_state"
+    function_sequence = ["func_a", "func_b"]
+
+    assert start_state not in state_machine.state_sequences
+    assert end_state not in state_machine.state_sequences
+
+    # Add execution chain with missing states
+    result = state_machine.add_execution_chain(param, start_state, function_sequence, end_state=end_state)
+
+    assert result is True, "[TEST FAILED] Expected execution chain registration to succeed."
+    assert start_state in state_machine.state_sequences, "[TEST FAILED] Start state was not auto-registered."
+    assert end_state in state_machine.state_sequences, "[TEST FAILED] End state was not auto-registered."
+
+    # Check logs
+    assert "[AUTO-REGISTER] Start state 'missing_start_state' was missing. Adding it to state sequences." in caplog.text
+    assert "[AUTO-REGISTER] End state 'missing_end_state' was missing. Adding it to state sequences." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_add_execution_chain_rejects_invalid_function_sequences(state_machine, caplog):
+    """
+    Ensures that the system rejects execution chains with invalid function sequences.
+    """
+    param = "param1"
+    start_state = "state1"
+    function_sequence = ["func_a", 123, None]  # Invalid function names
+
+    # Ensure adding an invalid sequence fails
+    result = state_machine.add_execution_chain(param, start_state, function_sequence)
+
+    assert result is False, "[TEST FAILED] Expected execution chain registration to fail due to invalid function names."
+    assert "[INVALID SEQUENCE] Execution chain for 'param1' must be a list of function names." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_add_execution_chain_overwrites_existing_chain(state_machine, caplog):
+    """
+    Ensures that if an execution chain already exists for a (param, state) pair,
+    a warning is logged and the chain is overwritten.
+    """
+    param = "param1"
+    start_state = "state1"
+    function_sequence_1 = ["func_a", "func_b"]
+    function_sequence_2 = ["func_x", "func_y"]  # New chain to overwrite
+
+    # Add the first execution chain
+    state_machine.add_execution_chain(param, start_state, function_sequence_1)
+
+    # Add a second execution chain for the same (param, start_state)
+    state_machine.add_execution_chain(param, start_state, function_sequence_2)
+
+    # Ensure the second chain overwrote the first
+    assert state_machine.state_sequences[(param, start_state)]["functions"] == function_sequence_2, \
+        "[TEST FAILED] Execution chain was not correctly overwritten."
+
+    assert f"Execution chain for (param='{param}', state='{start_state}') already exists. Overwriting." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_add_execution_chain_updates_execution_graph(state_machine):
+    """
+    Ensures that adding an execution chain correctly updates the execution graph.
+    """
+    param = "param1"
+    start_state = "state1"
+    function_sequence = ["func_a", "func_b", "func_c"]
+
+    # Ensure graph starts empty
+    assert len(state_machine.execution_graph.nodes()) == 0
+    assert len(state_machine.execution_graph.edges()) == 0
+
+    # Add execution chain
+    state_machine.add_execution_chain(param, start_state, function_sequence)
+
+    # Verify graph updates
+    assert len(state_machine.execution_graph.nodes()) > 0, "[TEST FAILED] Execution graph nodes were not updated."
+    assert ("func_a", "func_b") in state_machine.execution_graph.edges(), "[TEST FAILED] Missing expected edge (func_a → func_b)."
+    assert ("func_b", "func_c") in state_machine.execution_graph.edges(), "[TEST FAILED] Missing expected edge (func_b → func_c)."
+
+def test_execution_graph_updates_two_chains_correctly(state_machine):
     """Test if execution graph updates correctly for multiple (param, state) pairs."""
     state_machine.add_execution_chain("param1", "stateA", ["funcX", "funcY"])
     state_machine.add_execution_chain("param2", "stateB", ["funcZ", "funcW"])
@@ -533,7 +655,7 @@ def test_execution_graph_updates_correctly(state_machine):
 
 def test_add_execution_chain_invalid_inputs(state_machine, caplog):
     """Test handling of invalid inputs (None, empty values)."""
-    
+
     # Test None as param
     state_machine.add_execution_chain(None, "stateA", ["funcA", "funcB"])
     assert (None, "stateA") not in state_machine.state_sequences
@@ -551,7 +673,7 @@ def test_add_execution_chain_invalid_inputs(state_machine, caplog):
 @pytest.mark.asyncio
 async def test_run_with_param_state_function_sequence(state_machine, caplog):
     """Test that the correct function sequence executes based on (param, state) pair."""
-    
+
     # Mock function execution
     state_machine.viz.funcA = MagicMock()
     state_machine.viz.funcB = MagicMock()
@@ -682,19 +804,19 @@ async def test_param_changed_avoids_duplicate_queue(state_machine, caplog):
         #  Test: Normal case - valid recovery sequence
         (["funcA", "funcB"], False, False),
 
-        # ❌ Test: Invalid case - recovery sequence is not a list
-        ("not_a_list", False, True),  
+        #  Test: Invalid case - recovery sequence is not a list
+        ("not_a_list", False, True),
 
-        # ⚠️ Test: Overwriting an existing recovery chain
+        #  Test: Overwriting an existing recovery chain
         (["new_func"], True, False),
     ],
 )
 def test_set_recovery_chain(state_machine, caplog, input_sequence, expected_warning, expected_error):
     """Test set_recovery_chain() for all execution paths."""
-    
+
     # 🛠 Step 1: Set an initial recovery chain to test overwriting
     if expected_warning:
-        state_machine.set_recovery_chain(["old_func"])  
+        state_machine.set_recovery_chain(["old_func"])
 
     # 🛠 Step 2: Call the method with test input
     state_machine.set_recovery_chain(input_sequence)
@@ -702,12 +824,12 @@ def test_set_recovery_chain(state_machine, caplog, input_sequence, expected_warn
     #  Ensure the setup message is logged
     assert "[RECOVERY SETUP] Defining recovery chain:" in caplog.text
 
-    # ❌ Ensure error logging if input is not a list
+    #  Ensure error logging if input is not a list
     if expected_error:
         assert "Recovery sequence must be a list of function names." in caplog.text
-        return  # 🚨 Skip further checks for this case
+        return  #  Skip further checks for this case
 
-    # ⚠️ Ensure warning is logged if overwriting
+    #  Ensure warning is logged if overwriting
     if expected_warning:
         assert "Overwriting existing recovery chain." in caplog.text
 
@@ -765,18 +887,18 @@ async def test_run_handles_execution_error(state_machine, caplog):
     #  Run the state machine
     await state_machine.run()
 
-    # 🔍 Ensure the expected critical error log is captured
+    #  Ensure the expected critical error log is captured
     assert "Execution error: Simulated failure" in caplog.text, \
         "Expected execution error log message not found!"
 
-    # 🔍 Ensure that `_handle_execution_error()` was triggered with the correct parameter
+    #  Ensure that `_handle_execution_error()` was triggered with the correct parameter
     state_machine._handle_execution_error.assert_awaited_with("test_param")
 
-    # 🔍 Ensure the recovery process is logged
+    #  Ensure the recovery process is logged
     assert "[RECOVERY] Recovery initiated for 'test_param'" in caplog.text, \
         "Expected recovery initiation log not found!"
 
-    # 🔍 Ensure state is reset after failure
+    #  Ensure state is reset after failure
     assert state_machine.running is False
     assert state_machine.active_task is None
 
@@ -797,35 +919,35 @@ def setup_state_machine(state_machine):
 @pytest.mark.parametrize("modify_machine, expected_result, expected_log", [
     #  Case 1: All transitions valid
     (lambda sm: setup_state_machine(sm), True, "[VALIDATION SUCCESS] All transitions and function sequences are valid."),
-    
-    # ❌ Case 2: Undefined end state
-    (lambda sm: sm.state_transitions.update({("param3", "stateX"): "undefined_state"}), 
+
+    #  Case 2: Undefined end state
+    (lambda sm: sm.state_transitions.update({("param3", "stateX"): "undefined_state"}),
      False, "[INVALID TRANSITION] 'param3': stateX → undefined_state (End state undefined)."),
-    
-    # ❌ Case 3: Execution sequence is not a list
-    (lambda sm: sm.state_sequences.update({"state1": {"functions": "not a list"}}), 
+
+    #  Case 3: Execution sequence is not a list
+    (lambda sm: sm.state_sequences.update({"state1": {"functions": "not a list"}}),
      False, "[WARNING] [INVALID SEQUENCE] Execution sequence for state 'state1' is not a list."),
-    
-    # ❌ Case 4: Execution sequence contains non-string function
-    (lambda sm: sm.state_sequences["state1"]["functions"].append(123), 
+
+    #  Case 4: Execution sequence contains non-string function
+    (lambda sm: sm.state_sequences["state1"]["functions"].append(123),
      False, "[WARNING] [INVALID FUNCTION] Function '123' in state 'state1' should be a string."),
 ])
 def test_validate_transitions(state_machine, caplog, modify_machine, expected_result, expected_log):
     """Test validate_transitions() under different scenarios."""
-    
+
     #  Set up valid transitions first
     setup_state_machine(state_machine)
 
     # 🛠️ Modify machine for specific test case
     modify_machine(state_machine)
 
-    # 🔍 Run validation
+    #  Run validation
     result = state_machine.validate_transitions()
 
     #  Check the expected result
     assert result == expected_result, f"Expected {expected_result} but got {result}"
 
-    # 🔍 Ensure the expected log message is captured
+    #  Ensure the expected log message is captured
     assert expected_log in caplog.text, f"Expected log not found: {expected_log}"
 
 @pytest.mark.asyncio
@@ -844,6 +966,50 @@ async def test_load_from_file_json_decode_error(state_machine, caplog):
     #  Check if error log was triggered
     assert f"[LOAD ERROR] Failed to parse JSON from '{file_path}'" in caplog.text, \
         "Expected JSONDecodeError log not found!"
+
+@pytest.mark.parametrize("param_name, start_state, end_state, function_sequence, priority, expected_success, expected_logs", [
+    #  Valid transition with function sequence
+    ("param1", "state1", "state2", ["func_a", "func_b"], 1, True, 
+     ["[TRANSITION] Defining transition", "[TRANSITION REGISTERED] 'param1' (state1 → state2) via ['func_a', 'func_b']"]),
+
+    #  Valid transition with empty function sequence
+    ("param2", "state1", "state3", [], 0, True, 
+     ["[TRANSITION] Defining transition", "[TRANSITION REGISTERED] 'param2' (state1 → state3) via []"]),
+
+    #  Auto-register missing states
+    ("param3", "new_state", "unknown_state", ["func_x"], 2, True, 
+     ["[AUTO-REGISTER] Start state 'new_state' was missing", "[AUTO-REGISTER] End state 'unknown_state' was missing"]),
+
+    #  Invalid: param_name not a string
+    (None, "state1", "state2", ["func_a"], 1, False, ["[INVALID] Transition definition failed"]),
+
+    #  Invalid: start_state not a string
+    ("param4", None, "state2", ["func_b"], 1, False, ["[INVALID] Transition definition failed"]),
+
+    #  Invalid function sequence (not a list)
+    ("param5", "state1", "state2", "not_a_list", 1, False, ["[INVALID SEQUENCE] Function sequence must be a list"]),
+
+    #  Invalid function sequence (contains non-string elements)
+    ("param6", "state1", "state2", [123, "func_b"], 1, False, ["[INVALID SEQUENCE] Function sequence must be a list"]),
+
+    #  Overwriting an existing transition (warning expected)
+    ("param7", "state1", "state2", ["func_a"], 1, True, ["[DUPLICATE] Transition for 'param7' from 'state1' already exists"])
+])
+def test_define_param_transition(state_machine, param_name, start_state, end_state, function_sequence, priority, expected_success, expected_logs, caplog):
+    """
+    Tests the define_param_transition method to ensure correct behavior for valid and invalid inputs.
+    """
+    caplog.clear()
+
+    # 🏗 Execute the function
+    success = state_machine.define_param_transition(param_name, start_state, end_state, function_sequence, priority)
+
+    #  Check if the function returns the expected success value
+    assert success == expected_success, f"[TEST FAILED] Expected {expected_success} but got {success}"
+
+    #  Validate logs for key events
+    for log in expected_logs:
+        assert any(log in record.message for record in caplog.records), f"[TEST FAILED] Missing expected log: {log}"
 
 def test_define_param_transition_defaults(state_machine):
     """Test define_param_transition() sets default values for None inputs."""
@@ -866,3 +1032,193 @@ def test_define_param_transition_defaults(state_machine):
 
     #  Ensure end_state defaults to start_state
     assert transition_data.get("end_state", start_state) == start_state, "Expected end_state to default to start_state."
+
+    def add_execution_chain(self, param, start_state, function_sequence, end_state=None, priority=0):
+        """
+        Registers an execution chain for a given parameter and start state.
+
+        :param param: The parameter associated with the execution chain.
+        :param start_state: The state in which the execution chain is defined.
+        :param function_sequence: List of function names (strings) to execute.
+        :param end_state: The state the parameter transitions to after execution.
+        :param priority: Priority level for execution.
+        """
+
+        logger.debug(f"[ADD CHAIN] Registering execution chain for state '{start_state}' with priority {priority}.")
+
+        #  Validate `param` and `start_state`
+        if not isinstance(param, str) or not isinstance(start_state, str):
+            logger.error(f"Invalid parameter or state: param='{param}', state='{start_state}'. Execution chain not registered.")
+            return False  # Prevent invalid inputs
+
+        logger.debug(f"[ADD CHAIN] Registering execution chain for (param='{param}', state='{start_state}') with priority {priority}.")
+
+        #  Validate `function_sequence`
+        if not isinstance(function_sequence, list) or not all(isinstance(f, str) for f in function_sequence):
+            logger.error(f"[INVALID SEQUENCE] Execution chain for '{param}' must be a list of function names.")
+            return False  #  Reject invalid sequence
+
+        #  Default `end_state` to `start_state` if not provided
+        if end_state is None:
+            end_state = start_state
+
+        key = (param, start_state)  # Keying function sequences by (param, state)
+
+        if key in self.state_sequences:
+            logger.warning(f"Execution chain for (param='{param}', state='{start_state}') already exists. Overwriting.")
+
+        #  Register the execution chain
+        self.state_sequences[key] = {
+            "functions": function_sequence,
+            "priority": priority,
+            "end_state": end_state,
+        }
+
+        #  Ensure a valid transition exists
+        self.state_transitions[key] = end_state
+
+        #  Update execution graph for dependencies
+        for i in range(len(function_sequence) - 1):
+            self.execution_graph.add_edge(function_sequence[i], function_sequence[i + 1])
+
+        logger.info(f"[SUCCESS] Execution chain for (param='{param}', state='{start_state}') → '{end_state}' registered: {function_sequence}")
+        logger.debug(f"[GRAPH] Execution graph updated. Nodes: {len(self.execution_graph.nodes())}, Edges: {len(self.execution_graph.edges())}")
+
+        return True
+
+@pytest.mark.asyncio
+async def test_verify_provisioning_valid():
+    """ Ensures verify_provisioning() returns True when everything is correctly set up."""
+    state_machine = ParamStateMachine()
+
+    #  Register state transitions
+    state_machine.add_param("param1", "state1")
+    state_machine.add_execution_chain("param1", "state1", ["funcA", "funcB"], priority=0)
+
+    #  Add valid function implementations
+    setattr(state_machine, "funcA", lambda: None)
+    setattr(state_machine, "funcB", lambda: None)
+
+    #  Check provisioning
+    assert state_machine.verify_provisioning() == True, "[ERROR] Expected valid provisioning to pass."
+
+
+@pytest.mark.asyncio
+async def test_verify_provisioning_missing_state():
+    """ Ensures verify_provisioning() fails when an end state is not defined."""
+    state_machine = ParamStateMachine()
+
+    #  Missing state
+    state_machine.state_transitions[("param1", "state1")] = "state2"
+
+    assert state_machine.verify_provisioning() == False, "[ERROR] Expected provisioning to fail due to missing state."
+
+
+@pytest.mark.asyncio
+async def test_verify_provisioning_missing_function_sequence():
+    """ Ensures verify_provisioning() fails when a function sequence is missing."""
+    state_machine = ParamStateMachine()
+
+    state_machine.add_param("param1", "state1")
+
+    #  No execution chain added
+    assert state_machine.verify_provisioning() == False, "[ERROR] Expected failure due to missing execution chain."
+
+
+@pytest.mark.asyncio
+async def test_verify_provisioning_function_not_callable():
+    """ Ensures verify_provisioning() fails when a function in a sequence is not callable."""
+    state_machine = ParamStateMachine()
+
+    state_machine.add_param("param1", "state1")
+    state_machine.add_execution_chain("param1", "state1", ["not_callable_func"], priority=0)
+
+    #  Function exists but is not callable
+    setattr(state_machine, "not_callable_func", "This is a string, not a function")
+
+    assert state_machine.verify_provisioning() == False, "[ERROR] Expected failure due to non-callable function."
+
+
+@pytest.mark.asyncio
+async def test_verify_provisioning_non_list_execution_sequence():
+    """ Ensures verify_provisioning() fails when the function sequence is not a list."""
+    state_machine = ParamStateMachine()
+
+    state_machine.add_param("param1", "state1")
+
+    #  Invalid function sequence (not a list)
+    state_machine.state_sequences[("param1", "state1")] = {"functions": "funcA"}
+
+    assert state_machine.verify_provisioning() == False, "[ERROR] Expected failure due to execution sequence not being a list."
+
+
+@pytest.mark.asyncio
+async def test_verify_provisioning_invalid_function_name():
+    """ Ensures verify_provisioning() fails when function names in sequence are not strings."""
+    state_machine = ParamStateMachine()
+
+    state_machine.add_param("param1", "state1")
+    state_machine.add_execution_chain("param1", "state1", [123, "valid_func"], priority=0)
+
+    setattr(state_machine, "valid_func", lambda: None)
+
+    #  Function name '123' is not a string
+    assert state_machine.verify_provisioning() == False, "[ERROR] Expected failure due to invalid function name."
+
+
+@pytest.mark.asyncio
+async def test_verify_provisioning_multiple_failures():
+    """ Ensures verify_provisioning() correctly detects multiple provisioning failures."""
+    state_machine = ParamStateMachine()
+
+    state_machine.add_param("param1", "state1")
+
+    #  Missing state in transition
+    state_machine.state_transitions[("param1", "state1")] = "state2"
+
+    #  Execution sequence is not a list
+    state_machine.state_sequences[("param1", "state1")] = {"functions": "invalid"}
+
+    assert state_machine.verify_provisioning() == False, "[ERROR] Expected failure due to multiple provisioning issues."
+
+
+@pytest.mark.asyncio
+async def test_run_handles_function_sequence_failure(state_machine, caplog):
+    """
+    Ensures that when a function sequence fails during execution,
+    the system triggers the appropriate recovery mechanism.
+    """
+
+    #  Register the parameter and state
+    state_machine.add_param("param1", "state1")
+
+    #  Define a function that raises an exception to simulate failure
+    async def failing_function():
+        raise Exception("Simulated Execution Failure")
+
+    #  Dynamically add the function to the state machine
+    setattr(state_machine, "failing_function", failing_function)
+
+    #  Add execution chain with the failing function
+    state_machine.add_execution_chain("param1", "state1", ["failing_function"], priority=0)
+
+    #  Verify the provisioning before running the test
+    assert state_machine.verify_provisioning() == True, "[ERROR] Provisioning verification failed before execution."
+
+    #  Queue the parameter for execution
+    await state_machine.execution_queue.put("param1")
+
+    #  Run the state machine
+    await state_machine.run()
+
+    #  Verify that the system detected the failure and attempted recovery
+    assert "Function sequence failed for 'param1'. Triggering recovery." in caplog.text, \
+        "[TEST FAILED] Expected recovery mechanism was not triggered."
+
+    assert "Execution error: Simulated Execution Failure" in caplog.text, \
+        "[TEST FAILED] The expected function execution failure was not logged."
+
+    assert "[RECOVERY] Recovery initiated for 'param1'." in caplog.text, \
+        "[TEST FAILED] The recovery process did not start as expected."
+
+
