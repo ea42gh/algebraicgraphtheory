@@ -187,16 +187,11 @@ async def test_execute_function_sequence_failure(state_machine, caplog):
 
     state_machine.viz.test_function = failing_function  # Assign real function
 
-    print("🟢 DEBUG: Real function `test_function` set to raise an exception!")
-
     #  Add a parameter and execution chain
     state_machine.add_param("param1", "state1")
     state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
 
-    print("🟢 DEBUG: Defined param1 with transition to state2 via test_function")
-
     #  Call param_changed() to queue execution
-    print("🟢 DEBUG: Calling param_changed('param1') to trigger execution...")
     await state_machine.param_changed("param1")
 
     #  Ensure all logs are captured before assertion
@@ -215,6 +210,123 @@ async def test_execute_function_sequence_failure(state_machine, caplog):
             "Execution error in function: test_function | Simulated Execution Failure"
         ]
     ), f"Expected log not found. Captured logs:\n{caplog.text}"
+
+
+@pytest.mark.asyncio
+async def test_execute_valid_function_sequence(state_machine, caplog):
+    """Test execution of a valid function sequence."""
+    
+    # Define mock functions
+    async def mock_func1():
+        return "Executed mock_func1"
+
+    async def mock_func2():
+        return "Executed mock_func2"
+
+    # Attach them dynamically to the state machine
+    setattr(state_machine, "mock_func1", mock_func1)
+    setattr(state_machine, "mock_func2", mock_func2)
+
+    function_sequence = ["mock_func1", "mock_func2"]
+
+    with caplog.at_level(logging.INFO):
+        success = await state_machine._execute_function_sequence(function_sequence)
+
+    assert success is True, "[TEST FAILED] Expected success for valid function sequence."
+    assert "[EXECUTED] mock_func1" in caplog.text, "[TEST FAILED] mock_func1 was not executed."
+    assert "[EXECUTED] mock_func2" in caplog.text, "[TEST FAILED] mock_func2 was not executed."
+
+
+@pytest.mark.asyncio
+async def test_execute_function_sequence_with_non_existent_function(state_machine, caplog):
+    """Test execution of a sequence where one function is missing."""
+    
+    async def mock_func():
+        return "Executed mock_func"
+
+    setattr(state_machine, "mock_func", mock_func)
+
+    function_sequence = ["mock_func", "non_existent_func"]
+
+    with caplog.at_level(logging.WARNING):
+        success = await state_machine._execute_function_sequence(function_sequence)
+
+    assert success is False, "[TEST FAILED] Expected failure due to missing function."
+    assert "[EXECUTED] mock_func" in caplog.text, "[TEST FAILED] mock_func was not executed."
+    assert "[MISSING] Function 'non_existent_func' is not found or not callable." in caplog.text, \
+        "[TEST FAILED] Missing function was not logged correctly."
+
+
+@pytest.mark.asyncio
+async def test_execute_function_sequence_with_invalid_function_name(state_machine, caplog):
+    """Test execution when function names are invalid (not strings)."""
+
+    function_sequence = [123, None, {"key": "value"}]
+
+    with caplog.at_level(logging.ERROR):
+        success = await state_machine._execute_function_sequence(function_sequence)
+
+    assert success is False, "[TEST FAILED] Expected failure due to invalid function names."
+    assert "[INVALID] Function name must be a string" in caplog.text, \
+        "[TEST FAILED] Invalid function names were not logged correctly."
+
+
+@pytest.mark.asyncio
+async def test_execute_function_sequence_with_exception(state_machine, caplog):
+    """Test execution when a function raises an exception."""
+    
+    async def failing_func():
+        raise Exception("Simulated Failure")
+
+    setattr(state_machine, "failing_func", failing_func)
+
+    function_sequence = ["failing_func"]
+
+    with caplog.at_level(logging.CRITICAL):
+        success = await state_machine._execute_function_sequence(function_sequence)
+
+    assert success is False, "[TEST FAILED] Expected failure due to function exception."
+    assert "[EXECUTION ERROR] Function 'failing_func' failed: Simulated Failure" in caplog.text, \
+        "[TEST FAILED] Function failure was not logged correctly."
+
+
+@pytest.mark.asyncio
+async def test_execute_empty_function_sequence(state_machine, caplog):
+    """Test execution with an empty function sequence."""
+
+    function_sequence = []
+
+    with caplog.at_level(logging.INFO):
+        success = await state_machine._execute_function_sequence(function_sequence)
+
+    assert success is True, "[TEST FAILED] Expected success for empty function sequence."
+    assert "[COMPLETE] Execution finished. All functions executed successfully." in caplog.text, \
+        "[TEST FAILED] Empty function sequence was not logged correctly."
+
+
+@pytest.mark.asyncio
+async def test_execute_function_sequence_with_mixed_async_and_sync(state_machine, caplog):
+    """Test execution with a mix of async and sync functions."""
+
+    async def async_func():
+        return "Executed async_func"
+
+    def sync_func():
+        return "Executed sync_func"
+
+    setattr(state_machine, "async_func", async_func)
+    setattr(state_machine, "sync_func", sync_func)
+
+    function_sequence = ["sync_func", "async_func"]
+
+    with caplog.at_level(logging.INFO):
+        success = await state_machine._execute_function_sequence(function_sequence)
+
+    assert success is True, "[TEST FAILED] Expected success for mixed async/sync function sequence."
+    assert "[EXECUTED] sync_func" in caplog.text, "[TEST FAILED] sync_func was not executed."
+    assert "[EXECUTED] async_func" in caplog.text, "[TEST FAILED] async_func was not executed."
+
+
 
 # 6️⃣  File I/O Tests
 @patch("builtins.open", new_callable=MagicMock)
@@ -315,6 +427,90 @@ async def test_param_changed_with_undefined_transition(state_machine, caplog):
     await state_machine.param_changed("undefined_param")
 
     assert "[IGNORE] Unknown parameter" in caplog.text, "[TEST FAILED] Undefined parameters should be ignored."
+
+@pytest.mark.asyncio
+async def test_param_changed_functionless_transition(state_machine, caplog):
+    """
+    Ensures that a parameter can transition states even when no function sequence is provided.
+    """
+
+    #  Step 1: Register a parameter
+    state_machine.add_param("param1", "state1")
+
+    #  Step 2: Define a functionless state transition
+    state_machine.define_param_transition("param1", "state1", "state2")
+
+    #  Step 3: Verify state before transition
+    assert state_machine.param_to_state["param1"] == "state1"
+
+    #  Step 4: Trigger parameter change
+    result = await state_machine.param_changed("param1")
+
+    #  Step 5: Verify transition occurred
+    assert result is True, "[TEST FAILED] Expected transition to succeed."
+    assert state_machine.param_to_state["param1"] == "state2", "[TEST FAILED] State transition did not occur."
+
+    #  Step 6: Check logs
+    assert "[STATE TRANSITION] 'param1' moved from 'state1' → 'state2' without function execution." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_param_changed_no_transition_defined(state_machine, caplog):
+    """
+    Ensures that if no transition or function sequence exists, no changes occur.
+    """
+
+    #  Step 1: Register a parameter without transitions
+    state_machine.add_param("param2", "state1")
+
+    #  Step 2: Trigger parameter change
+    result = await state_machine.param_changed("param2")
+
+    #  Step 3: Verify nothing happened
+    assert result is False, "[TEST FAILED] Expected no transition or queueing."
+    assert state_machine.param_to_state["param2"] == "state1", "[TEST FAILED] State should remain unchanged."
+
+    #  Step 4: Check logs
+    assert "[NO EXECUTION] No function sequence or state transition for 'param2' in state 'state1'. Skipping." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_param_changed_with_execution_sequence(state_machine, caplog):
+    """
+    Ensures that parameters with execution sequences are queued correctly.
+    """
+
+    #  Step 1: Register a parameter
+    state_machine.add_param("param3", "state1")
+
+    #  Step 2: Define a function sequence transition
+    state_machine.add_execution_chain("param3", "state1", ["mock_function"], end_state="state2")
+
+    #  Step 3: Trigger parameter change
+    result = await state_machine.param_changed("param3")
+
+    #  Step 4: Verify the parameter was queued
+    assert result is True, "[TEST FAILED] Expected parameter to be queued."
+    assert not state_machine.execution_queue.empty(), "[TEST FAILED] Expected execution queue to contain 'param3'."
+
+    #  Step 5: Check logs
+    assert "[QUEUE] Parameter 'param3' added to execution queue." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_param_changed_invalid_param(state_machine, caplog):
+    """
+    Ensures that an invalid parameter does not trigger state transitions or execution.
+    """
+
+    #  Step 1: Trigger parameter change on a non-existent parameter
+    result = await state_machine.param_changed("invalid_param")
+
+    #  Step 2: Verify no transition occurred
+    assert result is False, "[TEST FAILED] Invalid parameter should not trigger any changes."
+
+    #  Step 3: Check logs
+    assert "[INVALID PARAM] 'invalid_param' is not registered. Ignoring change." in caplog.text
 
 # 2️⃣ Test: Empty Function Sequence Execution
 @pytest.mark.asyncio
@@ -720,7 +916,10 @@ async def test_run_handles_execution_error(state_machine, caplog):
 
 @pytest.mark.asyncio
 async def test_run_handles_function_sequence_failure(state_machine, caplog):
-    """Test that run() correctly handles failures in function sequence execution."""
+    """
+    Test that run() correctly handles failures in function sequence execution
+    and triggers the appropriate recovery mechanism.
+    """
 
     # Mock `_execute_function_sequence` to raise an exception
     state_machine._execute_function_sequence = AsyncMock(side_effect=Exception("Simulated function failure"))
@@ -730,23 +929,22 @@ async def test_run_handles_function_sequence_failure(state_machine, caplog):
     state_machine.add_param("param1", "state1")
     state_machine.define_param_transition("param1", "state1", "state2", ["test_function"])
 
-    # Queue the parameter
+    # Queue the parameter for execution
     await state_machine.execution_queue.put("param1")
 
-    # Run state machine (which should hit the exception)
+    # Run state machine (which should trigger failure)
     await state_machine.run()
 
-    #  Verify that the error log message was recorded
-    assert "Function sequence failed for 'param1'. Triggering recovery." in caplog.text
+    # Verify that the correct failure message is logged
+    assert "Function sequence failed for 'param1'. Aborting execution." in caplog.text, \
+        "[TEST FAILED] Expected failure message not found in logs."
 
-    #  Ensure `_handle_execution_error(param_name)` was called once
-    state_machine._handle_execution_error.assert_called_once_with("param1")
+    # Verify that the recovery process was triggered
+    assert "[RECOVERY] Recovery process completed. Execution halted." in caplog.text, \
+        "[TEST FAILED] Recovery process did not execute as expected."
 
-    #  Ensure the recovery log message was recorded
-    assert "[RECOVERY] Recovery initiated for 'param1'." in caplog.text
-
-    #  Ensure `param1` state remains unchanged (since execution was interrupted)
-    assert state_machine.param_to_state["param1"] == "state1", "[TEST FAILED] param1 should remain in state1 after failure."
+    # Ensure `_handle_execution_error` was actually called
+    state_machine._handle_execution_error.assert_called_once()
 
 @pytest.mark.asyncio
 async def test_handle_execution_error_function_not_callable(state_machine, caplog):
@@ -774,6 +972,97 @@ async def test_handle_execution_error_function_not_found(state_machine, caplog):
     await state_machine._handle_execution_error("recovery_func")
 
     assert "[WARNING] Recovery function 'recovery_func' not found or is not callable in visualization module. Skipping." in caplog.text
+
+@pytest.mark.asyncio
+async def test_handle_execution_error_logs_and_invokes_recovery(state_machine, caplog):
+    """
+    Tests that the _handle_execution_error function correctly logs the error,
+    executes the recovery functions, and does not retry the failed function.
+    """
+
+    #  Simulated error to be handled
+    test_error = Exception("Simulated Function Execution Error")
+
+    #  Mock recovery functions
+    async def mock_recovery_success():
+        return "[MOCK RECOVERY] Executed Successfully"
+
+    async def mock_recovery_fail():
+        raise Exception("[MOCK RECOVERY] Simulated Failure")
+
+    #  Add mock recovery functions to the state machine
+    setattr(state_machine, "mock_recovery_success", mock_recovery_success)
+    setattr(state_machine, "mock_recovery_fail", mock_recovery_fail)
+
+    #  Set the recovery chain
+    state_machine.recovery_chain = ["mock_recovery_success", "mock_recovery_fail"]
+
+    #  Invoke error handling
+    await state_machine._handle_execution_error(test_error, function_name="failing_function")
+
+    #  Assertions: Logs the error
+    assert "Executing recovery function: failing_function" in caplog.text
+    assert "Simulated Function Execution Error" in caplog.text
+    assert "[TRACEBACK] Full error details:" in caplog.text
+
+    #  Assertions: Recovery functions executed
+    assert "[RECOVERY] Executing 'mock_recovery_success'" in caplog.text
+    assert "[MOCK RECOVERY] Executed Successfully" in caplog.text
+
+    #  Assertions: Recovery failure is logged but does not retry
+    assert "[RECOVERY] Executing 'mock_recovery_fail'" in caplog.text
+    assert "[RECOVERY ERROR] Failed 'mock_recovery_fail': [MOCK RECOVERY] Simulated Failure" in caplog.text
+
+    #  Assertions: Final confirmation log
+    assert "[RECOVERY COMPLETE] Recovery process finished." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_handle_execution_error_no_recovery_defined(state_machine, caplog):
+    """
+    Ensures that if no recovery functions are defined, the system logs the error and exits cleanly.
+    """
+
+    #  Simulated execution failure
+    test_error = Exception("Simulated Function Execution Error")
+
+    #  Ensure recovery chain is empty
+    state_machine.recovery_chain = []
+
+    #  Invoke error handling
+    await state_machine._handle_execution_error(test_error, function_name="failing_function")
+
+    #  Assertions: Error is logged
+    assert "Executing recovery function: failing_function" in caplog.text
+    assert "Simulated Function Execution Error" in caplog.text
+    assert "[TRACEBACK] Full error details:" in caplog.text
+
+    #  Assertions: Logs that no recovery is available
+    assert "[RECOVERY] No recovery sequence defined. Execution will not be retried." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_handle_execution_error_invalid_recovery_function(state_machine, caplog):
+    """
+    Ensures that invalid recovery function names do not cause crashes, but are logged and skipped.
+    """
+
+    #  Simulated execution failure
+    test_error = Exception("Simulated Execution Failure")
+
+    #  Add invalid recovery function name
+    state_machine.recovery_chain = ["non_existent_function"]
+
+    #  Invoke error handling
+    await state_machine._handle_execution_error(test_error, function_name="failing_function")
+
+    #  Assertions: Logs missing recovery function
+    assert "[RECOVERY] Executing 'non_existent_function'" in caplog.text
+    assert "Recovery function 'non_existent_function' not found or is not callable in visualization module. Skipping." in caplog.text
+
+    #  Assertions: No retries or crash
+    assert "[RECOVERY COMPLETE] Recovery process finished." in caplog.text
+
 
 @pytest.mark.asyncio
 async def test_param_changed_avoids_duplicate_queue(state_machine, caplog):
@@ -841,6 +1130,81 @@ def test_set_recovery_chain(state_machine, caplog, input_sequence, expected_warn
     #  Ensure final confirmation message
     assert "[RECOVERY SET] Recovery sequence successfully defined." in caplog.text
 
+import pytest
+import logging
+
+@pytest.mark.parametrize(
+    "input_chain,expected_chain,force,expected_result",
+    [
+        (["valid_func1", "valid_func2"], ["valid_func1", "valid_func2"], True, True),  # ✅ Valid functions
+        (["invalid_func"], [], True, False),  # ❌ Invalid function should fail
+        (["valid_func1", "invalid_func"], ["valid_func1"], True, True),  # ✅ Partial valid should succeed
+        ([], [], True, False),  # ❌ Empty list should fail
+        (["valid_func1"], ["valid_func1"], False, True),  # ✅ Valid with force=False
+    ]
+)
+def test_set_recovery_chain_valid_and_invalid(state_machine, caplog, input_chain, expected_chain, force, expected_result):
+    """Tests valid and invalid recovery function registrations."""
+    
+    # Mock callable functions
+    setattr(state_machine, "valid_func1", lambda: None)
+    setattr(state_machine, "valid_func2", lambda: None)
+
+    caplog.clear()
+
+    result = state_machine.set_recovery_chain(input_chain, force=force)
+
+    assert result == expected_result, "[TEST FAILED] Function did not return the expected result."
+    
+    if expected_result:
+        assert state_machine.recovery_chain == expected_chain, "[TEST FAILED] Recovery chain mismatch."
+    else:
+        assert "No valid recovery functions found" in caplog.text, "[TEST FAILED] Missing error log for invalid functions."
+
+
+def test_set_recovery_chain_prevents_overwrite(state_machine, caplog):
+    """Tests that the function prevents overwriting recovery chain when `force=False`."""
+    
+    # Set initial recovery chain
+    state_machine.recovery_chain = ["valid_func1"]
+    setattr(state_machine, "valid_func1", lambda: None)
+
+    caplog.clear()
+
+    # Attempt overwrite with `force=False`
+    result = state_machine.set_recovery_chain(["valid_func2"], force=False)
+
+    assert result is False, "[TEST FAILED] Expected overwrite prevention."
+    assert "Overwrite prevented" in caplog.text, "[TEST FAILED] No log for overwrite prevention."
+    assert state_machine.recovery_chain == ["valid_func1"], "[TEST FAILED] Recovery chain should not have changed."
+
+
+def test_set_recovery_chain_logs_errors(state_machine, caplog):
+    """Tests error logging when an invalid function is provided."""
+    
+    caplog.clear()
+
+    result = state_machine.set_recovery_chain(["invalid_func"])
+
+    assert result is False, "[TEST FAILED] Function should fail with an invalid function."
+    assert "Recovery function 'invalid_func' not found" in caplog.text, "[TEST FAILED] Error log missing for invalid function."
+
+
+def test_set_recovery_chain_successfully_overwrites(state_machine, caplog):
+    """Tests that `set_recovery_chain` properly overwrites when `force=True`."""
+    
+    state_machine.recovery_chain = ["valid_func1"]
+    setattr(state_machine, "valid_func2", lambda: None)
+
+    caplog.clear()
+
+    result = state_machine.set_recovery_chain(["valid_func2"], force=True)
+
+    assert result is True, "[TEST FAILED] Overwrite should have succeeded."
+    assert state_machine.recovery_chain == ["valid_func2"], "[TEST FAILED] Recovery chain was not updated."
+    assert "Overwriting existing recovery chain" in caplog.text, "[TEST FAILED] No overwrite warning logged."
+
+
 @pytest.mark.asyncio
 async def test_param_changed_execution_already_running(state_machine, caplog):
     """Test that param_changed logs an update message when execution is already in progress."""
@@ -861,6 +1225,74 @@ async def test_param_changed_execution_already_running(state_machine, caplog):
 
     #  Check that the expected log message was generated
     assert "[RUN] Execution already in progress, queued update." in caplog.text
+
+@pytest.mark.asyncio
+async def test_param_changed_direct_state_transition(state_machine, caplog):
+    """Test if `param_changed` performs a direct state transition when no function execution is required."""
+
+    #  Register parameter and state
+    state_machine.add_param("param1", "state1")
+
+    #  Define a state transition (but no function execution)
+    state_machine.define_param_transition("param1", "state1", "state2")
+
+    #  Call `param_changed` and check if transition occurs
+    result = await state_machine.param_changed("param1")
+
+    assert result is True, "[TEST FAILED] Direct state transition did not return True."
+    assert state_machine.param_to_state["param1"] == "state2", "[TEST FAILED] Parameter did not transition correctly."
+    assert "[STATE TRANSITION] 'param1' moved from 'state1' → 'state2'" in caplog.text, "[TEST FAILED] Expected transition log message missing."
+
+@pytest.mark.asyncio
+async def test_param_changed_execution_queueing(state_machine, caplog):
+    """Test if `param_changed` correctly queues the parameter when an execution chain exists."""
+
+    #  Register parameter and state
+    state_machine.add_param("param1", "state1")
+
+    #  Add an execution chain
+    state_machine.add_execution_chain("param1", "state1", ["test_function"])
+
+    #  Call `param_changed`
+    result = await state_machine.param_changed("param1")
+
+    assert result is True, "[TEST FAILED] Expected function to return True when queueing execution."
+    assert not state_machine.execution_queue.empty(), "[TEST FAILED] Execution queue should contain queued parameter."
+    assert "[QUEUE] Parameter 'param1' added to execution queue." in caplog.text, "[TEST FAILED] Expected queue log message missing."
+
+@pytest.mark.asyncio
+async def test_param_changed_no_transition_no_execution(state_machine, caplog):
+    """Test if `param_changed` correctly handles cases where no execution chain or transition exists."""
+
+    # 🔹 Register parameter but don't define transitions or executions
+    state_machine.add_param("param1", "state1")
+
+    #  Call `param_changed`
+    result = await state_machine.param_changed("param1")
+
+    assert result is False, "[TEST FAILED] Expected function to return False when no execution or transition exists."
+    assert "[NO EXECUTION] No function sequence or state transition for 'param1' in state 'state1'." in caplog.text, "[TEST FAILED] Expected missing transition log message."
+
+@pytest.mark.asyncio
+async def test_param_changed_queue_overflow(state_machine, caplog):
+    """Test if `param_changed` correctly handles queue overflow errors."""
+
+    #  Register parameter and state
+    state_machine.add_param("param1", "state1")
+
+    #  Add an execution chain
+    state_machine.add_execution_chain("param1", "state1", ["test_function"])
+
+    #  Fill the execution queue to capacity
+    for _ in range(state_machine.execution_queue.maxsize):
+        await state_machine.execution_queue.put("dummy_param")
+
+    #  Attempt to queue another parameter
+    result = await state_machine.param_changed("param1")
+
+    assert result is False, "[TEST FAILED] Expected function to return False when queue is full."
+    assert "[QUEUE FULL] Cannot queue 'param1'. Execution queue is at capacity." in caplog.text, "[TEST FAILED] Expected queue full log message missing."
+
 
 @pytest.mark.asyncio
 async def test_run_handles_execution_error(state_machine, caplog):
@@ -1087,9 +1519,8 @@ def test_define_param_transition_defaults(state_machine):
         return True
 
 @pytest.mark.asyncio
-async def test_verify_provisioning_valid():
+async def test_verify_provisioning_valid(state_machine):
     """ Ensures verify_provisioning() returns True when everything is correctly set up."""
-    state_machine = ParamStateMachine()
 
     #  Register state transitions
     state_machine.add_param("param1", "state1")
@@ -1104,9 +1535,8 @@ async def test_verify_provisioning_valid():
 
 
 @pytest.mark.asyncio
-async def test_verify_provisioning_missing_state():
+async def test_verify_provisioning_missing_state(state_machine):
     """ Ensures verify_provisioning() fails when an end state is not defined."""
-    state_machine = ParamStateMachine()
 
     #  Missing state
     state_machine.state_transitions[("param1", "state1")] = "state2"
@@ -1115,9 +1545,8 @@ async def test_verify_provisioning_missing_state():
 
 
 @pytest.mark.asyncio
-async def test_verify_provisioning_missing_function_sequence():
+async def test_verify_provisioning_missing_function_sequence(state_machine):
     """ Ensures verify_provisioning() fails when a function sequence is missing."""
-    state_machine = ParamStateMachine()
 
     state_machine.add_param("param1", "state1")
 
@@ -1126,9 +1555,8 @@ async def test_verify_provisioning_missing_function_sequence():
 
 
 @pytest.mark.asyncio
-async def test_verify_provisioning_function_not_callable():
+async def test_verify_provisioning_function_not_callable( state_machine ):
     """ Ensures verify_provisioning() fails when a function in a sequence is not callable."""
-    state_machine = ParamStateMachine()
 
     state_machine.add_param("param1", "state1")
     state_machine.add_execution_chain("param1", "state1", ["not_callable_func"], priority=0)
@@ -1140,9 +1568,8 @@ async def test_verify_provisioning_function_not_callable():
 
 
 @pytest.mark.asyncio
-async def test_verify_provisioning_non_list_execution_sequence():
+async def test_verify_provisioning_non_list_execution_sequence( state_machine ):
     """ Ensures verify_provisioning() fails when the function sequence is not a list."""
-    state_machine = ParamStateMachine()
 
     state_machine.add_param("param1", "state1")
 
@@ -1153,9 +1580,8 @@ async def test_verify_provisioning_non_list_execution_sequence():
 
 
 @pytest.mark.asyncio
-async def test_verify_provisioning_invalid_function_name():
+async def test_verify_provisioning_invalid_function_name( state_machine ):
     """ Ensures verify_provisioning() fails when function names in sequence are not strings."""
-    state_machine = ParamStateMachine()
 
     state_machine.add_param("param1", "state1")
     state_machine.add_execution_chain("param1", "state1", [123, "valid_func"], priority=0)
@@ -1167,9 +1593,8 @@ async def test_verify_provisioning_invalid_function_name():
 
 
 @pytest.mark.asyncio
-async def test_verify_provisioning_multiple_failures():
+async def test_verify_provisioning_multiple_failures(state_machine):
     """ Ensures verify_provisioning() correctly detects multiple provisioning failures."""
-    state_machine = ParamStateMachine()
 
     state_machine.add_param("param1", "state1")
 
@@ -1181,29 +1606,33 @@ async def test_verify_provisioning_multiple_failures():
 
     assert state_machine.verify_provisioning() == False, "[ERROR] Expected failure due to multiple provisioning issues."
 
-
 @pytest.mark.asyncio
-async def test_run_handles_function_sequence_failure(state_machine, caplog):
+async def test_run_aborts_on_function_failure(state_machine, caplog):
     """
-    Ensures that when a function sequence fails during execution,
-    the system triggers the appropriate recovery mechanism.
+    Ensures that if a function in the sequence fails, execution is aborted,
+    the queue is cleared, and recovery is triggered.
     """
 
-    #  Register the parameter and state
+    #  Register the parameter
     state_machine.add_param("param1", "state1")
 
-    #  Define a function that raises an exception to simulate failure
+    #  Define a function that raises an exception (failure simulation)
     async def failing_function():
         raise Exception("Simulated Execution Failure")
 
-    #  Dynamically add the function to the state machine
+    #  Define a function that should NEVER run if failure occurs
+    async def should_not_run():
+        logger.error("[ERROR] This function should not have executed!")
+
+    #  Dynamically add the functions to the state machine
     setattr(state_machine, "failing_function", failing_function)
+    setattr(state_machine, "should_not_run", should_not_run)
 
-    #  Add execution chain with the failing function
-    state_machine.add_execution_chain("param1", "state1", ["failing_function"], priority=0)
+    #  Add an execution chain where failing_function should cause a stop
+    state_machine.add_execution_chain("param1", "state1", ["failing_function", "should_not_run"], priority=0)
 
-    #  Verify the provisioning before running the test
-    assert state_machine.verify_provisioning() == True, "[ERROR] Provisioning verification failed before execution."
+    #  Verify provisioning before execution
+    assert state_machine.verify_provisioning(), "[ERROR] Provisioning verification failed before execution."
 
     #  Queue the parameter for execution
     await state_machine.execution_queue.put("param1")
@@ -1211,14 +1640,119 @@ async def test_run_handles_function_sequence_failure(state_machine, caplog):
     #  Run the state machine
     await state_machine.run()
 
-    #  Verify that the system detected the failure and attempted recovery
-    assert "Function sequence failed for 'param1'. Triggering recovery." in caplog.text, \
-        "[TEST FAILED] Expected recovery mechanism was not triggered."
+    #  The second function should NOT execute
+    assert "[ERROR] This function should not have executed!" not in caplog.text, \
+        "[TEST FAILED] Execution did not stop after the first function failed."
+
+    #  The execution queue should be cleared after failure
+    assert state_machine.execution_queue.qsize() == 0, \
+        "[TEST FAILED] Execution queue was not cleared after failure."
+
+    #  Ensure failure and recovery were logged
+    assert "[FAILURE] Function sequence failed for 'param1'. Aborting execution." in caplog.text, \
+        "[TEST FAILED] Failure was not detected correctly."
 
     assert "Execution error: Simulated Execution Failure" in caplog.text, \
-        "[TEST FAILED] The expected function execution failure was not logged."
+        "[TEST FAILED] The expected execution failure was not logged."
 
-    assert "[RECOVERY] Recovery initiated for 'param1'." in caplog.text, \
-        "[TEST FAILED] The recovery process did not start as expected."
+    assert "[RECOVERY] Recovery process completed. Execution halted." in caplog.text, \
+        "[TEST FAILED] Recovery was not executed after failure."
 
+
+@pytest.mark.asyncio
+async def test_run_handles_multiple_failures(state_machine, caplog):
+    """
+    Ensures that if multiple parameters are queued, and one fails, 
+    the queue is cleared, and recovery runs only once.
+    """
+
+    #  Register two parameters
+    state_machine.add_param("param1", "state1")
+    state_machine.add_param("param2", "state2")
+
+    #  Define a function that fails for param1
+    async def failing_function():
+        raise Exception("Simulated Failure for param1")
+
+    #  Define a valid function for param2
+    async def valid_function():
+        logger.info("[EXECUTED] valid_function executed successfully.")
+
+    #  Add functions dynamically
+    setattr(state_machine, "failing_function", failing_function)
+    setattr(state_machine, "valid_function", valid_function)
+
+    #  Add execution chains
+    state_machine.add_execution_chain("param1", "state1", ["failing_function"])
+    state_machine.add_execution_chain("param2", "state2", ["valid_function"])
+
+    #  Queue both parameters
+    await state_machine.execution_queue.put("param1")
+    await state_machine.execution_queue.put("param2")
+
+    #  Run the state machine
+    await state_machine.run()
+
+    #  Ensure param2 was NEVER executed because of failure in param1
+    assert "[EXECUTED] valid_function executed successfully." not in caplog.text, \
+        "[TEST FAILED] Execution did not halt after failure."
+
+    #  Ensure queue was cleared after failure
+    assert state_machine.execution_queue.qsize() == 0, \
+        "[TEST FAILED] Queue was not cleared after function failure."
+
+    #  Ensure recovery was triggered
+    assert "[RECOVERY] Recovery process completed. Execution halted." in caplog.text, \
+        "[TEST FAILED] Recovery did not execute after function failure."
+
+    #  Ensure failure was logged
+    assert "[FAILURE] Function sequence failed for 'param1'. Aborting execution." in caplog.text, \
+        "[TEST FAILED] Function failure was not properly logged."
+
+
+@pytest.mark.asyncio
+async def test_run_handles_no_recovery_sequence(state_machine, caplog):
+    """
+    Ensures that if a function sequence fails but no recovery sequence is defined, 
+    execution still stops, but without a recovery attempt.
+    """
+
+    #  Register the parameter
+    state_machine.add_param("param1", "state1")
+
+    #  Define a function that raises an exception
+    async def failing_function():
+        raise Exception("Simulated Execution Failure")
+
+    setattr(state_machine, "failing_function", failing_function)
+
+    #  Add execution chain with a failing function
+    state_machine.add_execution_chain("param1", "state1", ["failing_function"])
+
+    #  Ensure no recovery sequence is set
+    state_machine.recovery_chain = []
+
+    #  Queue the parameter for execution
+    await state_machine.execution_queue.put("param1")
+
+    #  Run the state machine
+    await state_machine.run()
+
+    #  Ensure failure was logged
+    assert "[FAILURE] Function sequence failed for 'param1'. Aborting execution." in caplog.text, \
+        "[TEST FAILED] Failure was not logged correctly."
+
+    assert "Execution error: Simulated Execution Failure" in caplog.text, \
+        "[TEST FAILED] The expected execution failure was not logged."
+
+    #  Ensure that recovery was NOT triggered
+    assert "[RECOVERY] Initiating recovery sequence." not in caplog.text, \
+        "[TEST FAILED] Recovery should not have been attempted."
+
+    assert "[RECOVERY COMPLETE] Recovery process finished." not in caplog.text, \
+        "[TEST FAILED] Recovery should not have executed."
+
+    #  Ensure queue was cleared
+    assert state_machine.execution_queue.qsize() == 0, \
+        "[TEST FAILED] Queue was not cleared after failure."
 
