@@ -88,7 +88,7 @@ class ParamStateMachine:
         self.running             = False
         self.execution_queue     = asyncio.Queue()
 
-        self.verify_integrity()
+        self.verify_consistency()
 
         # Debug log to verify attribute setup
         logger.info("[INIT] ParamStateMachine initialized.")
@@ -103,90 +103,210 @@ class ParamStateMachine:
 
         logger.info("[INIT] ParamStateMachine initialization complete.")
     # ---------------------------------------------------------------------------------------------------------------
-    def verify_integrity(self):
-        """Ensures all required state dictionaries exist and validates integrity."""
-        logger.debug("[VALIDATION] Starting integrity check.")
+    def _validate_parameter(self, param, function_errors):
+        """Ensures the parameter is registered and logs an error if missing."""
+        if param not in self.param_to_state:
+            if param in self.state_sequences:  # Auto-registered parameters are valid
+                logger.info(f"[INFO] Parameter '{param}' was auto-registered. No action needed.")
+                return True
 
-        required_dicts = ["state_transitions", "param_to_state", "state_sequences", "state_priorities"]
+            logger.error(f"[PROVISIONING ERROR] Parameter '{param}' is not registered.")
+            function_errors.append(param)
+            return False
+        return True
 
-        # Debug: Check if state_sequences exists before validation
-        if hasattr(self, "state_sequences"):
-            logger.debug("[DEBUG] state_sequences exists BEFORE validation.")
-
-        for attr in required_dicts:
-            if not hasattr(self, attr):
-                logger.warning(f"[INVALID] Missing attribute: {attr}. Creating default empty dictionary.")  # LOG FIRST
-                setattr(self, attr, {})  # THEN CREATE ATTRIBUTE
-
-        # Debug: Check if state_sequences exists after creating required attributes
-        if hasattr(self, "state_sequences"):
-            logger.debug("[DEBUG] state_sequences exists AFTER attribute setup.")
-
-        # Validate state mappings
-        for param, state in self.param_to_state.items():
-            if state not in self.state_sequences:
-                logger.warning(f"[INVALID] Undefined state '{state}' for parameter '{param}'.")
-
-        # Debug: Log the full content of state_sequences before execution validation
-        logger.debug(f"[DEBUG] Full state_sequences content before validation: {self.state_sequences}")
-
-        # Validate execution sequences
-        for state, sequence in self.state_sequences.items():
-            if "functions" not in sequence or not isinstance(sequence["functions"], list):
-                logger.warning(f"[INVALID] Execution sequence for state '{state}' is missing or not a list.")
-            else:
-                for func in sequence["functions"]:
-                    if not isinstance(func, str):
-                        logger.warning(f"[INVALID] Function '{func}' in state '{state}' is not a valid string identifier.")
-
-        # Debug: Log the full state_transitions before validation
-        logger.debug(f"[DEBUG] Full state_transitions content before validation: {self.state_transitions}")
-
-        # Validate state transitions
-        for (param, start_state), end_state in self.state_transitions.items():
-            if end_state not in self.state_sequences:
-                logger.warning(f"[INVALID] Transition from '{start_state}' to undefined state '{end_state}' for param '{param}'.")
-
-        # Debug: Final check before returning
-        if hasattr(self, "state_sequences"):
-            logger.error("[ERROR] state_sequences STILL EXISTS after validation!")
-
-        logger.info("[VALIDATION] State integrity check completed successfully.")
     # ---------------------------------------------------------------------------------------------------------------
-    def add_param(self, param_name, state):
-        """Registers a parameter with a corresponding state transition."""
-        logger.debug(f"[ADD PARAM] Attempting to register parameter '{param_name}' with state '{state}'.")
+    def _validate_transition(self, param, invalid_transitions):
+        """Ensures a valid transition exists for the parameter's state."""
+        start_state = self.param_to_state[param]
+        transition_key = (param, start_state)
 
+        if transition_key not in self.state_transitions:
+            if param in self.state_sequences:  # Allow auto-registered params without transitions
+                logger.warning(f"[INFO] Parameter '{param}' has no explicit transition but was auto-registered.")
+                return True
+
+            logger.error(f"[PROVISIONING ERROR] No transition defined for '{param}' from '{start_state}'.")
+            invalid_transitions.append(param)
+            return False
+
+        return True
+
+    # ---------------------------------------------------------------------------------------------------------------
+    def _validate_execution_chain(self, param, execution_issues, function_errors):
+        """Ensures the execution sequence is valid for the given parameter."""
+        start_state = self.param_to_state[param]
+        execution_chain = self.state_sequences.get(start_state, {}).get("functions", [])
+
+        if not isinstance(execution_chain, list):
+            logger.error(f"[PROVISIONING ERROR] Execution sequence is not a list for state '{start_state}'.")
+            execution_issues.append(param)
+            return
+
+        for func in execution_chain:
+            if not isinstance(func, str):
+                logger.error(f"[PROVISIONING ERROR] Function name '{func}' should be a string.")
+                function_errors.append(func)
+                continue
+
+            if not hasattr(self, func) or not callable(getattr(self, func)):
+                logger.error(f"[PROVISIONING ERROR] Function '{func}' is not callable or does not exist.")
+                function_errors.append(func)
+
+    # ---------------------------------------------------------------------------------------------------------------
+    def _finalize_consistency_check(self, missing_states, invalid_transitions, execution_issues, function_errors):
+        """Logs results and determines if provisioning succeeded or failed."""
+        if missing_states or invalid_transitions or execution_issues or function_errors:
+            logger.warning(
+                f"[PROVISIONING FAILED] {len(missing_states)} missing states, "
+                f"{len(invalid_transitions)} invalid transitions, "
+                f"{len(execution_issues)} execution issues, "
+                f"{len(function_errors)} function errors."
+            )
+            return False
+
+        logger.info("[PROVISIONING SUCCESS] All state transitions and function sequences are valid.")
+        return True
+
+    # ---------------------------------------------------------------------------------------------------------------
+    def verify_consistency(self, param_name=None):
+        """
+        Validates that all necessary transitions, execution sequences, and functions exist.
+
+        If a specific parameter is given, it ensures that the parameter's provisioning is correct.
+
+        Returns:
+            bool: True if checks pass, False otherwise.
+        """
+        logger.info("[PROVISIONING CHECK] Verifying system consistency.")
+
+        missing_states = []
+        invalid_transitions = []
+        execution_issues = []
+        function_errors = []
+
+        parameters_to_check = [param_name] if param_name else self.param_to_state.keys()
+
+        for param in parameters_to_check:
+            if not self._validate_parameter(param, function_errors):
+                continue  # Skip further checks if the parameter is invalid
+
+            if not self._validate_transition(param, invalid_transitions):
+                continue  # Skip further checks if the transition is invalid
+
+            self._validate_execution_chain(param, execution_issues, function_errors)
+
+        return self._finalize_consistency_check(missing_states, invalid_transitions, execution_issues, function_errors)
+
+    # ---------------------------------------------------------------------------------------------------------------
+    def _add_param(self, param_name, state):
+        """Registers a parameter with an initial state and ensures state registration."""
+
+        # Validate parameter name
+        if not isinstance(param_name, str) or not param_name:
+            logger.error(f"[INVALID PARAM] Cannot register parameter '{param_name}'. Must be a valid string.")
+            return False
+
+        # Validate state
+        if not isinstance(state, str) or not state:
+            logger.error(f"[INVALID STATE] Cannot register parameter '{param_name}' with state '{state}'. Must be a valid string.")
+            return False
+
+        # Check if the parameter is already registered with the same state
         if param_name in self.param_to_state:
-            logger.warning(f"Parameter '{param_name}' is already registered. Overwriting is not recommended.")
+            if self.param_to_state[param_name] == state:
+                logger.debug(f"[INFO] Parameter '{param_name}' is already registered with state '{state}'. No action needed.")
+                return True  # Ignore duplicate registration
+            else:
+                logger.warning(f"[WARNING] Parameter '{param_name}' is already registered with state '{self.param_to_state[param_name]}'. Overwriting with '{state}'.")
 
+        # Register parameter
+        logger.debug(f"[ADD PARAM] Attempting to register parameter '{param_name}' with state '{state}'.")
         self.param_to_state[param_name] = state
+        self._ensure_state_exists(state)
+
         logger.info(f"[SUCCESS] Parameter '{param_name}' registered with state '{state}'.")
+        return True
+    # ---------------------------------------------------------------------------------------------------------------
+    def _update_execution_graph(self, function_sequence):
+        """Updates the execution graph with a new sequence of function calls."""
+        if not function_sequence:
+            logger.warning("[GRAPH UPDATE] No functions provided for execution graph update.")
+            return
+
+        # Ensure all functions exist as nodes in a single pass
+        for func in function_sequence:
+            if func not in self.execution_graph:
+                self.execution_graph.add_node(func)
+
+        # Add edges between consecutive functions
+        for funcA, funcB in zip(function_sequence, function_sequence[1:]):
+            self.execution_graph.add_edge(funcA, funcB)
+            logger.debug(f"[GRAPH UPDATE] Added edge: {funcA} → {funcB}")
 
     # ---------------------------------------------------------------------------------------------------------------
-    def add_execution_chain(self, param, start_state, function_sequence, priority=0):
-        """Registers a function sequence for a specific (param, start_state) pair."""
-        logger.debug(f"[ADD CHAIN] Registering execution chain for state '{start_state}' with priority {priority}.")
+    def _register_transition(self, param, start_state, function_sequence, end_state, priority):
+        """Registers a state transition for a parameter."""
 
-        if not isinstance(param, str) or not isinstance(start_state, str):
-            logger.error(f"Invalid parameter or state: param='{param}', state='{start_state}'. Execution chain not registered.")
-            return  # Prevent invalid inputs
+        if not self._validate_parameter(param, []):
+            return False
 
-        logger.debug(f"[ADD CHAIN] Registering execution chain for (param='{param}', state='{start_state}') with priority {priority}.")
+        if not self._validate_transition(param, []):
+            return False
 
-        key = (param, start_state)  # Keying function sequences by (param, state)
+        self.state_transitions[(param, start_state)] = end_state
+        self.state_sequences[start_state] = {
+            "end_state": end_state,
+            "functions": function_sequence,
+            "priority": priority
+        }
 
-        if key in self.state_sequences:
-            logger.warning(f"Execution chain for (param='{param}', state='{start_state}') already exists. Overwriting.")
+        logger.debug(f"[TRANSITION REGISTRATION] Defined transition for ('{param}', '{start_state}') → '{end_state}' with execution chain: {function_sequence}.")
+        return True
 
-        self.state_sequences[key] = {"functions": function_sequence, "priority": priority}
+    # ---------------------------------------------------------------------------------------------------------------
+    def _validate_function_sequence(self, function_sequence):
+        """Ensures all functions exist and are callable."""
 
-        # Update execution graph for dependencies
-        for i in range(len(function_sequence) - 1):
-            self.execution_graph.add_edge(function_sequence[i], function_sequence[i + 1])
+        for func in function_sequence:
+            if not isinstance(func, str):
+                logger.error(f"[INVALID FUNCTION] Expected string function name, got {type(func).__name__}.")
+                return False
 
-        logger.info(f"[SUCCESS] Execution chain for (param='{param}', state='{start_state}') registered: {function_sequence}")
-        logger.debug(f"[GRAPH] Execution graph updated. Nodes: {len(self.execution_graph.nodes())}, Edges: {len(self.execution_graph.edges())}")
+            if not hasattr(self, func) or not callable(getattr(self, func)):
+                logger.error(f"[INVALID FUNCTION] Function '{func}' is not callable or does not exist.")
+                return False
+        return True
+
+    # ---------------------------------------------------------------------------------------------------------------
+    def _ensure_state_exists(self, state):
+        """Ensures the given state exists in state_sequences."""
+        if state not in self.state_sequences:
+            logger.warning(f"[AUTO-REGISTER] State '{state}' was missing. Adding it.")
+            self.state_sequences[state] = {"functions": [], "priority": 0, "end_state": state}
+
+    # ---------------------------------------------------------------------------------------------------------------
+    def add_execution_chain(self, param, start_state, function_sequence, end_state=None, priority=0):
+        """Registers an execution chain for a given parameter and start state."""
+
+        # Ensure parameter is registered successfully
+        if not self._add_param(param, start_state):
+            return False
+
+        # Ensure states exist
+        self._ensure_state_exists(start_state)
+        if not end_state:
+            end_state = start_state
+        else:
+            self._ensure_state_exists(end_state)
+
+        # Register transition
+        self._register_transition(param, start_state, function_sequence, end_state or start_state, priority)
+
+        # Update execution graph
+        self._update_execution_graph(function_sequence)
+
+        return True
 
     # ---------------------------------------------------------------------------------------------------------------
     async def param_changed(self, param_name):
@@ -444,25 +564,20 @@ class ParamStateMachine:
             logger.info("[RECOVERY] No recovery sequence defined. Execution will not be retried.")
 
     # ---------------------------------------------------------------------------------------------------------------
-    def set_recovery_chain(self, recovery_sequence):
-        """Defines a recovery sequence to be executed in case of failure."""
+    def set_recovery_chain(self, param, fallback_state=None):
+        """Defines a recovery state for a given parameter."""
 
-        logger.info(f"[RECOVERY SETUP] Defining recovery chain: {recovery_sequence}")
+        if not self._validate_parameter(param, []):
+            logger.error(f"[ERROR] Invalid parameter: '{param}'. Cannot set recovery chain.")
+            return False
 
-        if not isinstance(recovery_sequence, list):
-            logger.error("Recovery sequence must be a list of function names.")
-            return
+        if fallback_state and not self._validate_transition(param, fallback_state):
+            logger.error(f"[ERROR] Invalid recovery state: '{fallback_state}' for '{param}'.")
+            return False
 
-        if self.recovery_chain:
-            logger.warning("Overwriting existing recovery chain.")
-
-        self.recovery_chain = recovery_sequence
-
-        # Log each function added to the recovery sequence
-        for recovery_func in self.recovery_chain:
-            logger.debug(f"[RECOVERY FUNCTION] Added '{recovery_func}' to recovery chain.")
-
-        logger.info("[RECOVERY SET] Recovery sequence successfully defined.")
+        self.recovery_states[param] = fallback_state
+        logger.info(f"[SUCCESS] Recovery state set for '{param}' → '{fallback_state}'.")
+        return True
 
     # ---------------------------------------------------------------------------------------------------------------
     def save_to_file(self, file_path):
@@ -617,8 +732,8 @@ class ParamStateMachine:
 #        def __init__(self, state_machine):
 #            super().__init__()
 #            self.state_machine = state_machine
-#            self.state_machine.add_param("node_color", ParamStateMachine.State.FINAL_RENDER)
-#            self.state_machine.add_param("edge_color", ParamStateMachine.State.FINAL_RENDER)
+#            self.state_machine._add_param("node_color", ParamStateMachine.State.FINAL_RENDER)
+#            self.state_machine._add_param("edge_color", ParamStateMachine.State.FINAL_RENDER)
 #            self.state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, ["_set_node_color", "view"])
 #            self.state_machine.add_execution_chain(ParamStateMachine.State.FINAL_RENDER, ["_update_nodes", "_set_node_color", "view"])
 #
