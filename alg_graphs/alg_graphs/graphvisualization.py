@@ -37,7 +37,7 @@ class GraphVisualization(pn.viewable.Viewer):
 
     edge_opacity = param.Number(default=0.8, bounds=(0, 1), doc="Edge opacity.")
     show_edges   = param.Boolean(default=True, doc="Show edges.")
-
+    auto_scale_arrows = param.Boolean(default=True, doc="Automatically scale edge arrows")
     # Colormaps
     node_cmap    = param.String(default="CET_L17", doc="Colormap for node colors (if numeric).")
     edge_cmap    = param.String(default="Viridis", doc="Colormap for edge colors (if numeric).")
@@ -75,7 +75,7 @@ class GraphVisualization(pn.viewable.Viewer):
         """
         with param.parameterized.discard_events(self):
             super().__init__(**params)
-
+    
             self.fig_size=fig_size
 
             self._arrow_spec = {
@@ -83,7 +83,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 "offset_fraction": 0.52,  # Fractional Position along edge (0=start, 1=end)
                 "style": 3,               # Arrowhead style
                 "head_size": 1.5,         # Arrowhead scale
-                "shaft_length": 0.02,     # Shaft extension beyond arrowhead (2D only)
+                "shaft_length": 0.06,     # Shaft extension beyond arrowhead (2D only)
                 "arrow_width":  1.0       # shaft and arrow thickness
             }
             self._process_arrow_spec()
@@ -101,6 +101,11 @@ class GraphVisualization(pn.viewable.Viewer):
             self._set_edge_width()
 
             self.signal_values = None
+    # ----------------------------------------------------------------------
+    @property
+    def graph(self):
+        """Returns the internal graph object."""
+        return self._G
     # ----------------------------------------------------------------------
     def modify_pos(self, new_pos):
         """
@@ -130,16 +135,19 @@ class GraphVisualization(pn.viewable.Viewer):
         self._is_3d = any(len(pos) == 3 for pos in new_pos.values())
 
         # Precompute node positions
-        node_x, node_y, node_z = [], [], []
-        for node in self._G.nodes():
-            x, y, *z = new_pos[node]  # Handles (x, y) or (x, y, z)
-            node_x.append(x)
-            node_y.append(y)
-            node_z.append(z[0] if z else 0)  # Default z = 0 if 2D
+        pos_array = np.array([new_pos[node] + (0,) if len(new_pos[node]) == 2 else new_pos[node] for node in self._G.nodes()])
+        self.node_x, self.node_y, self.node_z = pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
 
-        self.node_x = np.array(node_x)
-        self.node_y = np.array(node_y)
-        self.node_z = np.array(node_z)
+        #node_x, node_y, node_z = [], [], []
+        #for node in self._G.nodes():
+        #    x, y, *z = new_pos[node]  # Handles (x, y) or (x, y, z)
+        #    node_x.append(x)
+        #    node_y.append(y)
+        #    node_z.append(z[0] if z else 0)  # Default z = 0 if 2D
+        #
+        #self.node_x = np.array(node_x)
+        #self.node_y = np.array(node_y)
+        #self.node_z = np.array(node_z)
 
         # Precompute edge positions
         edge_x, edge_y, edge_z = [], [], []
@@ -482,7 +490,7 @@ class GraphVisualization(pn.viewable.Viewer):
             return []
 
         if not hasattr(self, "edge_x") or not hasattr(self, "edge_y"):
-            print("DBG: _create_edg_traces warns!")
+            print("DBG: _create_edge_traces warns!")
             warnings.warn("Edge coordinate cache not initialized. Call `modify_pos()` first.")
             return []
 
@@ -633,7 +641,7 @@ class GraphVisualization(pn.viewable.Viewer):
         # Convert batches into a single list of annotations
         return sum(arrow_batches.values(), [])
     # ----------------------------------------------------------------------
-    def _create_3d_arrows(self, auto_scale_arrows=True):
+    def _create_3d_arrows(self ):
         """
         Creates 3D arrow traces using `_arrow_spec`, batching by color.
 
@@ -642,10 +650,6 @@ class GraphVisualization(pn.viewable.Viewer):
         - `offset_fraction`: Determines arrow placement along the edge.
         - `head_size`: Controls arrowhead (cone) size.
         - `arrow_width`: Controls arrow shaft thickness.
-        - `auto_scale_arrows`: Dynamically scales arrows based on graph size.
-
-        Args:
-            auto_scale_arrows (bool): Whether to scale arrow sizes dynamically.
 
         Returns:
             list: A list of Plotly cone traces for 3D arrows.
@@ -654,12 +658,12 @@ class GraphVisualization(pn.viewable.Viewer):
             return []
 
         # Fetch `_arrow_spec` values
-        offset = self._arrow_spec.get("offset_fraction", 0.525)
-        head_size = self._arrow_spec.get("head_size", 1.5)  # Fixed size by default
+        offset      = self._arrow_spec.get("offset_fraction", 0.525)
+        head_size   = self._arrow_spec.get("head_size", 1.5)  # Fixed size by default
         arrow_width = self._arrow_spec.get("arrow_width", 1.0)  # Controls shaft thickness
 
         # **Scale arrows dynamically if auto_scale_arrows=True**
-        if auto_scale_arrows:
+        if self.auto_scale_arrows:
             graph_extent = np.linalg.norm([
                 self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
                 self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
@@ -909,7 +913,7 @@ class GraphVisualization(pn.viewable.Viewer):
             if arrow_traces:
                 self.fig.add_traces(arrow_traces)
         else:
-            arrow_annotations = self._create_arrows_2d()
+            arrow_annotations = self._create_2d_arrows()
             self.fig.update_layout(annotations=arrow_annotations)
     # ----------------------------------------------------------------------
     def _update_figure(self):
