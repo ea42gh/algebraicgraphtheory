@@ -37,6 +37,7 @@ class GraphVisualization(pn.viewable.Viewer):
 
     edge_opacity = param.Number(default=0.8, bounds=(0, 1), doc="Edge opacity.")
     show_edges   = param.Boolean(default=True, doc="Show edges.")
+    show_arrows  = param.Boolean(default=False, doc="Show arrows for directed edges.")
     auto_scale_arrows = param.Boolean(default=True, doc="Automatically scale edge arrows")
     # Colormaps
     node_cmap    = param.String(default="CET_L17", doc="Colormap for node colors (if numeric).")
@@ -79,7 +80,6 @@ class GraphVisualization(pn.viewable.Viewer):
             self.fig_size=fig_size
 
             self._arrow_spec = {
-                "enabled": True,          # Toggle arrows on/off
                 "offset_fraction": 0.52,  # Fractional Position along edge (0=start, 1=end)
                 "style": 3,               # Arrowhead style
                 "head_size": 1.5,         # Arrowhead scale
@@ -208,7 +208,7 @@ class GraphVisualization(pn.viewable.Viewer):
             warnings.warn("Invalid arrow_params format. Expected a dictionary.")
             return
 
-        valid_keys = {"enabled", "offset_fraction", "style", "head_size", "shaft_length", "arrow_width"}
+        valid_keys = {"offset_fraction", "style", "head_size", "shaft_length", "arrow_width"}
         invalid_keys = set(self.arrow_params.keys()) - valid_keys
 
         if invalid_keys:
@@ -477,46 +477,48 @@ class GraphVisualization(pn.viewable.Viewer):
     # ----------------------------------------------------------------------
     def _create_edge_traces(self):
         """
-        Generates edge traces for visualization using cached edge coordinates.
-
-        Uses precomputed `self.edge_x`, `self.edge_y`, `self.edge_z` for efficiency.
-        Ensures edge colors and widths match precomputed values in caches.
-        Groups edges by `(color, width)` to optimize rendering.
-
+        Generates edge traces and arrows for visualization.
+    
+        - Uses cached `self.edge_x`, `self.edge_y`, `self.edge_z` for efficiency.
+        - Ensures edge colors and widths match precomputed values in caches.
+        - Groups edges by `(color, width)` to optimize rendering.
+        - Also creates arrows if they are enabled.
+    
         Returns:
             list: A list of Plotly `go.Scatter` (2D) or `go.Scatter3d` (3D) traces.
         """
         if not self.show_edges:
             return []
-
+    
+        # Ensure edge coordinate caches exist
         if not hasattr(self, "edge_x") or not hasattr(self, "edge_y"):
             print("DBG: _create_edge_traces warns!")
             warnings.warn("Edge coordinate cache not initialized. Call `modify_pos()` first.")
             return []
-
+    
         # Ensure widths are precomputed
         if not hasattr(self, "_edge_width_cache"):
             self._set_edge_width()
-
+    
         # Dictionary to batch edges by (color, width)
         edge_groups = defaultdict(lambda: {"x": [], "y": [], "z": [] if self._is_3d else None})
-
+    
         # Batch edges by (color, width)
         edge_index = 0
         for edge in self.edge_list:
-            color     = self._get_edge_color(edge)  #  Uses cached colors
-            width     = self._get_edge_width(edge)  #  Uses cached widths
+            color = self._get_edge_color(edge)  # Uses cached colors
+            width = self._get_edge_width(edge)  # Uses cached widths
             group_key = (color, width)
-            batch     = edge_groups[group_key]
-
+            batch = edge_groups[group_key]
+    
             # Append precomputed edge positions
             batch["x"].extend([self.edge_x[edge_index], self.edge_x[edge_index + 1], None])
             batch["y"].extend([self.edge_y[edge_index], self.edge_y[edge_index + 1], None])
             if self._is_3d:
                 batch["z"].extend([self.edge_z[edge_index], self.edge_z[edge_index + 1], None])
-
+    
             edge_index += 3  # Move to the next edge triplet
-
+    
         # Generate traces for each batch
         edge_traces = []
         for (color, width), batch in edge_groups.items():
@@ -528,16 +530,25 @@ class GraphVisualization(pn.viewable.Viewer):
                 "opacity": self.edge_opacity,
                 "name": "Edges",
             }
-
+    
             if self._is_3d:
                 trace_kwargs["z"] = batch["z"]
                 trace = go.Scatter3d(**trace_kwargs)
             else:
                 trace = go.Scatter(**trace_kwargs)
-
+    
             edge_traces.append(trace)
-
+    
+        # Create arrows if enabled
+        if self.show_arrows:
+            if self._is_3d:
+                arrow_traces = self._create_3d_arrows()
+                self.fig.add_traces(arrow_traces)
+            else:
+                self.fig.update_layout(annotations=self._create_2d_arrows())
+    
         return edge_traces
+    
     # ----------------------------------------------------------------------
     def _get_arrow_size(self, edge, default_size):
         """
@@ -579,7 +590,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly annotations for 2D arrows.
         """
-        if not self._arrow_spec.get("enabled", False):
+        if not self.show_arrows:
             return []
 
         #  Fetch `_arrow_spec` values
@@ -626,6 +637,7 @@ class GraphVisualization(pn.viewable.Viewer):
             #  Add to color batch
             arrow_batches[arrow_color].append(
                 dict(
+                    name="2D Arrow",
                     x=head_x, y=head_y,
                     ax=tail_x, ay=tail_y,
                     xref="x", yref="y",
@@ -654,7 +666,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly cone traces for 3D arrows.
         """
-        if not self._arrow_spec.get("enabled", False):
+        if not self.show_arrows:
             return []
 
         # Fetch `_arrow_spec` values
@@ -731,17 +743,11 @@ class GraphVisualization(pn.viewable.Viewer):
                     colorscale=[[0, color], [1, color]],
                     showscale=False,
                     hoverinfo=None,
-                    name="3D Arrows"
+                    name="3D Arrow"
                 )
             )
 
         return arrow_traces
-    # ----------------------------------------------------------------------
-    def show_arrows(self, yes=True):
-        """Enable or disable arrows without modifying other arrow settings."""
-        self.arrow_params = {"enabled": yes}
-        self._process_arrow_spec()  # Ensure the spec updates correctly
-        #self._update_arrows_only()  # Ensure the figure updates
     # ----------------------------------------------------------------------
     def create_figure(self, fig_size=None, **params):
         """
@@ -775,7 +781,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if nodes:
             self.fig.add_traces( nodes )
 
-        if self._arrow_spec["enabled"]:
+        if self.show_arrows:
             if self._is_3d:
                 arrows = self._create_3d_arrows()
                 if arrows:
@@ -843,41 +849,59 @@ class GraphVisualization(pn.viewable.Viewer):
             for trace in node_traces:
                 self.fig.add_trace(trace)
     # ----------------------------------------------------------------------
-    @pn.depends("edge_color", "edge_width", "show_edges")
+    @pn.depends("edge_color", "edge_width", "show_edges", "show_arrows")
     def _update_edges_only(self):
         """
-        Efficiently updates the edge traces without re-rendering the entire figure.
+        Efficiently updates edge traces without re-rendering the entire figure.
 
         Triggers update when:
         - `edge_color` changes (updates edge colors).
         - `edge_width` changes (updates edge thickness).
-        - `show_edges` changes (toggles edge visibility).
+        - `show_edges` changes (toggles edge & arrow visibility).
 
         Ensures:
-        - Old edge traces are removed before adding updated ones.
-        - If `show_edges` is False, edges are hidden instead of removed.
+        - Old edge and arrow traces are removed before adding updated ones.
+        - If `show_edges` is False, edges AND arrows are fully hidden.
         - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
         """
-        print("DBG _update edges fired")
+        print("DBG _update_edges_only fired")
 
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
-        #  Remove old edge traces
+        # Remove old edge traces
         self.fig.data = [trace for trace in self.fig.data if not trace.name.startswith("Edges")]
 
-        #  If edges are disabled, return early
+        # Remove arrows
+        if not self._is_3d:
+            if hasattr(self.fig.layout, "annotations") and self.fig.layout.annotations:
+                # Remove only annotations that represent arrows (safely checking `None`)
+                self.fig.layout.annotations = [
+                    annotation for annotation in self.fig.layout.annotations
+                    if not (hasattr(annotation, "name") and isinstance(annotation.name, str) and annotation.name.startswith("2D Arrow"))
+                ]
+
+                # If annotations list is now empty, remove it
+                if len(self.fig.layout.annotations) == 0:
+                    self.fig.layout.annotations = None
+
+        else:
+            # Remove 3D cones (arrows)
+            self.fig.data = [trace for trace in self.fig.data if trace.name != "3D Arrow"]
+
+        # If edges are disabled, return early (prevents re-adding edges)
         if not self.show_edges:
             return
 
-        #  Generate new edge traces
+        # Generate new edge traces
         edge_traces = self._create_edge_traces()
 
-        #  Add updated edge traces to the figure
+        # Add updated edge traces to the figure
         if edge_traces:
             self.fig.add_traces(edge_traces)
+
     # ----------------------------------------------------------------------
-    @pn.depends("arrow_params", "edge_color")
+    @pn.depends("arrow_params", "show_arrows", "edge_color")
     def _update_arrows_only(self):
         """
         Ensures that arrows are updated correctly without duplicates.
@@ -896,20 +920,23 @@ class GraphVisualization(pn.viewable.Viewer):
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
-        self.fig.data = [trace for trace in self.fig.data if trace.name != "3D Arrows"]
-        if "annotations" in self.fig.layout and self.fig.layout.annotations:
+        self.fig.data = [trace for trace in self.fig.data if trace.name != "3D Arrow"]
+
+        if hasattr(self.fig.layout, "annotations") and self.fig.layout.annotations:
             self.fig.layout.annotations = [
                 annotation for annotation in self.fig.layout.annotations
-                if "arrowhead" not in annotation  # Keeps only non-arrow annotations
+                if not (hasattr(annotation, "name") and annotation.name == "2D Arrow")  # Correct check
             ]
+            if not self.fig.layout.annotations:
+                self.fig.layout.annotations = None  # Remove annotations if empty
 
         #  If arrows are disabled, return early
-        if not self._arrow_spec["enabled"]:
+        if not self.show_arrows:
             return
 
         #  Add new arrows based on current settings
         if self._is_3d:
-            arrow_traces = self._create_arrows_3d()
+            arrow_traces = self._create_3d_arrows()
             if arrow_traces:
                 self.fig.add_traces(arrow_traces)
         else:
