@@ -17,7 +17,7 @@ import os
 def setup_logging():
     """Configures structured logging for both pytest and running apps."""
     logger = logging.getLogger("ParamStateMachine")
-    logger.setLevel(logging.DEBUG)
+    logger.setLevel(logging.ERROR)
 
     #  Only clear handlers for this logger, not global ones
     if logger.hasHandlers():
@@ -26,7 +26,7 @@ def setup_logging():
     #  Console handler (Works in pytest, Jupyter, and CLI)
     console_handler = logging.StreamHandler(sys.stdout)
     console_formatter = logging.Formatter("[%(levelname)s] %(message)s")
-    console_handler.setLevel(logging.DEBUG)
+    console_handler.setLevel(logging.ERROR)
     console_handler.setFormatter(console_formatter)
     logger.addHandler(console_handler)
 
@@ -37,6 +37,8 @@ def setup_logging():
         file_formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
         file_handler.setFormatter(file_formatter)
         logger.addHandler(file_handler)
+
+    logger.propaget = False
 
     return logger
 
