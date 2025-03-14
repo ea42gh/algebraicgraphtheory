@@ -75,7 +75,7 @@ class GraphVisualization(pn.viewable.Viewer):
         """
         with param.parameterized.discard_events(self):
             super().__init__(**params)
-    
+
             self.fig_size=fig_size
 
             self._arrow_spec = {
@@ -198,7 +198,7 @@ class GraphVisualization(pn.viewable.Viewer):
         """Read-only access to the internal `_arrow_spec` dictionary."""
         return self._arrow_spec.copy()
     # ----------------------------------------------------------------------
-    @param.depends("arrow_params")
+    @pn.depends("arrow_params")
     def _process_arrow_spec(self):
         """
         Ensures `_arrow_spec` is updated based on `arrow_params`,
@@ -379,76 +379,75 @@ class GraphVisualization(pn.viewable.Viewer):
 
         Features:
         - Uses cached node colors and sizes (_get_node_color, _get_node_size).
-        - Uses `self._G.nodes()` instead of a missing `self.node_list`.
-        - Uses `self._is_3d` instead of `self.is_3d` for 3D mode detection.
         - Batches nodes by color to minimize Plotly traces.
-        - Ensures compatibility with OGV while optimizing performance.
 
         Returns:
             list: A list of Plotly scatter traces for node visualization.
         """
+        # If neither nodes nor labels should be displayed, return an empty list
         if not self.show_nodes and not self.show_node_labels:
             return []
 
-        #  Fetch PyViz-controlled parameters
-        node_symbol  = self.node_symbol
-        node_opacity = self.node_opacity
-        line_width   = self.node_line_width
-        textposition = self.node_textposition
-        textfont     = self.node_textfont
+        # Fetch PyViz-controlled parameters
+        node_symbol = self.node_symbol if self.show_nodes else None
+        node_opacity = self.node_opacity if self.show_nodes else 0
+        line_width = self.node_line_width if self.show_nodes else 0
+        textposition = self.node_textposition if self.show_node_labels else None
+        textfont = self.node_textfont if self.show_node_labels else None
 
-        #  Convert cached node positions to NumPy arrays
-        node_x = np.array(self.node_x)
-        node_y = np.array(self.node_y)
-        node_z = np.array(self.node_z) if self._is_3d else None
+        # Only compute positions if needed
+        node_x = node_y = node_z = None
+        if self.show_nodes or self.show_node_labels:
+            node_x = np.array(self.node_x)
+            node_y = np.array(self.node_y)
+            node_z = np.array(self.node_z) if self._is_3d else None
 
-        #  Get node list from the graph
-        node_list = list(self._G.nodes())
+        # Get node list from the graph if needed
+        node_list = list(self._G.nodes()) if self.show_nodes or self.show_node_labels else []
 
-        #  Dictionary to batch nodes by color
+        # Dictionary to batch nodes by color
         node_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "nodes": [], "sizes": [], "texts": []})
 
-        #  Process each node
-        for i, node in enumerate(node_list):
-            x, y = node_x[i], node_y[i]
-            z    = node_z[i] if self._is_3d else None
+        # Process each node only if necessary
+        if self.show_nodes or self.show_node_labels:
+            for i, node in enumerate(node_list):
+                x, y = node_x[i], node_y[i]
+                z = node_z[i] if self._is_3d else None
 
-            #  Use cached values instead of manual lookup
-            node_color = self._get_node_color(node)
-            node_size  = self._get_node_size(node)
+                node_color = self._get_node_color(node) if self.show_nodes else None
+                node_size = self._get_node_size(node) if self.show_nodes else 0
 
-            #  Determine text labels
-            if self.show_node_labels:
-                if isinstance(self.node_text, dict) and node in self.node_text:
-                    text_label = self.node_text[node]
-                elif callable(self.node_text):
-                    try:
-                        text_label = self.node_text(node)
-                    except Exception:
-                        text_label = str(node)
-                else:
-                    text_label = str(node)
-            else:
+                # Determine text labels only if labels are enabled
                 text_label = None
+                if self.show_node_labels:
+                    if isinstance(self.node_text, dict) and node in self.node_text:
+                        text_label = self.node_text[node]
+                    elif callable(self.node_text):
+                        try:
+                            text_label = self.node_text(node)
+                        except Exception:
+                            text_label = str(node)
+                    else:
+                        text_label = str(node)
 
-            #  Add node to its color batch
-            node_batches[node_color]["x"].append(x)
-            node_batches[node_color]["y"].append(y)
-            node_batches[node_color]["sizes"].append(node_size)
-            node_batches[node_color]["texts"].append(text_label)
-            if self._is_3d:
-                node_batches[node_color]["z"].append(z)
-            node_batches[node_color]["nodes"].append(node)
+                # Add node to its color batch
+                node_batches[node_color]["x"].append(x)
+                node_batches[node_color]["y"].append(y)
+                node_batches[node_color]["sizes"].append(node_size)
+                node_batches[node_color]["texts"].append(text_label)
+                if self._is_3d:
+                    node_batches[node_color]["z"].append(z)
+                node_batches[node_color]["nodes"].append(node)
 
-        #  Convert batches into Plotly scatter traces
+        # Convert batches into Plotly scatter traces
         node_traces = []
         for color, batch in node_batches.items():
             marker_dict = {
-                "size": batch["sizes"],
+                "size": batch["sizes"] if self.show_nodes else [0] * len(batch["sizes"]),
                 "symbol": node_symbol,
                 "opacity": node_opacity,
-                "color": color,
-                "line": dict(width=line_width, color="black"),
+                "color": color if self.show_nodes else "rgba(0,0,0,0)",  # Transparent if hidden
+                "line": dict(width=line_width, color="black") if self.show_nodes else None,
             }
 
             text_params = {
@@ -474,6 +473,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 node_traces.append(go.Scatter(**trace_args))
 
         return node_traces
+
     # ----------------------------------------------------------------------
     def _create_edge_traces(self):
         """
@@ -810,7 +810,7 @@ class GraphVisualization(pn.viewable.Viewer):
         self.fig.update_layout(**layout_settings)
         return self.fig
     # ----------------------------------------------------------------------
-    @param.depends(
+    @pn.depends(
         "node_size", "node_color", "node_text", "show_nodes", "arrow_params",
         "show_node_labels", "node_opacity", "node_symbol"
     )
@@ -843,7 +843,7 @@ class GraphVisualization(pn.viewable.Viewer):
             for trace in node_traces:
                 self.fig.add_trace(trace)
     # ----------------------------------------------------------------------
-    @param.depends("edge_color", "edge_width", "show_edges")
+    @pn.depends("edge_color", "edge_width", "show_edges")
     def _update_edges_only(self):
         """
         Efficiently updates the edge traces without re-rendering the entire figure.
@@ -877,7 +877,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if edge_traces:
             self.fig.add_traces(edge_traces)
     # ----------------------------------------------------------------------
-    @param.depends("arrow_params", "edge_color")
+    @pn.depends("arrow_params", "edge_color")
     def _update_arrows_only(self):
         """
         Ensures that arrows are updated correctly without duplicates.
@@ -933,7 +933,7 @@ class GraphVisualization(pn.viewable.Viewer):
         self._update_arrows_only()
         self.view()
     # ----------------------------------------------------------------------
-    @param.depends(
+    @pn.depends(
         "node_size", "node_color", "edge_width", "edge_color",
         "arrow_params", "colorbar_source"
     )
