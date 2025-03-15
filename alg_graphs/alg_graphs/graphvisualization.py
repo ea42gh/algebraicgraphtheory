@@ -81,11 +81,11 @@ class GraphVisualization(pn.viewable.Viewer):
             self.fig_size=fig_size
 
             self._arrow_spec = {
-                "offset_fraction": 0.52,  # Fractional Position along edge (0=start, 1=end)
-                "style": 3,               # Arrowhead style
-                "head_size": 1.5,         # Arrowhead scale
-                "shaft_length": 0.06,     # Shaft extension beyond arrowhead (2D only)
-                "arrow_width":  1.0       # shaft and arrow thickness
+                "offset_fraction" : 0.52, # Fractional Position along edge (0=start, 1=end)
+                "style"           : 3,    # Arrowhead style
+                "head_size"       : 1.5,  # Arrowhead scale
+                "shaft_length"    : 0.06, # Shaft extension beyond arrowhead (2D only)
+                "arrow_width"     : 1.0   # shaft and arrow thickness
             }
             self._process_arrow_spec()
 
@@ -139,30 +139,24 @@ class GraphVisualization(pn.viewable.Viewer):
         pos_array = np.array([new_pos[node] + (0,) if len(new_pos[node]) == 2 else new_pos[node] for node in self._G.nodes()])
         self.node_x, self.node_y, self.node_z = pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
 
-        #node_x, node_y, node_z = [], [], []
-        #for node in self._G.nodes():
-        #    x, y, *z = new_pos[node]  # Handles (x, y) or (x, y, z)
-        #    node_x.append(x)
-        #    node_y.append(y)
-        #    node_z.append(z[0] if z else 0)  # Default z = 0 if 2D
-        #
-        #self.node_x = np.array(node_x)
-        #self.node_y = np.array(node_y)
-        #self.node_z = np.array(node_z)
-
         # Precompute edge positions
-        edge_x, edge_y, edge_z = [], [], []
-        for source, target in self.edge_list:
-            x0, y0, *z0 = new_pos[source]
-            x1, y1, *z1 = new_pos[target]
+        #edge_x, edge_y, edge_z = [], [], []
+        #for source, target in self.edge_list:
+        #    x0, y0, *z0 = new_pos[source]
+        #    x1, y1, *z1 = new_pos[target]
 
-            edge_x.extend([x0, x1, None])
-            edge_y.extend([y0, y1, None])
-            edge_z.extend([z0[0] if z0 else 0, z1[0] if z1 else 0, None])
+        #    edge_x.extend([x0, x1, None])
+        #    edge_y.extend([y0, y1, None])
+        #    edge_z.extend([z0[0] if z0 else 0, z1[0] if z1 else 0, None])
 
-        self.edge_x = np.array(edge_x)
-        self.edge_y = np.array(edge_y)
-        self.edge_z = np.array(edge_z)
+        edges = np.array([(self.pos[src], self.pos[tgt]) for src, tgt in self.edge_list])
+        self.edge_x = np.array([val for edge in edges for val in (edge[0][0], edge[1][0], None)], dtype=object)
+        self.edge_y = np.array([val for edge in edges for val in (edge[0][1], edge[1][1], None)], dtype=object)
+
+        if self._is_3d:
+            self.edge_z = np.array([val for edge in edges for val in (edge[0][2], edge[1][2], None)], dtype=object)
+        else:
+            self.edge_z = np.zeros_like(self.edge_x)
 
         self.graph_bbox = {
             "min_x": np.min(self.node_x), "max_x": np.max(self.node_x),
@@ -323,23 +317,6 @@ class GraphVisualization(pn.viewable.Viewer):
     def _get_edge_width(self, edge):
         return self._get_cached_attribute("edge_width", edge, 2.0)
     # ----------------------------------------------------------------------
-    def _get_edge_style(self, edge):
-        """
-        Returns the edge style (solid or dashed).
-
-        Args:
-            edge (tuple): Edge (source, target)
-
-        Returns:
-            str: 'solid' or 'dash'
-        """
-        edge_style = self._arrow_spec.get("arrow_style", "solid")
-
-        if isinstance(edge_style, dict):
-            return edge_style.get(edge, edge_style.get((edge[1], edge[0]), "solid"))
-
-        return edge_style
-    # ----------------------------------------------------------------------
     @pn.depends("node_color")
     def _set_node_color(self):
         """
@@ -411,12 +388,16 @@ class GraphVisualization(pn.viewable.Viewer):
 
         # Process each node only if necessary
         if self.show_nodes or self.show_node_labels:
+            if self.show_nodes:
+                node_colors = {node: self._get_node_color(node) for node in self._G.nodes()}
+                node_sizes  = {node: self._get_node_size(node) for node in self._G.nodes()}
+
             for i, node in enumerate(node_list):
                 x, y = node_x[i], node_y[i]
                 z = node_z[i] if self._is_3d else None
 
-                node_color = self._get_node_color(node) if self.show_nodes else None
-                node_size = self._get_node_size(node) if self.show_nodes else 0
+                node_color = node_colors[node] if self.show_nodes else None
+                node_size  = node_sizes[node]  if self.show_nodes else 0
 
                 # Determine text labels only if labels are enabled
                 text_label = None
@@ -444,26 +425,26 @@ class GraphVisualization(pn.viewable.Viewer):
         node_traces = []
         for color, batch in node_batches.items():
             marker_dict = {
-                "size": batch["sizes"] if self.show_nodes else [0] * len(batch["sizes"]),
-                "symbol": node_symbol,
-                "opacity": node_opacity,
-                "color": color if self.show_nodes else "rgba(0,0,0,0)",  # Transparent if hidden
-                "line": dict(width=line_width, color="black") if self.show_nodes else None,
+                "size"    : batch["sizes"] if self.show_nodes else [0] * len(batch["sizes"]),
+                "symbol"  : node_symbol,
+                "opacity" : node_opacity,
+                "color"   : color if self.show_nodes else "rgba(0,0,0,0)",  # Transparent if hidden
+                "line"    : dict(width=line_width, color="black") if self.show_nodes else None,
             }
 
             text_params = {
-                "text": batch["texts"] if self.show_node_labels else None,
-                "textposition": textposition,
-                "textfont": textfont,
+                "text"         : batch["texts"] if self.show_node_labels else None,
+                "textposition" : textposition,
+                "textfont"     : textfont,
             }
 
             trace_args = {
-                "x": batch["x"],
-                "y": batch["y"],
-                "mode": "markers+text" if self.show_node_labels else "markers",
-                "marker": marker_dict,
-                "hoverinfo": "text",
-                "name": "Nodes",
+                "x"         : batch["x"],
+                "y"         : batch["y"],
+                "mode"      : "markers+text" if self.show_node_labels else "markers",
+                "marker"    : marker_dict,
+                "hoverinfo" : "text",
+                "name"      : "Nodes",
                 **text_params,
             }
 
@@ -507,10 +488,10 @@ class GraphVisualization(pn.viewable.Viewer):
         # Batch edges by (color, width)
         edge_index = 0
         for edge in self.edge_list:
-            color = self._get_edge_color(edge)  # Uses cached colors
-            width = self._get_edge_width(edge)  # Uses cached widths
+            color     = self._get_edge_color(edge) # Uses cached colors
+            width     = self._get_edge_width(edge) # Uses cached widths
             group_key = (color, width)
-            batch = edge_groups[group_key]
+            batch     = edge_groups[group_key]
     
             # Append precomputed edge positions
             batch["x"].extend([self.edge_x[edge_index], self.edge_x[edge_index + 1], None])
@@ -524,12 +505,12 @@ class GraphVisualization(pn.viewable.Viewer):
         edge_traces = []
         for (color, width), batch in edge_groups.items():
             trace_kwargs = {
-                "x": batch["x"],
-                "y": batch["y"],
-                "mode": "lines",
-                "line": dict(color=color, width=width),
-                "opacity": self.edge_opacity,
-                "name": "Edges",
+                "x"       : batch["x"],
+                "y"       : batch["y"],
+                "mode"    : "lines",
+                "line"    : dict(color=color, width=width),
+                "opacity" : self.edge_opacity,
+                "name"    : "Edges",
             }
     
             if self._is_3d:
@@ -793,13 +774,13 @@ class GraphVisualization(pn.viewable.Viewer):
                     self.fig.update_layout(annotations=arrows)
 
         layout_settings = dict(
-            showlegend=False,
-            hovermode="closest",
-            margin=dict(l=0, r=0, t=0, b=0),
-            plot_bgcolor="rgba(0,0,0,0)",
-            paper_bgcolor="rgba(0,0,0,0)",
-            height=self.fig_size[0],
-            width=self.fig_size[1],
+            showlegend    = False,
+            hovermode     = "closest",
+            margin        = dict(l = 0, r = 0, t = 0, b = 0),
+            plot_bgcolor  = "rgba(0,0,0,0)",
+            paper_bgcolor = "rgba(0,0,0,0)",
+            height        = self.fig_size[0],
+            width         = self.fig_size[1],
         )
 
         if self._is_3d:
@@ -847,8 +828,7 @@ class GraphVisualization(pn.viewable.Viewer):
 
         #  Add updated node traces to the figure
         if node_traces:
-            for trace in node_traces:
-                self.fig.add_trace(trace)
+            self.fig.add_traces(node_traces)
     # ----------------------------------------------------------------------
     @pn.depends("edge_color", "edge_width", "show_edges", "show_arrows")
     def _update_edges_only(self):
