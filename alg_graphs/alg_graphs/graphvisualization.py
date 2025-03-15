@@ -512,14 +512,16 @@ class GraphVisualization(pn.viewable.Viewer):
 
         # Dictionary to batch edges by (color, width)
         edge_groups = defaultdict(lambda: {"x": [], "y": [], "z": [] if self._is_3d else None})
+        edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
+        edge_widths = {edge: self._get_edge_width(edge) for edge in self.edge_list}
 
         # Batch edges by (color, width)
         edge_index = 0
         for edge in self.edge_list:
-            color = self._get_edge_color(edge)  # Uses cached colors
-            width = self._get_edge_width(edge)  # Uses cached widths
+            color     = edge_colors[edge]     # self._get_edge_color(edge)  # Uses cached colors
+            width     = edge_widths[edge]     # self._get_edge_width(edge)  # Uses cached widths
             group_key = (color, width)
-            batch = edge_groups[group_key]
+            batch     = edge_groups[group_key]
 
             # Append precomputed edge positions
             batch["x"].extend([self.edge_x[edge_index], self.edge_x[edge_index + 1], None])
@@ -533,12 +535,12 @@ class GraphVisualization(pn.viewable.Viewer):
         edge_traces = []
         for (color, width), batch in edge_groups.items():
             trace_kwargs = {
-                "x": batch["x"],
-                "y": batch["y"],
-                "mode": "lines",
-                "line": dict(color=color, width=width),
-                "opacity": self.edge_opacity,
-                "name": "Edges",
+                "x"       : batch["x"],
+                "y"       : batch["y"],
+                "mode"    : "lines",
+                "line"    : dict(color=color, width=width),
+                "opacity" : self.edge_opacity,
+                "name"    : "Edges",
             }
 
             if self._is_3d:
@@ -662,7 +664,7 @@ class GraphVisualization(pn.viewable.Viewer):
         #  Process each edge
         for i, (source, target) in enumerate(self.edge_list):
             start_x, start_y = edge_x[i, 0], edge_y[i, 0]
-            end_x, end_y = edge_x[i, 1], edge_y[i, 1]
+            end_x, end_y     = edge_x[i, 1], edge_y[i, 1]
 
             arrow_position = self._get_arrow_position( (start_x, start_y, 0),
                                                        (end_x, end_y, 0),
@@ -685,11 +687,11 @@ class GraphVisualization(pn.viewable.Viewer):
                     ax=tail_x, ay=tail_y,
                     xref="x", yref="y",
                     axref="x", ayref="y",
-                    showarrow=True,
-                    arrowhead=style,
-                    arrowsize=head_size,
-                    arrowwidth=arrow_width,
-                    arrowcolor=arrow_color
+                    showarrow  = True,
+                    arrowhead  = style,
+                    arrowsize  = head_size,
+                    arrowwidth = arrow_width,
+                    arrowcolor = arrow_color
                 )
             )
 
