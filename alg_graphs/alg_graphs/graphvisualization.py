@@ -488,31 +488,31 @@ class GraphVisualization(pn.viewable.Viewer):
     def _create_edge_traces(self):
         """
         Generates edge traces and arrows for visualization.
-    
+
         - Uses cached `self.edge_x`, `self.edge_y`, `self.edge_z` for efficiency.
         - Ensures edge colors and widths match precomputed values in caches.
         - Groups edges by `(color, width)` to optimize rendering.
         - Also creates arrows if they are enabled.
-    
+
         Returns:
             list: A list of Plotly `go.Scatter` (2D) or `go.Scatter3d` (3D) traces.
         """
         if not self.show_edges:
             return []
-    
+
         # Ensure edge coordinate caches exist
         if not hasattr(self, "edge_x") or not hasattr(self, "edge_y"):
             print("DBG: _create_edge_traces warns!")
             warnings.warn("Edge coordinate cache not initialized. Call `modify_pos()` first.")
             return []
-    
+
         # Ensure widths are precomputed
         if not hasattr(self, "_edge_width_cache"):
             self._set_edge_width()
-    
+
         # Dictionary to batch edges by (color, width)
         edge_groups = defaultdict(lambda: {"x": [], "y": [], "z": [] if self._is_3d else None})
-    
+
         # Batch edges by (color, width)
         edge_index = 0
         for edge in self.edge_list:
@@ -520,15 +520,15 @@ class GraphVisualization(pn.viewable.Viewer):
             width = self._get_edge_width(edge)  # Uses cached widths
             group_key = (color, width)
             batch = edge_groups[group_key]
-    
+
             # Append precomputed edge positions
             batch["x"].extend([self.edge_x[edge_index], self.edge_x[edge_index + 1], None])
             batch["y"].extend([self.edge_y[edge_index], self.edge_y[edge_index + 1], None])
             if self._is_3d:
                 batch["z"].extend([self.edge_z[edge_index], self.edge_z[edge_index + 1], None])
-    
+
             edge_index += 3  # Move to the next edge triplet
-    
+
         # Generate traces for each batch
         edge_traces = []
         for (color, width), batch in edge_groups.items():
@@ -540,15 +540,15 @@ class GraphVisualization(pn.viewable.Viewer):
                 "opacity": self.edge_opacity,
                 "name": "Edges",
             }
-    
+
             if self._is_3d:
                 trace_kwargs["z"] = batch["z"]
                 trace = go.Scatter3d(**trace_kwargs)
             else:
                 trace = go.Scatter(**trace_kwargs)
-    
+
             edge_traces.append(trace)
-    
+
         # Create arrows if enabled
         if self.show_arrows:
             if self._is_3d:
@@ -556,9 +556,9 @@ class GraphVisualization(pn.viewable.Viewer):
                 self.fig.add_traces(arrow_traces)
             else:
                 self.fig.update_layout(annotations=self._create_2d_arrows())
-    
+
         return edge_traces
-    
+
     # ----------------------------------------------------------------------
     def _get_arrow_size(self, edge, default_size):
         """
@@ -585,6 +585,45 @@ class GraphVisualization(pn.viewable.Viewer):
                 return default_size
 
         return arrow_size  # Single numeric value
+    # ----------------------------------------------------------------------
+    def _get_arrow_position(self, source, target, offset=0.52, shaft_length=0.02):
+        """
+        Computes the arrowhead and shaft positions for an edge.
+
+        Args:
+            source (tuple): (x, y, z) coordinates of the source node.
+            target (tuple): (x, y, z) coordinates of the target node.
+            offset (float): Fractional distance along the edge where the arrow is placed.
+            shaft_length (float): Extra shaft length extending behind the arrowhead.
+
+        Returns:
+            tuple: (head_x, head_y, head_z, tail_x, tail_y, tail_z)
+        """
+        start_x, start_y, start_z = source
+        end_x, end_y, end_z = target
+
+        # Compute direction vector
+        dx, dy, dz = end_x - start_x, end_y - start_y, end_z - start_z
+        d = np.linalg.norm([dx, dy, dz])
+
+        if d == 0:
+            return None  # Avoid division by zero
+
+        # Normalize direction
+        norm_dx, norm_dy, norm_dz = dx / d, dy / d, dz / d
+
+        # Compute arrowhead position
+        head_x = start_x + offset * dx
+        head_y = start_y + offset * dy
+        head_z = start_z + offset * dz
+
+        # Compute shaft position
+        tail_x = head_x - shaft_length * norm_dx
+        tail_y = head_y - shaft_length * norm_dy
+        tail_z = head_z - shaft_length * norm_dz
+
+        return head_x, head_y, head_z, tail_x, tail_y, tail_z, norm_dx, norm_dy, norm_dz
+
     # ----------------------------------------------------------------------
     def _create_2d_arrows(self):
         """
@@ -625,21 +664,15 @@ class GraphVisualization(pn.viewable.Viewer):
             start_x, start_y = edge_x[i, 0], edge_y[i, 0]
             end_x, end_y = edge_x[i, 1], edge_y[i, 1]
 
-            dx, dy = end_x - start_x, end_y - start_y
-            d = np.hypot(dx, dy)
-            if d == 0:
-                continue  # Skip degenerate cases
+            arrow_position = self._get_arrow_position( (start_x, start_y, 0),
+                                                       (end_x, end_y, 0),
+                                                       offset=offset,
+                                                       shaft_length=shaft_length
+                                                     )
+            if not arrow_position:
+                continue
 
-            #  Compute normalized direction vector
-            norm_dx, norm_dy = dx / d, dy / d
-
-            #  Compute arrow position (fixed size, no scaling by edge length)
-            head_x = start_x + offset * dx
-            head_y = start_y + offset * dy
-
-            #  Compute shaft position using `shaft_length`
-            tail_x = head_x - (shaft_length * norm_dx)
-            tail_y = head_y - (shaft_length * norm_dy)
+            head_x, head_y, _, tail_x, tail_y, _, _, _, _ = arrow_position
 
             #  Retrieve edge color (arrowhead matches edge)
             arrow_color = edge_colors[(source, target)]
@@ -692,7 +725,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
             ])
 
-            scale_factor = max(graph_extent * 0.05, self.avg_edge_length * 0.2)
+            scale_factor = max(graph_extent * 0.045, self.avg_edge_length * 0.195)
             head_size   *= scale_factor
             arrow_width *= scale_factor
 
@@ -712,18 +745,14 @@ class GraphVisualization(pn.viewable.Viewer):
             start_x, start_y, start_z = edge_x[i, 0], edge_y[i, 0], edge_z[i, 0]
             end_x, end_y, end_z = edge_x[i, 1], edge_y[i, 1], edge_z[i, 1]
 
-            dx, dy, dz = end_x - start_x, end_y - start_y, end_z - start_z
-            d = np.linalg.norm([dx, dy, dz])
-            if d == 0:
-                continue  # Skip degenerate cases
+            arrow_position = self._get_arrow_position( (start_x, start_y, start_z),
+                                                       (end_x, end_y, end_z),
+                                                       offset=offset
+                                                     )
+            if not arrow_position:
+                continue
 
-            # Compute normalized direction vector
-            norm_dx, norm_dy, norm_dz = dx / d, dy / d, dz / d
-
-            # Compute arrow position (fixed size, no scaling by edge length)
-            head_x = start_x + offset * dx
-            head_y = start_y + offset * dy
-            head_z = start_z + offset * dz
+            head_x, head_y, head_z, _, _, _, norm_dx, norm_dy, norm_dz = arrow_position
 
             # Retrieve edge color (arrowhead matches edge)
             arrow_color = edge_colors[(source, target)]
