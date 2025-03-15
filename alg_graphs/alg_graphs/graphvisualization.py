@@ -8,6 +8,7 @@ import param
 import matplotlib.pyplot as plt
 from collections import defaultdict
 from .color_conversions import convert_to_rgb_batch
+from .assign_colors_and_sizes import assign_colors
 
 class GraphVisualization(pn.viewable.Viewer):
     """
@@ -389,11 +390,11 @@ class GraphVisualization(pn.viewable.Viewer):
             return []
 
         # Fetch PyViz-controlled parameters
-        node_symbol = self.node_symbol if self.show_nodes else None
-        node_opacity = self.node_opacity if self.show_nodes else 0
-        line_width = self.node_line_width if self.show_nodes else 0
+        node_symbol  = self.node_symbol       if self.show_nodes       else None
+        node_opacity = self.node_opacity      if self.show_nodes       else 0
+        line_width   = self.node_line_width   if self.show_nodes       else 0
         textposition = self.node_textposition if self.show_node_labels else None
-        textfont = self.node_textfont if self.show_node_labels else None
+        textfont     = self.node_textfont     if self.show_node_labels else None
 
         # Only compute positions if needed
         node_x = node_y = node_z = None
@@ -955,8 +956,8 @@ class GraphVisualization(pn.viewable.Viewer):
 
         if not hasattr(self, "fig") or self.fig is None:
             return
-        self._update_nodes_only()
         self._update_edges_only()
+        self._update_nodes_only()
         self._update_arrows_only()
         self.view()
     # ----------------------------------------------------------------------
