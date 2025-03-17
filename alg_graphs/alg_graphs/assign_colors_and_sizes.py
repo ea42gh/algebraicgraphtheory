@@ -3,7 +3,7 @@ import warnings
 import colorcet as cc
 import matplotlib.pyplot as plt
 from .color_conversions import convert_to_rgb_batch
-
+# -------------------------------------------------------------------------------------------------
 def all_values_equal(value_dict:dict, tolerance=1e-6):
     """
     Checks if all numerical values in a dictionary are equal within a given tolerance.
@@ -19,7 +19,7 @@ def all_values_equal(value_dict:dict, tolerance=1e-6):
     if not values:
         return True  # Default to True for empty input
     return max(values) - min(values) <= tolerance
-
+# -------------------------------------------------------------------------------------------------
 def normalize_values(value_dict: dict, min_value, max_value, scale_factor=1.0, equalizer=None):
     """Normalizes numerical values between min_value and max_value with an optional transformation."""
 
@@ -52,18 +52,21 @@ def normalize_values(value_dict: dict, min_value, max_value, scale_factor=1.0, e
     # Normalize values
     normalize = lambda v: ((v - v_min) / (v_max - v_min)) * (max_value - min_value) + min_value
     return {key: normalize(value) * scale_factor for key, value in filtered_values.items()}
-
+# -------------------------------------------------------------------------------------------------
 def compute_node_size(value_dict:dict, min_size=5, max_size=20, scale_factor=1.0, equalizer=None):
     return normalize_values(value_dict, min_size, max_size, scale_factor, equalizer)
-
+# -------------------------------------------------------------------------------------------------
 def compute_edge_width(value_dict:dict, min_width=0.5, max_width=5.0, scale_factor=1.0, equalizer=None):
     return normalize_values(value_dict, min_width, max_width, scale_factor, equalizer)
-
+# -------------------------------------------------------------------------------------------------
 def assign_colors(value_dict: dict, cmap="viridis", equalizer=None, all_equal_tolerance=1e-6):
-    """Assigns colors to entities (nodes, edges) based on a colormap and numerical values."""
+    """Assigns colors to entities (nodes, edges) based on a dict. Use a colormap if all numerical values."""
 
     if not value_dict:
         return {key: "rgb(0,0,0)" for key in value_dict}  # Ensure a valid dictionary is returned
+
+    if not all(isinstance(v, (int, float)) for v in value_dict.values()):
+        return convert_to_rgb_batch(value_dict)
 
     equal = all_values_equal(value_dict, tolerance=all_equal_tolerance)
 
