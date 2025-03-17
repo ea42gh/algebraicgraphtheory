@@ -2,7 +2,7 @@ import warnings
 import re
 import colorsys
 from matplotlib.colors import to_rgb, CSS4_COLORS
-
+# ---------------------------------------------------------------------------------------------------
 def convert_to_rgb(color):
     """Convert a color from various formats to an RGB string 'rgb(R,G,B)', ensuring values are within range.
 
@@ -41,7 +41,7 @@ def convert_to_rgb(color):
     except Exception as e:
         warnings.warn(f"Error processing '{color}': {str(e)}. Returning black.", UserWarning)
         return "rgb(0,0,0)"
-
+# ---------------------------------------------------------------------------------------------------
 def convert_to_rgb_batch(colors: dict) -> dict:
     """
     Convert a dictionary of colors from various formats to RGB.
@@ -97,7 +97,7 @@ def convert_to_rgb_batch(colors: dict) -> dict:
         return {k: convert_to_rgb(v) for k, v in colors.items()} if colors else {}
 
     return {}
-
+# ---------------------------------------------------------------------------------------------------
 def convert_tuple_or_numeric_to_rgb(color):
     """
     Converts a tuple, list, or single numeric value to an RGB string.
@@ -131,7 +131,7 @@ def convert_tuple_or_numeric_to_rgb(color):
 
     else:
         raise ValueError(f"Unsupported input type: {color}. Expected tuple, list, int, or float.")
-
+# ---------------------------------------------------------------------------------------------------
 def convert_rgb_to_rgb(color: str) -> str:
     """
     Verifies that a given string is a properly formatted 'rgb(R,G,B)' string.
@@ -158,7 +158,7 @@ def convert_rgb_to_rgb(color: str) -> str:
         raise ValueError(f"RGB values out of range: {color}. Must be between 0-255.")
 
     return color  # ✅ Return unchanged if valid
-
+# ---------------------------------------------------------------------------------------------------
 def convert_str_triplet_to_rgb(color: str) -> tuple[int, int, int]:
     """
     Converts a string of the form "(R,G,B)" to an (R, G, B) tuple.
@@ -187,7 +187,7 @@ def convert_str_triplet_to_rgb(color: str) -> tuple[int, int, int]:
         raise ValueError(f"RGB values out of range: {color}. Must be between 0-255.")
 
     return (r, g, b)
-
+# ---------------------------------------------------------------------------------------------------
 def convert_triplet_to_rgb(color: tuple[int, int, int]) -> str:
     """
     Converts an (R, G, B) tuple to an 'rgb(R,G,B)' string.
@@ -211,7 +211,7 @@ def convert_triplet_to_rgb(color: tuple[int, int, int]) -> str:
         raise ValueError(f"RGB values out of range: {color}. Must be between 0-255.")
 
     return f"rgb({color[0]},{color[1]},{color[2]})"
-
+# ---------------------------------------------------------------------------------------------------
 def convert_rgba_to_rgb(rgba_color: str) -> str:
     """Convert an RGBA string to an RGB string by removing the alpha channel."""
     # Extract numerical values from the RGBA string
@@ -230,7 +230,7 @@ def convert_rgba_to_rgb(rgba_color: str) -> str:
         raise ValueError(f"Alpha value out of range in '{rgba_color}': {a}. Must be between 0–1.")
 
     return f"rgb({r},{g},{b})"
-
+# ---------------------------------------------------------------------------------------------------
 def convert_hsl_to_rgb(hsl_color:str) -> str:
     """Converts an HSL string to an RGB string."""
     hsl_match = re.match(r"hsl\((-?\d+),(-?\d+)%?,(-?\d+)%?\)", hsl_color.strip().lower())
@@ -276,7 +276,7 @@ def convert_hsl_to_rgb(hsl_color:str) -> str:
         b = int(round(b * 255))
 
     return f'rgb({r},{g},{b})'
-
+# ---------------------------------------------------------------------------------------------------
 def convert_hex_to_rgb(hex_color):
     """Convert a HEX color to an RGB string."""
     if not isinstance(hex_color, str):
@@ -294,11 +294,11 @@ def convert_hex_to_rgb(hex_color):
 
     r, g, b = [int(hex_color[i:i+2], 16) for i in (0, 2, 4)]
     return f"rgb({r},{g},{b})"
-
+# ---------------------------------------------------------------------------------------------------
 def convert_named_color_to_rgb(named_color:str) -> str:
     rgb_tuple = to_rgb(named_color)
     return f'rgb({int(rgb_tuple[0]*255)},{int(rgb_tuple[1]*255)},{int(rgb_tuple[2]*255)})'
-
+# ---------------------------------------------------------------------------------------------------
 def convert_rgb_to_hex(rgb:str) -> str:
     """
     Converts an RGB tuple to HEX format.
