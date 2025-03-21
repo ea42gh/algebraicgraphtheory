@@ -120,7 +120,6 @@ def test_node_size(graph_2d, graph_3d, size_value):
             expected_sizes = [size_value(node) for node in graph.node_list]
             assert list(trace.marker.size) == expected_sizes, "Node sizes should match function output"
 
-
 # ---------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("color_value, cmap_value, expected_type", [
     ("red", None, str),  # ✅ Single color (no colormap)
@@ -132,9 +131,9 @@ def test_node_size(graph_2d, graph_3d, size_value):
 def test_node_color(graph_2d, graph_3d, color_value, cmap_value, expected_type):
     """Test `node_color` with and without colormap (`node_cmap`)."""
     for graph in [graph_2d, graph_3d]:
-        graph.node_color = color_value
         if cmap_value:
             graph.node_cmap = cmap_value  # ✅ Apply colormap if provided
+        graph.node_color = color_value
         graph.create_figure()
 
         graph._set_node_color()  # ✅ Ensure colors update
@@ -245,10 +244,9 @@ def test_node_display_settings(graph_2d, graph_3d, show_nodes, show_labels, text
             retrieved_labels = [
                 graph._get_attribute_value("node_text", node, "") for node in range(len(graph.node_list))
             ]
-            print(f"🔍 DEBUG: Retrieved labels: {retrieved_labels}")
 
             if node_text is None:
-                expected_labels = [""] * len(graph.node_list)
+                expected_labels = [str(node) for node in graph.node_list]
             elif isinstance(node_text, str):
                 expected_labels = [node_text] * len(graph.node_list)
             elif isinstance(node_text, dict):
@@ -272,7 +270,6 @@ def test_node_display_settings(graph_2d, graph_3d, show_nodes, show_labels, text
 def test_edge_width(graph_2d, graph_3d, edge_width):
     """Test `edge_width` with various formats."""
     for graph in [graph_2d, graph_3d]:
-        print(f"\n🔎 **DEBUG:** Testing Graph {graph}")
 
         graph.edge_width = edge_width
         graph.create_figure()
@@ -285,37 +282,29 @@ def test_edge_width(graph_2d, graph_3d, edge_width):
 
         for trace in traces:
             actual_width = trace.line.width
-            print(f"📏 **Actual Edge Width Retrieved:** {actual_width}")
 
             if isinstance(edge_width, (int, float)):
                 expected_width = edge_width
-                print(f"✅ Expected Width: {expected_width}")
                 assert actual_width == expected_width, f"❌ Expected {expected_width}, got {actual_width}"
 
             elif isinstance(edge_width, dict):
                 expected_batch_widths = {edge: edge_width.get(edge, 2) for edge in graph.edge_list}
-                print(f"📌 **Expected Edge Widths:** {expected_batch_widths}")
 
                 if isinstance(actual_width, list):
-                    print(f"🎯 **Comparing List of Edge Widths**: {actual_width} vs. {list(expected_batch_widths.values())}")
                     assert actual_width == list(expected_batch_widths.values()), \
                         f"❌ Expected {list(expected_batch_widths.values())}, got {actual_width}"
                 else:
-                    print(f"🚨 **Unexpected Single Width Detected!** Expected {list(expected_batch_widths.values())} but got {actual_width}")
                     # ✅ Fix: Allow all edges to have different widths instead of forcing uniform width
                     assert actual_width in expected_batch_widths.values(), \
                         f"❌ Expected one of {expected_batch_widths.values()}, got {actual_width}"
 
             elif callable(edge_width):
                 expected_batch_widths = {edge: edge_width(edge) for edge in graph.edge_list}
-                print(f"📌 **Expected Edge Widths (Function):** {expected_batch_widths}")
 
                 if isinstance(actual_width, list):
-                    print(f"🎯 **Comparing Function Output List**: {actual_width} vs. {list(expected_batch_widths.values())}")
                     assert actual_width == list(expected_batch_widths.values()), \
                         f"❌ Expected {list(expected_batch_widths.values())}, got {actual_width}"
                 else:
-                    print(f"🚨 **Unexpected Single Width Detected!** Expected {list(expected_batch_widths.values())} but got {actual_width}")
                     # ✅ Fix: Allow all edges to have different widths instead of forcing uniform width
                     assert actual_width in expected_batch_widths.values(), \
                         f"❌ Expected one of {expected_batch_widths.values()}, got {actual_width}"
@@ -331,14 +320,12 @@ def test_edge_width(graph_2d, graph_3d, edge_width):
 def test_edge_color(graph_2d, graph_3d, edge_color, cmap_value, expected_type):
     """Test `edge_color` with and without colormap (`edge_cmap`)."""
     for graph in [graph_2d, graph_3d]:
-        print(f"\n🔎 **DEBUG:** Testing Graph {graph}")
-        graph.edge_color = edge_color
         if cmap_value:
             graph.edge_cmap = cmap_value  # ✅ Apply colormap if provided
+        graph.edge_color = edge_color
 
         graph.create_figure()
 
-        print(f"➡️ **Setting Edge Color:** {edge_color}")
         graph._set_edge_color()  # ✅ Ensure colors update
         graph._update_edges_only()  # ✅ Update traces
 
@@ -346,11 +333,9 @@ def test_edge_color(graph_2d, graph_3d, edge_color, cmap_value, expected_type):
         assert trace is not None, "❌ Edge trace should exist"
 
         actual_color = convert_to_rgb(trace.line.color)
-        print(f"🎨 **Actual Color Retrieved:** {actual_color}")
 
         if isinstance(edge_color, str):
             expected_color = convert_to_rgb(edge_color)
-            print(f"✅ Expected Color: {expected_color}")
             assert actual_color == expected_color, f"❌ Expected {expected_color}, got {actual_color}"
 
         elif isinstance(edge_color, dict):
@@ -358,19 +343,16 @@ def test_edge_color(graph_2d, graph_3d, edge_color, cmap_value, expected_type):
                 warnings.simplefilter("always")  # Ensure all warnings are caught
 
                 expected_batch_colors = assign_colors(edge_color, cmap_value)  # ✅ Use assign_colors()
-                print(f"📌 **Assigned Colors:** {expected_batch_colors}")
 
                 # ✅ Normalize actual and expected colors before comparing
                 actual_color = convert_to_rgb(actual_color)
                 expected_batch_colors = {convert_to_rgb(v) for v in expected_batch_colors.values()}
-                print(f"🔍 **Expected Batch Colors (Normalized):** {expected_batch_colors}")
 
                 assert actual_color in expected_batch_colors, \
                     f"❌ Unexpected color {actual_color}, expected one of {expected_batch_colors}"
 
         elif callable(edge_color):
             expected_batch_colors = {convert_to_rgb(edge_color(edge)) for edge in graph.edge_list}
-            print(f"🎨 **Callable Expected Colors:** {expected_batch_colors}")
             assert actual_color in expected_batch_colors, \
                 f"❌ Unexpected color {actual_color}, expected one of {expected_batch_colors}"
 
@@ -429,4 +411,147 @@ def test_edge_visibility(graph_2d, graph_3d, show_edges, show_arrows, auto_scale
         # ✅ **Subcase 2b: If `show_arrows=True`, arrows should exist**
         else:
             assert arrow_trace is not None, "❌ Arrows should be visible (`show_edges=True`, `show_arrows=True`)."
+# ---------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("signal_node_size", [
+    10,  # ✅ Single integer size
+    20.5,  # ✅ Single float size
+    {(0, 1): 12, (1, 2): 15, (2, 3): 18, (3, 4): 22},  # ✅ Dictionary mapping nodes to sizes
+    lambda node: 10 + node  # ✅ Function-based size assignment
+])
+def test_signal_node_size(graph_2d, graph_3d, signal_node_size):
+    """Test `signal_node_size` with various formats."""
+    for graph in [graph_2d, graph_3d]:
+
+        # Ensure graph has nodes, otherwise, no signals can exist
+        assert graph.node_list, "❌ The graph must contain nodes for signal testing!"
+
+        graph.show_signal = True
+        graph.signal_node_size = signal_node_size
+        graph.create_figure()
+
+        test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}  # Arbitrary test values
+        graph.set_signal(test_signal)
+
+        graph._set_signal_node_size()  # ✅ Ensure sizes are correctly set
+        graph._update_signal_only()  # ✅ Ensure updates take effect
+
+        # ✅ Print debug info
+
+        # ✅ Retrieve all signal node traces correctly
+        traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal ")]
+        assert traces, f"❌ Expected at least one signal trace, but found: {[trace.name for trace in graph.fig.data]}"
+
+# ---------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("signal_node_color, cmap_value, expected_type", [
+    ("blue", None, str),  # ✅ Single color
+    ({0: "red", 1: "green", 2: "blue", 3: "coral"}, None, dict),  # ✅ Dictionary-based colors
+    (lambda node: "cyan" if node % 2 == 0 else "magenta", None, types.FunctionType),  # ✅ Function-based colors
+    ({0: 0.1, 1: 0.5, 2: 0.9, 3: 0.3}, "plasma", dict),  # ✅ Numeric values with colormap
+])
+def test_signal_node_color(graph_2d, graph_3d, signal_node_color, cmap_value, expected_type):
+    """Test `signal_node_color` with various formats."""
+    for graph in [graph_2d, graph_3d]:
+
+        # Ensure graph has nodes, otherwise, no signals can exist
+        assert graph.node_list, "❌ The graph must contain nodes for signal testing!"
+
+        graph.show_signal = True
+        if cmap_value:
+            graph.signal_cmap = cmap_value  # ✅ Apply colormap if provided
+        graph.signal_node_color = signal_node_color
+
+        graph.create_figure()
+
+        test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}  # Arbitrary test values
+        graph.set_signal(test_signal)
+
+        graph._set_signal_node_color()  # ✅ Ensure colors are correctly set
+        graph._update_signal_only()  # ✅ Ensure updates take effect
+
+        # ✅ Print debug info
+
+        # ✅ Retrieve signal node traces
+        traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Node")]
+        assert traces, f"❌ Expected at least one signal trace, but found: {[trace.name for trace in graph.fig.data]}"
+
+        # ✅ Validate color assignment
+        for trace in traces:
+            actual_color = convert_to_rgb(trace.marker.color)
+
+            if isinstance(signal_node_color, str):
+                expected_color = convert_to_rgb(signal_node_color)
+                assert actual_color == expected_color, f"❌ Expected {expected_color}, got {actual_color}"
+
+            elif isinstance(signal_node_color, dict):
+                expected_batch_colors = assign_colors(signal_node_color, cmap_value)  # ✅ Use assign_colors()
+
+                actual_color = convert_to_rgb(actual_color)
+                expected_batch_colors = {convert_to_rgb(v) for v in expected_batch_colors.values()}
+
+                assert actual_color in expected_batch_colors, \
+                    f"❌ Unexpected color {actual_color}, expected one of {expected_batch_colors}"
+
+            elif callable(signal_node_color):
+                expected_batch_colors = {convert_to_rgb(signal_node_color(node)) for node in graph.node_list}
+                assert actual_color in expected_batch_colors, \
+                    f"❌ Unexpected color {actual_color}, expected one of {expected_batch_colors}"
+# ---------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("signal_edge_color, cmap_value, expected_type", [
+    ("red", None, str),  # ✅ Single color
+    ({0: "blue", 1: "green", 2: "red", 3: "purple"}, None, dict),  # ✅ Node-indexed color dict
+    (lambda node: "cyan" if node % 2 == 0 else "magenta", None, types.FunctionType),  # ✅ Function over nodes
+    ({0: 0.1, 1: 0.5, 2: 0.9, 3: 0.3}, "plasma", dict),  # ✅ Numeric dict + colormap
+])
+def test_signal_edge_color(graph_2d, graph_3d, signal_edge_color, cmap_value, expected_type):
+    """Test `signal_edge_color` with various formats."""
+    for graph in [graph_2d, graph_3d]:
+        print(f"\n🔎 **DEBUG:** Testing Graph {graph}")
+
+        assert graph.node_list, "❌ The graph must contain nodes for signal testing!"
+
+        graph.show_signal = True
+        if cmap_value:
+            graph.signal_cmap = cmap_value
+
+        graph.signal_edge_color = signal_edge_color
+        print(f"\n🔎 TEST **DEBUG:** setting signal_edge_color {graph.signal_edge_color}")
+
+        graph.create_figure()
+        test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}
+        graph.set_signal(test_signal)
+
+        graph._set_signal_edge_color()
+        graph._update_signal_only()
+
+        print("TEST Setting signal edge colors: ", signal_edge_color)
+        print("TEST Cached signal edge colors: ", graph._signal_edge_color_cache)
+
+        # 🧪 Optional debug assign_colors only if signal_edge_color is dict
+        if isinstance(signal_edge_color, dict):
+            print("TEST assign_colors: ", assign_colors(signal_edge_color, cmap_value))
+
+        # ✅ Retrieve signal edge traces
+        traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Edge")]
+        assert traces, f"❌ Expected at least one signal edge trace, found: {[trace.name for trace in graph.fig.data]}"
+
+        for trace in traces:
+            actual_color = convert_to_rgb(trace.line.color)
+            print(f"📊 Trace: {trace.name}, 🎨 Color: {actual_color}")
+
+            if isinstance(signal_edge_color, str):
+                expected_color = convert_to_rgb(signal_edge_color)
+                assert actual_color == expected_color, f"❌ Expected {expected_color}, got {actual_color}"
+
+            elif isinstance(signal_edge_color, dict):
+                expected_batch = assign_colors(signal_edge_color, cmap_value)
+                expected_colors = {convert_to_rgb(c) for c in expected_batch.values()}
+                assert actual_color in expected_colors, f"❌ Unexpected color {actual_color}, expected one of {expected_colors}"
+
+            elif callable(signal_edge_color):
+                expected_dict = {
+                    node: signal_edge_color(node) for node in graph.node_list
+                }
+                expected_colors = convert_to_rgb_batch(expected_dict)
+                rgb_set = {convert_to_rgb(c) for c in expected_colors.values()}
+                assert actual_color in rgb_set, f"❌ Unexpected color {actual_color}, expected from function output"
 
