@@ -23,9 +23,9 @@ class GraphVisualization(pn.viewable.Viewer):
     # Node properties ================================================================================
     show_nodes        = param.Boolean(default=True,                 doc="Toggle node visibility")
     show_node_labels  = param.Boolean(default=True, doc="Show node labels.")
-    node_size         = param.ClassSelector(class_=(int, float, dict, types.FunctionType),
+    node_size         = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
                                      default=15, doc="Node size mapping.")
-    node_color        = param.ClassSelector(class_=(str, dict, types.FunctionType),
+    node_color        = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
                                      default="rgb(173,216,230)",    doc="Node color mapping.")
     node_cmap         = param.String(default="Plasma", doc="Colormap for node colors (if numeric).")
     node_opacity      = param.Number(default=1.0, bounds=(0, 1),    doc="Node transparency")
@@ -38,9 +38,9 @@ class GraphVisualization(pn.viewable.Viewer):
 
     # Edge properties ================================================================================
 
-    edge_width        = param.ClassSelector(class_=(int, float, dict, types.FunctionType),
+    edge_width        = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
                                           default=2.0, doc="Edge width mapping.")
-    edge_color        = param.ClassSelector(class_=(str, dict, types.FunctionType),
+    edge_color        = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
                                           default="rgb(169,169,169)", doc="Edge color mapping.")
     edge_cmap         = param.String(default="Viridis", doc="Colormap for edge colors (if numeric).")
 
@@ -53,13 +53,13 @@ class GraphVisualization(pn.viewable.Viewer):
     #colorbar_source  = param.ObjectSelector(default=None, objects=[None, "node", "edge", "signal"],
     #                                       doc="Determines which colorbar to display.")
     # Signal scaling ================================================================================
-    signal_node_size          = param.ClassSelector(class_=(int, float, dict, types.FunctionType),
+    signal_node_size          = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
                                              default=15, doc="Signal node size mapping.")
-    signal_node_color         = param.ClassSelector(class_=(str, dict, types.FunctionType),
+    signal_node_color         = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
                                              default="rgb(173,216,230)",    doc="Signal node color mapping.")
-    signal_edge_width         = param.ClassSelector(class_=(int, float, dict, types.FunctionType),
+    signal_edge_width         = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
                                              default=2.0, doc="Signal edge width mapping.")
-    signal_edge_color         = param.ClassSelector(class_=(str, dict, types.FunctionType),
+    signal_edge_color         = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
                                              default="rgb(169,169,169)", doc="Signal edge color mapping.")
     signal_cmap               = param.String(default="Plasma", doc="Colormap for signal node colors.")
 
@@ -108,6 +108,8 @@ class GraphVisualization(pn.viewable.Viewer):
             self._G = G
             self.node_list = list(self._G.nodes())  # Ensure stable node order
             self.edge_list = list(self._G.edges())  # Ensure stable edge order
+            self.node_index = {node: i for i, node in enumerate(self.node_list)}
+            self.edge_index = {edge: i for i, edge in enumerate(self.edge_list)}
 
             if pos is None:
                 pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
@@ -292,6 +294,20 @@ class GraphVisualization(pn.viewable.Viewer):
 
         return True
     # ----------------------------------------------------------------------
+    def _cache_array_attribute(self, attribute_name):
+        """
+        Cache color attributes if they are NumPy arrays.
+        Stores them in _{attribute_name}_array, indexed by self.node_list or self.edge_list.
+        """
+        attribute_value = getattr(self, attribute_name)
+
+        if isinstance(attribute_value, np.ndarray):
+            entity_list = self.node_list if "node" in attribute_name else self.edge_list
+            if len(attribute_value) != len(entity_list):
+                warnings.warn(f"Array length for `{attribute_name}` does not match number of entities.")
+                return
+            setattr(self, f"_{attribute_name}_array", attribute_value)
+    # ----------------------------------------------------------------------
     def _set_attribute_cache(self, attribute_name, default_value, cmap=None):
         """Efficiently set attribute cache for nodes or edges."""
 
@@ -316,7 +332,6 @@ class GraphVisualization(pn.viewable.Viewer):
 
         # Store the computed cache
         setattr(self, f"_{attribute_name}_cache", cache)
-        print(f"🔍 DEBUG: Cached {attribute_name} → {cache}")  # Debugging output
 
     # ----------------------------------------------------------------------
     def _get_cached_attribute(self, attribute, entity, default_value):
@@ -358,6 +373,22 @@ class GraphVisualization(pn.viewable.Viewer):
         if isinstance(param_value, (int, float, str)):
             return param_value
 
+        # ✅ numpy array
+        if isinstance(param_value, np.ndarray):
+            try:
+                if attribute.startswith("signal_"):
+                    index = self.node_index[entity]  # all signal_* parameters are node-based
+                elif "node" in attribute:
+                    index = self.node_index[entity]
+                else:
+                    index = self.edge_index[entity]
+
+                value = param_value[index]
+                return value
+            except Exception as e:
+                warnings.warn(f"⚠️ `{attribute}` is a NumPy array, but index failed for {entity}: {e}")
+                return default
+
         # ✅ Dictionary value
         if isinstance(param_value, dict):
             is_numeric = all(isinstance(v, (int, float)) for v in param_value.values())
@@ -388,17 +419,16 @@ class GraphVisualization(pn.viewable.Viewer):
         # ✅ NumPy array (lookup by position)
         if isinstance(param_value, np.ndarray):
             try:
-                entity_list = self.node_list if "node" in attribute else self.edge_list
-                index = entity_list.index(entity)
+                # Always assume numpy arrays are in node_list order: ONLY TRUE FOR SIGNALS!!
+                index = self.node_list.index(entity)
                 value = param_value[index]
                 return value
             except Exception as e:
-                warnings.warn(f"⚠️ `{attribute}` is a NumPy array, but index failed for {entity}: {e}")
+                warnings.warn(f"`{attribute}` is a NumPy array, but index failed for {entity}: {e}")
                 return default
 
         # ❌ Unknown type
         warnings.warn(f"Invalid format for `{attribute}` ({type(param_value)}). Using default.")
-        print(f"❌ DEBUG: `{attribute}` is invalid ({type(param_value)}). Returning default {default}")
         return default
 
     def _old_get_attribute_value(self, attribute, entity, default, cmap=None):
@@ -1032,6 +1062,114 @@ class GraphVisualization(pn.viewable.Viewer):
 
     # ----------------------------------------------------------------------
     def _create_signal_traces(self):
+        """Creates signal node and signal edge traces using cached signal attributes."""
+        if not self.show_signal or not hasattr(self, "signal_values"):
+            return []
+
+        is_3d = self._is_3d
+        signal_values_array = self.signal_values
+        max_signal_value = np.max(signal_values_array) if np.max(signal_values_array) > 0 else 1
+        signal_heights = (self.signal_height_scalefactor * signal_values_array) / max_signal_value
+
+        # ✅ Ensure all caches are populated
+        if not hasattr(self, "_signal_node_size_cache"):
+            self._set_signal_node_size()
+        if not hasattr(self, "_signal_node_color_cache"):
+            self._set_signal_node_color()
+        if not hasattr(self, "_signal_edge_width_cache"):
+            self._set_signal_edge_width()
+        if not hasattr(self, "_signal_edge_color_cache"):
+            self._set_signal_edge_color()
+
+        signal_node_sizes = np.array([
+            self._signal_node_size_cache[node] for node in self.node_list
+        ], dtype=np.float64)
+
+        signal_node_colors = [
+            self._signal_node_color_cache[node] for node in self.node_list
+        ]
+
+        signal_edge_widths = np.array([
+            self._signal_edge_width_cache[node] for node in self.node_list
+        ], dtype=np.float64)
+
+        signal_edge_colors = [
+            self._signal_edge_color_cache[node] for node in self.node_list
+        ]
+
+        signal_node_x = self.node_x.copy()
+        signal_node_y = self.node_y.copy()
+        signal_node_z = self.node_z.copy() if is_3d else None
+
+        if is_3d:
+            signal_node_z += signal_heights
+        else:
+            signal_node_y += signal_heights
+
+        signal_node_traces = []
+        if self.signal_node_scalefactor > 0.:
+            for i, node in enumerate(self.node_list):
+                signal_value = self.signal_values[i]
+                formatted_signal = f"{signal_value:.3g}"
+                hover_text = f"Node: {node}<br>Signal: {formatted_signal}"
+
+                trace = go.Scatter3d(
+                    x=[self.node_x[i]],
+                    y=[self.node_y[i]],
+                    z=[signal_node_z[i]] if is_3d else None,
+                    mode="markers",
+                    marker=dict(
+                        size=signal_node_sizes[i],
+                        color=signal_node_colors[i],
+                        opacity=self.node_opacity
+                    ),
+                    hoverinfo="text",
+                    text=hover_text,
+                    name=f"Signal Node {node}"
+                ) if is_3d else go.Scatter(
+                    x=[self.node_x[i]],
+                    y=[signal_node_y[i]],
+                    mode="markers",
+                    marker=dict(
+                        size=signal_node_sizes[i],
+                        color=signal_node_colors[i],
+                        opacity=self.node_opacity
+                    ),
+                    hoverinfo="text",
+                    text=hover_text,
+                    name=f"Signal Node {node}"
+                )
+                signal_node_traces.append(trace)
+
+        signal_edge_traces = []
+        for i, node in enumerate(self.node_list):
+            trace = go.Scatter3d(
+                x=[self.node_x[i], signal_node_x[i], None],
+                y=[self.node_y[i], signal_node_y[i], None],
+                z=[self.node_z[i], signal_node_z[i], None] if is_3d else None,
+                mode="lines",
+                line=dict(
+                    width=signal_edge_widths[i],
+                    color=signal_edge_colors[i]
+                ),
+                hoverinfo="skip",
+                name=f"Signal Edge {node}"
+            ) if is_3d else go.Scatter(
+                x=[self.node_x[i], signal_node_x[i], None],
+                y=[self.node_y[i], signal_node_y[i], None],
+                mode="lines",
+                line=dict(
+                    width=signal_edge_widths[i],
+                    color=signal_edge_colors[i]
+                ),
+                hoverinfo="skip",
+                name=f"Signal Edge {node}"
+            )
+            signal_edge_traces.append(trace)
+
+        return signal_edge_traces + signal_node_traces
+
+    def _old_create_signal_traces(self):
         """
         Creates signal node and signal edge traces for visualization.
         - Ensures edges are drawn correctly.

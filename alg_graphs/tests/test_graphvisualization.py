@@ -64,8 +64,58 @@ def get_annotation_by_name(graph, name):
     return [annotation for annotation in graph.fig.layout.annotations 
             if isinstance(annotation, dict) and annotation.get("name") == name]
 ################################################################################################
+import numpy as np
+import pytest
 
+@pytest.mark.parametrize("attribute, values, entity_type, default", [
+    ("node_color", [
+        "red", {0: "blue", 1: "green"}, lambda n: "cyan" if n % 2 == 0 else "magenta"
+    ], "node", "black"),
 
+    ("edge_width", [
+        2.5, {(0, 1): 3.0, (1, 2): 4.0}, lambda e: e[0] + 0.5
+    ], "edge", 1.0),
+
+    ("edge_color", [
+        "blue", {(0, 1): "red"}, lambda e: "green" if e[1] % 2 == 0 else "orange"
+    ], "edge", "gray"),
+
+    ("signal_node_size", [
+        15, {0: 5, 1: 10}, lambda n: n + 2, np.array([6, 12, 18, 24])
+    ], "node", 3),
+
+    ("signal_node_color", [
+        "green", {0: "red", 1: "blue"}, lambda n: "gold" if n % 2 == 0 else "silver"
+    ], "node", "gray"),
+
+    ("signal_edge_width", [
+        1.5, {0: 2.5, 1: 3.0}, lambda n: 1.2 * n, np.array([1.0, 1.5, 2.0, 2.5])
+    ], "node", 1.0),  # ✅ ✅ signal_edge_width is node-indexed!
+
+    ("signal_edge_color", [
+        "purple", {0: "orange"}, lambda n: "teal" if n < 2 else "pink"
+    ], "node", "black"),
+])
+def test_graph_parameter_formats(graph_2d, graph_3d, attribute, values, entity_type, default):
+    """Universal test for GraphVisualization format-flexible parameters."""
+    for graph in [graph_2d, graph_3d]:
+        for val in values:
+            setattr(graph, attribute, val)
+            graph.create_figure()
+
+            # Only required for signal attributes
+            if attribute.startswith("signal_"):
+                graph.set_signal({n: n + 1 for n in graph.node_list})
+
+            # Ensure correct indexing source
+            entity_list = graph.node_list if entity_type == "node" else graph.edge_list
+
+            for entity in entity_list:
+                result = graph._get_attribute_value(attribute, entity, default)
+                print(f"🧪 {attribute} | entity={entity} | result={result}")
+                assert result is not None, f"❌ {attribute} failed for entity {entity} with {val}"
+
+# ---------------------------------------------------------------------------------------------------------------------
 def test_gv_initialization(sample_graph):
     """Test that GraphVisualization can be instantiated without errors."""
     gv = GraphVisualization(sample_graph)
@@ -554,4 +604,209 @@ def test_signal_edge_color(graph_2d, graph_3d, signal_edge_color, cmap_value, ex
                 expected_colors = convert_to_rgb_batch(expected_dict)
                 rgb_set = {convert_to_rgb(c) for c in expected_colors.values()}
                 assert actual_color in rgb_set, f"❌ Unexpected color {actual_color}, expected from function output"
+
+# ---------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("signal_edge_width, scalefactor, expected_type", [
+    (1.5, 1.0, float),  # ✅ Fixed float width
+    ({0: 2.0, 1: 4.0, 2: 6.0, 3: 8.0}, 1.0, dict),  # ✅ Dict of widths
+    (lambda node: node * 0.5, 1.0, types.FunctionType),  # ✅ Function-based width
+    (dict(zip(range(4), [0.5, 1.0, 1.5, 2.0])), 1.0, dict),  # ✅ NumPy array → dict
+    ({0: 2.0, 1: 4.0, 2: 6.0, 3: 8.0}, 2.0, dict),  # ✅ Dict with scalefactor
+])
+def test_signal_edge_width(graph_2d, graph_3d, signal_edge_width, scalefactor, expected_type):
+    """Test `signal_edge_width` parameter with various input formats."""
+    for graph in [graph_2d, graph_3d]:
+        print(f"\n🔎 **DEBUG:** Testing Graph {graph}")
+
+        assert graph.node_list, "❌ Graph must contain nodes to test edge widths!"
+
+        # Patch if input is a NumPy array — convert to dict
+        if isinstance(signal_edge_width, np.ndarray):
+            signal_edge_width = dict(zip(graph.node_list, signal_edge_width.tolist()))
+
+        graph.show_signal = True
+        graph.signal_edge_width = signal_edge_width
+        graph.signal_edge_scalefactor = scalefactor
+        graph.create_figure()
+
+        test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}
+        graph.set_signal(test_signal)
+        graph._set_signal_edge_width()
+        graph._update_signal_only()
+
+        traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Edge")]
+        assert traces, f"❌ No signal edge traces found in {graph.fig.data}"
+
+        # Actual rendered widths
+        actual_widths = [trace.line.width for trace in traces]
+        print(f"📏 Signal Edge Widths in plot: {actual_widths}")
+
+        # Compare to cached values (truth source)
+        expected_widths = list(graph._signal_edge_width_cache.values())
+        print(f"✅ Expected Cached Widths: {expected_widths}")
+
+        assert np.allclose(actual_widths, expected_widths), \
+            f"❌ Width mismatch: {actual_widths} vs expected {expected_widths}"
+# ---------------------------------------------------------------------------------------------------------------------
+def test_signal_values_dict_vs_array(graph_2d, graph_3d):
+    """Ensure setting signal values via dict or ndarray yields identical visual results."""
+
+    for graph in [graph_2d, graph_3d]:
+        print(f"\n🔎 Testing Graph {graph}")
+
+        graph.show_signal = True
+        graph.signal_node_size = 15
+        graph.signal_edge_width = 3.0
+
+        # --- Generate a dict of test signal values
+        signal_dict = {node: (node + 1) * 0.1 for node in graph.node_list}
+        signal_array = np.array([signal_dict[node] for node in graph.node_list], dtype=np.float64)
+        graph.signal_node_color = signal_dict
+        graph.signal_edge_color = signal_dict
+        graph.signal_cmap = "plasma"            # ✅ apply colormap to signal values
+
+        # --- Assign signal from dict
+        fig = graph.create_figure()
+        graph.set_signal(signal_dict)
+        graph._set_signal_node_color()
+        dict_node_colors = list(graph._signal_node_color_cache.values())
+        dict_signal_array = graph.signal_values.copy()
+
+        # --- Assign signal from array
+        graph.set_signal(signal_array)
+        graph._set_signal_node_color()
+        array_node_colors = list(graph._signal_node_color_cache.values())
+        array_signal_array = graph.signal_values.copy()
+
+        print(f"📊 Dict colors:  {dict_node_colors}")
+        print(f"📊 Array colors: {array_node_colors}")
+
+        assert np.allclose(dict_signal_array, array_signal_array), \
+            f"❌ signal_values mismatch: {dict_signal_array} vs {array_signal_array}"
+
+        assert dict_node_colors == array_node_colors, \
+            f"❌ signal_node_color cache mismatch from dict vs array"
+
+# ---------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("signal_node_size, scalefactor", [
+    (10, 2.0),  # ✅ Scalar base size × 2
+    ({0: 5, 1: 10, 2: 15, 3: 20}, 3.0),  # ✅ Dict-based size
+    (lambda node: (node + 1) * 5, 0.5),  # ✅ Function-based size
+])
+def test_signal_node_scalefactor(graph_2d, graph_3d, signal_node_size, scalefactor):
+    """Ensure `signal_node_scalefactor` is applied to node size correctly."""
+
+    for graph in [graph_2d, graph_3d]:
+        print(f"\n🔎 Testing Graph {graph}")
+
+        graph.show_signal = True
+        graph.signal_node_size = signal_node_size
+        graph.signal_node_scalefactor = scalefactor
+        graph.signal_node_color = "red"  # valid fixed color
+
+        graph.create_figure()
+
+        test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}
+        graph.set_signal(test_signal)
+
+        graph._set_signal_node_size()
+        graph._update_signal_only()
+        print("EA ************************ node size cache", graph._signal_node_size_cache)
+
+        # ✅ Collect all node sizes from traces
+        traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Node")]
+        assert traces, f"❌ No signal node trace found."
+
+        rendered_sizes = [trace.marker.size for trace in traces]
+        expected_sizes = list(graph._signal_node_size_cache.values())
+
+        print(f"📏 Rendered node sizes: {rendered_sizes}")
+        print(f"✅ Expected (cached) sizes: {expected_sizes}")
+
+        assert np.allclose(rendered_sizes, expected_sizes), \
+            f"❌ Node size mismatch: {rendered_sizes} vs {expected_sizes}"
+
+# ---------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("signal_edge_width, scalefactor", [
+    (2.0, 0.5),  # ✅ scalar width scaled down
+    ({0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0}, 2.0),  # ✅ dict width scaled up
+    (lambda node: (node + 1), 1.5),  # ✅ function scaled up
+])
+def test_signal_edge_scalefactor(graph_2d, graph_3d, signal_edge_width, scalefactor):
+    """Ensure `signal_edge_scalefactor` multiplies edge widths correctly."""
+
+    for graph in [graph_2d, graph_3d]:
+        print(f"\n🔎 Testing Graph {graph}")
+
+        graph.show_signal = True
+        graph.signal_edge_width = signal_edge_width
+        graph.signal_edge_scalefactor = scalefactor
+        graph.signal_node_color = "red"
+        graph.signal_node_size = 10
+
+        graph.create_figure()
+
+        test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}
+        graph.set_signal(test_signal)
+
+        graph._set_signal_edge_width()
+        graph._update_signal_only()
+
+        assert hasattr(graph, "_signal_edge_width_cache"), "❌ Cache was not created!"
+        print("📦 Cached edge widths:", graph._signal_edge_width_cache)
+
+        traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Edge")]
+        assert traces, f"❌ No signal edge traces found!"
+
+        rendered_widths = [trace.line.width for trace in traces]
+        expected_widths = list(graph._signal_edge_width_cache.values())
+
+        print(f"📏 Rendered widths: {rendered_widths}")
+        print(f"✅ Expected widths: {expected_widths}")
+
+        assert np.allclose(rendered_widths, expected_widths), \
+            f"❌ Width mismatch: {rendered_widths} vs {expected_widths}"
+
+# ---------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("scalefactor", [0.0, 1.0, 2.0])
+def test_signal_height_scalefactor(graph_2d, graph_3d, scalefactor):
+    """Test signal_height_scalefactor controls vertical signal lift in 2D and 3D."""
+    for graph in [graph_2d, graph_3d]:
+        print(f"\n🔎 Testing Graph {graph} with signal_height_scalefactor = {scalefactor}")
+
+        graph.show_signal = True
+        graph.signal_height_scalefactor = scalefactor
+        graph.signal_node_color = "red"
+        graph.signal_node_size = 10
+        graph.signal_node_scalefactor = 1.0
+
+        graph.create_figure()
+
+        # Set test signal with increasing values
+        test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}
+        graph.set_signal(test_signal)
+
+        graph._update_signal_only()
+
+        is_3d = graph._is_3d
+
+        # Look at signal node traces (lifted)
+        traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Node")]
+        assert traces, "❌ No signal node traces found."
+
+        for i, trace in enumerate(traces):
+            base_y = graph.node_y[i]
+            base_z = graph.node_z[i] if is_3d else None
+
+            # Determine expected lift
+            signal_val = test_signal[graph.node_list[i]]
+            max_signal = max(test_signal.values())
+            normalized_height = (scalefactor * signal_val / max_signal) if max_signal > 0 else 0
+
+            # Check signal node vertical position
+            lifted = trace.y[0] if not is_3d else trace.z[0]
+            expected = base_y + normalized_height if not is_3d else base_z + normalized_height
+
+            print(f"🔍 Node {i} → Lifted: {lifted:.3f}, Expected: {expected:.3f}")
+            assert np.isclose(lifted, expected), f"❌ Node {i} not lifted correctly: {lifted} vs {expected}"
 
