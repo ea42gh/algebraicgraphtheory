@@ -347,140 +347,96 @@ class GraphVisualization(pn.viewable.Viewer):
     def _get_attribute_value(self, attribute, entity, default, cmap=None):
         """
         Generalized function to retrieve attribute values for nodes and edges.
-
+    
         Supports:
-        - Fixed values (int, float, str)
-        - Dictionary lookups (handles undirected edges)
-        - NumPy arrays (by index in node/edge list)
-        - Callables (dynamically computed values)
-        - Colormap-mapped numeric dictionaries (cached once)
-
+        - Scalars (int, float, str)
+        - Dictionaries with optional colormap mapping
+        - Numpy arrays (1D values or Nx3 colors)
+        - Callables (dynamic values)
+        - Automatic handling of node vs edge indexing
+    
         Args:
-            attribute (str): Name of the attribute ('node_size', 'node_color', etc.).
+            attribute (str): Name of the attribute ('node_size', 'edge_color', etc.).
             entity: The node or edge being queried.
-            default: Default value if no specific value is found.
-            cmap (str, optional): Colormap to use if attribute is numeric dictionary.
-
+            default: Default value if lookup fails.
+            cmap (str, optional): Colormap to apply for numeric dicts.
+    
         Returns:
-            The computed value for the node or edge.
+            Any: Computed value for the entity.
         """
         param_value = getattr(self, attribute, default)
-
+    
         if param_value is None:
             return default
-
-        # ✅ Fixed scalar value
+    
+        # ✅ Scalar (int, float, str)
         if isinstance(param_value, (int, float, str)):
             return param_value
-
-        # ✅ numpy array
+    
+        # ✅ Numpy array: use correct index
         if isinstance(param_value, np.ndarray):
             try:
-                if attribute.startswith("signal_"):
-                    index = self.node_index[entity]  # all signal_* parameters are node-based
-                elif "node" in attribute:
-                    index = self.node_index[entity]
-                else:
-                    index = self.edge_index[entity]
-
-                value = param_value[index]
-                return value
+                index = self.node_index[entity] if "signal" in attribute or "node" in attribute else self.edge_index[entity]
+                return param_value[index]
             except Exception as e:
                 warnings.warn(f"⚠️ `{attribute}` is a NumPy array, but index failed for {entity}: {e}")
                 return default
-
-        # ✅ Dictionary value
+    
+        # ✅ Dictionary
         if isinstance(param_value, dict):
             is_numeric = all(isinstance(v, (int, float)) for v in param_value.values())
-
-            # Determine if entity is an undirected edge and attempt reverse key
-            value = param_value.get(entity, param_value.get((entity[1], entity[0]), default) if isinstance(entity, tuple) else default)
-
-            # ✅ Handle colormap mapping for numeric dict
+            if isinstance(entity, tuple):
+                # Attempt both (u,v) and (v,u) for undirected edge lookup
+                value = param_value.get(entity, param_value.get((entity[1], entity[0]), default))
+            else:
+                value = param_value.get(entity, default)
+    
+            # Apply colormap if numeric dict + cmap
             if cmap and is_numeric:
                 cache_key = f"_{attribute}_map"
                 if not hasattr(self, cache_key):
                     setattr(self, cache_key, assign_colors(param_value, cmap=cmap))
                 colormap_dict = getattr(self, cache_key)
-                mapped_value = colormap_dict.get(entity, default)
-                return mapped_value
-
+                return colormap_dict.get(entity, default)
+    
             return value
-
-        # ✅ Function/lambda
+    
+        # ✅ Function or lambda
         if callable(param_value):
             try:
-                computed_value = param_value(entity)
-                return computed_value
+                return param_value(entity)
             except Exception as e:
                 warnings.warn(f"Function `{attribute}` failed for {entity}: {e}. Using default.")
                 return default
-
-        # ✅ NumPy array (lookup by position)
-        if isinstance(param_value, np.ndarray):
-            try:
-                # Always assume numpy arrays are in node_list order: ONLY TRUE FOR SIGNALS!!
-                index = self.node_list.index(entity)
-                value = param_value[index]
-                return value
-            except Exception as e:
-                warnings.warn(f"`{attribute}` is a NumPy array, but index failed for {entity}: {e}")
-                return default
-
-        # ❌ Unknown type
+    
+        # ❌ Unknown
         warnings.warn(f"Invalid format for `{attribute}` ({type(param_value)}). Using default.")
         return default
 
-    def _old_get_attribute_value(self, attribute, entity, default, cmap=None):
+    # ----------------------------------------------------------------------
+    def _get_entity_index(self, entity, attribute_name):
         """
-        Generalized function to retrieve attribute values for nodes and edges.
-
-        Supports:
-        - Fixed values (int, float, str)
-        - Dictionary lookups (handles undirected edges)
-        - Callables (dynamically computed values)
-        - Numerical values mapped via colormap (if applicable)
-
-        Args:
-            attribute (str): Name of the attribute ('node_size', 'node_color', etc.).
-            entity: The node or edge being queried.
-            default: Default value if no specific value is found.
-            cmap (str, optional): If the attribute contains numerical values, apply this colormap.
-
-        Returns:
-            The computed value for the node or edge.
+        Retrieve the index of a node or edge based on the attribute name.
+        For signal-related attributes, always use node_index.
         """
-        param_value = getattr(self, attribute, default)
+        if attribute_name.startswith("signal_"):
+            index_map = getattr(self, "node_index", {})
+            index_type = "node (signal)"
+        elif "node" in attribute_name:
+            index_map = getattr(self, "node_index", {})
+            index_type = "node"
+        elif "edge" in attribute_name:
+            index_map = getattr(self, "edge_index", {})
+            index_type = "edge"
+        else:
+            warnings.warn(f"🧩 Could not determine entity type from attribute `{attribute_name}`.")
+            return None
 
-        if param_value is None:
-            return default
+        index = index_map.get(entity)
+        if index is None:
+            warnings.warn(f"⚠️ `{attribute_name}`: {index_type} index not found for entity {entity}")
+        return index
 
-        #  Fixed values: Return directly
-        if isinstance(param_value, (int, float, str)):
-            return param_value
-
-        #  Dictionary lookup (supports undirected edges)
-        if isinstance(param_value, dict):
-            value = param_value.get(entity, param_value.get((entity[1], entity[0]), default) if isinstance(entity, tuple) else default)
-            #  Apply colormap if numerical
-            if cmap and isinstance(value, (int, float)):
-                if not hasattr(self, f"_{attribute}_map"):
-                    setattr(self, f"_{attribute}_map", assign_colors(param_value, cmap=cmap))
-
-                return getattr(self, f"_{attribute}_map").get(entity, default)
-
-            return value
-
-        #  Function evaluation
-        if isinstance(param_value, types.FunctionType):
-            try:
-                return param_value(entity)  # Execute function
-            except Exception as e:
-                warnings.warn(f"Function `{attribute}` failed for {entity}: {e}. Using default.")
-                return default
-
-        warnings.warn(f"Invalid format for `{attribute}` ({type(param_value)}). Using default.")
-        return default
     # ----------------------------------------------------------------------
     def _get_node_color(self, node):
         return self._get_cached_attribute("node_color", node, "rgb(173,216,230)")
@@ -624,219 +580,6 @@ class GraphVisualization(pn.viewable.Viewer):
         sizes = {edge: self._get_attribute_value("edge_width", edge, 2.0) for edge in self.edge_list}
         self._edge_width_cache = sizes
     # ----------------------------------------------------------------------
-    def _batch_elements_by_color(self, elements, attribute, default_value, cmap=None):
-        """
-        Batches nodes or edges by color.
-
-        Args:
-            elements (list): List of nodes or edges.
-            attribute (str): Attribute to fetch (e.g., "node_color", "edge_color").
-            default_value: Default value if the attribute is missing.
-            cmap (str, optional): Colormap for attribute mapping.
-
-        Returns:
-            dict: {color: {"x": [], "y": [], "z": [], "size" or "width": []}}
-        """
-        # Fetch attribute values
-        values = {
-            elem: self._get_attribute_value(attribute, elem, default_value, cmap=cmap)
-            for elem in elements
-        }
-
-        # Batch elements by color
-        color_batches = {}
-        for elem in elements:
-            color = values[elem]
-            if color not in color_batches:
-                color_batches[color] = {"x": [], "y": [], "z": []}
-                for attr in attributes.keys():
-                    color_batches[color][attr] = []
-
-            # Append coordinates (handling 2D and 3D)
-            color_batches[color]["x"].append(self.signal_node_x[elem] if "node" in attribute else self.signal_edge_x[elem, 1])
-            color_batches[color]["y"].append(self.signal_node_y[elem] if "node" in attribute else self.signal_edge_y[elem, 1])
-            if self._is_3d:
-                color_batches[color]["z"].append(self.signal_node_z[elem] if "node" in attribute else self.signal_edge_z[elem, 1])
-
-            # Append size or width
-            color_batches[color]["size" if "size" in attribute else "width"].append(values[elem])
-
-        return color_batches
-
-    # ----------------------------------------------------------------------
-    def _create_batched_trace(self, color_batches, trace_type="nodes"):
-        """
-        Creates Plotly traces for batched nodes or edges.
-
-        Args:
-            color_batches (dict): Dictionary from `_batch_elements_by_attribute()`.
-            trace_type (str): "nodes" or "edges".
-
-        Returns:
-            list: Plotly traces.
-        """
-        traces = []
-        for attr_values, data in color_batches.items():
-            if trace_type == "edges":
-                color, width = attr_values  # ✅ Extract both color and width
-            else:
-                color = attr_values
-                width = None
-
-            trace_args = {
-                "x": data["x"],
-                "y": data["y"],
-                "mode": "lines" if trace_type == "edges" else "markers+text" if self.show_node_labels else "markers",
-                "name": f"{'Nodes' if trace_type == 'nodes' else 'Edges'}"
-            }
-
-            if trace_type == "nodes":
-                trace_args["marker"] = dict(
-                    color=color,
-                    size=data["size"],
-                    colorscale=getattr(self, "signal_node_cmap", "Viridis")
-                )
-            elif trace_type == "edges":
-                trace_args["line"] = dict(
-                    color=color,  # ✅ Ensures edges use color
-                    width=width
-                )
-                trace_args["hoverinfo"] = "skip"  # ✅ No hover info on edges
-
-            if self._is_3d:
-                trace_args["z"] = data["z"]
-                trace = go.Scatter3d(**trace_args)
-            else:
-                trace = go.Scatter(**trace_args)
-
-            traces.append(trace)
-
-        return traces
-
-    # ----------------------------------------------------------------------
-    def _batch_elements_by_attribute(self, elements, attributes, is_edge=False):
-        """
-        Batches elements (nodes, edges, or signals) by specified attributes.
-
-        Args:
-            elements (list): List of elements (nodes, edges, or signals).
-            attributes (dict): Dictionary of attribute names to their default values.
-                               Example: {"color": "rgb(255,255,255)", "size": 8, "width": 2.0}
-            is_edge (bool): If True, batch edges by (color, width) instead of just color.
-
-        Returns:
-            dict: {attribute_values: {"x": [], "y": [], "z": [], additional attributes}}
-        """
-        # Fetch attribute values for elements
-        values = {attr: {elem: self._get_attribute_value(attr, elem, default) for elem in elements}
-                  for attr, default in attributes.items()}
-
-        # ✅ Ensure "color" and "width" exist for all edges using `_get` methods
-        if is_edge:
-            if "color" not in values:
-                values["color"] = {}
-            if "width" not in values:
-                values["width"] = {}
-
-            for elem in elements:
-                if elem not in values["color"]:
-                    values["color"][elem] = self._get_edge_color(elem)  # ✅ Use `_get_edge_color()`
-                if elem not in values["width"]:
-                    values["width"][elem] = self._get_edge_width(elem)  # ✅ Use `_get_edge_width()`
-
-        # Batch elements by unique attribute combinations
-        batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "size": [], "width": [], "texts": []})
-
-        for elem in elements:
-            attr_values = tuple(values[attr][elem] for attr in attributes.keys())
-
-            # ✅ Ensure edges are grouped by (color, width)
-            if is_edge:
-                color = values["color"].get(elem, self._get_edge_color(elem))  # ✅ Use `_get_edge_color()`
-                width = values["width"].get(elem, self._get_edge_width(elem))  # ✅ Use `_get_edge_width()`
-                attr_values = (color, width)
-
-            # Initialize batch if needed
-            if attr_values not in batches:
-                batches[attr_values] = {"x": [], "y": [], "z": [], "size": [], "width": [], "texts": []}
-
-            if elem in self.node_list:
-                batches[attr_values]["x"].append(self.node_x[elem])
-                batches[attr_values]["y"].append(self.node_y[elem])
-                if self._is_3d:
-                    batches[attr_values]["z"].append(self.node_z[elem])
-
-            elif elem in self.edge_list:
-                edge_index = self.edge_list.index(elem) * 3
-                batches[attr_values]["x"].extend([self.edge_x[edge_index], self.edge_x[edge_index + 1], None])
-                batches[attr_values]["y"].extend([self.edge_y[edge_index], self.edge_y[edge_index + 1], None])
-                if self._is_3d:
-                    batches[attr_values]["z"].extend([self.edge_z[edge_index], self.edge_z[edge_index + 1], None])
-
-            # ✅ Append additional attributes, ensuring they use `_get` methods
-            for attr in attributes.keys():
-                batches[attr_values][attr].append(values[attr].get(elem, self._get_attribute_value(attr, elem, attributes[attr])))
-
-        return batches
-
-    # ----------------------------------------------------------------------
-    def _new_create_node_traces(self):
-        """
-        Creates batched node traces for visualization.
-
-        Returns:
-            list: A list of Plotly scatter traces for node visualization.
-        """
-        if not self.show_nodes and not self.show_node_labels:
-            return []
-
-        # Fetch visualization parameters
-        node_symbol  = self.node_symbol if self.show_nodes else None
-        node_opacity = self.node_opacity if self.show_nodes else 0
-        line_width   = self.node_line_width if self.show_nodes else 0
-        textposition = self.node_textposition if self.show_node_labels else None
-        textfont     = self.node_textfont if self.show_node_labels else None
-
-        # Batch nodes by color and size
-        node_batches = self._batch_elements_by_attribute(
-            elements=self.node_list,
-            attributes={"color": "rgb(255,255,255)", "size": 8}
-        )
-
-        traces = []
-        for color, data in node_batches.items():
-            marker_dict = {
-                "size": data["size"],
-                "symbol": node_symbol,
-                "opacity": node_opacity,
-                "color": color,
-                "line": dict(width=line_width, color="black") if self.show_nodes else None,
-            }
-
-            text_params = {
-                "text": data["texts"] if self.show_node_labels else None,
-                "textposition": textposition,
-                "textfont": textfont,
-            }
-
-            trace_args = {
-                "x": data["x"],
-                "y": data["y"],
-                "mode": "markers+text" if self.show_node_labels else "markers",
-                "marker": marker_dict,
-                "hoverinfo": "text",
-                "name": "Nodes",
-                **text_params,
-            }
-
-            if self._is_3d:
-                trace_args["z"] = data["z"]
-                traces.append(go.Scatter3d(**trace_args))
-            else:
-                traces.append(go.Scatter(**trace_args))
-
-        return traces
-
     def _create_node_traces(self):
         """
         Creates batched node traces for visualization.
@@ -944,46 +687,6 @@ class GraphVisualization(pn.viewable.Viewer):
         return node_traces
 
     # ----------------------------------------------------------------------
-    def _new_create_edge_traces(self):
-        """
-        Generates batched edge traces and arrows for visualization.
-
-        - Uses cached `self.edge_x`, `self.edge_y`, `self.edge_z` for efficiency.
-        - Ensures edge colors and widths match precomputed values in caches.
-        - Batches edges by `(color, width)` for optimized rendering.
-        - Also creates arrows if they are enabled.
-
-        Returns:
-            list: A list of Plotly `go.Scatter` (2D) or `go.Scatter3d` (3D) traces.
-        """
-        if not self.show_edges:
-            return []
-
-        # Ensure edge coordinate caches exist
-        if not hasattr(self, "edge_x") or not hasattr(self, "edge_y"):
-            warnings.warn("Edge coordinate cache not initialized. Call `modify_pos()` first.")
-            return []
-
-        # Batch edges by (color, width)
-        edge_batches = self._batch_elements_by_attribute(
-            elements=self.edge_list,
-            attributes={"color": "rgb(100,100,100)", "width": 2.0},
-            is_edge=True
-        )
-
-        # Generate traces for each batch
-        edge_traces = self._create_batched_trace(edge_batches, "edges")
-
-        # Create arrows if enabled
-        if self.show_arrows:
-            if self._is_3d:
-                arrow_traces = self._create_3d_arrows()
-                self.fig.add_traces(arrow_traces)
-            else:
-                self.fig.update_layout(annotations=self._create_2d_arrows())
-
-        return edge_traces
-
     def _create_edge_traces(self):
         """
         Generates edge traces and arrows for visualization.
@@ -1119,7 +822,7 @@ class GraphVisualization(pn.viewable.Viewer):
                     z=[signal_node_z[i]] if is_3d else None,
                     mode="markers",
                     marker=dict(
-                        size=signal_node_sizes[i],
+                        size=self.signal_node_scalefactor*signal_node_sizes[i],
                         color=signal_node_colors[i],
                         opacity=self.node_opacity
                     ),
@@ -1131,7 +834,7 @@ class GraphVisualization(pn.viewable.Viewer):
                     y=[signal_node_y[i]],
                     mode="markers",
                     marker=dict(
-                        size=signal_node_sizes[i],
+                        size=self.signal_node_scalefactor*signal_node_sizes[i],
                         color=signal_node_colors[i],
                         opacity=self.node_opacity
                     ),
@@ -1766,6 +1469,9 @@ class GraphVisualization(pn.viewable.Viewer):
         """
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure exists
+
+        if not hasattr(self, "signal_values") or self.signal_values is None:
+            return  # No signal data
 
         # Generate new signal traces using `_create_signal_traces()`
         if self.show_signal:
