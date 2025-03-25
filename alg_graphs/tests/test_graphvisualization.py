@@ -64,9 +64,6 @@ def get_annotation_by_name(graph, name):
     return [annotation for annotation in graph.fig.layout.annotations 
             if isinstance(annotation, dict) and annotation.get("name") == name]
 ################################################################################################
-import numpy as np
-import pytest
-
 @pytest.mark.parametrize("attribute, values, entity_type, default", [
     ("node_color", [
         "red", {0: "blue", 1: "green"}, lambda n: "cyan" if n % 2 == 0 else "magenta"
@@ -482,7 +479,6 @@ def test_signal_node_size(graph_2d, graph_3d, signal_node_size):
         test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}  # Arbitrary test values
         graph.set_signal(test_signal)
 
-        graph._set_signal_node_size()  # ✅ Ensure sizes are correctly set
         graph._update_signal_only()  # ✅ Ensure updates take effect
 
         # ✅ Print debug info
@@ -606,47 +602,53 @@ def test_signal_edge_color(graph_2d, graph_3d, signal_edge_color, cmap_value, ex
                 assert actual_color in rgb_set, f"❌ Unexpected color {actual_color}, expected from function output"
 
 # ---------------------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("signal_edge_width, scalefactor, expected_type", [
-    (1.5, 1.0, float),  # ✅ Fixed float width
-    ({0: 2.0, 1: 4.0, 2: 6.0, 3: 8.0}, 1.0, dict),  # ✅ Dict of widths
-    (lambda node: node * 0.5, 1.0, types.FunctionType),  # ✅ Function-based width
-    (dict(zip(range(4), [0.5, 1.0, 1.5, 2.0])), 1.0, dict),  # ✅ NumPy array → dict
-    ({0: 2.0, 1: 4.0, 2: 6.0, 3: 8.0}, 2.0, dict),  # ✅ Dict with scalefactor
+import numpy as np
+import pytest
+
+@pytest.mark.parametrize("fixed, scalefactor", [
+    (False, 2.0),  # ✅ Scale with normalized signal
+    (True, 3.0),   # ✅ Fixed edge width
+    (True, 0.0),   # ✅ Width = 0, still render edges
 ])
-def test_signal_edge_width(graph_2d, graph_3d, signal_edge_width, scalefactor, expected_type):
-    """Test `signal_edge_width` parameter with various input formats."""
+def test_signal_edge_scalefactor_behavior(graph_2d, graph_3d, fixed, scalefactor):
+    """Test signal edge widths for fixed and scaled signal modes."""
+
     for graph in [graph_2d, graph_3d]:
-        print(f"\n🔎 **DEBUG:** Testing Graph {graph}")
+        print(f"\n🔎 Testing Graph {graph} | fixed={fixed} | scale={scalefactor}")
 
         assert graph.node_list, "❌ Graph must contain nodes to test edge widths!"
 
-        # Patch if input is a NumPy array — convert to dict
-        if isinstance(signal_edge_width, np.ndarray):
-            signal_edge_width = dict(zip(graph.node_list, signal_edge_width.tolist()))
-
         graph.show_signal = True
-        graph.signal_edge_width = signal_edge_width
+        graph.fixed_signal_edge_width = fixed
         graph.signal_edge_scalefactor = scalefactor
+
+        graph.signal_node_color = "red"
+        graph.signal_node_size = 10
+
         graph.create_figure()
 
         test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}
         graph.set_signal(test_signal)
-        graph._set_signal_edge_width()
-        graph._update_signal_only()
 
         traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Edge")]
         assert traces, f"❌ No signal edge traces found in {graph.fig.data}"
 
-        # Actual rendered widths
-        actual_widths = [trace.line.width for trace in traces]
-        print(f"📏 Signal Edge Widths in plot: {actual_widths}")
+        if fixed:
+            expected_widths = [scalefactor] * len(graph.node_list)
+        else:
+            signal_values = np.array([test_signal[n] for n in graph.node_list], dtype=np.float64)
+            max_signal = np.max(np.abs(signal_values)) or 1.0
+            normalized_signal = signal_values / max_signal
+            expected_widths = (normalized_signal * scalefactor).tolist()
 
-        # Compare to cached values (truth source)
-        expected_widths = list(graph._signal_edge_width_cache.values())
-        print(f"✅ Expected Cached Widths: {expected_widths}")
+        actual_widths = [trace.line.width for trace in traces]
+
+        print(f"📏 Rendered widths: {actual_widths}")
+        print(f"✅ Expected widths: {expected_widths}")
 
         assert np.allclose(actual_widths, expected_widths), \
             f"❌ Width mismatch: {actual_widths} vs expected {expected_widths}"
+
 # ---------------------------------------------------------------------------------------------------------------------
 def test_signal_values_dict_vs_array(graph_2d, graph_3d):
     """Ensure setting signal values via dict or ndarray yields identical visual results."""
@@ -688,58 +690,64 @@ def test_signal_values_dict_vs_array(graph_2d, graph_3d):
             f"❌ signal_node_color cache mismatch from dict vs array"
 
 # ---------------------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("signal_node_size, scalefactor", [
-    (10, 2.0),  # ✅ Scalar base size × 2
-    ({0: 5, 1: 10, 2: 15, 3: 20}, 3.0),  # ✅ Dict-based size
-    (lambda node: (node + 1) * 5, 0.5),  # ✅ Function-based size
+@pytest.mark.parametrize("fixed, scalefactor", [
+    (False, 2.0),  # ✅ Scale normalized signal
+    (True, 5.0),   # ✅ Fixed size
+    (True, 0.0),   # 🚫 Skip signal node traces
 ])
-def test_signal_node_scalefactor(graph_2d, graph_3d, signal_node_size, scalefactor):
-    """Ensure `signal_node_scalefactor` is applied to node size correctly."""
+def test_signal_node_scalefactor(graph_2d, graph_3d, fixed, scalefactor):
+    """Ensure `signal_node_scalefactor` behaves correctly in both dynamic and fixed modes."""
 
     for graph in [graph_2d, graph_3d]:
-        print(f"\n🔎 Testing Graph {graph}")
+        print(f"\n🔎 Testing Graph {graph} | fixed={fixed} | scale={scalefactor}")
 
         graph.show_signal = True
-        graph.signal_node_size = signal_node_size
+        graph.fixed_signal_node_size = fixed
         graph.signal_node_scalefactor = scalefactor
-        graph.signal_node_color = "red"  # valid fixed color
+        graph.signal_node_color = "red"
 
         graph.create_figure()
 
         test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}
         graph.set_signal(test_signal)
 
-        graph._set_signal_node_size()
-        graph._update_signal_only()
-        print("EA ************************ node size cache", graph._signal_node_size_cache)
-
-        # ✅ Collect all node sizes from traces
         traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Node")]
-        assert traces, f"❌ No signal node trace found."
 
-        rendered_sizes = [trace.marker.size for trace in traces]
-        expected_sizes = list(graph._signal_node_size_cache.values())
+        if fixed and scalefactor == 0:
+            # 🚫 No traces expected
+            assert not traces, "❌ Expected no signal node traces when fixed=True and scale=0"
+            print("✅ Correctly omitted node traces")
+        else:
+            assert traces, "❌ No signal node traces found when expected"
+            rendered_sizes = [trace.marker.size for trace in traces]
 
-        print(f"📏 Rendered node sizes: {rendered_sizes}")
-        print(f"✅ Expected (cached) sizes: {expected_sizes}")
+            if fixed:
+                expected_sizes = [scalefactor] * len(graph.node_list)
+            else:
+                signal_values = np.array([test_signal[n] for n in graph.node_list], dtype=np.float64)
+                max_signal    = np.max(np.abs(signal_values)) or 1.0
+                normalized_signal = signal_values / max_signal
+                expected_sizes    = (normalized_signal * scalefactor).tolist()
 
-        assert np.allclose(rendered_sizes, expected_sizes), \
-            f"❌ Node size mismatch: {rendered_sizes} vs {expected_sizes}"
+            print(f"📏 Rendered sizes: {rendered_sizes}")
+            print(f"✅ Expected sizes: {expected_sizes}")
+            assert np.allclose(rendered_sizes, expected_sizes), \
+                f"❌ Node size mismatch: {rendered_sizes} vs {expected_sizes}"
 
 # ---------------------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("signal_edge_width, scalefactor", [
-    (2.0, 0.5),  # ✅ scalar width scaled down
-    ({0: 1.0, 1: 2.0, 2: 3.0, 3: 4.0}, 2.0),  # ✅ dict width scaled up
-    (lambda node: (node + 1), 1.5),  # ✅ function scaled up
+@pytest.mark.parametrize("fixed, scalefactor", [
+    (False, 2.0),  # ✅ Scale normalized signal
+    (True, 4.0),   # ✅ Fixed width = 4
+    (True, 0.0),   # 🚫 No edge trace if width is zero (optional: can still draw)
 ])
-def test_signal_edge_scalefactor(graph_2d, graph_3d, signal_edge_width, scalefactor):
-    """Ensure `signal_edge_scalefactor` multiplies edge widths correctly."""
+def test_signal_edge_scalefactor(graph_2d, graph_3d, fixed, scalefactor):
+    """Ensure `signal_edge_scalefactor` behaves correctly in both dynamic and fixed width modes."""
 
     for graph in [graph_2d, graph_3d]:
-        print(f"\n🔎 Testing Graph {graph}")
+        print(f"\n🔎 Testing Graph {graph} | fixed={fixed} | scale={scalefactor}")
 
         graph.show_signal = True
-        graph.signal_edge_width = signal_edge_width
+        graph.fixed_signal_edge_width = fixed
         graph.signal_edge_scalefactor = scalefactor
         graph.signal_node_color = "red"
         graph.signal_node_size = 10
@@ -749,23 +757,30 @@ def test_signal_edge_scalefactor(graph_2d, graph_3d, signal_edge_width, scalefac
         test_signal = {node: (node + 1) * 0.1 for node in graph.node_list}
         graph.set_signal(test_signal)
 
-        graph._set_signal_edge_width()
-        graph._update_signal_only()
-
-        assert hasattr(graph, "_signal_edge_width_cache"), "❌ Cache was not created!"
-        print("📦 Cached edge widths:", graph._signal_edge_width_cache)
-
         traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Edge")]
-        assert traces, f"❌ No signal edge traces found!"
 
-        rendered_widths = [trace.line.width for trace in traces]
-        expected_widths = list(graph._signal_edge_width_cache.values())
+        if fixed and scalefactor == 0:
+            # Optionally assert edge traces should still exist but be invisible (depending on renderer)
+            print("ℹ️ Fixed edge width is 0 — traces may still exist but width should be 0")
+            assert traces, "❌ Expected edge traces even if width is zero"
+            rendered_widths = [trace.line.width for trace in traces]
+            expected_widths = [0.0] * len(graph.node_list)
+        else:
+            assert traces, "❌ No signal edge traces found when expected"
+            rendered_widths = [trace.line.width for trace in traces]
+
+            if fixed:
+                expected_widths = [scalefactor] * len(graph.node_list)
+            else:
+                signal_values = np.array([test_signal[n] for n in graph.node_list], dtype=np.float64)
+                max_signal = np.max(np.abs(signal_values)) or 1.0
+                normalized_signal = signal_values / max_signal
+                expected_widths = (normalized_signal * scalefactor).tolist()
 
         print(f"📏 Rendered widths: {rendered_widths}")
         print(f"✅ Expected widths: {expected_widths}")
-
         assert np.allclose(rendered_widths, expected_widths), \
-            f"❌ Width mismatch: {rendered_widths} vs {expected_widths}"
+            f"❌ Edge width mismatch: {rendered_widths} vs {expected_widths}"
 
 # ---------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("scalefactor", [0.0, 1.0, 2.0])

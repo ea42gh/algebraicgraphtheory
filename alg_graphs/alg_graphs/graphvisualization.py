@@ -53,18 +53,17 @@ class GraphVisualization(pn.viewable.Viewer):
     #colorbar_source  = param.ObjectSelector(default=None, objects=[None, "node", "edge", "signal"],
     #                                       doc="Determines which colorbar to display.")
     # Signal scaling ================================================================================
-    signal_node_size          = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
-                                             default=15, doc="Signal node size mapping.")
+    fixed_signal_node_size    = param.Boolean( default=True, doc="If true, the signal node size is signal_node_scalefactor * 1")
     signal_node_color         = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
                                              default="rgb(173,216,230)",    doc="Signal node color mapping.")
-    signal_edge_width         = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
-                                             default=2.0, doc="Signal edge width mapping.")
+    fixed_signal_edge_width   = param.Boolean( default=True, doc="If true, the signal edge width is signal_edge_scalefactor * 1")
     signal_edge_color         = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
                                              default="rgb(169,169,169)", doc="Signal edge color mapping.")
     signal_cmap               = param.String(default="Plasma", doc="Colormap for signal node colors.")
 
     signal_node_scalefactor   = param.Number(default=1.0, bounds=(0, None), doc="Scale for normalized signal values.")
     signal_height_scalefactor = param.Number(default=1.0, bounds=(0, None), doc="Scale for normalized signal values.")
+    signal_edge_scalefactor   = param.Number(default=1.0, bounds=(0, None), doc="Scale for normalized signal values.")
 
     signal_showscale          = param.Boolean(default=False, doc="Show colorbar for signals.")
     show_signal               = param.Boolean(default=True,  doc="Show signal.")
@@ -221,7 +220,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 warnings.warn(f"⚠️ Signal length {len(signal)} does not match node count {len(self.node_list)}. Signal not updated.")
                 return
 
-            self.signal_values = np.array(signal, dtype=float)
+            self.signal_values    = np.array(signal, dtype=float)
 
         elif isinstance(signal, dict):
             missing_nodes = [node for node in self.node_list if node not in signal]
@@ -237,11 +236,11 @@ class GraphVisualization(pn.viewable.Viewer):
             warnings.warn(f"⚠️ Invalid signal format: {type(signal)}. Expected list, NumPy array, or dictionary. Signal not updated.")
             return
 
+        self.signal_max_value = np.max(np.abs(self.signal_values)) or 1.0  # prevent divide by 0
+
         # Set visual properties for signal nodes and edges
         self._set_signal_node_color()
-        self._set_signal_node_size()
         self._set_signal_edge_color()
-        self._set_signal_edge_width()
 
         # Ensure visualization updates
         self._update_signal_only()
@@ -483,21 +482,8 @@ class GraphVisualization(pn.viewable.Viewer):
             for node in self.node_list
         }
 
-        self._signal_node_color_cache = convert_to_rgb_batch(colors)
+        self._signal_node_color_cache = convert_to_rgb_batch(colors)  # FIX: np.array?
 
-    # ----------------------------------------------------------------------
-    @pn.depends("signal_node_size")
-    def _set_signal_node_size(self):
-        """
-        Updates cached node sizes based on `node_size` parameter.
-        """
-        if not hasattr(self, "signal_values") or self.signal_values.size == 0:
-            return
-        if hasattr(self, "_signal_node_size_cache"):
-            delattr(self, "_signal_node_size_cache")
-        sizes = { node: self._get_attribute_value("signal_node_size", node, 5)
-                  for node in self.node_list}
-        self._signal_node_size_cache = sizes
     # ----------------------------------------------------------------------
     @pn.depends("signal_edge_color")
     def _set_signal_edge_color(self):
@@ -512,30 +498,13 @@ class GraphVisualization(pn.viewable.Viewer):
                   for node in self.node_list}
         self._signal_edge_color_cache = convert_to_rgb_batch(colors)
     # ----------------------------------------------------------------------
-    @pn.depends("signal_edge_width")
-    def _set_signal_edge_width(self):
-        """
-        Updates cached edge widths based on `edge_width` parameter.
-        """
-        if not hasattr(self, "signal_values") or self.signal_values.size == 0:
-            return
-        if hasattr(self, "_signal_edge_width_cache"):
-            delattr(self, "_signal_edge_width_cache")
-        sizes = {node: self._get_attribute_value("signal_edge_width", node, 2.0)
-                 for node in self.node_list}
-        self._signal_edge_width_cache = sizes
-    # ----------------------------------------------------------------------
+    @pn.depends("signal_node_color")
     def _get_signal_node_color(self, node):
         return self._get_cached_attribute("signal_node_color", node, "rgb(173,216,230)")
     # ----------------------------------------------------------------------
-    def _get_signal_node_size(self, node):
-        return self._get_cached_attribute("signal_node_size", node, 15)
-    # ----------------------------------------------------------------------
-    def _get_signal_edge_color(self, edge):
-        return self._get_cached_attribute("signal_edge_color", edge, "rgb(10,10,10)")
-    # ----------------------------------------------------------------------
-    def _get_signal_edge_width(self, edge):
-        return self._get_cached_attribute("signal_edge_width", edge, 2.0)
+    @pn.depends("signal_edge_color")
+    def _get_signal_edge_color(self, node):
+        return self._get_cached_attribute("signal_edge_color", node, "rgb(10,10,10)")
     # ----------------------------------------------------------------------
     @pn.depends("node_color")
     def _set_node_color(self):
@@ -769,32 +738,33 @@ class GraphVisualization(pn.viewable.Viewer):
         if not self.show_signal or not hasattr(self, "signal_values"):
             return []
 
-        is_3d = self._is_3d
-        signal_values_array = self.signal_values
-        max_signal_value = np.max(signal_values_array) if np.max(signal_values_array) > 0 else 1
-        signal_heights = (self.signal_height_scalefactor * signal_values_array) / max_signal_value
+        is_3d                        = self._is_3d
+        signal_values_array          = self.signal_values
+        signal_height_scalefactor    = self.signal_height_scalefactor / (self.signal_max_value + 1e-12)
+        signal_nodesize_scalefactor  = self.signal_node_scalefactor   / (self.signal_max_value + 1e-12)
+        signal_edgewidth_scalefactor = self.signal_edge_scalefactor   / (self.signal_max_value + 1e-12)
 
         # ✅ Ensure all caches are populated
-        if not hasattr(self, "_signal_node_size_cache"):
-            self._set_signal_node_size()
         if not hasattr(self, "_signal_node_color_cache"):
             self._set_signal_node_color()
-        if not hasattr(self, "_signal_edge_width_cache"):
-            self._set_signal_edge_width()
         if not hasattr(self, "_signal_edge_color_cache"):
             self._set_signal_edge_color()
 
-        signal_node_sizes = np.array([
-            self._signal_node_size_cache[node] for node in self.node_list
-        ], dtype=np.float64)
+        if self.fixed_signal_node_size:   
+            signal_node_sizes  = [self.signal_node_scalefactor ] * len(self.signal_values)
+        else:
+            signal_node_sizes  = signal_nodesize_scalefactor * signal_values_array
+
+        if self.fixed_signal_edge_width:   
+            signal_edge_widths = [self.signal_edge_scalefactor ] * len(self.signal_values)
+        else:
+            signal_edge_widths = signal_edgewidth_scalefactor * signal_values_array
+
+        signal_heights     = signal_height_scalefactor    * signal_values_array
 
         signal_node_colors = [
             self._signal_node_color_cache[node] for node in self.node_list
         ]
-
-        signal_edge_widths = np.array([
-            self._signal_edge_width_cache[node] for node in self.node_list
-        ], dtype=np.float64)
 
         signal_edge_colors = [
             self._signal_edge_color_cache[node] for node in self.node_list
@@ -812,31 +782,31 @@ class GraphVisualization(pn.viewable.Viewer):
         signal_node_traces = []
         if self.signal_node_scalefactor > 0.:
             for i, node in enumerate(self.node_list):
-                signal_value = self.signal_values[i]
+                signal_value     = self.signal_values[i] #         hover text should show the actual value
                 formatted_signal = f"{signal_value:.3g}"
-                hover_text = f"Node: {node}<br>Signal: {formatted_signal}"
+                hover_text       = f"Node: {node}<br>Signal: {formatted_signal}"
 
                 trace = go.Scatter3d(
-                    x=[self.node_x[i]],
-                    y=[self.node_y[i]],
-                    z=[signal_node_z[i]] if is_3d else None,
-                    mode="markers",
-                    marker=dict(
-                        size=self.signal_node_scalefactor*signal_node_sizes[i],
-                        color=signal_node_colors[i],
-                        opacity=self.node_opacity
+                    x      = [self.node_x[i]],
+                    y      = [self.node_y[i]],
+                    z      = [signal_node_z[i]] if is_3d else None,
+                    mode   = "markers",
+                    marker = dict(
+                        size    = signal_node_sizes[i],
+                        color   = signal_node_colors[i],
+                        opacity = self.node_opacity
                     ),
                     hoverinfo="text",
                     text=hover_text,
                     name=f"Signal Node {node}"
                 ) if is_3d else go.Scatter(
-                    x=[self.node_x[i]],
-                    y=[signal_node_y[i]],
-                    mode="markers",
-                    marker=dict(
-                        size=self.signal_node_scalefactor*signal_node_sizes[i],
-                        color=signal_node_colors[i],
-                        opacity=self.node_opacity
+                    x      = [self.node_x[i]],
+                    y      = [signal_node_y[i]],
+                    mode   = "markers",
+                    marker = dict(
+                        size    = signal_node_sizes[i],
+                        color   = signal_node_colors[i],
+                        opacity = self.node_opacity
                     ),
                     hoverinfo="text",
                     text=hover_text,
@@ -894,11 +864,11 @@ class GraphVisualization(pn.viewable.Viewer):
         max_signal_value = np.max(signal_values_array) if np.max(signal_values_array) > 0 else 1
 
         # Normalize signal heights so the maximum value is `self.signal_height_scalefactor`
-        signal_heights = (self.signal_height_scalefactor * signal_values_array) / max_signal_value
+        signal_heights = signal_values_array / max_signal_value
 
         # Compute scaled signal node sizes
         signal_node_sizes = np.array([
-            self.signal_node_scalefactor * self._get_signal_node_size(node) for node in self.node_list  # ✅ Use _get_signal_size
+            self._get_signal_node_size(node) for node in self.node_list  # ✅ Use _get_signal_size
         ], dtype=np.float64)
 
         # Compute signal node colors
@@ -940,7 +910,7 @@ class GraphVisualization(pn.viewable.Viewer):
                     z=[signal_node_z[i]] if is_3d else None,
                     mode="markers",
                     marker=dict(
-                        size    = signal_node_sizes[i],  # ✅ Scaled signal node size
+                        size    = signal_values_array[i],  # ✅ Scaled signal node size
                         color   = signal_node_colors[i],  # ✅ Use computed color
                         opacity = self.node_opacity
                     ),
@@ -952,7 +922,7 @@ class GraphVisualization(pn.viewable.Viewer):
                     y=[signal_node_y[i]],
                     mode="markers",
                     marker=dict(
-                        size    = signal_node_sizes[i],  # ✅ Scaled signal node size
+                        size    = signal_values_array[i],  # ✅ Scaled signal node size
                         color   = signal_node_colors[i],  # ✅ Use computed color
                         opacity = self.node_opacity
                     ),
@@ -1531,5 +1501,6 @@ class GraphVisualization(pn.viewable.Viewer):
         print( self.fig.layout)
         print( "DATA =================================================================")
         print( self.fig.data)
+
 
 
