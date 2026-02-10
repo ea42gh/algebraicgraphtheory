@@ -34,33 +34,6 @@ def compute_node_centrality(G, centrality_type="betweenness", normalized=True):
     except nx.NetworkXException as e:
         raise RuntimeError(f"Error computing {centrality_type} centrality: {e}")
 
-def convert_to_unweighted_graph(G):
-    """
-    Converts a weighted graph into an unweighted graph.
-
-    Args:
-        G (nx.Graph): The input graph.
-
-    Returns:
-        nx.Graph: A new unweighted graph.
-    """
-    unweighted_G = nx.Graph()
-    unweighted_G.add_edges_from(G.edges())
-    return unweighted_G
-
-def assign_node_community_labels(G):
-    """
-    Assigns nodes to communities using modularity clustering.
-
-    Args:
-        G (nx.Graph): The input graph.
-
-    Returns:
-        dict: Dictionary mapping nodes to community labels.
-    """
-    communities = list(nx_comm.greedy_modularity_communities(G))
-    return {node: i for i, comm in enumerate(communities) for node in comm}
-
 def compute_graph_diameter(G, approximate=False, weight=None):
     """
     Computes the diameter of a graph.

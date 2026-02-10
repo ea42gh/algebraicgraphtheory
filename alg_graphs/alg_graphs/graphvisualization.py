@@ -977,25 +977,25 @@ class GraphVisualization(pn.viewable.Viewer):
         Args:
             new_scale (float): The new scaling factor for signal heights.
         """
-        if not hasattr(self, "signal_values"):
+        if not hasattr(self, "signal_values") or self.signal_values is None:
             return  # No signal set
-
-        if not hasattr(self, "signal_node_x"):
-            return  # Signal nodes have not been initialized
 
         is_3d = self._is_3d
 
         # Scale Signal Heights
-        signal_heights = self.signal_height_scalefactor * np.array([self.signal_values.get(node, 0)
-                                                       for node in self.node_list])
+        signal_values_array = np.array(self.signal_values, dtype=float)
+        signal_heights = (self.signal_height_scalefactor / (self.signal_max_value + 1e-12)) * signal_values_array
 
-        # **Update Only Final Positions**
-        if is_3d:
-            self.signal_node_z[:]    = self.node_z + signal_heights
-            self.signal_edge_z[:, 1] = self.signal_node_z  # Update edge end points
-        else:
-            self.signal_node_y[:]    = self.node_y + signal_heights
-            self.signal_edge_y[:, 1] = self.signal_node_y  # Update edge end points
+        # Update cached positions if they exist; otherwise, just refresh signal traces
+        if hasattr(self, "signal_node_x"):
+            if is_3d:
+                self.signal_node_z[:] = self.node_z + signal_heights
+                if hasattr(self, "signal_edge_z"):
+                    self.signal_edge_z[:, 1] = self.signal_node_z
+            else:
+                self.signal_node_y[:] = self.node_y + signal_heights
+                if hasattr(self, "signal_edge_y"):
+                    self.signal_edge_y[:, 1] = self.signal_node_y
 
         # Refresh only signal traces
         self._update_signal_only()
@@ -1314,7 +1314,6 @@ class GraphVisualization(pn.viewable.Viewer):
         - Old node traces are removed before adding updated ones.
         - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
         """
-        print("DBG _update nodes fired")
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
@@ -1341,8 +1340,6 @@ class GraphVisualization(pn.viewable.Viewer):
         - If `show_edges` is False, edges AND arrows are fully hidden.
         - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
         """
-        print("DBG _update_edges_only fired")
-
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
@@ -1393,8 +1390,6 @@ class GraphVisualization(pn.viewable.Viewer):
         - Old arrow traces are removed before adding updated ones.
         - Properly handles both 2D and 3D arrow updates.
         """
-        print("DBG _update arrows fired")
-
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
@@ -1466,8 +1461,6 @@ class GraphVisualization(pn.viewable.Viewer):
         - Nodes, edges, and arrows are updated in the correct order.
         - The entire figure is refreshed exactly **once** per change.
         """
-        print("DBG _update all fired")
-
         if not hasattr(self, "fig") or self.fig is None:
             return
         self._update_edges_only()
@@ -1489,8 +1482,7 @@ class GraphVisualization(pn.viewable.Viewer):
         - This guarantees a fully updated figure before display.
         """
         if not hasattr(self, "fig") or self.fig is None:
-            self._create_figure()
-        print("DBG view fired")
+            self.create_figure()
         return pn.pane.Plotly(self.fig)  # Use `self.fig`, already updated
     # ----------------------------------------------------------------------
     def __panel__(self):
@@ -1501,6 +1493,3 @@ class GraphVisualization(pn.viewable.Viewer):
         print( self.fig.layout)
         print( "DATA =================================================================")
         print( self.fig.data)
-
-
-

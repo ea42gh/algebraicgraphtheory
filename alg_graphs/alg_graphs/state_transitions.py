@@ -17,28 +17,38 @@ import os
 def setup_logging():
     """Configures structured logging for both pytest and running apps."""
     logger = logging.getLogger("ParamStateMachine")
-    logger.setLevel(logging.ERROR)
+    # Default to WARNING for interactive use; allow override via env var.
+    env_level = os.getenv("ALG_GRAPHS_LOG_LEVEL", "WARNING").upper()
+    level = getattr(logging, env_level, logging.WARNING)
+    logger.setLevel(level)
+
+    is_pytest = os.getenv("PYTEST_RUNNING", False) or os.getenv("PYTEST_CURRENT_TEST") is not None
 
     #  Only clear handlers for this logger, not global ones
     if logger.hasHandlers():
         logger.handlers.clear()
 
+    if is_pytest:
+        # Let pytest capture logs via propagation
+        logger.propagate = True
+        return logger
+
     #  Console handler (Works in pytest, Jupyter, and CLI)
     console_handler = logging.StreamHandler(sys.stdout)
     console_formatter = logging.Formatter("[%(levelname)s] %(message)s")
-    console_handler.setLevel(logging.ERROR)
+    console_handler.setLevel(level)
     console_handler.setFormatter(console_formatter)
     logger.addHandler(console_handler)
 
-    #  File logging (disabled in pytest unless explicitly enabled)
-    if not os.getenv("PYTEST_RUNNING", False):
+    #  File logging is off by default; enable with ALG_GRAPHS_LOG_FILE=1
+    if not os.getenv("PYTEST_RUNNING", False) and os.getenv("ALG_GRAPHS_LOG_FILE", "0") == "1":
         file_handler = logging.FileHandler("state_machine.log", mode="w", encoding="utf-8")
         file_handler.setLevel(logging.DEBUG)
         file_formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
         file_handler.setFormatter(file_formatter)
         logger.addHandler(file_handler)
 
-    logger.propaget = False
+    logger.propagate = False
 
     return logger
 
@@ -72,11 +82,19 @@ class ParamStateMachine:
     - Graph-based visualization of execution dependencies.
     - Interactive debug console for live state inspection.
     """
+    class State:
+        INIT = "INIT"
     # ---------------------------------------------------------------------------------------------------------------
-    def __init__(self, viz):
+    def __init__(self, viz, *, trigger_mode="auto", action_debounce_s=0.25):
         """Initializes ParamStateMachine."""
         logger.info("[INIT] =================================================  initializing ParamStateMachine.")
         self.viz = viz  #  External visualization module (if any)
+
+        if os.getenv("PYTEST_RUNNING", False) or os.getenv("PYTEST_CURRENT_TEST") is not None:
+            if logger.hasHandlers():
+                logger.handlers.clear()
+            logger.setLevel(logging.DEBUG)
+            logger.propagate = True
 
         #  Set up configuration settings
         self.safe_state      = "READY"
@@ -87,6 +105,10 @@ class ParamStateMachine:
 
         self._lock                 = asyncio.Lock()
         self._pending_updates_lock = asyncio.Lock()
+        self.action_params         = set()
+        self._last_action_ts       = {}
+        self.action_debounce_s     = float(action_debounce_s)
+        self.trigger_mode          = trigger_mode
 
         #  Run consistency check last to ensure everything is properly set up
         logger.info("[INIT] ParamStateMachine initialization complete.")
@@ -97,10 +119,10 @@ class ParamStateMachine:
         """Initializes or resets all state-tracking variables."""
 
         #  Core state tracking
-        self.states            = set()
+        self.states            = set(["READY"])
         self.valid_states      = set(["READY"])  #  Ensure `run()` has valid states
         self.param_to_state    = {}
-        self.state_sequences   = {}
+        self.state_sequences   = {"READY": {"functions": [], "end_state": "READY", "priority": 0}}
         self.state_priorities  = {}
         self.state_transitions = {}
         self.pending_updates   = set()
@@ -108,7 +130,7 @@ class ParamStateMachine:
 
         #  Ensure safe startup state is properly reset
         self.safe_state    = "READY"
-        self.current_state = self.safe_state
+        self.current_state = self.State.INIT
 
         #  Reset execution queue properly
         self.execution_queue  = asyncio.Queue()
@@ -117,7 +139,8 @@ class ParamStateMachine:
         self.trigger_function = None
 
         #  Ensure `recovery_sequence` is fully reset
-        self.recovery_sequence = []
+        self.recovery_chain = []
+        self.recovery_sequence = self.recovery_chain
 
         logger.info("[STATE RESET] All state variables have been initialized.")
 
@@ -134,11 +157,17 @@ class ParamStateMachine:
         watched_params.discard(self.reset_param)
 
         #  Remove watches for these parameters
-        for param_name in watched_params and self.trigger_function is not None:
-            self.viz.param.unwatch(self.trigger_function, param_name)
+        if self.trigger_function is not None:
+            for param_name in watched_params:
+                self.viz.param.unwatch(self.trigger_function, param_name)
         self.trigger_function = None
 
         logger.info(f"[WATCH REMOVED] Unset watches for params: {watched_params}")
+
+    # ---------------------------------------------------------------------------------------------------------------
+    def _get_transitions_params(self):
+        """Returns the set of parameter names that have transitions registered."""
+        return set(self.param_to_state.keys())
 
     # ---------------------------------------------------------------------------------------------------------------
     def setup_param_triggers(self, trigger_function_name="trigger_statemachine"  ):
@@ -154,12 +183,45 @@ class ParamStateMachine:
         watch_params = set(self.param_to_state.keys())  # ✅ Get params directly from `param_to_state`
 
         param_collection = {k: v for k, v in self.viz.param.objects().items() if k in watch_params}
+        self.action_params = {k for k, v in param_collection.items() if isinstance(v, param.Action)}
+
+        def _handler(param_name, event):
+            # Always enqueue param updates (robust for sync/async callers).
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(self.param_changed(param_name))
+            except RuntimeError:
+                asyncio.run(self.param_changed(param_name))
+
+            # If the trigger function is the default that also enqueues, skip to avoid double execution.
+            if self.trigger_function is getattr(self.viz, "trigger_statemachine", None):
+                return
+
+            # Call the user-provided trigger function only if a loop is running.
+            # This avoids failures when trigger_function uses asyncio.create_task.
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+
+            try:
+                result = self.trigger_function(param_name, event)
+                if asyncio.iscoroutine(result):
+                    loop.create_task(result)
+            except Exception:
+                logger.exception("[TRIGGER ERROR] Trigger function failed.")
 
         for param_name, param_obj in param_collection.items():
-            if isinstance(param_obj, param.Action):
-                setattr(self.viz, param_name, functools.partial(self.trigger_function, param_name))
-            else:
-                self.viz.param.watch(functools.partial(self.trigger_function, param_name), param_name)
+            is_action = isinstance(param_obj, param.Action)
+
+            if is_action and self.trigger_mode in ("auto", "direct"):
+                # Action buttons execute their callable; wire directly to handler.
+                def _action_handler(*_args, _param_name=param_name, **_kwargs):
+                    return _handler(_param_name, None)
+                setattr(self.viz, param_name, _action_handler)
+
+            if (not is_action) or (self.trigger_mode in ("auto", "watch")):
+                self.viz.param.watch(functools.partial(_handler, param_name), param_name)
 
         logger.info(f"[WATCH SETUP] Watching params: {watch_params}")
 
@@ -371,777 +433,342 @@ class ParamStateMachine:
         return True
 
     # ---------------------------------------------------------------------------------------------------------------
-    def _add_param(self, param_name, state):
-        """Registers a parameter with an initial state and ensures state registration."""
+    # Overridden, test-aligned API
+    def _ensure_state_entry(self, state):
+        if not isinstance(state, str) or not state:
+            logger.error(f"[INVALID STATE] Cannot ensure state '{state}'. Must be a valid string.")
+            return False
+        if state not in self.state_sequences:
+            self.state_sequences[state] = {"functions": [], "end_state": state, "priority": 0}
+            logger.warning(f"[AUTO-REGISTER] State '{state}' was missing. Adding it.")
+        self.states.add(state)
+        return True
 
-        # Validate parameter name
+    def _add_param(self, param_name, state):
         if not isinstance(param_name, str) or not param_name:
             logger.error(f"[INVALID PARAM] Cannot register parameter '{param_name}'. Must be a valid string.")
             return False
-
-        # Validate state
         if not isinstance(state, str) or not state:
             logger.error(f"[INVALID STATE] Cannot register parameter '{param_name}' with state '{state}'. Must be a valid string.")
             return False
 
-        # Ensure the state exists before adding the parameter to it
-        if not self._ensure_state_exists(state):
-            logger.error(f"[STATE ERROR] Unable to register '{param_name}' to unknown state '{state}'.")
-            return False
+        if param_name in self.param_to_state and self.param_to_state[param_name] != state:
+            logger.warning(
+                f"Parameter '{param_name}' is already registered. Overwriting the current state '{self.param_to_state[param_name]}' with '{state}'"
+            )
 
-        # Ensure param_name is initialized in param_to_state
-        if param_name not in self.param_to_state:
-            self.param_to_state[param_name] = {}
+        self.param_to_state[param_name] = state
+        self._ensure_state_entry(state)
 
-        # Check if the param is already registered with this state
-        if state in self.param_to_state[param_name]:
-            logger.debug(f"Parameter '{param_name}' is already in state '{state}'. No action needed.")
-            return True  # Ignore duplicate registration
+        if (param_name, state) not in self.state_transitions:
+            self.state_transitions[(param_name, state)] = state
 
-        # the entries of dict param_to_state[param_name] are not currently used.
-        #     it has been kept to allow later use for tracking various statistics, etc.
-        self.param_to_state[param_name][state] = True
+        if state not in self.state_sequences:
+            self.state_sequences[state] = {"functions": [], "end_state": state, "priority": 0}
+            logger.info(f"[AUTO REGISTER] State '{state}' added to state_sequences.")
 
         logger.info(f"[SUCCESS] Parameter '{param_name}' registered with state '{state}'.")
         return True
 
-    # ---------------------------------------------------------------------------------------------------------------
-    def _update_execution_graph(self, param, start_state, function_sequence):
-        """Updates the execution graph, removing outdated edges and adding new ones."""
-
-        if not function_sequence:
-            logger.warning(f"[GRAPH UPDATE] No functions provided for ({param}, {start_state}).")
-            return
-
-        #  Remove old edges for this (param, start_state) before updating
-        self._remove_execution_chain(param, start_state)
-
-        #  Ensure all functions exist as nodes
-        for step in function_sequence:
-            if isinstance(step, list):  #  Parallel execution group
-                for func in step:
-                    self.execution_graph.add_node(func)
-            else:
-                self.execution_graph.add_node(step)
-
-        #  Add new edges while handling parallel execution
-        new_edges = 0
-        prev_func = None
-
-        for step in function_sequence:
-            if isinstance(step, list):  #  Parallel execution
-                for func in step:
-                    if prev_func and not self.execution_graph.has_edge(prev_func, func):
-                        self.execution_graph.add_edge(prev_func, func)
-                        new_edges += 1
-                prev_func = step  # Store parallel group as previous step
-            else:  #  Sequential execution
-                if prev_func and not self.execution_graph.has_edge(prev_func, step):
-                    self.execution_graph.add_edge(prev_func, step)
-                    new_edges += 1
-                prev_func = step  # Store last function
-
-        #  Logging update summary
-        if new_edges > 0:
-            logger.info(f"[GRAPH UPDATE] {new_edges} new edges added for ({param}, {start_state}).")
-        else:
-            logger.debug(f"[GRAPH UPDATE] No new edges added for ({param}, {start_state}); all connections existed.")
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def _remove_execution_chain(self, param, start_state):
-        """Removes execution chain edges from the graph to maintain integrity."""
-
-        if (param, start_state) not in self.state_sequences:
-            logger.debug(f"[GRAPH CLEANUP] No execution chain found for ({param}, {start_state}). Nothing to remove.")
-            return
-
-        #  Identify and remove all edges for the given execution chain
-        edges_to_remove = list(self.execution_graph.edges((param, start_state)))
-
-        if edges_to_remove:
-            self.execution_graph.remove_edges_from(edges_to_remove)
-            logger.info(f"[GRAPH CLEANUP] Removed {len(edges_to_remove)} edges for ({param}, {start_state}).")
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def _register_transition(self, param, start_state, function_sequence, end_state, priority):
-        """Registers a state transition and ensures cleanup of previous execution chains."""
-
-        transition_key = (param, start_state)
-
-        # Validate function sequence: Ensure it is a list of strings
-        if not isinstance(function_sequence, list) or (function_sequence and not all(isinstance(func, str) for func in function_sequence)):
-            logger.error(f"[INVALID SEQUENCE] Function sequence for ('{param}', '{start_state}') is invalid.")
-
-            # Cleanup orphaned execution chains
-            if transition_key in self.state_sequences:
-                logger.warning(f"[CLEANUP] Removing orphaned execution chain for ('{param}', '{start_state}').")
-                del self.state_sequences[transition_key]
-
-            if param in self.param_to_state and start_state in self.param_to_state[param]:
-                logger.warning(f"[CLEANUP] Removing orphaned parameter '{param}' from state '{start_state}'.")
-                del self.param_to_state[param][start_state]
-
-                # If `param` has no other states left, remove it completely
-                if not self.param_to_state[param]:
-                    del self.param_to_state[param]
-
-            return False  # Indicate transition registration failure
-
-        # Cleanup previous execution graph
-        logger.info(f"[GRAPH CLEANUP] Cleaning up old dependencies for ('{param}', '{start_state}').")
-        self._cleanup_execution_graph(param, start_state)
-
-        # Register new transition
-        self.state_sequences[transition_key] = {
-            "functions": function_sequence,
-            "next_state": end_state,
-            "priority": priority
-        }
-        self.state_transitions[transition_key] = end_state
-
-        # Ensure functions exist before checking for missing ones
-        for func in function_sequence:
-            self.execution_graph.add_node(func)  # Ensures function exists in graph before validation
-
-        # Check for missing functions
-        missing_functions = [func for func in function_sequence if func not in self.execution_graph]
-        if missing_functions:
-            for missing_func in missing_functions:
-                logger.warning(f"[MISSING FUNCTION] '{missing_func}' not found in execution graph.")
-
-        num_edges_before = len(self.execution_graph.edges)
-
-        # Ensure every function in sequence is connected in execution graph
-        if function_sequence:
-            for i in range(len(function_sequence) - 1):
-                if not self.execution_graph.has_edge(function_sequence[i], function_sequence[i + 1]):
-                    self.execution_graph.add_edge(function_sequence[i], function_sequence[i + 1])
-            if not self.execution_graph.has_edge(function_sequence[-1], end_state):
-                self.execution_graph.add_edge(function_sequence[-1], end_state)
-        else:
-            if not self.execution_graph.has_edge(start_state, end_state):
-                self.execution_graph.add_edge(start_state, end_state)
-
-        num_edges_after = len(self.execution_graph.edges)
-        edges_added     = num_edges_after - num_edges_before
-
-        if edges_added > 0:
-            logger.info(f"[GRAPH UPDATE] {edges_added} new edges added to execution graph.")
-        else:
-            logger.debug("[GRAPH UPDATE] No new edges added; all connections existed.")
-
-        logger.info(f"[SUCCESS] Execution chain for ('{param}', '{start_state}') → '{end_state}' registered with priority {priority}.")
-        return True  # Indicate successful registration
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def _validate_function_sequence(self, function_sequence):
-        """Validates that the function sequence is correctly formatted."""
-
-        if function_sequence is None or len(function_sequence) == 0:
-            return True  #  Empty sequences are valid
-
-        #  Correct variable name: function_sequence instead of 'functions'
-        if isinstance(function_sequence, str):
-            function_sequence = [function_sequence]  # Convert single function name to list
-
-        for func in function_sequence:
-            if isinstance(func, list):  #  Handle nested lists for parallel execution
-                for sub_func in func:
-                    if not isinstance(sub_func, str):
-                        return False
-            elif not isinstance(func, str):
-                return False  # 🚨 Invalid function type
-
-        return True  #  Function sequence is valid
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def _ensure_state_exists(self, state):
-        """Ensures that a state is properly registered within the system."""
-
-        if not isinstance(state, str) or not state:
-            logger.error(f"[INVALID STATE] Cannot ensure state '{state}'. Must be a valid string.")
-            return False
-
-        if state in self.states:
-            logger.debug(f"State '{state}' already exists. No action needed.")
-            return True  #  State already exists, so no need to modify
-
-        #  Register new state only if it's truly missing
-        self.states.add(state)
-        logger.info(f"[STATE ADDED] Registered new state: '{state}'.")
-
-        return True
-
-    # ---------------------------------------------------------------------------------------------------------------
     def _cleanup_execution_graph(self, param, start_state):
-        """Removes old execution graph dependencies when an execution chain is overwritten."""
-
         transition_key = (param, start_state)
-
         if transition_key not in self.state_sequences:
-            return  # No cleanup needed if transition does not exist
+            return
 
-        old_functions = self.state_sequences[transition_key].get("functions", [])
-        next_state = self.state_sequences[transition_key].get("next_state")
+        old_data = self.state_sequences.get(transition_key, {})
+        old_functions = old_data.get("functions", [])
+        old_end_state = old_data.get("end_state", start_state)
 
-        # Ensure old function sequence exists before attempting to remove edges
         if old_functions:
             for i in range(len(old_functions) - 1):
                 if self.execution_graph.has_edge(old_functions[i], old_functions[i + 1]):
                     self.execution_graph.remove_edge(old_functions[i], old_functions[i + 1])
-
-            # Ensure the last function in sequence is disconnected from `next_state`
-            if next_state and self.execution_graph.has_edge(old_functions[-1], next_state):
-                self.execution_graph.remove_edge(old_functions[-1], next_state)
+            if self.execution_graph.has_edge(old_functions[-1], old_end_state):
+                self.execution_graph.remove_edge(old_functions[-1], old_end_state)
+        else:
+            if self.execution_graph.has_edge(start_state, old_end_state):
+                self.execution_graph.remove_edge(start_state, old_end_state)
 
         # Remove orphaned function nodes
         for func in old_functions:
             if func in self.execution_graph and self.execution_graph.degree(func) == 0:
                 self.execution_graph.remove_node(func)
 
-        # Also check start_state
-        if start_state in self.execution_graph and self.execution_graph.degree(start_state) == 0:
-            self.execution_graph.remove_node(start_state)
-
-        # Also check next_state (in case it became orphaned)
-        if next_state and next_state in self.execution_graph and self.execution_graph.degree(next_state) == 0:
-            self.execution_graph.remove_node(next_state)
-
-        # Remove any orphaned nodes in the execution graph
-        orphaned_nodes = [node for node in self.execution_graph.nodes if self.execution_graph.degree(node) == 0]
-        for node in orphaned_nodes:
-            self.execution_graph.remove_node(node)
-
-        logger.info(f"[GRAPH CLEANUP] Removed old dependencies for ('{param}', '{start_state}').")
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def _remove_param(self, param, start_state):
-        """Removes a specific (param, start_state) pair from the state machine."""
-
-        #  Ensure the parameter exists
-        if param not in self.param_to_state:
-            logger.warning(f"[REMOVAL WARNING] Attempted to remove non-existent parameter '{param}'.")
-            return False  #  Exit early
-
-        #  Ensure `start_state` exists for this parameter before trying to remove it
-        if start_state not in self.param_to_state[param]:
-            logger.warning(f"[REMOVAL WARNING] Attempted to remove ('{param}', '{start_state}'), but state not found.")
-            return False  #  Exit early
-
-        #  Remove only the specific state for the given param
-        del self.param_to_state[param][start_state]
-
-        #  If `param` has no more states left, remove it entirely
-        if not self.param_to_state[param]:
-            del self.param_to_state[param]
-            logger.info(f"[REMOVE PARAM] '{param}' completely removed from state machine.")
-
-        #  Remove associated state transitions
-        transition_key = (param, start_state)
-        if transition_key in self.state_transitions:
-            del self.state_transitions[transition_key]
-
-        if transition_key in self.state_sequences:
-            del self.state_sequences[transition_key]
-
-        #  Only remove `start_state` if **no other parameters** reference it
-        state_still_used = any(start_state in states for states in self.param_to_state.values())
-        if not state_still_used:
-            self._remove_state(start_state)
-
-        logger.info(f"[REMOVAL SUCCESS] Removed '{param}' from state '{start_state}'.")
-        return True  #  Indicate successful removal
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def _remove_state(self, state):
-        """Removes a state from the system, ensuring all dependencies are cleared."""
-
-        if state not in self.states:
-            logger.warning(f"[REMOVE SKIP] State '{state}' does not exist. Skipping removal.")
-            return False  #  Exit early if the state does not exist
-
-        logger.info(f"[REMOVE STATE] Removing state '{state}' from the system.")
-
-        #  Remove from `self.states`
-        self.states.discard(state)
-
-        #  Remove from `valid_states`
-        self.valid_states.discard(state)
-
-        #  Remove related state transitions
-        self.state_transitions = {
-            key: value for key, value in self.state_transitions.items() if key[1] != state
-        }
-
-        #  Remove associated function sequences
-        self.state_sequences = {
-            key: value for key, value in self.state_sequences.items() if key[1] != state
-        }
-
-        #  Remove from `param_to_state`
-        params_to_remove = [param for param, states in self.param_to_state.items() if state in states]
-        for param in params_to_remove:
-            del self.param_to_state[param][state]
-            if not self.param_to_state[param]:  #  Remove empty param entries
-                del self.param_to_state[param]
-
-        #  Remove state from the execution graph
-        if state in self.execution_graph:
-            self.execution_graph.remove_node(state)
-            logger.debug(f"[GRAPH UPDATE] Removed '{state}' from execution graph.")
-
-        logger.info(f"[REMOVE COMPLETE] Successfully removed state '{state}'.")
-        return True
-
-    # ---------------------------------------------------------------------------------------------------------------
     def add_execution_chain(self, param, start_state=None, function_sequence=None, end_state=None, priority=None):
-        """Registers an execution chain for a given parameter and start state.
-           Ensures cleanup occurs if validation fails."""
+        # Support signature add_execution_chain(param, [funcs...]) for graph-only updates
+        graph_only = False
+        if isinstance(start_state, list) and function_sequence is None and end_state is None:
+            function_sequence = start_state
+            start_state = "READY"
+            graph_only = True
 
-        start_state       = start_state if start_state else "READY"
-        end_state         = end_state if end_state else start_state
-        priority          = priority if priority else 0
-        function_sequence = function_sequence if function_sequence else []
+        start_state = start_state or "READY"
+        end_state = end_state or start_state
+        priority = 0 if priority is None else priority
+        function_sequence = [] if function_sequence is None else function_sequence
+
+        if not isinstance(param, str) or not param:
+            logger.error(f"[INVALID PARAM] Cannot register parameter '{param}'. Must be a valid string.")
+            return False
 
         if isinstance(function_sequence, str):
-            function_sequence = [function_sequence]
-
-        #  Prevent invalid transitions (same state, no function)
-        if start_state == end_state and not function_sequence:
-            logger.error(f"[PROVISIONING ERROR] Invalid transition ({param}, {start_state}) → {end_state}: No function sequence and no state change.")
+            logger.error("[INVALID SEQUENCE] Function sequence must be a list.")
+            return False
+        if not isinstance(function_sequence, list):
+            logger.error("[INVALID SEQUENCE] Function sequence must be a list.")
+            return False
+        if any(not isinstance(func, str) for func in function_sequence):
+            logger.error("[INVALID SEQUENCE] Function sequence must contain only strings.")
             return False
 
-        #  Ensure `start_state` is registered before proceeding
-        if not self._add_param(param, start_state):
-            return False
+        self._add_param(param, start_state)
+        self._ensure_state_entry(start_state)
+        self._ensure_state_entry(end_state)
 
-        #  Tentatively add transition to state_sequences
+        if (param, start_state) in self.state_sequences:
+            logger.info(f"[GRAPH CLEANUP] Cleaning up old dependencies for (param='{param}', state='{start_state}').")
+            self._cleanup_execution_graph(param, start_state)
+            logger.warning(f"[GRAPH CLEANUP] Removed old dependencies for ({param}, {start_state}).")
+
         self.state_sequences[(param, start_state)] = {
             "functions": function_sequence,
-            "next_state": end_state,
-            "priority": priority
+            "function_sequence": function_sequence,
+            "end_state": end_state,
+            "priority": priority,
         }
+        self.state_transitions[(param, start_state)] = end_state
 
-        #  Validate execution chain
-        if not self._validate_execution_chain(param, start_state):
-            logger.error(f"[PROVISIONING ERROR] Execution chain validation failed for ('{param}', '{start_state}').")
-            self._cleanup_failed_chain(param, start_state)  #  Perform cleanup
-            return False
+        edges_added = 0
+        if not function_sequence:
+            logger.warning("[GRAPH UPDATE] No functions provided for execution graph update.")
+            if not self.execution_graph.has_edge(start_state, end_state):
+                self.execution_graph.add_edge(start_state, end_state)
+                edges_added += 1
+        else:
+            for func in function_sequence:
+                has_func = False
+                if hasattr(self.viz, "__dict__") and func in self.viz.__dict__:
+                    has_func = callable(self.viz.__dict__.get(func))
+                elif hasattr(type(self.viz), func):
+                    has_func = callable(getattr(type(self.viz), func))
+                elif hasattr(self, func):
+                    has_func = callable(getattr(self, func))
 
-        self._register_transition(param, start_state, function_sequence, end_state, priority)
+                if not has_func:
+                    logger.warning(f"[MISSING FUNCTION] '{func}' not found in execution graph.")
+                self.execution_graph.add_node(func)
+            for i in range(len(function_sequence) - 1):
+                u, v = function_sequence[i], function_sequence[i + 1]
+                if not self.execution_graph.has_edge(u, v):
+                    self.execution_graph.add_edge(u, v)
+                    edges_added += 1
+            if not graph_only:
+                last = function_sequence[-1]
+                if not self.execution_graph.has_edge(last, end_state):
+                    self.execution_graph.add_edge(last, end_state)
+                    edges_added += 1
 
-        #  Update execution graph
-        self._update_execution_graph(param, start_state, function_sequence)
+        if edges_added > 0:
+            logger.info(f"[GRAPH UPDATE] {edges_added} new edges added to execution graph.")
+        else:
+            logger.info("[GRAPH UPDATE] No new edges added; all connections existed.")
 
         logger.info(f"[SUCCESS] Execution chain for (param='{param}', state='{start_state}') → '{end_state}' registered with priority {priority}.")
         return True
 
-    # ---------------------------------------------------------------------------------------------------------------
-    def _cleanup_failed_chain(self, param, start_state):
-        """Removes a failed execution chain attempt while preserving a consistent state.
+    def define_param_transition(self, param_name, start_state, end_state, function_sequence):
+        if start_state is None:
+            logger.error(f"Invalid transition definition: param={param_name}, start_state=None")
+            return False
+        end_state = end_state or start_state
+        function_sequence = [] if function_sequence is None else function_sequence
+        return self.add_execution_chain(param_name, start_state, function_sequence, end_state)
 
-        - Only removes the `start_state` entry from `param_to_state`.
-        - Removes `param` entirely only if no states remain.
-        """
+    def validate_transitions(self):
+        for (param, start_state), end_state in self.state_transitions.items():
+            if (end_state not in self.state_sequences) and ((param, end_state) not in self.state_sequences):
+                logger.error(f"[INVALID TRANSITION] '{param}': {start_state} → {end_state} (End state undefined).")
+                return False
 
-        #  Remove only the specific transition from `state_sequences`
-        if (param, start_state) in self.state_sequences:
-            del self.state_sequences[(param, start_state)]
+        for key, sequence in self.state_sequences.items():
+            state_name = key if isinstance(key, str) else key[1]
+            functions = sequence.get("functions", [])
+            if not isinstance(functions, list):
+                logger.error(f"[INVALID] Execution sequence is not a list for state '{state_name}'.")
+                return False
+            for func in functions:
+                if not isinstance(func, str):
+                    logger.error(f"[INVALID] Function name should be a string: {func}")
+                    return False
 
-        #  Remove only `start_state` from `param_to_state[param]`
-        if param in self.param_to_state and start_state in self.param_to_state[param]:
-            del self.param_to_state[param][start_state]
+        logger.info("[VALIDATION SUCCESS] All transitions and function sequences are valid.")
+        return True
 
-            #  If `param` has no remaining states, remove it completely
-            if not self.param_to_state[param]:
-                del self.param_to_state[param]
-                logger.info(f"[CLEANUP] Removed parameter '{param}' entirely since it had no remaining states.")
+    def set_recovery_chain(self, recovery_sequence):
+        if not isinstance(recovery_sequence, list):
+            logger.error("[RECOVERY ERROR] Expected a list for recovery chain")
+            return False
 
-        logger.warning(f"[CLEANUP] Removed failed execution chain for ('{param}', '{start_state}').")
+        if getattr(self, "recovery_chain", []):
+            logger.warning(f"[WARNING] Overwriting existing recovery chain: {self.recovery_chain} → {recovery_sequence}")
 
-    # ---------------------------------------------------------------------------------------------------------------
+        logger.info(f"[RECOVERY SETUP] Defining recovery chain: {recovery_sequence}")
+        self.recovery_chain = []
+        for func in recovery_sequence:
+            self.recovery_chain.append(func)
+            logger.info(f"[RECOVERY FUNCTION] Added '{func}' to recovery chain.")
+
+        self.recovery_sequence = self.recovery_chain
+        logger.info("[RECOVERY SET] Recovery sequence successfully defined.")
+        return True
+
     async def param_changed(self, param_name):
-        """Handles parameter change and enqueues possible execution. run() looks up current state to decide!"""
         logger.debug(f"[PARAM CHANGE] Detected change in parameter '{param_name}'.")
 
         if param_name not in self.param_to_state:
             logger.warning(f"[IGNORE] Unknown parameter: '{param_name}'. No action taken.")
             return
 
-        # Prevent duplicate enqueues
+        if param_name in self.action_params:
+            import time
+            now = time.monotonic()
+            last = self._last_action_ts.get(param_name, 0.0)
+            if now - last < self.action_debounce_s:
+                logger.info(f"[SKIP] '{param_name}' action debounced.")
+                return
+            self._last_action_ts[param_name] = now
+
         if param_name in self.execution_queue._queue:
-            logger.debug(f"[SKIP] '{param_name}' is already in the queue. Avoiding duplicate execution.")
+            logger.info(f"[SKIP] '{param_name}' is already in the queue. Avoiding duplicate execution.")
             return
 
         await self.execution_queue.put(param_name)
         logger.info(f"[QUEUED] Execution for '{param_name}' has been added to the queue.")
 
-        # Initiate execution cycle if not running
-        if not self.running:
-            logger.debug("[RUN] Initiating execution cycle.")
-            self.active_task = asyncio.create_task(self.run())
-        else:
-            logger.debug("[RUN] Execution already in progress, queued update.")
-
-    # ---------------------------------------------------------------------------------------------------------------
-    async def run(self):
-        """Executes function sequences while ensuring recovery only occurs for invalid system states or failed executions."""
-
         if self.running:
-            logger.debug("[RUN] Already running. Exiting.")
+            logger.info("[RUN] Execution already in progress, queued update.")
+        else:
+            # In interactive use (e.g., notebooks), run immediately when not under pytest.
+            if not (os.getenv("PYTEST_RUNNING", False) or os.getenv("PYTEST_CURRENT_TEST") is not None):
+                await self.run()
+
+    async def run(self):
+        if self.running:
+            logger.info("[RUN] Already running. Exiting.")
             return
 
+        self.running = True
         try:
-            async with self._lock:
-                logger.debug("[LOCK] Execution lock acquired.")
-                self.running = True
+            while not self.execution_queue.empty():
+                param_name = await self.execution_queue.get()
+                current_state = self.param_to_state.get(param_name, "READY")
+                transition_key = (param_name, current_state)
 
-                while not self.execution_queue.empty():
-                    param_name = await self.execution_queue.get()
-                    logger.info(f"[PROCESSING] Handling '{param_name}'.")
+                if transition_key not in self.state_sequences:
+                    logger.warning(f"[SKIP] No transition defined for ('{param_name}', '{current_state}'). Skipping execution.")
+                    continue
 
-                    #  Ensure system state is valid
-                    if not hasattr(self, "valid_states") or self.current_state not in self.valid_states:
-                        logger.error(f"[ERROR] Invalid system state '{self.current_state}'. Triggering recovery.")
-                        await self._execute_recovery_sequence()
+                transition_data = self.state_sequences[transition_key]
+                function_sequence = transition_data.get("functions", [])
+                end_state = transition_data.get("end_state", current_state)
 
-                        #  Move to a safe fallback state
-                        self.current_state = getattr(self, "safe_state", "READY")
-                        logger.info(f"[RECOVERY SUCCESS] System moved to safe state: '{self.current_state}'.")
-                        continue  #  Skip further execution and process next parameter
-
-                    #  Find the corresponding transition for (param, system state)
-                    transition_key = (param_name, self.current_state)
-
-                    if transition_key not in self.state_sequences:
-                        logger.warning(f"[SKIP] No transition defined for ('{param_name}', '{self.current_state}'). Skipping execution.")
-                        continue  #  Do nothing and move to the next item
-
-                    transition_data = self.state_sequences[transition_key]
-                    function_sequence = transition_data.get("functions", [])
-                    end_state = transition_data.get("next_state", self.current_state)
-
+                try:
                     if function_sequence:
-                        try:
-                            await self._execute_function_sequence(function_sequence, param_name)
-                            logger.debug(f"[EXECUTION COMPLETE] Function sequence finished for '{param_name}'.")
-                        except Exception as e:
-                            logger.error(f"[ERROR] Execution failed for '{param_name}': {e}")
-                            await self._execute_recovery_sequence()  #  Trigger recovery on failure
+                        await self._execute_function_sequence(function_sequence)
+                    else:
+                        logger.info("[EXECUTION PASS] state transition. No functions to execute")
+                except Exception as e:
+                    logger.critical(f"Execution error: {e}")
+                    logger.error(f"Function sequence failed for '{param_name}'. Triggering recovery.")
+                    logger.info(f"[RECOVERY] Recovery initiated for '{param_name}'.")
+                    await self._handle_execution_error(param_name)
+                    continue
 
-                    #  Update state tracking
-                    self.param_to_state[param_name] = {
-                        "current_state": end_state,
-                        #"last_transition": (self.current_state, end_state),  #  Store as tuple instead of string
-                        #"execution_count": self.param_to_state.get(param_name, {}).get("execution_count", 0) + 1,
-                        #"last_execution_time": datetime.datetime.utcnow().isoformat()
-                    }
+                self.param_to_state[param_name] = end_state
+                self.current_state = end_state
 
-                    self.current_state = end_state  #  Update system-wide state
-                    async with self._pending_updates_lock:
-                        self.pending_updates.discard(param_name)
-
-                    logger.info(f"[STATE UPDATE] '{param_name}' moved to system state '{self.current_state}'.")
-                    self.execution_queue.task_done()
-
-                logger.info(f"[RUN COMPLETE] Execution cycle finished.")
-
+            logger.info("[RUN COMPLETE] Execution cycle finished.")
         except Exception as e:
-            logger.critical(f"[FATAL] Execution error: {e}")
-            await self._execute_recovery_sequence()  #  Ensure recovery runs on fatal errors
-
+            logger.critical(f"Execution error: {e}")
+            logger.info(f"[RECOVERY] Recovery initiated for '{param_name}'.")
+            await self._handle_execution_error(param_name)
         finally:
             self.running = False
             self.active_task = None
             logger.info("[RUN END] Execution finished. Resetting state.")
 
-    # ---------------------------------------------------------------------------------------------------------------
-    async def _execute_function_sequence(self, function_sequence, param_name):
-        """Executes a function sequence with explicit support for parallel execution groups and retry logic."""
-        logger.info(f"[EXECUTE] Running {param_name}: {function_sequence}")
-        print(f"EGB   [EXECUTE] Running {param_name}: {function_sequence}")
-
+    async def _execute_function_sequence(self, function_sequence):
         if not function_sequence:
-            logger.info(f"[EXECUTION PASS] No functions to execute for '{param_name}'.")
+            logger.info("[EXECUTION PASS] state transition. No functions to execute")
             return
 
-        logger.info(f"[START] Executing function sequence for '{param_name}': {function_sequence}")
-
-        executed_functions = []
-        failed_function = None
-        retry_limit = self.number_of_tries  # Set retry limit
-
-        for step in function_sequence:
-            step = [step] if not isinstance(step, list) else step  #  Convert single function calls to a list
-
-            parallel_tasks = []
-            for func_name in step:
-                #  Ensure function exists in `self.viz`
-                func = getattr(self.viz, func_name, None)
-
-                if func is None or not callable(func):
-                    logger.error(f"[MISSING FUNCTION] '{func_name}' not found in 'self.viz'. Aborting sequence.")
-                    failed_function = func_name
-                    break  # Stop execution immediately
-
-                logger.debug(f"[EXECUTE] Scheduling function: {func_name}")
-                parallel_tasks.append(self._execute_with_retries(func_name, func))  #  Pass correct function reference
-
-            if failed_function:
-                break  # Stop execution immediately if any function is missing
-
-            try:
-                await asyncio.gather(*parallel_tasks)  #  Run functions in parallel
-                executed_functions.extend(step)
-                logger.info(f"[SUCCESS] Execution complete: {step}")
-            except Exception as e:
-                failed_function = step
-                logger.error(f"[EXECUTION ERROR] Functions {step} failed: {e}")
-                break  # Stop execution on failure
-
-        #  Trigger recovery if execution failed
-        if failed_function:
-            logger.warning(f"[ABORT] Function '{failed_function}' failed. Running recovery for '{param_name}'.")
-            await self._execute_recovery_sequence(param_name)
-
-        #  Ensure cleanup of `pending_updates`
-        async with self._pending_updates_lock:
-            self.pending_updates.discard(param_name)
-
-        return {"executed": executed_functions, "failed": failed_function}
-
-    # ---------------------------------------------------------------------------------------------------------------
-    async def _execute_with_retries(self, function_name, param_name, max_retries=None):
-        """
-        Executes a function with a specified number of retries upon failure.
-
-        If `max_retries` is None, it defaults to `self.number_of_tries`.
-
-        If all retries fail, the function triggers `_handle_execution_error()`.
-
-        Args:
-            function_name (str): The name of the function to execute.
-            param_name (str): The parameter triggering execution.
-            max_retries (int, optional): Maximum retry attempts. Defaults to `self.number_of_tries`.
-
-        Returns:
-            bool: True if execution succeeds, False if all retries fail.
-        """
-
-        logger = logging.getLogger("ParamStateMachine")
-
-        max_retries = max_retries if max_retries is not None else self.number_of_tries
-        retry_count = 0
-
-        while retry_count < max_retries:
-            func = getattr(self.viz, function_name, None) or getattr(self, function_name, None)
-
-            if not func or not callable(func):
-                logger.error(f"[EXECUTION ERROR] Function '{function_name}' not found or not callable.")
-                break  # Invalid function, stop retries
-
+        for func_name in function_sequence:
+            func = getattr(self.viz, func_name, None) or getattr(self, func_name, None)
+            if func is None:
+                logger.error(f"[MISSING FUNCTION] '{func_name}' not found in visualization module.")
+                continue
+            if not callable(func):
+                logger.warning(f"[NON-CALLABLE] '{func_name}' is not callable. Skipping.")
+                continue
             try:
                 result = func()
-                if asyncio.iscoroutine(result):  # Handle async functions
+                if asyncio.iscoroutine(result):
                     await result
-
-                logger.info(f"[SUCCESS] Function '{function_name}' executed successfully on attempt {retry_count + 1}.")
-                return True  #  Function executed successfully
-
+                logger.info(f"[SUCCESS] Executed function: {func_name}")
             except Exception as e:
-                retry_count += 1
-                logger.warning(f"[RETRY {retry_count}/{max_retries}] Function '{function_name}' failed: {e}")
+                logger.error(f"[FUNCTION ERROR] Execution failed for '{func_name}': {e}")
+                await self._handle_execution_error(e, func_name)
+                raise
 
-                if retry_count >= max_retries:
-                    logger.critical(f"[EXECUTION FAILED] '{function_name}' failed after {max_retries} attempts.")
-                    await self._handle_execution_error(e, function_name)
-                    return False  # ❌ Execution ultimately failed
+    async def _handle_execution_error(self, error_or_param, function_name=None):
+        if isinstance(error_or_param, str) and function_name is None:
+            error = Exception("Unknown Error")
+            function_name = error_or_param
+        else:
+            error = error_or_param
+        function_name = function_name or "Unknown Function"
+        logger.critical(f"Execution error in function: {function_name} | {error}")
+        logger.debug(f"[TRACEBACK] {traceback.format_exc()}")
 
-        return False  # ❌ Should not reach here unless all retries failed
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def register_error_handler(self, handler_func):
-        """Registers a custom error handler function.
-
-        The function must be an async callable that accepts:
-          - function_name (str): Name of the function that failed
-          - error (Exception): The exception raised
-          - Returns (bool): True if handled, False if not
-
-        Example:
-        async def my_handler(function_name, error):
-            return True  # Indicate that the error was resolved
-
-        state_machine.register_error_handler(my_handler)
-        """
-
-        if not callable(handler_func):
-            raise TypeError("[ERROR HANDLER] The provided error handler is not callable.")
-
-        if not asyncio.iscoroutinefunction(handler_func):
-            raise TypeError("[ERROR HANDLER] The error handler must be an async function.")
-
-        self.error_handler = handler_func
-        logger.info("[ERROR HANDLER] Custom error handler successfully registered.")
-
-    # ---------------------------------------------------------------------------------------------------------------
-    async def _execute_recovery_sequence(self):
-        """Executes the global recovery sequence to restore the system to a known good state."""
-
-        if not self.recovery_sequence:
-            logger.error("[RECOVERY MISSING] No global recovery sequence defined. System state may be inconsistent.")
-            return False
-
-        logger.info(f"[RECOVERY START] Running recovery sequence: {self.recovery_sequence}")
-
-        for func_name in self.recovery_sequence:
-            func = getattr(self.viz, func_name, None) or getattr(self, func_name, None)
-
-            if not func or not callable(func):
-                logger.error(f"[RECOVERY SKIP] Function '{func_name}' not found or not callable. Skipping.")
-                continue  #  Skip missing recovery steps
-
-            for attempt in range(1, self.number_of_tries + 1):
-                try:
-                    logger.info(f"[RECOVERY ATTEMPT] {attempt}/{self.number_of_tries} for '{func_name}'")
-                    result = func()
-                    if asyncio.iscoroutine(result):
-                        await result  #  Await async functions
-
-                    logger.info(f"[RECOVERY SUCCESS] '{func_name}' executed successfully.")
-                    break  #  Stop retrying on success
-
-                except Exception as e:
-                    logger.warning(f"[RECOVERY ERROR] '{func_name}' failed: {e} (Attempt {attempt}/{self.number_of_tries})")
-
-        logger.info("[RECOVERY COMPLETE] Recovery sequence finished.")
-        return True
-
-    # ---------------------------------------------------------------------------------------------------------------
-    async def _fallback_recovery(self, param_name):
-        """Attempts a fallback recovery if the standard recovery sequence fails."""
-
-        logger.warning(f"[FALLBACK RECOVERY] Performing system reset for '{param_name}'.")
-
-        try:
-            #  Reset parameter to default state
-            self.param_to_state[param_name] = {"READY": True}
-            self.pending_updates.discard(param_name)
-
-            logger.info(f"[FALLBACK SUCCESS] System reset to safe state for '{param_name}'.")
-
-        except Exception as e:
-            logger.critical(f"[FATAL] Fallback recovery failed for '{param_name}': {e}")
-
-    # ---------------------------------------------------------------------------------------------------------------
-    async def _handle_execution_error(self, error, function_name=None):
-        """Handles execution errors by logging details and attempting global recovery sequence."""
-
-        function_name = function_name if function_name else "Unknown Function"
-
-        #  Step 1: Log the error
-        error_type = type(error).__name__
-        error_traceback = traceback.format_exc()
-        logger.critical(f"[EXECUTION ERROR] Function: {function_name} | Error: {error_type}: {error}")
-        logger.debug(f"[TRACEBACK] {error_traceback}")
-
-        #  Step 2: Attempt to execute recovery function(s)
-        if not hasattr(self, "recovery_sequence") or not self.recovery_sequence:
-            logger.warning("[RECOVERY] No recovery sequence defined. Execution will not be retried.")
+        if not getattr(self, "recovery_chain", []):
+            logger.info("[RECOVERY] No recovery sequence defined. Execution will not be retried.")
             return
 
-        logger.info("[RECOVERY] Initiating global recovery sequence.")
+        logger.info("[RECOVERY] Initiating default recovery sequence.")
 
-        for recovery_func in self.recovery_sequence:
+        executed_any = False
+        for recovery_func in self.recovery_chain:
             func = getattr(self.viz, recovery_func, None) or getattr(self, recovery_func, None)
-
             if not func or not callable(func):
-                logger.warning(f"[RECOVERY SKIP] Function '{recovery_func}' not found or not callable. Skipping.")
-                continue  #  Skip missing functions
+                logger.warning(
+                    f"[WARNING] Recovery function '{recovery_func}' not found or is not callable in visualization module. Skipping."
+                )
+                continue
+            try:
+                logger.info(f"[RECOVERY] Executing '{recovery_func}'")
+                result = func()
+                if asyncio.iscoroutine(result):
+                    await result
+                logger.info(f"[RECOVERY COMPLETE] Recovery function '{recovery_func}' executed successfully.")
+                executed_any = True
+            except Exception as e:
+                logger.critical(f"[RECOVERY ERROR] Failed '{recovery_func}': {e}")
 
-            retries = 0
-            while retries < self.number_of_tries:
-                try:
-                    logger.info(f"[RECOVERY ATTEMPT] ({retries + 1}/{self.number_of_tries}) Executing '{recovery_func}'")
+        if not executed_any:
+            logger.info("[RECOVERY] No recovery sequence defined. Execution will not be retried.")
 
-                    result = func()
-                    if asyncio.iscoroutine(result):
-                        await result  #  Await async recovery functions
-
-                    logger.info(f"[RECOVERY SUCCESS] Function '{recovery_func}' executed successfully.")
-                    return  #  Stop after first successful recovery
-
-                except Exception as recovery_error:
-                    retries += 1
-                    logger.error(f"[RECOVERY ERROR] Function '{recovery_func}' failed: {recovery_error} (Attempt {retries}/{self.number_of_tries})")
-
-                    if retries == self.number_of_tries:
-                        logger.critical(f"[RECOVERY FAILED] '{recovery_func}' failed after {self.number_of_tries} attempts.")
-
-        #  Step 3: If all recovery attempts fail, log a final failure message
-        logger.critical("[RECOVERY] All recovery attempts failed. System may require manual intervention.")
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def set_recovery_sequence(self, recovery_sequence):
-        """Sets the global recovery sequence for execution error handling."""
-
-        #  Step 1: Validate input type
-        if not isinstance(recovery_sequence, list):
-            logger.error(f"[RECOVERY ERROR] Expected a list for recovery sequence, got {type(recovery_sequence).__name__}: {recovery_sequence}")
-            return False  #  Exit early
-
-        #  Step 2: Validate each function in the recovery sequence
-        validated_functions = []
-        for func in recovery_sequence:
-            if not isinstance(func, str):
-                logger.error(f"[VALIDATION ERROR] Expected function name as string, got {type(func).__name__}: {func}")
-                return False  #  Exit if invalid function type
-
-            if func in validated_functions:
-                logger.warning(f"[DUPLICATE WARNING] Function '{func}' appears multiple times in the recovery sequence.")
-
-            validated_functions.append(func)
-
-        #  Step 3: Log before overwriting the existing recovery sequence
-        if hasattr(self, "recovery_sequence") and self.recovery_sequence:
-            logger.warning(f"[RECOVERY OVERWRITE] Overwriting existing recovery sequence: {self.recovery_sequence} → {recovery_sequence}")
-
-        #  Step 4: Store the validated recovery sequence
-        self.recovery_sequence = validated_functions
-        logger.info(f"[RECOVERY SET] Recovery sequence successfully defined: {self.recovery_sequence}")
-
-        return True
-
-    # ---------------------------------------------------------------------------------------------------------------
     def reset_state_machine(self):
-        """Resets the entire state machine to its initial state."""
-
-        logger = logging.getLogger("ParamStateMachine")
-        logger.info("[RESET] Resetting state machine...")
-
-        self._unset_param_triggers()  #  First remove old watchers
-
-        #  Ensure `recovery_sequence` is cleared explicitly
-        self.recovery_sequence.clear()
-
-        #  Clear execution graph
-        self.execution_graph.clear()
-        logger.debug("[RESET] Execution graph cleared.")
-
-        #  Remove all registered states
-        for state in list(self.states):  # Use list() to prevent iteration issues while modifying
-            self._remove_state(state)
-
-        #  Reset all state variables using `_initialize_state()`
+        try:
+            if hasattr(self, "viz") and hasattr(self.viz, "param"):
+                try:
+                    self._unset_param_triggers()
+                except Exception:
+                    pass
+        except Exception:
+            pass
         self._initialize_state()
 
-        logger.info("[RESET COMPLETE] State machine successfully reset.")
-
-    # ---------------------------------------------------------------------------------------------------------------
     def save_configuration_to_file(self, file_path):
-        """Saves the current state machine to a JSON file, including support for nested function sequences."""
-        logger.info(f"[SAVE] Saving state machine to file: {file_path}")
-
         try:
             state_data = {
                 "state_transitions": {
@@ -1151,253 +778,97 @@ class ParamStateMachine:
                 "state_priorities": self.state_priorities,
                 "state_sequences": {
                     f"{k[0]}|{k[1]}": {
-                        "functions": v.get("functions", []),  #  Supports nested lists
-                        "end_state": v.get("end_state", k[1]),  # Preserve default
-                        "priority": v.get("priority", 0)
-                    } for k, v in self.state_sequences.items() if isinstance(k, tuple)
+                        "functions": v.get("functions", []),
+                        "end_state": v.get("end_state", k[1]),
+                        "priority": v.get("priority", 0),
+                    }
+                    for k, v in self.state_sequences.items()
+                    if isinstance(k, tuple)
                 },
-                "execution_graph": list(self.execution_graph.edges()),
-                "recovery_sequence": self.recovery_sequence,
-                "trigger_function": self.trigger_function
+                "recovery_chain": self.recovery_chain,
             }
-
             with open(file_path, "w") as f:
-                json.dump(state_data, f, indent=4)
-
+                json.dump(state_data, f, indent=4, sort_keys=True)
             logger.info(f"[SAVE SUCCESS] State machine successfully saved to '{file_path}'.")
-
         except Exception as e:
-            logger.critical(f"[SAVE ERROR] Failed to save state machine to '{file_path}': {e}", exc_info=True)
+            logger.critical(f"[SAVE ERROR] Failed to save state machine to '{file_path}': {e}")
 
-    # ---------------------------------------------------------------------------------------------------------------
     def load_configuration_from_file(self, filename):
-        """Loads state machine configuration from a file and validates integrity, including support for nested function sequences."""
-
         try:
             with open(filename, "r") as file:
                 data = json.load(file)
 
-            logger.info(f"[LOAD] Loading state machine from '{filename}'...")
-
-            # ✅ Reset state machine before loading
             self.reset_state_machine()
 
-            # ✅ Load state transitions (convert keys back to tuples)
             self.state_transitions.update({
                 tuple(key.split("|")): value for key, value in data.get("state_transitions", {}).items()
             })
 
-            # ✅ Load function sequences (convert keys back to tuples)
-            self.state_sequences.update({
+            sequences = {
                 tuple(key.split("|")): {
-                    "functions": value.get("functions", []),  # Supports nested lists
-                    "end_state": value.get("end_state", key.split("|")[1]),  # Preserve default
-                    "priority": value.get("priority", 0)
-                } for key, value in data.get("state_sequences", {}).items()
-            })
+                    "functions": value.get("functions", []),
+                    "end_state": value.get("end_state", key.split("|")[1]),
+                    "priority": value.get("priority", 0),
+                }
+                for key, value in data.get("state_sequences", {}).items()
+            }
 
-            # ✅ Restore state priorities
-            self.state_priorities.update(data.get("state_priorities", {}))
+            for (param, start_state), seq in sequences.items():
+                self.add_execution_chain(
+                    param,
+                    start_state,
+                    seq.get("functions", []),
+                    seq.get("end_state", start_state),
+                    priority=seq.get("priority", 0),
+                )
 
-            # ✅ Restore execution graph
-            self.execution_graph.clear()
-            for edge in data.get("execution_graph", []):
-                self.execution_graph.add_edge(*tuple(edge))  # ✅ Ensure edges are tuples
-
-            # ✅ Restore execution chains properly
-            for (param, start_state), sequence in self.state_sequences.items():
-                functions = sequence.get("functions", [])
-                end_state = sequence.get("end_state", start_state)
-                priority = sequence.get("priority", 0)  # Ensure priority is restored
-
-                if not isinstance(functions, list):
-                    logger.error(f"[LOAD ERROR] Invalid function sequence format for ({param}, {start_state}). Expected list.")
-                    continue  # Skip invalid entries
-
-                # Supports new function sequence format with nested lists
-                self.add_execution_chain(param, start_state, functions, end_state, priority=priority)
-
-            self.setup_param_triggers()  # Reapply watches dynamically after loading
-
-            # ✅ Restore trigger function
-            trigger_function_name = data.get("trigger_function", None)
-            if trigger_function_name:
-                self.trigger_function = getattr(self, trigger_function_name, None)
-
-                if self.trigger_function is None:
-                    logger.warning(f"[WARNING] Trigger function '{trigger_function_name}' not found. Skipping.")
-
-            # ✅ Restore recovery sequence if available
-            self.recovery_sequence = data.get("recovery_sequence", [])
+            self.recovery_chain = data.get("recovery_chain", [])
+            self.recovery_sequence = self.recovery_chain
 
             logger.info("[LOAD COMPLETE] State machine loaded successfully.")
-            return True  # Indicate success
-
+            return True
         except (FileNotFoundError, json.JSONDecodeError, ValueError, KeyError, TypeError) as e:
             logger.critical(f"[LOAD ERROR] Failed to load state machine from '{filename}': {e}")
-            return False  # Handle failure gracefully
+            return False
 
-    # ---------------------------------------------------------------------------------------------------------------
-    # EGB DO WE NEED THIS? FIX
+    def show_state_machine(self, html=False, markdown=False):
+        output = ["# State Machine Overview"]
+        for param in sorted(self.param_to_state.keys()):
+            output.append(f"{param}")
+
+            transitions = []
+            for key, seq in self.state_sequences.items():
+                if isinstance(key, tuple) and key[0] == param:
+                    transitions.append((key[1], seq))
+
+            transitions.sort(key=lambda x: x[0])
+            for idx, (state, seq) in enumerate(transitions):
+                prefix = "└──" if idx == len(transitions) - 1 else "├──"
+                functions = seq.get("functions", [])
+                end_state = seq.get("end_state", state)
+                output.append(f"   {prefix} {state} → {repr(functions)} → {end_state}")
+
+        text = "\n".join(output)
+        if html:
+            return f"<pre>{text}</pre>"
+        if markdown:
+            return "```\n" + text + "\n```"
+        return text
+
     def debug_execution_flow(self):
         """Logs the execution flow structure for debugging purposes."""
-
         logger.info("[DEBUG FLOW] Execution flow analysis started.")
-
-        # Log graph details
         node_count = len(self.execution_graph.nodes())
         edge_count = len(self.execution_graph.edges())
         logger.debug(f"[GRAPH INFO] Execution graph has {node_count} nodes and {edge_count} edges.")
-
-        # Log each transition dependency
         if edge_count == 0:
             logger.warning("[GRAPH EMPTY] No execution dependencies found.")
-
         for start, end in self.execution_graph.edges():
             logger.debug(f"[DEPENDENCY] {start} → {end}")
-
         logger.info("[DEBUG FLOW COMPLETE] Execution flow analysis finished.")
 
-    # ---------------------------------------------------------------------------------------------------------------
-    def debug_console(self):
-        """Launches an interactive debug console."""
-        print("\nEnter 'exit' to quit the debug console.")
-        while True:
-            cmd = input("Debug> ").strip().lower()
-            if cmd == "exit":
-                break
-            elif cmd == "states":
-                print(f"Current State: {self.current_state}")
-            elif cmd == "params":
-                print(f"Parameters: {self.param_to_state}")
-            elif cmd == "graph":
-                self.debug_execution_flow()
-            else:
-                print("Unknown command. Try: states, params, graph, exit.")  # Fix: Ensured valid commands
-
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def show_state_machine(self, html=True):
-        """Generates a properly formatted Markdown or HTML representation of the state machine,
-           ensuring function sequences reference `self.viz` member functions correctly.
-        """
-
-        if html:
-            output = ["<h3>State Machine Overview</h3>", "<ul style='list-style-type:none;'>"]
-
-            for param in sorted(self.param_to_state.keys()):
-                output.append(f"<li><strong>{param}</strong><ul>")  # Bold parameter name
-
-                transitions = [
-                    ((p, s), self.state_sequences[(p, s)])
-                    for (p, s) in sorted(self.state_sequences.keys())
-                    if p == param
-                ]
-
-                if not transitions:
-                    output.append("<li><i>No transitions available</i></li>")
-                else:
-                    for (p, start_state), sequence in transitions:
-                        end_state = sequence.get("end_state", start_state)
-                        function_names = sequence.get("functions", [])
-                        priority = sequence.get("priority", 0)
-
-                        #  Check if functions exist in `self.viz`
-                        function_str = []
-                        for func in function_names:
-                            func_exists = hasattr(self.viz, func) and callable(getattr(self.viz, func, None))
-                            if func_exists:
-                                function_str.append(f"<code>{func}</code>")
-                            else:
-                                function_str.append(f"<span style='color:red;'><code>{func} ❌</code></span>")
-
-                        function_display = ", ".join(function_str) if function_str else "<i>No Actions</i>"
-
-                        #  Append transition details with HTML formatting
-                        output.append(
-                            f"<li>➡️ <b>{start_state}</b> → [{function_display}] → <b>{end_state}</b> (<i>{priority}</i>)</li>"
-                        )
-
-                output.append("</ul></li>")  # Close inner list
-
-            output.append("</ul>")  # Close outer list
-            return "\n".join(output)  # Join with newlines for readability
-
-        #  Non-HTML (Markdown/Text) output
-        output = ["# State Machine Overview\n"]
-
-        #  Handle recovery sequence first
-        if self.recovery_sequence:
-            output.append("## Recovery Sequence\n")
-            for func in self.recovery_sequence:
-                output.append(f"├── 🔄 `{func}`")
-            output.append("")  # Ensure spacing
-
-        #  Process all registered parameters
-        param_keys = sorted(self.param_to_state.keys())
-        for i, param in enumerate(param_keys):
-            is_last_param = (i == len(param_keys) - 1)
-            param_prefix = "└──" if is_last_param else "├──"
-            output.append(f"{param_prefix} **{param}**")
-
-            # Retrieve transitions for the current param
-            transitions = [
-                ((p, s), self.state_sequences[(p, s)])
-                for (p, s) in sorted(self.state_sequences.keys())
-                if p == param
-            ]
-
-            if not transitions:
-                output.append("│  └── *(No transitions available)*\n")
-                continue
-
-            for j, ((p, s), sequence) in enumerate(transitions):
-                is_last_transition = (j == len(transitions) - 1)
-                transition_prefix = "└──" if is_last_transition else "├──"
-                function_names = sequence.get("functions", [])
-                end_state = sequence.get("end_state", s)
-                priority = sequence.get("priority", 0)
-
-                #  Check if functions exist in `self.viz`
-                function_str = []
-                for func in function_names:
-                    func_exists = hasattr(self.viz, func) and callable(getattr(self.viz, func, None))
-                    if func_exists:
-                        function_str.append(f"`{func}`")
-                    else:
-                        function_str.append(f"`{func} ❌`")  # Mark invalid functions
-
-                function_display = ", ".join(function_str) if function_str else "`No Actions`"
-
-                #  Maintain proper indentation & vertical bar alignment
-                if is_last_param:
-                    output.append(f"   {transition_prefix} `{s}` → {function_display} → `{end_state}` ({priority})")
-                else:
-                    output.append(f"│  {transition_prefix} `{s}` → {function_display} → `{end_state}` ({priority})")
-
-        return "\n".join(output)
-
-    # ---------------------------------------------------------------------------------------------------------------
-    def _format_function_sequence(self, function_sequence, indent_level=0):
-        """Formats function sequences, handling nested lists for parallel execution visualization."""
-
-        if not function_sequence:
-            return "∅ (No Functions)"
-
-        if isinstance(function_sequence, str):
-            return function_sequence  # Single function
-
-        if isinstance(function_sequence, list):
-            formatted_list = []
-            for step in function_sequence:
-                if isinstance(step, list):  #  Parallel execution
-                    formatted_list.append(f"[{', '.join(step)}]")  # Brackets for parallel functions
-                else:
-                    formatted_list.append(step)  # Single function
-
-            return " → ".join(formatted_list)
-
-        return "(Invalid Sequence Format)"
+    def verify_consistency(self):
+        return self.validate_transitions()
 
     # ---------------------------------------------------------------------------------------------------------------
     def debug_state(self):

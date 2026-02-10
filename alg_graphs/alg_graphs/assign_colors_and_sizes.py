@@ -65,6 +65,11 @@ def assign_colors(value_dict: dict, cmap="viridis", equalizer=None, all_equal_to
     if not value_dict:
         return {key: "rgb(0,0,0)" for key in value_dict}  # Ensure a valid dictionary is returned
 
+    # Remove None values
+    value_dict = {k: v for k, v in value_dict.items() if v is not None}
+    if not value_dict:
+        return {}
+
     if not all(isinstance(v, (int, float)) for v in value_dict.values()):
         return convert_to_rgb_batch(value_dict)
 

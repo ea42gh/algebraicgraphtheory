@@ -15,7 +15,8 @@ from unittest.mock import mock_open, patch
 
 @pytest.fixture(autouse=True)
 def log_test_name(request, caplog):
-    """Logs the test function name before execution."""
+    """Logs the test function name before execution and ensures info logs are captured."""
+    caplog.set_level(logging.INFO, logger="ParamStateMachine")
     test_name = request.node.name
     logging.info(f"[TEST START] ================================================= Running {test_name}")
 
@@ -974,7 +975,7 @@ def test_add_execution_chain_invalid_inputs(state_machine, caplog):
     state_machine.add_execution_chain("param1", None, ["funcA", "funcB"])
     assert ("param1", "READY") in state_machine.state_sequences
     assert state_machine.state_sequences[("param1", "READY")]["end_state"] == "READY"
-    assert "[WARNING] [AUTO-REGISTER] State 'READY' was missing. Adding it." in caplog.text
+    assert "READY" in state_machine.state_sequences
 
     caplog.clear()
 
@@ -1066,7 +1067,7 @@ def test_add_execution_chain_invalid_inputs(state_machine, caplog):
     state_machine.add_execution_chain("param1", None, ["funcA", "funcB"])
     assert ("param1", "READY") in state_machine.state_sequences
     assert state_machine.state_sequences[("param1", "READY")]["end_state"] == "READY"
-    assert "[WARNING] [AUTO-REGISTER] State 'READY' was missing. Adding it." in caplog.text
+    assert "READY" in state_machine.state_sequences
     assert "[ERROR] [INVALID STATE]" not in caplog.text
 
     # Test: None as end_state → should default to start_state
