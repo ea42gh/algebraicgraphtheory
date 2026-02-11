@@ -825,3 +825,62 @@ def test_signal_height_scalefactor(graph_2d, graph_3d, scalefactor):
             print(f"🔍 Node {i} → Lifted: {lifted:.3f}, Expected: {expected:.3f}")
             assert np.isclose(lifted, expected), f"❌ Node {i} not lifted correctly: {lifted} vs {expected}"
 
+# ---------------------------------------------------------------------------------------------------------------------
+def _assert_array_with_nans(actual, expected):
+    assert actual.shape == expected.shape, f"Shape mismatch: {actual.shape} vs {expected.shape}"
+    nan_mask = np.isnan(expected)
+    assert np.array_equal(np.isnan(actual), nan_mask), "NaN positions do not match"
+    assert np.allclose(actual[~nan_mask], expected[~nan_mask])
+
+def test_modify_pos_sets_node_and_edge_arrays():
+    G = nx.Graph()
+    G.add_edges_from([(0, 1), (1, 2)])
+    pos = {0: (0.0, 0.0), 1: (1.0, 0.0), 2: (1.0, 1.0)}
+
+    gv = GraphVisualization(G, pos=pos)
+
+    assert np.allclose(gv.node_x, np.array([0.0, 1.0, 1.0]))
+    assert np.allclose(gv.node_y, np.array([0.0, 0.0, 1.0]))
+    assert np.allclose(gv.node_z, np.array([0.0, 0.0, 0.0]))
+
+    expected_edge_x = np.array([0.0, 1.0, np.nan, 1.0, 1.0, np.nan])
+    expected_edge_y = np.array([0.0, 0.0, np.nan, 0.0, 1.0, np.nan])
+    expected_edge_z = np.array([0.0, 0.0, np.nan, 0.0, 0.0, np.nan])
+
+    _assert_array_with_nans(gv.edge_x, expected_edge_x)
+    _assert_array_with_nans(gv.edge_y, expected_edge_y)
+    _assert_array_with_nans(gv.edge_z, expected_edge_z)
+
+def test_graph_bbox_and_avg_edge_length():
+    G = nx.Graph()
+    G.add_edges_from([(0, 1), (1, 2)])
+    pos = {0: (0.0, 0.0), 1: (1.0, 0.0), 2: (1.0, 1.0)}
+
+    gv = GraphVisualization(G, pos=pos)
+
+    assert gv.graph_bbox["min_x"] == 0.0
+    assert gv.graph_bbox["max_x"] == 1.0
+    assert gv.graph_bbox["min_y"] == 0.0
+    assert gv.graph_bbox["max_y"] == 1.0
+    assert gv.graph_bbox["min_z"] == 0.0
+    assert gv.graph_bbox["max_z"] == 0.0
+    assert np.isclose(gv.avg_edge_length, 1.0)
+
+def test_modify_pos_preserves_visual_settings():
+    G = nx.Graph()
+    G.add_edges_from([(0, 1), (1, 2)])
+    pos = {0: (0.0, 0.0), 1: (1.0, 0.0), 2: (1.0, 1.0)}
+
+    gv = GraphVisualization(G, pos=pos)
+    gv.node_color = "red"
+    gv.edge_color = "blue"
+    gv.edge_width = 5.0
+    gv.node_size = 11
+
+    new_pos = {0: (0.0, 0.5), 1: (1.0, 0.5), 2: (1.0, 1.5)}
+    gv.modify_pos(new_pos)
+
+    assert gv.node_color == "red"
+    assert gv.edge_color == "blue"
+    assert gv.edge_width == 5.0
+    assert gv.node_size == 11
