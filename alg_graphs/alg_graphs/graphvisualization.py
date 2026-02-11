@@ -1,6 +1,10 @@
 import networkx as nx
 import numpy as np
-import plotly.graph_objects as go
+try:
+    import plotly.graph_objects as go
+    _plotly_import_error = None
+except Exception as _plotly_import_error:  # pragma: no cover - environment specific
+    go = None
 import warnings
 import types
 import panel as pn
@@ -48,6 +52,9 @@ class GraphVisualization(pn.viewable.Viewer):
     show_edges        = param.Boolean(default=True, doc="Show edges.")
     show_arrows       = param.Boolean(default=False, doc="Show arrows for directed edges.")
     auto_scale_arrows = param.Boolean(default=True, doc="Automatically scale edge arrows")
+    cache_edge_traces = param.Boolean(default=True, doc="Reuse cached edge traces when inputs are unchanged.")
+    enable_lasso_select = param.Boolean(default=False, doc="Enable lasso/box select in Plotly UI.")
+    plotly_config     = param.Dict(default=None, doc="Extra Plotly pane config overrides.")
 
     # Colorbar options ==============================================================================
     #colorbar_source  = param.ObjectSelector(default=None, objects=[None, "node", "edge", "signal"],
@@ -109,6 +116,10 @@ class GraphVisualization(pn.viewable.Viewer):
             self.edge_list = list(self._G.edges())  # Ensure stable edge order
             self.node_index = {node: i for i, node in enumerate(self.node_list)}
             self.edge_index = {edge: i for i, edge in enumerate(self.edge_list)}
+            self._edge_indices = None
+            self._edge_traces_cache = None
+            self._edge_traces_cache_key = None
+            self._edge_trace_cache_token = 0
 
             if pos is None:
                 pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
@@ -149,49 +160,27 @@ class GraphVisualization(pn.viewable.Viewer):
 
         # Store new positions
         self.pos       = new_pos
+        self._invalidate_edge_trace_cache()
 
         # Detect 2D vs. 3D layout
         self._is_3d = any(len(pos) == 3 for pos in new_pos.values())
 
         # Precompute node positions
-        pos_array = np.array([new_pos[node] + (0,) if len(new_pos[node]) == 2 else new_pos[node]
-                              for node in self.node_list]).astype(np.float64)
-        self.node_x, self.node_y, self.node_z = pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
+        self.node_x, self.node_y, self.node_z = self._node_position_arrays(new_pos)
 
         # Precompute edge positions
-        edge_x, edge_y, edge_z = [], [], []
-        for source, target in self.edge_list:
-            x0, y0, *z0 = new_pos[source]
-            x1, y1, *z1 = new_pos[target]
+        self.edge_x, self.edge_y, self.edge_z, edge_lengths = self._edge_position_arrays()
 
-            edge_x.extend([x0, x1, None])
-            edge_y.extend([y0, y1, None])
-            edge_z.extend([z0[0] if z0 else 0, z1[0] if z1 else 0, None])
-
-        self.edge_x = np.array(edge_x).astype(np.float64)
-        self.edge_y = np.array(edge_y).astype(np.float64)
-        self.edge_z = np.array(edge_z).astype(np.float64)
-
-        self.graph_bbox = {
-            "min_x": np.min(self.node_x), "max_x": np.max(self.node_x),
-            "min_y": np.min(self.node_y), "max_y": np.max(self.node_y),
-            "min_z": np.min(self.node_z) if self._is_3d else 0,
-            "max_z": np.max(self.node_z) if self._is_3d else 0
-        }
-       # **Cache the average edge length**
-        edge_lengths = [
-            np.linalg.norm([
-                self.edge_x[i] - self.edge_x[i + 1],
-                self.edge_y[i] - self.edge_y[i + 1],
-                self.edge_z[i] - self.edge_z[i + 1]
-            ])
-            for i in range(0, len(self.edge_x) - 2, 3)  # Step by 3 to get valid edges
-        ]
-        self.avg_edge_length = np.mean(edge_lengths) if edge_lengths else np.linalg.norm([
-            self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
-            self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
-            self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
-        ]) * 0.1  # Fallback to 10% of graph extent
+        self.graph_bbox = self._compute_graph_bbox()
+        # **Cache the average edge length**
+        if edge_lengths is not None and len(edge_lengths):
+            self.avg_edge_length = float(np.mean(edge_lengths))
+        else:
+            self.avg_edge_length = np.linalg.norm([
+                self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
+                self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
+                self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
+            ]) * 0.1  # Fallback to 10% of graph extent
 
         self._set_edge_color()  # Precompute edge colors (OGV method)
         self._set_edge_width()  # Precompute edge widths (missing in last version, restoring it)
@@ -201,6 +190,74 @@ class GraphVisualization(pn.viewable.Viewer):
             if "scene" not in self.fig.layout:
                 self.fig.layout["scene"] = {}
             self.fig.layout["scene"]["camera"] = self.camera_view
+    # ----------------------------------------------------------------------
+    def _node_position_arrays(self, new_pos):
+        pos_array = np.array(
+            [
+                new_pos[node] + (0,) if len(new_pos[node]) == 2 else new_pos[node]
+                for node in self.node_list
+            ],
+            dtype=np.float64,
+        )
+        return pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
+    # ----------------------------------------------------------------------
+    def _edge_position_arrays(self):
+        if not self.edge_list:
+            return (
+                np.array([], dtype=np.float64),
+                np.array([], dtype=np.float64),
+                np.array([], dtype=np.float64),
+                None,
+            )
+
+        edge_indices = self._edge_indices_array()
+        sources = edge_indices[:, 0]
+        targets = edge_indices[:, 1]
+
+        xs = self.node_x[sources]
+        ys = self.node_y[sources]
+        zs = self.node_z[sources]
+
+        xt = self.node_x[targets]
+        yt = self.node_y[targets]
+        zt = self.node_z[targets]
+
+        nan_col = np.full(len(self.edge_list), np.nan, dtype=np.float64)
+
+        edge_x = np.column_stack([xs, xt, nan_col]).astype(np.float64).ravel()
+        edge_y = np.column_stack([ys, yt, nan_col]).astype(np.float64).ravel()
+        edge_z = np.column_stack([zs, zt, nan_col]).astype(np.float64).ravel()
+
+        edge_lengths = np.sqrt(
+            (xs - xt) ** 2 +
+            (ys - yt) ** 2 +
+            (zs - zt) ** 2
+        )
+        return edge_x, edge_y, edge_z, edge_lengths
+    # ----------------------------------------------------------------------
+    def _edge_indices_array(self):
+        if self._edge_indices is None:
+            self._edge_indices = np.array(
+                [(self.node_index[s], self.node_index[t]) for s, t in self.edge_list],
+                dtype=np.int64,
+            )
+        return self._edge_indices
+    # ----------------------------------------------------------------------
+    def _compute_graph_bbox(self):
+        return {
+            "min_x": np.min(self.node_x), "max_x": np.max(self.node_x),
+            "min_y": np.min(self.node_y), "max_y": np.max(self.node_y),
+            "min_z": np.min(self.node_z) if self._is_3d else 0,
+            "max_z": np.max(self.node_z) if self._is_3d else 0
+        }
+    # ----------------------------------------------------------------------
+    def _plotly_go(self):
+        if go is None:
+            raise ImportError(
+                "Plotly is required for GraphVisualization. "
+                "Install with `pip install plotly`."
+            ) from _plotly_import_error
+        return go
     # ----------------------------------------------------------------------
     def set_signal(self, signal):
         """
@@ -538,6 +595,7 @@ class GraphVisualization(pn.viewable.Viewer):
         colors = {edge: self._get_attribute_value("edge_color", edge, "rgb(10,10,10)", cmap=self.edge_cmap)
                   for edge in self.edge_list}
         self._edge_color_cache = convert_to_rgb_batch(colors)
+        self._invalidate_edge_trace_cache()
     # ----------------------------------------------------------------------
     @pn.depends("edge_width")
     def _set_edge_width(self):
@@ -548,6 +606,12 @@ class GraphVisualization(pn.viewable.Viewer):
             delattr(self, "_edge_width_map")
         sizes = {edge: self._get_attribute_value("edge_width", edge, 2.0) for edge in self.edge_list}
         self._edge_width_cache = sizes
+        self._invalidate_edge_trace_cache()
+    # ----------------------------------------------------------------------
+    def _invalidate_edge_trace_cache(self):
+        self._edge_traces_cache = None
+        self._edge_traces_cache_key = None
+        self._edge_trace_cache_token += 1
     # ----------------------------------------------------------------------
     def _create_node_traces(self):
         """
@@ -560,6 +624,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly scatter traces for node visualization.
         """
+        go = self._plotly_go()
         # If neither nodes nor labels should be displayed, return an empty list
         if not self.show_nodes and not self.show_node_labels:
             return []
@@ -668,6 +733,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly `go.Scatter` (2D) or `go.Scatter3d` (3D) traces.
         """
+        go = self._plotly_go()
         if not self.show_edges:
             return []
 
@@ -679,6 +745,16 @@ class GraphVisualization(pn.viewable.Viewer):
         # Ensure widths are precomputed
         if not hasattr(self, "_edge_width_cache"):
             self._set_edge_width()
+
+        cache_key = None
+        if self.cache_edge_traces:
+            cache_key = (
+                self._edge_trace_cache_token,
+                self._is_3d,
+                self.edge_opacity,
+            )
+            if cache_key == self._edge_traces_cache_key and self._edge_traces_cache is not None:
+                return self._edge_traces_cache
 
         # Dictionary to batch edges by (color, width)
         edge_groups = defaultdict(lambda: {"x": [], "y": [], "z": [] if self._is_3d else None})
@@ -722,19 +798,16 @@ class GraphVisualization(pn.viewable.Viewer):
 
             edge_traces.append(trace)
 
-        # Create arrows if enabled
-        if self.show_arrows:
-            if self._is_3d:
-                arrow_traces = self._create_3d_arrows()
-                self.fig.add_traces(arrow_traces)
-            else:
-                self.fig.update_layout(annotations=self._create_2d_arrows())
+        if self.cache_edge_traces:
+            self._edge_traces_cache = edge_traces
+            self._edge_traces_cache_key = cache_key
 
         return edge_traces
 
     # ----------------------------------------------------------------------
     def _create_signal_traces(self):
         """Creates signal node and signal edge traces using cached signal attributes."""
+        go = self._plotly_go()
         if not self.show_signal or not hasattr(self, "signal_values"):
             return []
 
@@ -852,6 +925,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly traces for signal nodes and signal edges.
         """
+        go = self._plotly_go()
         if not self.show_signal or not hasattr(self, "signal_values"):
             return []  # No signal data to display
 
@@ -1150,6 +1224,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly cone traces for 3D arrows.
         """
+        go = self._plotly_go()
         if not self.show_arrows:
             return []
 
@@ -1244,6 +1319,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             go.Figure: A Plotly figure containing the graph visualization.
         """
+        go = self._plotly_go()
         with param.parameterized.discard_events(self):
             for key, value in params.items():
                 if hasattr(self, key):
@@ -1467,7 +1543,6 @@ class GraphVisualization(pn.viewable.Viewer):
         self._update_nodes_only()
         self._update_arrows_only()
         self._update_signal_only()
-        self.view()
     # ----------------------------------------------------------------------
     @pn.depends(
         "node_size", "node_color", "edge_width", "edge_color",
@@ -1481,9 +1556,34 @@ class GraphVisualization(pn.viewable.Viewer):
         - Instead, it waits for `update_figure()` to complete.
         - This guarantees a fully updated figure before display.
         """
+        return self.refresh_display(return_pane=True)
+    # ----------------------------------------------------------------------
+    def refresh_display(self, return_pane=False):
+        """
+        Efficiently refresh the displayed Plotly pane after updates.
+
+        - Reuses a cached pane when available.
+        - Updates the pane's .object to the latest figure.
+        - Creates a figure if missing.
+        """
         if not hasattr(self, "fig") or self.fig is None:
             self.create_figure()
-        return pn.pane.Plotly(self.fig)  # Use `self.fig`, already updated
+
+        config = {}
+        if not self.enable_lasso_select:
+            config["modeBarButtonsToRemove"] = ["lasso2d", "select2d"]
+            if "dragmode" not in self.fig.layout:
+                self.fig.update_layout(dragmode="pan")
+        if isinstance(self.plotly_config, dict):
+            config.update(self.plotly_config)
+
+        if not hasattr(self, "_plotly_pane") or self._plotly_pane is None:
+            self._plotly_pane = pn.pane.Plotly(self.fig, config=config)
+        else:
+            self._plotly_pane.object = self.fig
+            if config:
+                self._plotly_pane.config.update(config)
+        return self._plotly_pane if return_pane else None
     # ----------------------------------------------------------------------
     def __panel__(self):
         return self.view

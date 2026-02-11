@@ -412,6 +412,31 @@ def test_update_figure_runs_all():
     assert any(trace.name == "Nodes" for trace in viz.fig.data)
     assert any(trace.name.startswith("Signal Node ") for trace in viz.fig.data)
 
+def test_update_figure_does_not_recreate_figure():
+    G = nx.Graph()
+    G.add_edge(0, 1)
+    viz = GraphVisualization(G, pos={0: (0, 0), 1: (1, 0)})
+    fig = viz.create_figure()
+    fig_id = id(fig)
+
+    viz._update_figure()
+    assert id(viz.fig) == fig_id
+
+def test_refresh_display_reuses_cached_pane():
+    G = nx.Graph()
+    G.add_edge(0, 1)
+    viz = GraphVisualization(G, pos={0: (0, 0), 1: (1, 0)})
+    pane = viz.view()
+    pane_id = id(pane)
+
+    viz.show_arrows = False
+    viz._update_arrows_only()
+    result = viz.refresh_display()
+
+    assert result is None
+    assert id(viz._plotly_pane) == pane_id
+    assert viz._plotly_pane.object is viz.fig
+
 
 def test_3d_camera_settings_applied():
     G = nx.Graph()
