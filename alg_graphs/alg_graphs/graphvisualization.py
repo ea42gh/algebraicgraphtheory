@@ -18,6 +18,82 @@ from matplotlib.colors import CSS4_COLORS
 
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
+from .graphvisualization_helpers import _CacheState, _PlotlyBuilder
+
+
+
+class _GraphDataCache:
+    def __init__(self, node_list, edge_list, node_index):
+        self.node_list = node_list
+        self.edge_list = edge_list
+        self.node_index = node_index
+        self._edge_indices = None
+
+    def update_graph(self, node_list, edge_list, node_index):
+        self.node_list = node_list
+        self.edge_list = edge_list
+        self.node_index = node_index
+        self._edge_indices = None
+
+    def edge_indices_array(self):
+        if self._edge_indices is None:
+            self._edge_indices = np.array(
+                [(self.node_index[s], self.node_index[t]) for s, t in self.edge_list],
+                dtype=np.int64,
+            )
+        return self._edge_indices
+
+    def node_position_arrays(self, new_pos):
+        pos_array = np.array(
+            [
+                new_pos[node] + (0,) if len(new_pos[node]) == 2 else new_pos[node]
+                for node in self.node_list
+            ],
+            dtype=np.float64,
+        )
+        return pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
+
+    def edge_position_arrays(self, node_x, node_y, node_z, is_3d):
+        if not self.edge_list:
+            return (
+                np.array([], dtype=np.float64),
+                np.array([], dtype=np.float64),
+                np.array([], dtype=np.float64),
+                None,
+            )
+
+        edge_indices = self.edge_indices_array()
+        sources = edge_indices[:, 0]
+        targets = edge_indices[:, 1]
+
+        xs = node_x[sources]
+        ys = node_y[sources]
+        zs = node_z[sources]
+
+        xt = node_x[targets]
+        yt = node_y[targets]
+        zt = node_z[targets]
+
+        nan_col = np.full(len(self.edge_list), np.nan, dtype=np.float64)
+
+        edge_x = np.column_stack([xs, xt, nan_col]).astype(np.float64).ravel()
+        edge_y = np.column_stack([ys, yt, nan_col]).astype(np.float64).ravel()
+        edge_z = np.column_stack([zs, zt, nan_col]).astype(np.float64).ravel()
+
+        edge_lengths = np.sqrt(
+            (xs - xt) ** 2 +
+            (ys - yt) ** 2 +
+            (zs - zt) ** 2
+        )
+        return edge_x, edge_y, edge_z, edge_lengths
+
+    def compute_bbox(self, node_x, node_y, node_z, is_3d):
+        return {
+            "min_x": np.min(node_x), "max_x": np.max(node_x),
+            "min_y": np.min(node_y), "max_y": np.max(node_y),
+            "min_z": np.min(node_z) if is_3d else 0,
+            "max_z": np.max(node_z) if is_3d else 0
+        }
 
 
 class GraphVisualization(pn.viewable.Viewer):
@@ -53,6 +129,13 @@ class GraphVisualization(pn.viewable.Viewer):
     show_arrows       = param.Boolean(default=False, doc="Show arrows for directed edges.")
     auto_scale_arrows = param.Boolean(default=True, doc="Automatically scale edge arrows")
     cache_edge_traces = param.Boolean(default=True, doc="Reuse cached edge traces when inputs are unchanged.")
+    dense_graph_mode  = param.Boolean(default=False, doc="Enable dense graph rendering optimizations.")
+    dense_graph_edge_stride = param.Integer(default=1, bounds=(1, None), doc="Render every Nth edge when dense_graph_mode is enabled.")
+    dense_graph_hide_node_labels = param.Boolean(default=True, doc="Hide node labels when dense_graph_mode is enabled.")
+    dense_graph_hide_arrows = param.Boolean(default=True, doc="Hide arrows when dense_graph_mode is enabled.")
+    dense_graph_hide_signal = param.Boolean(default=True, doc="Hide signal traces when dense_graph_mode is enabled.")
+    dense_graph_reduce_node_size = param.Boolean(default=True, doc="Render nodes with a fixed small size when dense_graph_mode is enabled.")
+    dense_graph_node_size = param.Number(default=6, bounds=(1, None), doc="Fixed node size used in dense_graph_mode when dense_graph_reduce_node_size is enabled.")
     enable_lasso_select = param.Boolean(default=False, doc="Enable lasso/box select in Plotly UI.")
     plotly_config     = param.Dict(default=None, doc="Extra Plotly pane config overrides.")
 
@@ -119,7 +202,9 @@ class GraphVisualization(pn.viewable.Viewer):
             self._edge_indices = None
             self._edge_traces_cache = None
             self._edge_traces_cache_key = None
-            self._edge_trace_cache_token = 0
+            self._data_cache = _GraphDataCache(self.node_list, self.edge_list, self.node_index)
+            self._cache_state = _CacheState()
+            self._builder = _PlotlyBuilder(self)
 
             if pos is None:
                 pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
@@ -161,17 +246,20 @@ class GraphVisualization(pn.viewable.Viewer):
         # Store new positions
         self.pos       = new_pos
         self._invalidate_edge_trace_cache()
+        self._cache_state.invalidate_positions()
 
         # Detect 2D vs. 3D layout
         self._is_3d = any(len(pos) == 3 for pos in new_pos.values())
 
         # Precompute node positions
-        self.node_x, self.node_y, self.node_z = self._node_position_arrays(new_pos)
+        self.node_x, self.node_y, self.node_z = self._data_cache.node_position_arrays(new_pos)
 
         # Precompute edge positions
-        self.edge_x, self.edge_y, self.edge_z, edge_lengths = self._edge_position_arrays()
+        self.edge_x, self.edge_y, self.edge_z, edge_lengths = self._data_cache.edge_position_arrays(
+            self.node_x, self.node_y, self.node_z, self._is_3d
+        )
 
-        self.graph_bbox = self._compute_graph_bbox()
+        self.graph_bbox = self._data_cache.compute_bbox(self.node_x, self.node_y, self.node_z, self._is_3d)
         # **Cache the average edge length**
         if edge_lengths is not None and len(edge_lengths):
             self.avg_edge_length = float(np.mean(edge_lengths))
@@ -192,64 +280,26 @@ class GraphVisualization(pn.viewable.Viewer):
             self.fig.layout["scene"]["camera"] = self.camera_view
     # ----------------------------------------------------------------------
     def _node_position_arrays(self, new_pos):
-        pos_array = np.array(
-            [
-                new_pos[node] + (0,) if len(new_pos[node]) == 2 else new_pos[node]
-                for node in self.node_list
-            ],
-            dtype=np.float64,
-        )
-        return pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
+        return self._data_cache.node_position_arrays(new_pos)
     # ----------------------------------------------------------------------
     def _edge_position_arrays(self):
-        if not self.edge_list:
-            return (
-                np.array([], dtype=np.float64),
-                np.array([], dtype=np.float64),
-                np.array([], dtype=np.float64),
-                None,
-            )
-
-        edge_indices = self._edge_indices_array()
-        sources = edge_indices[:, 0]
-        targets = edge_indices[:, 1]
-
-        xs = self.node_x[sources]
-        ys = self.node_y[sources]
-        zs = self.node_z[sources]
-
-        xt = self.node_x[targets]
-        yt = self.node_y[targets]
-        zt = self.node_z[targets]
-
-        nan_col = np.full(len(self.edge_list), np.nan, dtype=np.float64)
-
-        edge_x = np.column_stack([xs, xt, nan_col]).astype(np.float64).ravel()
-        edge_y = np.column_stack([ys, yt, nan_col]).astype(np.float64).ravel()
-        edge_z = np.column_stack([zs, zt, nan_col]).astype(np.float64).ravel()
-
-        edge_lengths = np.sqrt(
-            (xs - xt) ** 2 +
-            (ys - yt) ** 2 +
-            (zs - zt) ** 2
-        )
-        return edge_x, edge_y, edge_z, edge_lengths
+        return self._data_cache.edge_position_arrays(self.node_x, self.node_y, self.node_z, self._is_3d)
     # ----------------------------------------------------------------------
     def _edge_indices_array(self):
-        if self._edge_indices is None:
-            self._edge_indices = np.array(
-                [(self.node_index[s], self.node_index[t]) for s, t in self.edge_list],
-                dtype=np.int64,
-            )
-        return self._edge_indices
+        return self._data_cache.edge_indices_array()
     # ----------------------------------------------------------------------
     def _compute_graph_bbox(self):
-        return {
-            "min_x": np.min(self.node_x), "max_x": np.max(self.node_x),
-            "min_y": np.min(self.node_y), "max_y": np.max(self.node_y),
-            "min_z": np.min(self.node_z) if self._is_3d else 0,
-            "max_z": np.max(self.node_z) if self._is_3d else 0
-        }
+        return self._data_cache.compute_bbox(self.node_x, self.node_y, self.node_z, self._is_3d)
+    # ----------------------------------------------------------------------
+    def _render_edge_indices(self):
+        if not self.edge_list:
+            return []
+        if not self.dense_graph_mode:
+            return list(range(len(self.edge_list)))
+        stride = int(self.dense_graph_edge_stride) if self.dense_graph_edge_stride else 1
+        if stride <= 1:
+            return list(range(len(self.edge_list)))
+        return list(range(0, len(self.edge_list), stride))
     # ----------------------------------------------------------------------
     def _plotly_go(self):
         if go is None:
@@ -300,6 +350,7 @@ class GraphVisualization(pn.viewable.Viewer):
         self._set_signal_edge_color()
 
         # Ensure visualization updates
+        self._cache_state.invalidate_signals()
         self._update_signal_only()
 
     # ----------------------------------------------------------------------
@@ -574,6 +625,7 @@ class GraphVisualization(pn.viewable.Viewer):
         colors = {node: self._get_attribute_value("node_color", node, "rgb(173,216,230)", cmap=self.node_cmap)
                   for node in self.node_list}
         self._node_color_cache = convert_to_rgb_batch(colors)
+        self._cache_state.invalidate_nodes()
     # ----------------------------------------------------------------------
     @pn.depends("node_size")
     def _set_node_size(self):
@@ -584,6 +636,7 @@ class GraphVisualization(pn.viewable.Viewer):
             delattr(self, "_node_size_map")
         sizes = {node: self._get_attribute_value("node_size", node, 15) for node in self.node_list}
         self._node_size_cache = sizes
+        self._cache_state.invalidate_nodes()
     # ----------------------------------------------------------------------
     @pn.depends("edge_color")
     def _set_edge_color(self):
@@ -611,114 +664,10 @@ class GraphVisualization(pn.viewable.Viewer):
     def _invalidate_edge_trace_cache(self):
         self._edge_traces_cache = None
         self._edge_traces_cache_key = None
-        self._edge_trace_cache_token += 1
+        self._cache_state.invalidate_edges()
     # ----------------------------------------------------------------------
     def _create_node_traces(self):
-        """
-        Creates batched node traces for visualization.
-
-        Features:
-        - Uses cached node colors and sizes (_get_node_color, _get_node_size).
-        - Batches nodes by color to minimize Plotly traces.
-
-        Returns:
-            list: A list of Plotly scatter traces for node visualization.
-        """
-        go = self._plotly_go()
-        # If neither nodes nor labels should be displayed, return an empty list
-        if not self.show_nodes and not self.show_node_labels:
-            return []
-
-        # Fetch PyViz-controlled parameters
-        node_symbol  = self.node_symbol       if self.show_nodes       else None
-        node_opacity = self.node_opacity      if self.show_nodes       else 0
-        line_width   = self.node_line_width   if self.show_nodes       else 0
-        textposition = self.node_textposition if self.show_node_labels else None
-        textfont     = self.node_textfont     if self.show_node_labels else None
-
-        # Only compute positions if needed
-        node_x = node_y = node_z = None
-        if self.show_nodes or self.show_node_labels:
-            node_x = np.array(self.node_x)
-            node_y = np.array(self.node_y)
-            node_z = np.array(self.node_z) if self._is_3d else None
-
-        # Get node list from the graph if needed
-        node_list = self.node_list if self.show_nodes or self.show_node_labels else []
-
-        # Dictionary to batch nodes by color
-        node_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "nodes": [], "sizes": [], "texts": []})
-
-        # Process each node only if necessary
-        if self.show_nodes or self.show_node_labels:
-            for i, node in enumerate(node_list):
-                x, y = node_x[i], node_y[i]
-                z = node_z[i] if self._is_3d else None
-
-                node_color = self._get_node_color(node) if self.show_nodes else None
-                node_size  = self._get_node_size(node)  if self.show_nodes else 0
-
-                # Determine text labels only if labels are enabled
-                text_label = None
-                if self.show_node_labels:
-                    if self.node_text is None:
-                        text_label = str(node)  # ✅ Default to an empty label instead of triggering a warning
-                    elif isinstance(self.node_text, dict) and node in self.node_text:
-                        text_label = self.node_text[node]  # ✅ Dict case
-                    elif callable(self.node_text):
-                        try:
-                            text_label = self.node_text(node)  # ✅ Function case
-                        except Exception:
-                            text_label = str(node)
-                    elif isinstance(self.node_text, str):
-                        text_label = self.node_text  # ✅ Use the string as a fixed label
-                    else:
-                        warnings.warn(f"Invalid format for `node_text` ({type(self.node_text)}). Using default.", UserWarning)
-                        text_label = str(node)  # Default to node index only if the type is invalid
-
-                # Add node to its color batch
-                node_batches[node_color]["x"    ].append(x)
-                node_batches[node_color]["y"    ].append(y)
-                node_batches[node_color]["sizes"].append(node_size)
-                node_batches[node_color]["texts"].append(text_label)
-                if self._is_3d:
-                    node_batches[node_color]["z"].append(z)
-                node_batches[node_color]["nodes"].append(node)
-
-        # Convert batches into Plotly scatter traces
-        node_traces = []
-        for color, batch in node_batches.items():
-            marker_dict = {
-                "size"    : batch["sizes"] if self.show_nodes else [0] * len(batch["sizes"]),
-                "symbol"  : node_symbol,
-                "opacity" : node_opacity,
-                "color"   : color if self.show_nodes else "rgba(0,0,0,0)",  # Transparent if hidden
-                "line"    : dict(width=line_width, color="black") if self.show_nodes else None,
-            }
-
-            text_params = {
-                "text"         : batch["texts"] if self.show_node_labels else None,
-                "textposition" : textposition,
-                "textfont"     : textfont,
-            }
-
-            trace_args = {
-                "x"         : batch["x"],
-                "y"         : batch["y"],
-                "mode"      : "markers+text" if self.show_node_labels else "markers",
-                "marker"    : marker_dict,
-                "hoverinfo" : "text",
-                "name"      : "Nodes",
-                **text_params,
-            }
-
-            if self._is_3d:
-                trace_args["z"] = batch["z"]
-                node_traces.append(go.Scatter3d(**trace_args))
-            else:
-                node_traces.append(go.Scatter(**trace_args))
-
-        return node_traces
+        return self._builder.create_node_traces()
 
     # ----------------------------------------------------------------------
     def _create_edge_traces(self):
@@ -733,187 +682,35 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly `go.Scatter` (2D) or `go.Scatter3d` (3D) traces.
         """
-        go = self._plotly_go()
-        if not self.show_edges:
-            return []
-
-        # Ensure edge coordinate caches exist
-        if not hasattr(self, "edge_x") or not hasattr(self, "edge_y"):
-            warnings.warn("Edge coordinate cache not initialized. Call `modify_pos()` first.")
-            return []
-
-        # Ensure widths are precomputed
-        if not hasattr(self, "_edge_width_cache"):
-            self._set_edge_width()
-
-        cache_key = None
         if self.cache_edge_traces:
             cache_key = (
-                self._edge_trace_cache_token,
+                self._cache_state.edge_trace_cache_token,
                 self._is_3d,
                 self.edge_opacity,
+                self.dense_graph_mode,
+                self.dense_graph_edge_stride,
             )
             if cache_key == self._edge_traces_cache_key and self._edge_traces_cache is not None:
                 return self._edge_traces_cache
 
-        # Dictionary to batch edges by (color, width)
-        edge_groups = defaultdict(lambda: {"x": [], "y": [], "z": [] if self._is_3d else None})
-        edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
-        edge_widths = {edge: self._get_edge_width(edge) for edge in self.edge_list}
-
-        # Batch edges by (color, width)
-        edge_index = 0
-        for edge in self.edge_list:
-            color     = edge_colors[edge]     # self._get_edge_color(edge)  # Uses cached colors
-            width     = edge_widths[edge]     # self._get_edge_width(edge)  # Uses cached widths
-            group_key = (color, width)
-            batch     = edge_groups[group_key]
-
-            # Append precomputed edge positions
-            batch["x"].extend([self.edge_x[edge_index], self.edge_x[edge_index + 1], None])
-            batch["y"].extend([self.edge_y[edge_index], self.edge_y[edge_index + 1], None])
-            if self._is_3d:
-                batch["z"].extend([self.edge_z[edge_index], self.edge_z[edge_index + 1], None])
-
-            edge_index += 3  # Move to the next edge triplet
-
-        # Generate traces for each batch
-        edge_traces = []
-        for (color, width), batch in edge_groups.items():
-            trace_kwargs = {
-                "x"       : batch["x"],
-                "y"       : batch["y"],
-                "mode"    : "lines",
-                "line"    : dict(color=color, width=width),
-                "opacity" : self.edge_opacity,
-                "hoverinfo": "skip",
-                "name"    : "Edges",
-            }
-
-            if self._is_3d:
-                trace_kwargs["z"] = batch["z"]
-                trace = go.Scatter3d(**trace_kwargs)
-            else:
-                trace = go.Scatter(**trace_kwargs)
-
-            edge_traces.append(trace)
+        edge_traces = self._builder.create_edge_traces()
 
         if self.cache_edge_traces:
             self._edge_traces_cache = edge_traces
-            self._edge_traces_cache_key = cache_key
+            self._edge_traces_cache_key = (
+                self._cache_state.edge_trace_cache_token,
+                self._is_3d,
+                self.edge_opacity,
+                self.dense_graph_mode,
+                self.dense_graph_edge_stride,
+            )
 
         return edge_traces
 
     # ----------------------------------------------------------------------
     def _create_signal_traces(self):
         """Creates signal node and signal edge traces using cached signal attributes."""
-        go = self._plotly_go()
-        if not self.show_signal or not hasattr(self, "signal_values"):
-            return []
-
-        is_3d                        = self._is_3d
-        signal_values_array          = self.signal_values
-        signal_height_scalefactor    = self.signal_height_scalefactor / (self.signal_max_value + 1e-12)
-        signal_nodesize_scalefactor  = self.signal_node_scalefactor   / (self.signal_max_value + 1e-12)
-        signal_edgewidth_scalefactor = self.signal_edge_scalefactor   / (self.signal_max_value + 1e-12)
-
-        # ✅ Ensure all caches are populated
-        if not hasattr(self, "_signal_node_color_cache"):
-            self._set_signal_node_color()
-        if not hasattr(self, "_signal_edge_color_cache"):
-            self._set_signal_edge_color()
-
-        if self.fixed_signal_node_size:   
-            signal_node_sizes  = [self.signal_node_scalefactor ] * len(self.signal_values)
-        else:
-            signal_node_sizes  = signal_nodesize_scalefactor * signal_values_array
-
-        if self.fixed_signal_edge_width:   
-            signal_edge_widths = [self.signal_edge_scalefactor ] * len(self.signal_values)
-        else:
-            signal_edge_widths = signal_edgewidth_scalefactor * signal_values_array
-
-        signal_heights     = signal_height_scalefactor    * signal_values_array
-
-        signal_node_colors = [
-            self._signal_node_color_cache[node] for node in self.node_list
-        ]
-
-        signal_edge_colors = [
-            self._signal_edge_color_cache[node] for node in self.node_list
-        ]
-
-        signal_node_x = self.node_x.copy()
-        signal_node_y = self.node_y.copy()
-        signal_node_z = self.node_z.copy() if is_3d else None
-
-        if is_3d:
-            signal_node_z += signal_heights
-        else:
-            signal_node_y += signal_heights
-
-        signal_node_traces = []
-        if self.signal_node_scalefactor > 0.:
-            for i, node in enumerate(self.node_list):
-                signal_value     = self.signal_values[i] #         hover text should show the actual value
-                formatted_signal = f"{signal_value:.3g}"
-                hover_text       = f"Node: {node}<br>Signal: {formatted_signal}"
-
-                trace = go.Scatter3d(
-                    x      = [self.node_x[i]],
-                    y      = [self.node_y[i]],
-                    z      = [signal_node_z[i]] if is_3d else None,
-                    mode   = "markers",
-                    marker = dict(
-                        size    = signal_node_sizes[i],
-                        color   = signal_node_colors[i],
-                        opacity = self.node_opacity
-                    ),
-                    hoverinfo="text",
-                    text=hover_text,
-                    name=f"Signal Node {node}"
-                ) if is_3d else go.Scatter(
-                    x      = [self.node_x[i]],
-                    y      = [signal_node_y[i]],
-                    mode   = "markers",
-                    marker = dict(
-                        size    = signal_node_sizes[i],
-                        color   = signal_node_colors[i],
-                        opacity = self.node_opacity
-                    ),
-                    hoverinfo="text",
-                    text=hover_text,
-                    name=f"Signal Node {node}"
-                )
-                signal_node_traces.append(trace)
-
-        signal_edge_traces = []
-        for i, node in enumerate(self.node_list):
-            trace = go.Scatter3d(
-                x=[self.node_x[i], signal_node_x[i], None],
-                y=[self.node_y[i], signal_node_y[i], None],
-                z=[self.node_z[i], signal_node_z[i], None] if is_3d else None,
-                mode="lines",
-                line=dict(
-                    width=signal_edge_widths[i],
-                    color=signal_edge_colors[i]
-                ),
-                hoverinfo="skip",
-                name=f"Signal Edge {node}"
-            ) if is_3d else go.Scatter(
-                x=[self.node_x[i], signal_node_x[i], None],
-                y=[self.node_y[i], signal_node_y[i], None],
-                mode="lines",
-                line=dict(
-                    width=signal_edge_widths[i],
-                    color=signal_edge_colors[i]
-                ),
-                hoverinfo="skip",
-                name=f"Signal Edge {node}"
-            )
-            signal_edge_traces.append(trace)
-
-        return signal_edge_traces + signal_node_traces
+        return self._builder.create_signal_traces()
 
     def _old_create_signal_traces(self):
         """
@@ -1224,85 +1021,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly cone traces for 3D arrows.
         """
-        go = self._plotly_go()
-        if not self.show_arrows:
-            return []
-
-        # Fetch `_arrow_spec` values
-        offset      = self._arrow_spec.get("offset_fraction", 0.525)
-        head_size   = self._arrow_spec.get("head_size", 1.5)  # Fixed size by default
-        arrow_width = self._arrow_spec.get("arrow_width", 1.0)  # Controls shaft thickness
-
-        # **Scale arrows dynamically if auto_scale_arrows=True**
-        if self.auto_scale_arrows:
-            graph_extent = np.linalg.norm([
-                self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
-                self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
-                self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
-            ])
-
-            scale_factor = max(graph_extent * 0.045, self.avg_edge_length * 0.195)
-            head_size   *= scale_factor
-            arrow_width *= scale_factor
-
-        # Batch fetch all edge colors (arrowhead matches edge color)
-        edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
-
-        # Convert cached edge positions to NumPy arrays
-        edge_x = np.array(self.edge_x).reshape(-1, 3)
-        edge_y = np.array(self.edge_y).reshape(-1, 3)
-        edge_z = np.array(self.edge_z).reshape(-1, 3)
-
-        # Dictionary to batch arrows by color
-        arrow_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "u": [], "v": [], "w": []})
-
-        # Process each edge
-        for i, (source, target) in enumerate(self.edge_list):
-            start_x, start_y, start_z = edge_x[i, 0], edge_y[i, 0], edge_z[i, 0]
-            end_x, end_y, end_z = edge_x[i, 1], edge_y[i, 1], edge_z[i, 1]
-
-            arrow_position = self._get_arrow_position( (start_x, start_y, start_z),
-                                                       (end_x, end_y, end_z),
-                                                       offset=offset
-                                                     )
-            if not arrow_position:
-                continue
-
-            head_x, head_y, head_z, _, _, _, norm_dx, norm_dy, norm_dz = arrow_position
-
-            # Retrieve edge color (arrowhead matches edge)
-            arrow_color = edge_colors[(source, target)]
-
-            # Add arrow data to batch
-            arrow_batches[arrow_color]["x"].append(head_x)
-            arrow_batches[arrow_color]["y"].append(head_y)
-            arrow_batches[arrow_color]["z"].append(head_z)
-            arrow_batches[arrow_color]["u"].append(norm_dx)
-            arrow_batches[arrow_color]["v"].append(norm_dy)
-            arrow_batches[arrow_color]["w"].append(norm_dz)
-
-        # Convert batches into a single list of cone traces
-        arrow_traces = []
-        for color, batch in arrow_batches.items():
-            arrow_traces.append(
-                go.Cone(
-                    x=batch["x"],
-                    y=batch["y"],
-                    z=batch["z"],
-                    u=batch["u"],
-                    v=batch["v"],
-                    w=batch["w"],
-                    sizemode="absolute",
-                    sizeref=head_size * arrow_width,
-                    anchor="tail",
-                    colorscale=[[0, color], [1, color]],
-                    showscale=False,
-                    hoverinfo="skip",
-                    name="3D Arrow"
-                )
-            )
-
-        return arrow_traces
+        return self._builder.create_3d_arrows()
     # ----------------------------------------------------------------------
     def create_figure(self, fig_size=None, **params):
         """
@@ -1370,7 +1089,42 @@ class GraphVisualization(pn.viewable.Viewer):
             layout_settings["yaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
 
         self.fig.update_layout(**layout_settings)
+        config = self._plotly_config()
+        if hasattr(self, "_plotly_pane") and self._plotly_pane is not None and config:
+            self._plotly_pane.config.update(config)
+        self._rebuild_trace_registry()
         return self.fig
+    # ----------------------------------------------------------------------
+    def _rebuild_trace_registry(self):
+        if not hasattr(self, "fig") or self.fig is None:
+            self._trace_registry = {}
+            return
+        self._trace_registry = {
+            "nodes": [i for i, t in enumerate(self.fig.data) if t.name == "Nodes"],
+            "edges": [i for i, t in enumerate(self.fig.data) if isinstance(t.name, str) and t.name.startswith("Edges")],
+            "signal_nodes": [i for i, t in enumerate(self.fig.data) if isinstance(t.name, str) and t.name.startswith("Signal Node ")],
+            "signal_edges": [i for i, t in enumerate(self.fig.data) if isinstance(t.name, str) and t.name.startswith("Signal Edge ")],
+            "arrows_3d": [i for i, t in enumerate(self.fig.data) if t.name == "3D Arrow"],
+        }
+    # ----------------------------------------------------------------------
+    def _replace_traces_by_key(self, key, name_predicate, new_traces):
+        if not hasattr(self, "fig") or self.fig is None:
+            return
+        indices = self._trace_registry.get(key, []) if hasattr(self, "_trace_registry") else []
+        if indices:
+            remove_set = set(indices)
+            self.fig.data = [t for i, t in enumerate(self.fig.data) if i not in remove_set]
+        else:
+            self.fig.data = [t for t in self.fig.data if not name_predicate(t)]
+        if new_traces:
+            self.fig.add_traces(new_traces)
+    # ----------------------------------------------------------------------
+    def _replace_traces(self, name_predicate, new_traces):
+        if not hasattr(self, "fig") or self.fig is None:
+            return
+        self.fig.data = [t for t in self.fig.data if not name_predicate(t)]
+        if new_traces:
+            self.fig.add_traces(new_traces)
     # ----------------------------------------------------------------------
     @pn.depends(
         "node_size", "node_color", "node_text", "show_nodes", "arrow_params",
@@ -1393,15 +1147,36 @@ class GraphVisualization(pn.viewable.Viewer):
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
+        textfont_key = None
+        if isinstance(self.node_textfont, dict):
+            textfont_key = tuple(sorted(self.node_textfont.items()))
+        else:
+            textfont_key = self.node_textfont
+
+        cache_key = (
+            self._cache_state.node_trace_cache_token,
+            self._cache_state.position_token,
+            self.show_nodes,
+            self.show_node_labels,
+            self.node_symbol,
+            self.node_opacity,
+            self.node_line_width,
+            self.node_textposition,
+            textfont_key,
+            id(self.node_text),
+        )
+        if cache_key == self._cache_state.node_trace_cache_key:
+            return
+
         #  Generate new node traces
         node_traces = self._create_node_traces()
 
-        #  Remove old node traces and add the new traces
-        self.fig.data = [trace for trace in self.fig.data if trace.name != "Nodes"]
-        if node_traces:
-            self.fig.add_traces(node_traces)
+        #  Replace old node traces in-place when possible
+        self._replace_traces_by_key("nodes", lambda t: t.name == "Nodes", node_traces)
+        self._cache_state.node_trace_cache_key = cache_key
+        self._rebuild_trace_registry()
     # ----------------------------------------------------------------------
-    @pn.depends("edge_color", "edge_width", "show_edges", "show_arrows")
+    @pn.depends("edge_color", "edge_width", "show_edges", "show_arrows", "dense_graph_mode", "dense_graph_edge_stride", "dense_graph_hide_arrows")
     def _update_edges_only(self):
         """
         Efficiently updates edge traces without re-rendering the entire figure.
@@ -1419,9 +1194,18 @@ class GraphVisualization(pn.viewable.Viewer):
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
+        if self.show_edges and self.cache_edge_traces:
+            cache_key = (self._cache_state.edge_trace_cache_token, self.edge_opacity, self._is_3d)
+            if cache_key == self._edge_traces_cache_key and any(
+                t.name.startswith("Edges") for t in self.fig.data
+            ):
+                return
+
         # Generate new edge traces
         if self.show_edges:
             edge_traces = self._create_edge_traces()
+            if self.cache_edge_traces:
+                self._edge_traces_cache_key = (self._cache_state.edge_trace_cache_token, self.edge_opacity, self._is_3d)
 
         # Remove arrows
         if not self._is_3d:
@@ -1441,7 +1225,7 @@ class GraphVisualization(pn.viewable.Viewer):
             self.fig.data = [trace for trace in self.fig.data if trace.name != "3D Arrow"]
 
         # Remove old edge traces
-        self.fig.data = [trace for trace in self.fig.data if not trace.name.startswith("Edges")]
+        self._replace_traces_by_key("edges", lambda t: t.name.startswith("Edges"), [])
 
         # If edges are disabled, return early (prevents re-adding edges)
         if not self.show_edges:
@@ -1450,6 +1234,7 @@ class GraphVisualization(pn.viewable.Viewer):
         # Add updated edge traces to the figure
         if edge_traces:
             self.fig.add_traces(edge_traces)
+        self._rebuild_trace_registry()
 
     # ----------------------------------------------------------------------
     @pn.depends("arrow_params", "show_arrows", "edge_color")
@@ -1470,7 +1255,10 @@ class GraphVisualization(pn.viewable.Viewer):
             return  # No figure to update
 
         #  Generate arrows based on current settings
-        if self.show_edges and self.show_arrows:
+        if self.dense_graph_mode and self.dense_graph_hide_arrows:
+            arrow_traces = None
+            arrow_annotations = None
+        elif self.show_edges and self.show_arrows:
             if self._is_3d:
                 arrow_traces      = self._create_3d_arrows()
             else:
@@ -1499,6 +1287,7 @@ class GraphVisualization(pn.viewable.Viewer):
         else:
             if arrow_annotations:
                 self.fig.update_layout(annotations=arrow_annotations)
+        self._rebuild_trace_registry()
     # ----------------------------------------------------------------------
     def _update_signal_only(self):
         """
@@ -1513,20 +1302,58 @@ class GraphVisualization(pn.viewable.Viewer):
 
         if not hasattr(self, "signal_values") or self.signal_values is None:
             return  # No signal data
+        if self.dense_graph_mode and self.dense_graph_hide_signal:
+            # Remove any existing signal traces and exit
+            self._replace_traces_by_key(
+                "signal_nodes",
+                lambda t: t.name.startswith("Signal Node "),
+                []
+            )
+            self._replace_traces_by_key(
+                "signal_edges",
+                lambda t: t.name.startswith("Signal Edge "),
+                []
+            )
+            self._rebuild_trace_registry()
+            return
+
+        cache_key = (
+            self._cache_state.signal_trace_cache_token,
+            self._cache_state.position_token,
+            self.show_signal,
+            self.fixed_signal_node_size,
+            self.fixed_signal_edge_width,
+            self.signal_node_scalefactor,
+            self.signal_edge_scalefactor,
+            self.signal_height_scalefactor,
+            self.signal_max_value,
+            self.node_opacity,
+            id(self.signal_values),
+        )
+        if cache_key == self._cache_state.signal_trace_cache_key:
+            return
 
         # Generate new signal traces using `_create_signal_traces()`
         if self.show_signal:
             signal_traces = self._create_signal_traces()
 
         # Remove old signal traces
-        self.fig.data = [
-            trace for trace in self.fig.data
-            if not (trace.name.startswith("Signal Node ") or trace.name.startswith("Signal Edge "))
-        ]
+        self._replace_traces_by_key(
+            "signal_nodes",
+            lambda t: t.name.startswith("Signal Node "),
+            []
+        )
+        self._replace_traces_by_key(
+            "signal_edges",
+            lambda t: t.name.startswith("Signal Edge "),
+            []
+        )
 
         # Add updated signal traces to the figure
         if signal_traces and self.show_signal:
             self.fig.add_traces(signal_traces)
+        self._cache_state.signal_trace_cache_key = cache_key
+        self._rebuild_trace_registry()
 
     # ----------------------------------------------------------------------
     def _update_figure(self):
@@ -1543,6 +1370,31 @@ class GraphVisualization(pn.viewable.Viewer):
         self._update_nodes_only()
         self._update_arrows_only()
         self._update_signal_only()
+    # ----------------------------------------------------------------------
+    def update(self, nodes=True, edges=True, arrows=True, signal=True, refresh=False):
+        """
+        Public update entry point to refresh selected parts of the figure.
+
+        Args:
+            nodes (bool): Update node traces.
+            edges (bool): Update edge traces.
+            arrows (bool): Update arrows.
+            signal (bool): Update signal traces.
+            refresh (bool): Refresh the displayed pane after updates.
+        """
+        if not hasattr(self, "fig") or self.fig is None:
+            self.create_figure()
+        if edges:
+            self._update_edges_only()
+        if nodes:
+            self._update_nodes_only()
+        if arrows:
+            self._update_arrows_only()
+        if signal:
+            self._update_signal_only()
+        if refresh:
+            self.refresh_display()
+        return self.fig
     # ----------------------------------------------------------------------
     @pn.depends(
         "node_size", "node_color", "edge_width", "edge_color",
@@ -1569,13 +1421,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if not hasattr(self, "fig") or self.fig is None:
             self.create_figure()
 
-        config = {}
-        if not self.enable_lasso_select:
-            config["modeBarButtonsToRemove"] = ["lasso2d", "select2d"]
-            if "dragmode" not in self.fig.layout:
-                self.fig.update_layout(dragmode="pan")
-        if isinstance(self.plotly_config, dict):
-            config.update(self.plotly_config)
+        config = self._plotly_config()
 
         if not hasattr(self, "_plotly_pane") or self._plotly_pane is None:
             self._plotly_pane = pn.pane.Plotly(self.fig, config=config)
@@ -1584,6 +1430,18 @@ class GraphVisualization(pn.viewable.Viewer):
             if config:
                 self._plotly_pane.config.update(config)
         return self._plotly_pane if return_pane else None
+    # ----------------------------------------------------------------------
+    def _plotly_config(self):
+        config = {}
+        if not self.enable_lasso_select:
+            config["modeBarButtonsToRemove"] = ["lasso2d", "select2d"]
+            if "dragmode" not in self.fig.layout:
+                self.fig.update_layout(dragmode="pan")
+        else:
+            config["modeBarButtonsToRemove"] = []
+        if isinstance(self.plotly_config, dict):
+            config.update(self.plotly_config)
+        return config
     # ----------------------------------------------------------------------
     def __panel__(self):
         return self.view

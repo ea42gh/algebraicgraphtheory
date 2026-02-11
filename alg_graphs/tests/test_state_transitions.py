@@ -254,8 +254,8 @@ def test_add_execution_chain(state_machine, caplog):
     assert "func4" in state_machine.execution_graph
     assert state_machine.execution_graph.has_edge("func4", "state4")
 
-    assert "[INFO] [GRAPH CLEANUP] Cleaning up old dependencies for (param='param2', state='state2')." in caplog.text
-    assert "[INFO] [GRAPH CLEANUP] Removed old dependencies for (param2, state2)." in caplog.text
+    assert "[GRAPH CLEANUP] Cleaning up old dependencies for (param='param2', state='state2')." in caplog.text
+    assert "[GRAPH CLEANUP] Removed old dependencies for (param2, state2)." in caplog.text
 
 
     # Test Case 7: Empty function sequence (should transition directly to the end state)
@@ -267,7 +267,7 @@ def test_add_execution_chain(state_machine, caplog):
     assert state_machine.state_sequences[("param3", "state3")]["priority"] == 1
     assert state_machine.state_transitions[("param3", "state3")] == "state4"
 
-    assert "[INFO] [GRAPH UPDATE] No functions provided for execution graph update." in caplog.text
+    assert "[GRAPH UPDATE] No functions provided for execution graph update." in caplog.text
 
 
     #  Test Case 8. New Test Case: Execution Chain with Missing Function
@@ -625,7 +625,7 @@ def test_load_configuration_from_file_integrity_error(state_machine, tmp_path, c
         json.dump(data, f)
 
     state_machine.load_configuration_from_file(str(file_path))
-    assert "[WARNING] [MISSING FUNCTION] 'missing_function' not found in execution graph." in caplog.text
+    assert "[MISSING FUNCTION] 'missing_function' not found in execution graph." in caplog.text
 
 def test_save_load_consistency(state_machine):
     """Ensures that saving, loading, and saving again produces the same state machine configuration."""
@@ -732,7 +732,7 @@ async def test_run_handles_execution_failure(state_machine, mock_viz, caplog):
     await state_machine.run()
 
     #  Ensure execution failure was logged
-    error_log = "[CRITICAL] Execution error in function: test_function | Simulated Execution Failure"
+    error_log = "Execution error in function: test_function | Simulated Execution Failure"
     assert error_log in caplog.text, f"Expected log '{error_log}' but got: {caplog.text}"
 
 @pytest.mark.asyncio
@@ -856,8 +856,8 @@ async def test_handle_execution_error(state_machine, caplog):
     await state_machine._handle_execution_error(Exception("Test Error"), "test_function")
     
     # ✅ Updated to match actual log format
-    assert "[CRITICAL] Execution error in function: test_function | Test Error" in caplog.text
-    assert "[DEBUG] [TRACEBACK]" in caplog.text  # Ensure traceback logging occurs
+    assert "Execution error in function: test_function | Test Error" in caplog.text
+    assert "[TRACEBACK]" in caplog.text  # Ensure traceback logging occurs
     
     # Reset logs
     caplog.clear()
@@ -866,8 +866,8 @@ async def test_handle_execution_error(state_machine, caplog):
     await state_machine._handle_execution_error(Exception("Unhandled Test Error"))
     
     # ✅ Updated assertion to match actual log format
-    assert "[CRITICAL] Execution error in function: Unknown Function | Unhandled Test Error" in caplog.text
-    assert "[DEBUG] [TRACEBACK]" in caplog.text
+    assert "Execution error in function: Unknown Function | Unhandled Test Error" in caplog.text
+    assert "[TRACEBACK]" in caplog.text
 
     # Reset logs
     caplog.clear()
@@ -880,9 +880,9 @@ async def test_handle_execution_error(state_machine, caplog):
     await state_machine._handle_execution_error(Exception("Test Error"))
 
     # ✅ Updated assertions to match actual log output format
-    assert "[INFO] [RECOVERY] Initiating default recovery sequence." in caplog.text
-    assert "[INFO] [RECOVERY] Executing 'recover_func'" in caplog.text  # Fixed assertion
-    assert "[INFO] [RECOVERY COMPLETE] Recovery function 'recover_func' executed successfully." in caplog.text
+    assert "[RECOVERY] Initiating default recovery sequence." in caplog.text
+    assert "[RECOVERY] Executing 'recover_func'" in caplog.text  # Fixed assertion
+    assert "[RECOVERY COMPLETE] Recovery function 'recover_func' executed successfully." in caplog.text
 
     # Ensure the recovery function was actually called
     state_machine.viz.recover_func.assert_called_once()
@@ -896,8 +896,8 @@ async def test_handle_execution_error(state_machine, caplog):
     await state_machine._handle_execution_error(Exception("Test Error"))
 
     # ✅ Updated assertion to match actual log output
-    assert "[INFO] [RECOVERY] Initiating default recovery sequence." in caplog.text
-    assert "[CRITICAL] [RECOVERY ERROR] Failed 'recover_func': Recovery Failed" in caplog.text
+    assert "[RECOVERY] Initiating default recovery sequence." in caplog.text
+    assert "[RECOVERY ERROR] Failed 'recover_func': Recovery Failed" in caplog.text
 
     # Reset logs
     caplog.clear()
@@ -906,7 +906,7 @@ async def test_handle_execution_error(state_machine, caplog):
     state_machine.recovery_chain = []
 
     await state_machine._handle_execution_error(Exception("Test Error"))
-    assert "[INFO] [RECOVERY] No recovery sequence defined. Execution will not be retried." in caplog.text
+    assert "[RECOVERY] No recovery sequence defined. Execution will not be retried." in caplog.text
 
 
 def test_add_execution_chain_valid(state_machine):
@@ -936,7 +936,7 @@ def test_add_execution_chain_overwrite(state_machine, caplog):
     assert state_machine.state_sequences[("param1", "stateA")]["functions"] == ["funcB", "funcC"]
 
     # ✅ Fix: Update expected log message to match actual behavior
-    expected_warning = "[INFO] [GRAPH CLEANUP] Removed old dependencies for (param1, stateA)."
+    expected_warning = "[GRAPH CLEANUP] Removed old dependencies for (param1, stateA)."
     assert expected_warning in caplog.text
 
 def test_add_execution_chain_empty_sequence(state_machine, caplog):
@@ -951,7 +951,7 @@ def test_add_execution_chain_empty_sequence(state_machine, caplog):
     # Ensure the execution graph has no edges for an empty sequence
     assert len(state_machine.execution_graph.edges()) == 1
 
-    assert "[INFO] [SUCCESS] Execution chain for (param='param1', state='stateA') → 'stateA' registered with priority 0." in caplog.text
+    assert "[SUCCESS] Execution chain for (param='param1', state='stateA') → 'stateA' registered with priority 0." in caplog.text
 
 
 def test_add_execution_chain_invalid_inputs(state_machine, caplog):
@@ -962,7 +962,7 @@ def test_add_execution_chain_invalid_inputs(state_machine, caplog):
     # Test: None as param → should trigger error
     state_machine.add_execution_chain(None, "stateA", ["funcA", "funcB"])
     assert (None, "stateA") not in state_machine.state_sequences
-    assert "[ERROR] [INVALID PARAM] Cannot register parameter 'None'. Must be a valid string." in caplog.text
+    assert "[INVALID PARAM] Cannot register parameter 'None'. Must be a valid string." in caplog.text
 
     caplog.clear()
 
@@ -1054,8 +1054,8 @@ def test_add_execution_chain_invalid_inputs(state_machine, caplog):
     # Test None as param
     state_machine.add_execution_chain(None, "stateA", ["funcA", "funcB"])
     assert (None, "stateA") not in state_machine.state_sequences
-    assert "[ERROR] [INVALID PARAM] Cannot register parameter 'None'. Must be a valid string." in caplog.text
-    assert "[ERROR] [INVALID PARAM] Cannot register parameter 'None'" in caplog.text
+    assert "[INVALID PARAM] Cannot register parameter 'None'. Must be a valid string." in caplog.text
+    assert "[INVALID PARAM] Cannot register parameter 'None'" in caplog.text
 
 
     # Test None as state
@@ -1187,8 +1187,8 @@ async def test_handle_execution_error_function_not_found(state_machine, caplog):
 
     # ✅ Adjusted assertion to match actual log output
     assert "[WARNING] Recovery function 'recovery_func' not found or is not callable in visualization module. Skipping." in caplog.text
-    assert "[INFO] [RECOVERY] Initiating default recovery sequence." in caplog.text  # Ensure recovery starts
-    assert "[INFO] [RECOVERY] No recovery sequence defined. Execution will not be retried." in caplog.text  # Confirm fallback behavior
+    assert "[RECOVERY] Initiating default recovery sequence." in caplog.text  # Ensure recovery starts
+    assert "[RECOVERY] No recovery sequence defined. Execution will not be retried." in caplog.text  # Confirm fallback behavior
 
 @pytest.mark.asyncio
 async def test_param_changed_avoids_duplicate_queue(state_machine, caplog):

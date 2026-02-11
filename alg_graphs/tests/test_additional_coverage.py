@@ -340,6 +340,61 @@ def test_update_nodes_only_replaces_traces():
     assert len(viz.fig.data) >= original_count
     assert any(trace.name == "Nodes" for trace in viz.fig.data)
 
+def test_update_nodes_only_preserves_edge_trace_object():
+    G = nx.Graph()
+    G.add_edge(0, 1)
+    viz = GraphVisualization(G, pos={0: (0, 0), 1: (1, 0)})
+    viz.create_figure()
+    edge_trace_before = next(t for t in viz.fig.data if t.name.startswith("Edges"))
+
+    viz.node_color = "red"
+    viz._update_nodes_only()
+    edge_trace_after = next(t for t in viz.fig.data if t.name.startswith("Edges"))
+
+    assert edge_trace_after is edge_trace_before
+
+def test_update_nodes_only_skips_when_unchanged():
+    G = nx.Graph()
+    G.add_edge(0, 1)
+    viz = GraphVisualization(G, pos={0: (0, 0), 1: (1, 0)})
+    viz.create_figure()
+
+    viz._update_nodes_only()
+    node_trace_before = next(t for t in viz.fig.data if t.name == "Nodes")
+
+    viz._update_nodes_only()
+    node_trace_after = next(t for t in viz.fig.data if t.name == "Nodes")
+
+    assert node_trace_after is node_trace_before
+
+def test_update_signal_only_skips_when_unchanged():
+    G = nx.Graph()
+    G.add_edge(0, 1)
+    viz = GraphVisualization(G, pos={0: (0, 0), 1: (1, 0)})
+    viz.create_figure()
+    viz.set_signal({0: 1.0, 1: 2.0})
+
+    viz._update_signal_only()
+    signal_traces_before = [t for t in viz.fig.data if t.name.startswith("Signal Node ")]
+
+    viz._update_signal_only()
+    signal_traces_after = [t for t in viz.fig.data if t.name.startswith("Signal Node ")]
+
+    assert signal_traces_after[0] is signal_traces_before[0]
+
+def test_update_edges_only_skips_when_unchanged():
+    G = nx.Graph()
+    G.add_edge(0, 1)
+    viz = GraphVisualization(G, pos={0: (0, 0), 1: (1, 0)}, cache_edge_traces=True)
+    viz.create_figure()
+
+    viz._update_edges_only()
+    edge_trace_before = next(t for t in viz.fig.data if t.name.startswith("Edges"))
+
+    viz._update_edges_only()
+    edge_trace_after = next(t for t in viz.fig.data if t.name.startswith("Edges"))
+
+    assert edge_trace_after is edge_trace_before
 
 def test_update_edges_only_removes_arrows_when_disabled():
     G = nx.DiGraph()
@@ -436,6 +491,22 @@ def test_refresh_display_reuses_cached_pane():
     assert result is None
     assert id(viz._plotly_pane) == pane_id
     assert viz._plotly_pane.object is viz.fig
+
+def test_refresh_display_plotly_config_and_lasso_toggle():
+    G = nx.Graph()
+    G.add_edge(0, 1)
+    viz = GraphVisualization(G, pos={0: (0, 0), 1: (1, 0)})
+    viz.plotly_config = {"displaylogo": False}
+
+    viz.enable_lasso_select = False
+    viz.refresh_display()
+    assert "lasso2d" in viz._plotly_pane.config.get("modeBarButtonsToRemove", [])
+    assert "select2d" in viz._plotly_pane.config.get("modeBarButtonsToRemove", [])
+    assert viz._plotly_pane.config.get("displaylogo") is False
+
+    viz.enable_lasso_select = True
+    viz.refresh_display()
+    assert "lasso2d" not in viz._plotly_pane.config.get("modeBarButtonsToRemove", [])
 
 
 def test_3d_camera_settings_applied():

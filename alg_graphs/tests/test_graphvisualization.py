@@ -458,6 +458,40 @@ def test_edge_visibility(graph_2d, graph_3d, show_edges, show_arrows, auto_scale
         # ✅ **Subcase 2b: If `show_arrows=True`, arrows should exist**
         else:
             assert arrow_trace is not None, "❌ Arrows should be visible (`show_edges=True`, `show_arrows=True`)."
+
+def test_dense_graph_mode_hides_arrows_by_default(graph_2d):
+    graph_2d.show_edges = True
+    graph_2d.show_arrows = True
+    graph_2d.dense_graph_mode = True
+    graph_2d.dense_graph_hide_arrows = True
+    graph_2d.create_figure()
+
+    graph_2d._update_edges_only()
+    graph_2d._update_arrows_only()
+
+    arrow_trace = get_annotation_by_name(graph_2d, "2D Arrow")
+    assert arrow_trace is None or not arrow_trace, "❌ Arrows should be hidden in dense mode."
+
+def test_dense_graph_mode_reduces_node_size(graph_2d):
+    graph_2d.dense_graph_mode = True
+    graph_2d.dense_graph_reduce_node_size = True
+    graph_2d.dense_graph_node_size = 4
+    graph_2d.create_figure()
+    graph_2d._update_nodes_only()
+
+    trace = get_trace_by_name(graph_2d, "Nodes")
+    assert trace is not None
+    assert all(size == 4 for size in trace.marker.size)
+
+def test_dense_graph_mode_hides_signal(graph_2d):
+    graph_2d.dense_graph_mode = True
+    graph_2d.dense_graph_hide_signal = True
+    graph_2d.create_figure()
+    graph_2d.set_signal({n: 1.0 for n in graph_2d.node_list})
+    graph_2d._update_signal_only()
+
+    signal_traces = [t for t in graph_2d.fig.data if t.name.startswith("Signal Node ")]
+    assert not signal_traces
 # ---------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("signal_node_size", [
     10,  # ✅ Single integer size
@@ -884,3 +918,19 @@ def test_modify_pos_preserves_visual_settings():
     assert gv.edge_color == "blue"
     assert gv.edge_width == 5.0
     assert gv.node_size == 11
+
+def test_edge_trace_cache_invalidation_on_modify_pos():
+    G = nx.Graph()
+    G.add_edge(0, 1)
+    pos = {0: (0.0, 0.0), 1: (1.0, 0.0)}
+    gv = GraphVisualization(G, pos=pos, cache_edge_traces=True)
+
+    gv.create_figure()
+    traces_first = gv._create_edge_traces()
+    traces_cached = gv._create_edge_traces()
+    assert traces_cached is traces_first
+
+    new_pos = {0: (0.0, 0.5), 1: (1.0, 0.5)}
+    gv.modify_pos(new_pos)
+    traces_after = gv._create_edge_traces()
+    assert traces_after is not traces_first
