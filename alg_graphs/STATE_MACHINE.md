@@ -127,7 +127,7 @@ class Recovering(pn.viewable.Viewer):
 **Constructor**
 
 ```python
-ParamStateMachine(viz, *, trigger_mode="auto", action_debounce_s=0.25)
+ParamStateMachine(viz, *, trigger_mode="auto", action_debounce_s=0.25, auto_run=True)
 ```
 
 - `viz`: The owner object (must expose `param` and the functions referenced in execution chains).
@@ -136,6 +136,7 @@ ParamStateMachine(viz, *, trigger_mode="auto", action_debounce_s=0.25)
   - `"direct"`: Only direct wiring for Actions.
   - `"watch"`: Only `param.watch` for Actions.
 - `action_debounce_s`: Debounce window in seconds for Action params.
+- `auto_run`: If False, `param_changed` only enqueues and you must call `run()` manually.
 
 **Core methods**
 

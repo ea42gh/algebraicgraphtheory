@@ -8,6 +8,9 @@ import pytest
 import networkx as nx
 from unittest.mock import MagicMock
 from unittest.mock import AsyncMock
+import param
+import panel as pn
+import asyncio
 
 import alg_graphs
 from alg_graphs.color_conversions import convert_to_rgb_batch
@@ -204,8 +207,8 @@ def test_state_machine_debug_execution_flow_empty(caplog):
 
     sm = ParamStateMachine(viz=MagicMock())
     sm.execution_graph.clear()
-    sm.debug_execution_flow()
-    assert "[GRAPH EMPTY]" in caplog.text
+    text = sm.debug_execution_flow()
+    assert "No execution dependencies found." in text
 
 
 @pytest.mark.asyncio
@@ -543,3 +546,589 @@ def test_integration_signal_and_arrows():
     viz.set_signal({0: 1.0, 1: 2.0})
     assert any(trace.name.startswith("Signal Node ") for trace in viz.fig.data)
     assert viz.fig.layout.annotations
+
+
+# -------------------------------------------------------------------------------------------------
+# State machine trigger wiring (baseline characterization)
+# -------------------------------------------------------------------------------------------------
+
+class _TriggerHarness(pn.viewable.Viewer):
+    pm1 = param.Action(label="+1")
+    sgn = param.Boolean(default=True)
+    result = param.Integer(default=0)
+
+    def __init__(self, **params):
+        super().__init__(**params)
+        self.multiplier = 1
+        self.state_machine = ParamStateMachine(self, trigger_mode="auto")
+        self.state_machine.add_execution_chain("pm1", "READY", ["plus_1"], "READY")
+        self.state_machine.add_execution_chain("sgn", "READY", ["set_multiplier"], "READY")
+        self.state_machine.setup_param_triggers()
+
+    def plus_1(self):
+        self.result += self.multiplier
+
+    def set_multiplier(self):
+        self.multiplier = 1 if self.sgn else -1
+
+    def trigger_statemachine(self, name, event=None):
+        import asyncio
+        asyncio.create_task(self.state_machine.param_changed(name))
+
+
+@pytest.mark.asyncio
+async def test_trigger_wiring_action_and_watch():
+    app = _TriggerHarness()
+    app.state_machine.action_debounce_s = 0.0
+
+    # Action click: should enqueue exactly one update (debounced if double-fired)
+    app.pm1()
+    await asyncio.sleep(0)
+    assert app.state_machine.execution_queue.qsize() == 1
+
+    await app.state_machine.run()
+    assert app.result == 1
+
+    # Non-action param change: should enqueue and execute
+    app.sgn = False
+    await asyncio.sleep(0)
+    assert app.state_machine.execution_queue.qsize() == 1
+
+    await app.state_machine.run()
+    # multiplier updated, action uses -1 now
+    app.pm1()
+    await asyncio.sleep(0)
+    await app.state_machine.run()
+    assert app.result == 0
+
+
+# -------------------------------------------------------------------------------------------------
+# Step 2 baseline: param_to_state shape
+# -------------------------------------------------------------------------------------------------
+
+def test_param_to_state_is_string():
+    app = _TriggerHarness()
+    assert isinstance(app.state_machine.param_to_state["pm1"], str)
+    assert isinstance(app.state_machine.param_to_state["sgn"], str)
+
+
+# -------------------------------------------------------------------------------------------------
+# Step 3 baseline: state_sequences keying
+# -------------------------------------------------------------------------------------------------
+
+def test_state_sequences_has_only_tuple_keys():
+    app = _TriggerHarness()
+    tuple_keys = [k for k in app.state_machine.state_sequences.keys() if isinstance(k, tuple)]
+    non_tuple_keys = [k for k in app.state_machine.state_sequences.keys() if not isinstance(k, tuple)]
+    assert tuple_keys, "Expected tuple keys for execution chains."
+    assert not non_tuple_keys, f"Unexpected non-tuple keys in state_sequences: {non_tuple_keys}"
+
+# -------------------------------------------------------------------------------------------------
+# Batch API: enqueue + flush
+# -------------------------------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_enqueue_and_flush_run_sequence():
+    app = _TriggerHarness()
+    app.state_machine.action_debounce_s = 0.0
+
+    # Enqueue the action without auto-run
+    enq = await app.state_machine.enqueue("pm1")
+    assert enq is True
+    assert app.state_machine.execution_queue.qsize() == 1
+    assert app.result == 0
+
+    # Flush runs the queued action
+    await app.state_machine.flush()
+    assert app.result == 1
+
+@pytest.mark.asyncio
+async def test_enqueue_deduplicates_pending():
+    app = _TriggerHarness()
+    app.state_machine.action_debounce_s = 0.0
+
+    enq1 = await app.state_machine.enqueue("pm1")
+    enq2 = await app.state_machine.enqueue("pm1")
+    assert enq1 is True
+    assert enq2 is False
+    assert app.state_machine.execution_queue.qsize() == 1
+
+
+# -------------------------------------------------------------------------------------------------
+# Lifecycle hooks
+# -------------------------------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_lifecycle_hooks_are_called_in_order():
+    events = []
+
+    class HookHarness(pn.viewable.Viewer):
+        go = param.Action(label="Go")
+
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(
+                self,
+                trigger_mode="direct",
+                auto_run=False,
+                on_start=lambda: events.append("start"),
+                on_finish=lambda: events.append("finish"),
+                on_transition=lambda p, s, e: events.append(f"transition:{p}:{s}->{e}"),
+            )
+            self.sm.add_execution_chain("go", "READY", ["noop"], "READY")
+            self.sm.setup_param_triggers(None)
+
+        def noop(self):
+            pass
+
+    app = HookHarness()
+    await app.sm.enqueue("go")
+    await app.sm.flush()
+
+    assert events[0] == "start"
+    assert any(e.startswith("transition:go:READY->READY") for e in events)
+    assert events[-1] == "finish"
+
+@pytest.mark.asyncio
+async def test_on_error_hook_called_on_exception():
+    error_events = []
+
+    class HookErrorHarness(pn.viewable.Viewer):
+        go = param.Action(label="Go")
+
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(
+                self,
+                trigger_mode="direct",
+                auto_run=False,
+                on_error=lambda p, s, e, exc: error_events.append((p, s, e, type(exc).__name__)),
+            )
+            self.sm.add_execution_chain("go", "READY", ["boom"], "READY")
+            self.sm.setup_param_triggers(None)
+
+        def boom(self):
+            raise ValueError("boom")
+
+    app = HookErrorHarness()
+    await app.sm.enqueue("go")
+    await app.sm.flush()
+
+    assert error_events
+    assert error_events[0][0] == "go"
+    assert error_events[0][1] == "READY"
+
+@pytest.mark.asyncio
+async def test_hook_exceptions_do_not_break_run(caplog):
+    class HookFailHarness(pn.viewable.Viewer):
+        go = param.Action(label="Go")
+
+        def __init__(self, **params):
+            super().__init__(**params)
+            def _boom():
+                raise RuntimeError("hook failed")
+
+            self.sm = ParamStateMachine(
+                self,
+                trigger_mode="direct",
+                auto_run=False,
+                on_start=_boom,
+                on_finish=_boom,
+                on_transition=lambda *_: _boom(),
+            )
+            self.sm.add_execution_chain("go", "READY", ["noop"], "READY")
+            self.sm.setup_param_triggers(None)
+
+        def noop(self):
+            pass
+
+    app = HookFailHarness()
+    await app.sm.enqueue("go")
+    await app.sm.flush()
+
+    # Ensure hook errors are logged but run completes
+    assert "[HOOK ERROR] on_start failed." in caplog.text
+    assert "[HOOK ERROR] on_transition failed." in caplog.text
+    assert "[HOOK ERROR] on_finish failed." in caplog.text
+
+
+# -------------------------------------------------------------------------------------------------
+# Validation report
+# -------------------------------------------------------------------------------------------------
+
+def test_validation_report_structure_and_errors():
+    app = _TriggerHarness()
+    sm = app.state_machine
+
+    sm.states.update({"state1", "state2"})
+    sm.state_transitions = {("p1", "state1"): "state2", ("p2", "state1"): "missing_state"}
+    sm.state_sequences = {
+        ("p1", "state1"): {"functions": ["f1"], "end_state": "state2", "priority": 0},
+        ("p2", "state1"): {"functions": ["f2", 123], "end_state": "missing_state", "priority": 0},
+    }
+
+    report = sm.validation_report()
+    assert report["valid"] is False
+    assert report["invalid_transitions"]
+    assert report["invalid_sequences"]
+
+def test_validate_transitions_report_flag():
+    app = _TriggerHarness()
+    sm = app.state_machine
+
+    sm.states.update({"state1", "state2"})
+    sm.state_transitions = {("p1", "state1"): "state2"}
+    sm.state_sequences = {("p1", "state1"): {"functions": [], "end_state": "state2", "priority": 0}}
+
+    result = sm.validate_transitions(report=True)
+    assert isinstance(result, dict)
+    assert result["valid"] is True
+
+
+# -------------------------------------------------------------------------------------------------
+# Strict mode
+# -------------------------------------------------------------------------------------------------
+
+def test_strict_mode_raises_on_invalid_sequence():
+    sm = ParamStateMachine(viz=None, strict=True)
+    try:
+        sm.add_execution_chain("p", "READY", "not-a-list", "READY")
+    except ValueError as e:
+        assert "Function sequence must be a list" in str(e)
+    else:
+        raise AssertionError("Expected ValueError for invalid sequence in strict mode.")
+
+
+# -------------------------------------------------------------------------------------------------
+# Visualization helper
+# -------------------------------------------------------------------------------------------------
+
+def test_visualize_dot_contains_edges():
+    sm = ParamStateMachine(viz=None)
+    sm.add_execution_chain("p", "READY", ["f1", "f2"], "READY")
+    dot = sm.visualize()
+    assert "digraph ParamStateMachine" in dot
+    assert "\"f1\" -> \"f2\"" in dot
+
+def test_visualize_invalid_format_raises():
+    sm = ParamStateMachine(viz=None)
+    try:
+        sm.visualize(format="unknown")
+    except ValueError as e:
+        assert "format must be one of" in str(e)
+    else:
+        raise AssertionError("Expected ValueError for invalid format.")
+
+def test_visualize_graphviz_optional():
+    sm = ParamStateMachine(viz=None)
+    sm.add_execution_chain("p", "READY", ["f1"], "READY")
+    try:
+        import graphviz  # type: ignore
+    except Exception:
+        try:
+            sm.visualize(format="graphviz")
+        except ImportError as e:
+            assert "graphviz is required" in str(e)
+        else:
+            raise AssertionError("Expected ImportError when graphviz is missing.")
+    else:
+        obj = sm.visualize(format="graphviz")
+        assert hasattr(obj, "source")
+
+def test_visualize_panel_optional():
+    sm = ParamStateMachine(viz=None)
+    sm.add_execution_chain("p", "READY", ["f1"], "READY")
+    try:
+        import panel as pn  # type: ignore
+    except Exception:
+        try:
+            sm.visualize(format="panel")
+        except ImportError as e:
+            assert "panel is required" in str(e)
+        else:
+            raise AssertionError("Expected ImportError when panel is missing.")
+    else:
+        pane = sm.visualize(format="panel")
+        assert hasattr(pane, "object")
+
+
+# -------------------------------------------------------------------------------------------------
+# Unwatch safety
+# -------------------------------------------------------------------------------------------------
+
+def test_unset_param_triggers_without_reset_param_does_not_error():
+    class _UnwatchHarness(pn.viewable.Viewer):
+        a = param.Integer(default=0)
+
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(self)
+            self.sm.add_execution_chain("a", "READY", [], "READY")
+            self.sm.setup_param_triggers(None)
+
+    app = _UnwatchHarness()
+    # Should not raise even if reset_param is not defined
+    app.sm._unset_param_triggers()
+
+
+def test_setup_param_triggers_idempotent_action():
+    class _ActionHarness(pn.viewable.Viewer):
+        go = param.Action(label="Go")
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(self, trigger_mode="direct", auto_run=False)
+            self.sm.add_execution_chain("go", "READY", ["noop"], "READY")
+
+        def noop(self):
+            pass
+
+    app = _ActionHarness()
+    app.sm.setup_param_triggers(None)
+    app.sm.setup_param_triggers(None)  # Should not double-wrap
+
+    app.go()
+    assert app.sm.execution_queue.qsize() == 1
+
+
+def test_wiring_state_reports_watchers_and_actions():
+    class _WireHarness(pn.viewable.Viewer):
+        go = param.Action(label="Go")
+        x = param.Integer(default=0)
+
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(self, trigger_mode="auto", auto_run=False)
+            self.sm.add_execution_chain("go", "READY", ["noop"], "READY")
+            self.sm.add_execution_chain("x", "READY", ["noop"], "READY")
+            self.sm.setup_param_triggers(None)
+
+        def noop(self):
+            pass
+
+    app = _WireHarness()
+    state = app.sm.wiring_state()
+    assert "go" in state["actions_wrapped"]
+    assert "x" in state["watchers"]
+    assert state["trigger_mode"] == "auto"
+
+
+# -------------------------------------------------------------------------------------------------
+# Heavy queue performance controls
+# -------------------------------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_max_steps_per_run_stops_early():
+    class _QHarness(pn.viewable.Viewer):
+        a = param.Action(label="A")
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(self, trigger_mode="direct", auto_run=False, max_steps_per_run=2)
+            self.sm.add_execution_chain("a", "READY", ["noop"], "READY")
+        def noop(self):
+            pass
+
+    app = _QHarness()
+    app.sm.state_transitions.update({("a2", "READY"): "READY", ("a3", "READY"): "READY"})
+    app.sm.state_sequences.update({
+        ("a2", "READY"): {"functions": ["noop"], "end_state": "READY", "priority": 0},
+        ("a3", "READY"): {"functions": ["noop"], "end_state": "READY", "priority": 0},
+    })
+    app.sm.param_to_state.update({"a2": "READY", "a3": "READY"})
+    await app.sm.enqueue("a")
+    await app.sm.enqueue("a2")
+    await app.sm.enqueue("a3")
+    await app.sm.run()
+    assert app.sm.execution_queue.qsize() == 1
+
+@pytest.mark.asyncio
+async def test_yield_every_allows_event_loop():
+    class _YieldHarness(pn.viewable.Viewer):
+        a = param.Action(label="A")
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(self, trigger_mode="direct", auto_run=False, yield_every=1)
+            self.sm.add_execution_chain("a", "READY", ["noop"], "READY")
+        def noop(self):
+            pass
+
+    app = _YieldHarness()
+    for _ in range(3):
+        await app.sm.enqueue("a")
+    await app.sm.run()
+    assert app.sm.execution_queue.qsize() == 0
+
+
+# -------------------------------------------------------------------------------------------------
+# Scheduler and event hook
+# -------------------------------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_custom_scheduler_is_used():
+    calls = []
+
+    def _scheduler(coro):
+        calls.append("scheduled")
+        asyncio.create_task(coro)
+
+    class _SchedHarness(pn.viewable.Viewer):
+        a = param.Action(label="A")
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(self, trigger_mode="direct", auto_run=False, scheduler=_scheduler)
+            self.sm.add_execution_chain("a", "READY", ["noop"], "READY")
+            self.sm.setup_param_triggers(None)
+        def noop(self):
+            pass
+
+    app = _SchedHarness()
+    app.a()
+    await asyncio.sleep(0)
+    assert calls
+
+
+@pytest.mark.asyncio
+async def test_event_hook_receives_events():
+    events = []
+
+    class _EventHarness(pn.viewable.Viewer):
+        a = param.Action(label="A")
+        def __init__(self, **params):
+            super().__init__(**params)
+            self.sm = ParamStateMachine(self, trigger_mode="direct", auto_run=False, event_hook=events.append)
+            self.sm.add_execution_chain("a", "READY", ["noop"], "READY")
+            self.sm.setup_param_triggers(None)
+        def noop(self):
+            pass
+
+    app = _EventHarness()
+    await app.sm.enqueue("a")
+    await app.sm.run()
+    kinds = {e.get("event") for e in events}
+    assert "enqueued" in kinds
+    assert "run_start" in kinds
+    assert "transition" in kinds
+    assert "run_end" in kinds
+
+
+# -------------------------------------------------------------------------------------------------
+# verify_consistency uses validate_transitions
+# -------------------------------------------------------------------------------------------------
+
+def test_verify_consistency_fails_on_invalid_transition():
+    sm = ParamStateMachine(viz=None)
+    sm.states.update({"A"})
+    sm.state_transitions = {("p", "A"): "MISSING"}
+    sm.state_sequences = {("p", "A"): {"functions": [], "end_state": "MISSING", "priority": 0}}
+    assert sm.verify_consistency() is False
+
+def test_verify_consistency_strict_orphan_states_raises():
+    sm = ParamStateMachine(viz=None, strict=True)
+    sm.states.update({"A", "B"})
+    sm.state_transitions = {("p", "A"): "A"}
+    sm.state_sequences = {("p", "A"): {"functions": [], "end_state": "A", "priority": 0}}
+    try:
+        sm.verify_consistency()
+    except ValueError as e:
+        assert "Orphaned states" in str(e)
+    else:
+        raise AssertionError("Expected strict orphan state failure.")
+
+
+# -------------------------------------------------------------------------------------------------
+# Parallel execution
+# -------------------------------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_parallel_execution_group_runs_concurrently():
+    started = set()
+    barrier = asyncio.Event()
+
+    class _ParallelViz:
+        async def a(self):
+            started.add("a")
+            await barrier.wait()
+
+        async def b(self):
+            started.add("b")
+            await barrier.wait()
+
+    sm = ParamStateMachine(viz=_ParallelViz(), trigger_mode="direct", auto_run=False)
+    sm.add_execution_chain("go", "READY", [["a", "b"]], "READY")
+
+    task = asyncio.create_task(sm._execute_function_sequence([["a", "b"]]))
+
+    for _ in range(10):
+        if started == {"a", "b"}:
+            break
+        await asyncio.sleep(0)
+
+    assert started == {"a", "b"}
+    barrier.set()
+    await task
+
+@pytest.mark.asyncio
+async def test_parallel_execution_concurrency_speed():
+    import time
+
+    class _ParallelViz:
+        async def a(self):
+            await asyncio.sleep(0.05)
+        async def b(self):
+            await asyncio.sleep(0.05)
+
+    sm = ParamStateMachine(viz=_ParallelViz(), trigger_mode="direct", auto_run=False)
+    sm.add_execution_chain("go", "READY", [["a", "b"]], "READY")
+
+    t0 = time.monotonic()
+    await sm._execute_function_sequence([["a", "b"]])
+    dt = time.monotonic() - t0
+
+    # Parallel group should complete in < 0.09s (not ~0.10s+)
+    assert dt < 0.09
+
+
+# -------------------------------------------------------------------------------------------------
+# Step 4 baseline: function existence validation is separate from execution graph
+# -------------------------------------------------------------------------------------------------
+
+def test_missing_function_detection_does_not_depend_on_execution_graph(caplog):
+    app = _TriggerHarness()
+    app.state_machine.add_execution_chain("badparam", "READY", ["missing_func"], "READY")
+    assert "[MISSING FUNCTION] 'missing_func' not found" in caplog.text
+
+
+# -------------------------------------------------------------------------------------------------
+# Step 5 baseline: optional trigger function
+# -------------------------------------------------------------------------------------------------
+
+def test_setup_param_triggers_without_trigger_function():
+    app = _TriggerHarness()
+    app.state_machine.setup_param_triggers(trigger_function_name=None)
+
+
+@pytest.mark.asyncio
+async def test_auto_run_can_be_disabled():
+    app = _TriggerHarness()
+    app.state_machine.auto_run = False
+    await app.state_machine.param_changed("pm1")
+    # Should be enqueued but not executed automatically
+    assert app.state_machine.execution_queue.qsize() == 1
+    assert app.result == 0
+    await app.state_machine.run()
+    assert app.result == 1
+
+
+# -------------------------------------------------------------------------------------------------
+# Step 6 baseline: prevent concurrent run loops
+# -------------------------------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_run_is_serialized():
+    app = _TriggerHarness()
+    # enqueue two params quickly
+    await app.state_machine.param_changed("pm1")
+    await app.state_machine.param_changed("sgn")
+
+    # Start two runs concurrently; second should no-op due to running flag
+    await asyncio.gather(app.state_machine.run(), app.state_machine.run())
+    assert app.state_machine.running is False

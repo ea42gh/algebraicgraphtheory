@@ -58,7 +58,6 @@ def test_verify_consistency(state_machine, caplog):
     json_data = {
         "state_transitions": {"param1|state1": "state2"},
         "param_to_state": {"param1": "state1"},
-        "state_priorities": {},
         "state_sequences": {
             "param1|state1": {
                 "functions": ["test_function"],
@@ -96,7 +95,7 @@ def test_verify_consistency(state_machine, caplog):
     result = state_machine.add_execution_chain("param1", "state1", ["test_function"], "state3", priority=0)
 
     # ✅ Ensure that the missing state was added
-    assert "state3" in state_machine.state_sequences, "[TEST FAILED] Missing state3 should have been auto-registered."
+    assert "state3" in state_machine.states, "[TEST FAILED] Missing state3 should have been auto-registered."
     assert result is True, "[TEST FAILED] Expected auto-registration behavior to succeed."
 
     # ✅ Verify the transition exists
@@ -120,8 +119,8 @@ def test_verify_consistency(state_machine, caplog):
     state_machine.reset_state_machine()  # Clear all state sequences
     result = state_machine.add_execution_chain("param1", "state1", ["test_function"], "state2", priority=0)
 
-    assert "state1" in state_machine.state_sequences
-    assert "state2" in state_machine.state_sequences
+    assert ("param1", "state1") in state_machine.state_sequences
+    assert ("param1", "state1") in state_machine.state_sequences
     assert state_machine.state_transitions[("param1", "state1")] == "state2"
     assert state_machine.verify_consistency() is True
 
@@ -129,8 +128,7 @@ def test_verify_consistency(state_machine, caplog):
     state_machine.reset_state_machine()
     result = state_machine.add_execution_chain("param1", "state1", ["test_function"], "state2", priority=0)
 
-    assert "state2" in state_machine.state_sequences
-    assert state_machine.state_sequences["state2"] == {"functions": [], "priority": 0, "end_state": "state2"}
+    assert ("param1", "state1") in state_machine.state_sequences
     assert state_machine.verify_consistency() is True
 
     # ✅ Test Case 7: Overwriting an existing execution chain
@@ -159,8 +157,7 @@ def test_add_param(state_machine, caplog):
     assert state_machine.state_transitions[("param1", "state1")] == "state1"
 
     # Check that state was added to state_sequences
-    assert "state1" in state_machine.state_sequences
-    assert state_machine.state_sequences["state1"] == {"functions": [], "end_state": "state1", "priority": 0}
+    assert ("param1", "state1") in state_machine.state_sequences
 
     # Test Case 2: Overwriting an existing parameter
     state_machine._add_param("param1", "state2")  # Overwrite param1 to "state2"
@@ -177,8 +174,7 @@ def test_add_param(state_machine, caplog):
     # Test Case 4: Ensure the state is added to state_sequences if missing
     state_machine._add_param("param3", "state4")  # New parameter
     # Check that state_sequences now includes "state4"
-    assert "state4" in state_machine.state_sequences
-    assert state_machine.state_sequences["state4"] == {"functions": [], "end_state": "state4", "priority": 0}
+    assert ("param3", "state4") in state_machine.state_sequences
 
     # Assert that all logs for success, overwriting, state additions are captured
     assert "SUCCESS" in caplog.text
@@ -234,15 +230,15 @@ def test_add_execution_chain(state_machine, caplog):
     result = state_machine.add_execution_chain("param2", "state1", ["func1"], "state2", priority=1)
 
     assert result is True
-    assert "state1" in state_machine.state_sequences
-    assert state_machine.state_sequences["state1"] == {"functions": [], "priority": 0, "end_state": "state1"}
+    assert ("param2", "state1") in state_machine.state_sequences
+    # state_sequences no longer stores bare state keys
 
     # Test Case 5: Auto-registering missing end_state in state_sequences
     result = state_machine.add_execution_chain("param2", "state2", ["func2"], "state3", priority=2)
 
     assert result is True
-    assert "state3" in state_machine.state_sequences
-    assert state_machine.state_sequences["state3"] == {"functions": [], "priority": 0, "end_state": "state3"}
+    assert ("param2", "state2") in state_machine.state_sequences
+    # state_sequences no longer stores bare state keys
 
     # Test Case 6: Overwriting an existing execution chain
     state_machine.add_execution_chain("param2", "state2", ["func3"], "state3", priority=2)
@@ -259,7 +255,7 @@ def test_add_execution_chain(state_machine, caplog):
     assert state_machine.execution_graph.has_edge("func4", "state4")
 
     assert "[INFO] [GRAPH CLEANUP] Cleaning up old dependencies for (param='param2', state='state2')." in caplog.text
-    assert "[WARNING] [GRAPH CLEANUP] Removed old dependencies for (param2, state2)." in caplog.text
+    assert "[INFO] [GRAPH CLEANUP] Removed old dependencies for (param2, state2)." in caplog.text
 
 
     # Test Case 7: Empty function sequence (should transition directly to the end state)
@@ -271,7 +267,7 @@ def test_add_execution_chain(state_machine, caplog):
     assert state_machine.state_sequences[("param3", "state3")]["priority"] == 1
     assert state_machine.state_transitions[("param3", "state3")] == "state4"
 
-    assert "[WARNING] [GRAPH UPDATE] No functions provided for execution graph update." in caplog.text
+    assert "[INFO] [GRAPH UPDATE] No functions provided for execution graph update." in caplog.text
 
 
     #  Test Case 8. New Test Case: Execution Chain with Missing Function
@@ -467,7 +463,7 @@ def test__add_param_overwrite_warning(state_machine, caplog):
     """Ensure that adding an existing parameter logs a warning."""
     state_machine._add_param("param1", "state1")
     state_machine._add_param("param1", "state2")  # Overwriting
-    assert "WARNING" in caplog.text
+    assert "Overwriting the current state" in caplog.text
     assert "Parameter 'param1' is already registered" in caplog.text
 
 def test_define_param_transition(state_machine):
@@ -517,11 +513,11 @@ async def test_execute_function_sequence(state_machine):
     mock_func = MagicMock()
 
     #  Register function correctly
-    state_machine.state_sequences = {"test_state": {"functions": ["test_function"]}}
+    state_machine.state_sequences = {("param1", "test_state"): {"functions": ["test_function"], "end_state": "test_state", "priority": 0}}
     state_machine.viz.test_function = mock_func  #  Ensure accessibility
 
     #  Run execution sequence
-    function_sequence = state_machine.state_sequences["test_state"]["functions"]
+    function_sequence = state_machine.state_sequences[("param1", "test_state")]["functions"]
     await state_machine._execute_function_sequence(function_sequence)  #  Now it's a list
 
     #  Ensure the function was called
@@ -579,7 +575,6 @@ def test_load_configuration_from_file_resets_graph(state_machine, tmp_path, capl
     json_data = {
         "state_transitions": { "param1|stateA": "stateC" },
         "param_to_state": { "param1": "stateA" },
-        "state_priorities": {},
         "state_sequences": {
             "param1|stateA": {
                 "functions": ["funcX", "funcY"],
@@ -686,8 +681,8 @@ param2
 # 8️⃣ Debugging Tests
 def test_debug_execution_flow(state_machine, caplog):
     """Ensure execution flow logging is triggered correctly."""
-    state_machine.debug_execution_flow()
-    assert "[DEBUG FLOW COMPLETE]" in caplog.text
+    text = state_machine.debug_execution_flow()
+    assert "# Execution Flow Debug" in text
 
 @pytest.mark.asyncio
 async def test_run_with_queued_param(state_machine, caplog):
@@ -751,7 +746,7 @@ async def test_run_resets_running_state(state_machine, caplog):
     await state_machine.run()
 
     assert state_machine.running is False, "[TEST FAILED] Expected `running` to be reset after execution."
-    assert state_machine.active_task is None, "[TEST FAILED] Expected `active_task` to be cleared."
+    assert not hasattr(state_machine, "active_task")
 
 # 1️⃣ Test: Handling of Undefined Parameter Transitions
 @pytest.mark.asyncio
@@ -941,7 +936,7 @@ def test_add_execution_chain_overwrite(state_machine, caplog):
     assert state_machine.state_sequences[("param1", "stateA")]["functions"] == ["funcB", "funcC"]
 
     # ✅ Fix: Update expected log message to match actual behavior
-    expected_warning = "[WARNING] [GRAPH CLEANUP] Removed old dependencies for (param1, stateA)."
+    expected_warning = "[INFO] [GRAPH CLEANUP] Removed old dependencies for (param1, stateA)."
     assert expected_warning in caplog.text
 
 def test_add_execution_chain_empty_sequence(state_machine, caplog):
@@ -975,7 +970,7 @@ def test_add_execution_chain_invalid_inputs(state_machine, caplog):
     state_machine.add_execution_chain("param1", None, ["funcA", "funcB"])
     assert ("param1", "READY") in state_machine.state_sequences
     assert state_machine.state_sequences[("param1", "READY")]["end_state"] == "READY"
-    assert "READY" in state_machine.state_sequences
+    assert ("param1", "READY") in state_machine.state_sequences
 
     caplog.clear()
 
@@ -1067,7 +1062,7 @@ def test_add_execution_chain_invalid_inputs(state_machine, caplog):
     state_machine.add_execution_chain("param1", None, ["funcA", "funcB"])
     assert ("param1", "READY") in state_machine.state_sequences
     assert state_machine.state_sequences[("param1", "READY")]["end_state"] == "READY"
-    assert "READY" in state_machine.state_sequences
+    assert ("param1", "READY") in state_machine.state_sequences
     assert "[ERROR] [INVALID STATE]" not in caplog.text
 
     # Test: None as end_state → should default to start_state
@@ -1206,6 +1201,7 @@ async def test_param_changed_avoids_duplicate_queue(state_machine, caplog):
 
     #  Ensure execution_queue is an asyncio.Queue and add the parameter
     await state_machine.execution_queue.put(param_name)  # Pre-add to queue
+    state_machine.pending_updates.add(param_name)
 
     #  Call param_changed() properly
     await state_machine.param_changed(param_name)
@@ -1215,7 +1211,7 @@ async def test_param_changed_avoids_duplicate_queue(state_machine, caplog):
     assert queue_contents.count(param_name) == 1, "[TEST FAILED] param_name was added to queue again."
 
     #  Ensure the correct log message appears
-    assert f"[SKIP] '{param_name}' is already in the queue. Avoiding duplicate execution." in caplog.text
+    assert f"[SKIP] '{param_name}' is already pending. Avoiding duplicate execution." in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -1320,20 +1316,23 @@ async def test_run_handles_execution_error(state_machine, caplog):
 
     # 🔍 Ensure state is reset after failure
     assert state_machine.running is False
-    assert state_machine.active_task is None
+    assert not hasattr(state_machine, "active_task")
 
 def setup_state_machine(state_machine):
     """Helper to add parameters and transitions for testing."""
+    state_machine.states.update({"state1", "state2", "state3", "stateX"})
     state_machine.state_transitions = {
         ("param1", "state1"): "state2",
         ("param2", "state2"): "state3",
+        ("param2", "state3"): "state3",
     }
 
     #  Ensure a fresh copy is used every time
     state_machine.state_sequences = {
-        "state1": {"functions": ["func1", "func2"]},
-        "state2": {"functions": ["func3"]},
-        "state3": {"functions": []},  # Valid empty sequence
+        ("param1", "state1"): {"functions": ["func1", "func2"], "end_state": "state2", "priority": 0},
+        ("param1", "state2"): {"functions": [], "end_state": "state2", "priority": 0},
+        ("param2", "state2"): {"functions": ["func3"], "end_state": "state3", "priority": 0},
+        ("param2", "state3"): {"functions": [], "end_state": "state3", "priority": 0},
     }.copy()
 
 @pytest.mark.parametrize("modify_machine, expected_result, expected_log", [
@@ -1345,11 +1344,11 @@ def setup_state_machine(state_machine):
      False, "[INVALID TRANSITION] 'param3': stateX → undefined_state (End state undefined)."),
 
     # ❌ Case 3: Execution sequence is not a list
-    (lambda sm: sm.state_sequences.update({"state1": {"functions": "not a list"}}),
+    (lambda sm: sm.state_sequences.update({("param1", "state1"): {"functions": "not a list"}}),
      False, "[INVALID] Execution sequence is not a list for state 'state1'."),
 
     # ❌ Case 4: Execution sequence contains non-string function
-    (lambda sm: sm.state_sequences["state1"]["functions"].append(123),
+    (lambda sm: sm.state_sequences[("param1", "state1")]["functions"].append(123),
      False, "[INVALID] Function name should be a string: 123"),
 ])
 def test_validate_transitions(state_machine, caplog, modify_machine, expected_result, expected_log):
