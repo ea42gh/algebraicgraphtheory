@@ -122,7 +122,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     display_border = param.Boolean(default=True, doc='Draw a border around the plot display.')
     display_border_color = param.String(default='#777777', doc='Border color for the plot display.')
     display_border_width = param.Number(default=1, bounds=(0, None), doc='Border width in pixels.')
-    debug_slider_events = param.Boolean(default=False, doc='Show slider click/drag event diagnostics.')
 
     def __init__(self, G, pos=None, signal=None, signal_bounds=None, **params):
         super().__init__(**params)
@@ -200,19 +199,19 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._camera_r_widget = BkSlider(title='Camera r', start=0, end=20, value=float(self.camera_r), step=0.1)
         self._camera_az_widget = BkSlider(title='Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0)
         self._camera_el_widget = BkSlider(title='Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0)
-
         self._height_pane = pn.pane.Bokeh(self._height_widget)
         self._width_pane = pn.pane.Bokeh(self._width_widget)
         self._camera_r_pane = pn.pane.Bokeh(self._camera_r_widget)
         self._camera_az_pane = pn.pane.Bokeh(self._camera_az_widget)
         self._camera_el_pane = pn.pane.Bokeh(self._camera_el_widget)
-        self._debug_event_div = BkTextInput(title="Slider Events", value="", visible=False)
-        self._debug_event_pane = pn.pane.Bokeh(self._debug_event_div)
+        self._force3d_widget = pn.widgets.Checkbox(name="Force 3D", value=bool(self.force_3d))
+        self._force3d_binding = pn.bind(self._toggle_dimension, self._force3d_widget)
         self._tab_general = pn.Column(
-            pn.Param(self, parameters=['reset_layout', 'layout', 'force_3d', 'debug_slider_events'], show_name=False),
+            pn.Param(self, parameters=['reset_layout', 'layout'], show_name=False),
+            self._force3d_widget,
+            self._force3d_binding,
             self._height_pane,
-            self._width_pane,
-            self._debug_event_pane
+            self._width_pane
         )
         self._tab_signal = pn.Param(self, parameters=['allow_signal', 'signal_display_option', 'signal_cmap',
                                                 'signal_marker_size', 'signal_bar_width'],
@@ -313,8 +312,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._camera_r_widget.on_change('value_throttled', self._on_camera_r_change_bk)
             self._camera_az_widget.on_change('value_throttled', self._on_camera_az_change_bk)
             self._camera_el_widget.on_change('value_throttled', self._on_camera_el_change_bk)
-        self.param.watch(lambda *_: self._update_debug_visibility(), 'debug_slider_events')
-        self.param.watch(self._toggle_dimension, 'force_3d')
 
         # Watch GraphVisualization params for parity updates
         if hasattr(self, 'vis') and self.vis is not None:
@@ -383,14 +380,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_camera_el_change_bk(self, attr, old, new):
         self._on_camera_el_change(type('E', (), {'new': new}))
 
-    def _update_debug_visibility(self):
-        if hasattr(self, '_debug_event_div'):
-            try:
-                self._debug_event_div.visible = bool(self.debug_slider_events)
-                self._debug_value_div.visible = bool(self.debug_slider_events)
-                self._debug_throttled_div.visible = bool(self.debug_slider_events)
-            except Exception:
-                pass
+
 
     def _pos2d_to_3d(self, pos2d):
         return {k: (float(pos2d[k][0]), float(pos2d[k][1]), 0.0) for k in pos2d}
@@ -433,13 +423,15 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._refresh_controls()
         self._render()
 
-    def _toggle_dimension(self, event=None):
-        desired = event.new if event is not None and hasattr(event, 'new') else self.force_3d
+    def _toggle_dimension(self, value=None, event=None):
+        desired = bool(value) if value is not None else (event.new if event is not None and hasattr(event, 'new') else self.force_3d)
         if hasattr(self, '_force3d_widget'):
             try:
-                self._force3d_widget.active = bool(desired)
+                self._force3d_widget.value = bool(desired)
             except Exception:
                 pass
+        with param.parameterized.discard_events(self):
+            self.force_3d = bool(desired)
         if desired:
             self.pos = self._coerce_pos_dimension(self.pos, force_3d=True)
         else:
@@ -674,7 +666,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if self._pane is None:
             self._render()
         self._render()
-        self._update_debug_visibility()
         # Add a bit of extra height to avoid clipping the border
         self.controls.height = int(self.height) + 32
         self.controls.width = 320
