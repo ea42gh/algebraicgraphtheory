@@ -286,7 +286,15 @@ class _PlotlyBuilder:
         arrow_width = viz._arrow_spec.get("arrow_width", 1.0)
 
         if viz.auto_scale_arrows:
-            head_size = viz.avg_edge_length * 0.4
+            graph_extent = np.linalg.norm([
+                viz.graph_bbox["max_x"] - viz.graph_bbox["min_x"],
+                viz.graph_bbox["max_y"] - viz.graph_bbox["min_y"],
+                viz.graph_bbox["max_z"] - viz.graph_bbox["min_z"]
+            ])
+
+            scale_factor = max(graph_extent * 0.045, viz.avg_edge_length * 0.195)
+            head_size   *= scale_factor
+            arrow_width *= scale_factor
 
         arrow_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "u": [], "v": [], "w": []})
 

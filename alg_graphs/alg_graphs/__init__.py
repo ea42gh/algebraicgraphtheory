@@ -63,3 +63,5 @@ __all__ = [
 # ✅ Import functions into the package namespace (this ensures `dir(alg_graphs)` lists them)
 globals().update({name: eval(name) for name in __all__})
 #print(__all__)
+
+from .graphvisualization_gui import GraphVisualizationGUI

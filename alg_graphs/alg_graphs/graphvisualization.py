@@ -44,13 +44,13 @@ class _GraphDataCache:
         return self._edge_indices
 
     def node_position_arrays(self, new_pos):
-        pos_array = np.array(
-            [
-                new_pos[node] + (0,) if len(new_pos[node]) == 2 else new_pos[node]
-                for node in self.node_list
-            ],
-            dtype=np.float64,
-        )
+        def _to_xyz(p):
+            arr = np.asarray(p).tolist()
+            if len(arr) == 2:
+                return (arr[0], arr[1], 0.0)
+            return (arr[0], arr[1], arr[2])
+
+        pos_array = np.array([_to_xyz(new_pos[node]) for node in self.node_list], dtype=np.float64)
         return pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
 
     def edge_position_arrays(self, node_x, node_y, node_z, is_3d):
@@ -136,7 +136,9 @@ class GraphVisualization(pn.viewable.Viewer):
     dense_graph_hide_signal = param.Boolean(default=True, doc="Hide signal traces when dense_graph_mode is enabled.")
     dense_graph_reduce_node_size = param.Boolean(default=True, doc="Render nodes with a fixed small size when dense_graph_mode is enabled.")
     dense_graph_node_size = param.Number(default=6, bounds=(1, None), doc="Fixed node size used in dense_graph_mode when dense_graph_reduce_node_size is enabled.")
-    enable_lasso_select = param.Boolean(default=False, doc="Enable lasso/box select in Plotly UI.")
+    lock_scene_on_update = param.Boolean(default=True, doc="Lock 3D scene ranges to avoid camera shifts during updates.")
+    enable_lasso_select = param.Boolean(default=False, doc="Enable lasso selection in Plotly UI.")
+    enable_box_select = param.Boolean(default=False, doc="Enable box selection in Plotly UI.")
     plotly_config     = param.Dict(default=None, doc="Extra Plotly pane config overrides.")
 
     # Colorbar options ==============================================================================
@@ -1056,7 +1058,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if nodes:
             self.fig.add_traces( nodes )
 
-        if self.show_arrows:
+        if self.show_arrows and not (self.dense_graph_mode and self.dense_graph_hide_arrows):
             if self._is_3d:
                 arrows = self._create_3d_arrows()
                 if arrows:
@@ -1089,6 +1091,7 @@ class GraphVisualization(pn.viewable.Viewer):
             layout_settings["yaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
 
         self.fig.update_layout(**layout_settings)
+        self._lock_3d_scene()
         config = self._plotly_config()
         if hasattr(self, "_plotly_pane") and self._plotly_pane is not None and config:
             self._plotly_pane.config.update(config)
@@ -1287,6 +1290,7 @@ class GraphVisualization(pn.viewable.Viewer):
         else:
             if arrow_annotations:
                 self.fig.update_layout(annotations=arrow_annotations)
+        self._lock_3d_scene()
         self._rebuild_trace_registry()
     # ----------------------------------------------------------------------
     def _update_signal_only(self):
@@ -1385,13 +1389,21 @@ class GraphVisualization(pn.viewable.Viewer):
         if not hasattr(self, "fig") or self.fig is None:
             self.create_figure()
         if edges:
+            self._set_edge_color()
+            self._set_edge_width()
             self._update_edges_only()
         if nodes:
+            self._set_node_color()
+            self._set_node_size()
             self._update_nodes_only()
         if arrows:
             self._update_arrows_only()
         if signal:
+            if hasattr(self, "signal_values") and self.signal_values is not None:
+                self._set_signal_node_color()
+                self._set_signal_edge_color()
             self._update_signal_only()
+        self._lock_3d_scene()
         if refresh:
             self.refresh_display()
         return self.fig
@@ -1433,8 +1445,13 @@ class GraphVisualization(pn.viewable.Viewer):
     # ----------------------------------------------------------------------
     def _plotly_config(self):
         config = {}
+        buttons_to_remove = []
         if not self.enable_lasso_select:
-            config["modeBarButtonsToRemove"] = ["lasso2d", "select2d"]
+            buttons_to_remove.append("lasso2d")
+        if not self.enable_box_select:
+            buttons_to_remove.append("select2d")
+        if buttons_to_remove:
+            config["modeBarButtonsToRemove"] = buttons_to_remove
             if "dragmode" not in self.fig.layout:
                 self.fig.update_layout(dragmode="pan")
         else:
@@ -1442,6 +1459,22 @@ class GraphVisualization(pn.viewable.Viewer):
         if isinstance(self.plotly_config, dict):
             config.update(self.plotly_config)
         return config
+    # ----------------------------------------------------------------------
+    def _lock_3d_scene(self):
+        if not self._is_3d or not hasattr(self, "fig") or self.fig is None:
+            return
+        if not self.lock_scene_on_update:
+            return
+        bbox = self.graph_bbox
+        self.fig.update_layout(
+            uirevision="lock",
+            scene=dict(
+                xaxis=dict(range=[bbox["min_x"], bbox["max_x"]]),
+                yaxis=dict(range=[bbox["min_y"], bbox["max_y"]]),
+                zaxis=dict(range=[bbox["min_z"], bbox["max_z"]]),
+                aspectmode="data",
+            ),
+        )
     # ----------------------------------------------------------------------
     def __panel__(self):
         return self.view
