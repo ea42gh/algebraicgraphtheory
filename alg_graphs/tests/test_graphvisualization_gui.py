@@ -1,5 +1,6 @@
 import networkx as nx
 import pytest
+import json
 
 from alg_graphs.graphvisualization_gui import GraphVisualizationGUI
 
@@ -86,18 +87,26 @@ def test_relayout_camera_syncs_sliders():
     gui = GraphVisualizationGUI(G, pos=pos)
     _to_3d(gui)
 
-    relayout = {
-        "scene.camera.eye.x": 1.0,
-        "scene.camera.eye.y": 2.0,
-        "scene.camera.eye.z": 2.0,
-        "scene.camera.up.x": 0.0,
-        "scene.camera.up.y": 0.0,
-        "scene.camera.up.z": 1.0,
-        "scene.camera.center.x": 0.0,
-        "scene.camera.center.y": 0.0,
-        "scene.camera.center.z": 0.0,
+    payload = {
+        "keys": [
+            "scene.camera.eye.x",
+            "scene.camera.eye.y",
+            "scene.camera.eye.z",
+            "scene.camera.up.x",
+            "scene.camera.up.y",
+            "scene.camera.up.z",
+            "scene.camera.center.x",
+            "scene.camera.center.y",
+            "scene.camera.center.z",
+        ],
+        "interacting": True,
+        "camera": {
+            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
+            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "eye": {"x": 1.0, "y": 2.0, "z": 2.0},
+        },
     }
-    gui._on_relayout(type("E", (), {"new": relayout}))
+    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(payload)}))
 
     assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == 3.0
     assert pytest.approx(gui.camera_azimuth, rel=1e-7, abs=1e-7) == pytest.approx(63.43494882292201)
@@ -126,12 +135,6 @@ def test_dragmode_relayout_does_not_mutate_camera():
     _to_3d(gui)
     gui._on_camera_r_change(type("E", (), {"new": 6.0}))
     before = gui._normalize_camera(gui.camera_params)
-
-    gui._get_plotly_camera = lambda: {
-        "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-        "center": {"x": 0.0, "y": 0.0, "z": 0.0},
-        "eye": {"x": 0.3, "y": -1.8, "z": 0.7},
-    }
     gui._on_relayout(type("E", (), {"new": {"scene.dragmode": "turntable"}}))
 
     after = gui._normalize_camera(gui.camera_params)
@@ -145,41 +148,7 @@ def test_first_camera_event_after_dragmode_is_ignored():
     before = gui._normalize_camera(gui.camera_params)
 
     gui._on_relayout(type("E", (), {"new": {"scene.dragmode": "turntable", "dragmode": "turntable"}}))
-    cam_event = {
-        "scene.camera.eye.x": 0.5,
-        "scene.camera.eye.y": 1.5,
-        "scene.camera.eye.z": 1.2,
-        "scene.camera.up.x": 0.0,
-        "scene.camera.up.y": 0.0,
-        "scene.camera.up.z": 1.0,
-        "scene.camera.center.x": 0.0,
-        "scene.camera.center.y": 0.0,
-        "scene.camera.center.z": 0.0,
-    }
-    gui._on_relayout(type("E", (), {"new": cam_event}))
-    after = gui._normalize_camera(gui.camera_params)
-
-    assert gui._camera_close(before, after, tol=1e-9)
-
-
-def test_second_camera_event_after_dragmode_is_applied():
-    G, pos = _sample_graph()
-    gui = GraphVisualizationGUI(G, pos=pos)
-    _to_3d(gui)
-
-    gui._on_relayout(type("E", (), {"new": {"scene.dragmode": "turntable", "dragmode": "turntable"}}))
-    cam1 = {
-        "scene.camera.eye.x": 0.5,
-        "scene.camera.eye.y": 1.5,
-        "scene.camera.eye.z": 1.2,
-        "scene.camera.up.x": 0.0,
-        "scene.camera.up.y": 0.0,
-        "scene.camera.up.z": 1.0,
-        "scene.camera.center.x": 0.0,
-        "scene.camera.center.y": 0.0,
-        "scene.camera.center.z": 0.0,
-    }
-    cam2 = {
+    cam = {
         "scene.camera.eye.x": 1.0,
         "scene.camera.eye.y": 2.0,
         "scene.camera.eye.z": 2.0,
@@ -190,7 +159,92 @@ def test_second_camera_event_after_dragmode_is_applied():
         "scene.camera.center.y": 0.0,
         "scene.camera.center.z": 0.0,
     }
-    gui._on_relayout(type("E", (), {"new": cam1}))
-    gui._on_relayout(type("E", (), {"new": cam2}))
+    gui._on_relayout(type("E", (), {"new": cam}))
+
+    after = gui._normalize_camera(gui.camera_params)
+    assert gui._camera_close(before, after, tol=1e-9)
+
+
+def test_second_camera_event_after_dragmode_is_applied():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    cam1 = {
+        "keys": [
+            "scene.camera.eye.x", "scene.camera.eye.y", "scene.camera.eye.z",
+            "scene.camera.up.x", "scene.camera.up.y", "scene.camera.up.z",
+            "scene.camera.center.x", "scene.camera.center.y", "scene.camera.center.z",
+        ],
+        "interacting": True,
+        "camera": {
+            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
+            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "eye": {"x": 1.0, "y": 2.0, "z": 2.0},
+        },
+    }
+    cam2 = {
+        "keys": [
+            "scene.camera.eye.x", "scene.camera.eye.y", "scene.camera.eye.z",
+            "scene.camera.up.x", "scene.camera.up.y", "scene.camera.up.z",
+            "scene.camera.center.x", "scene.camera.center.y", "scene.camera.center.z",
+        ],
+        "interacting": True,
+        "camera": {
+            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
+            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "eye": {"x": 0.5, "y": 1.0, "z": 1.0},
+        },
+    }
+    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(cam1)}))
+    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(cam2)}))
+
+    assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == pytest.approx((0.5**2 + 1.0**2 + 1.0**2) ** 0.5)
+
+
+def test_single_scene_camera_event_is_deferred():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+    before = gui._normalize_camera(gui.camera_params)
+
+    cam = {
+        "scene.camera": {
+            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
+            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "eye": {"x": 0.5, "y": 1.0, "z": 1.0},
+        }
+    }
+    gui._on_relayout(type("E", (), {"new": cam}))
+    after = gui._normalize_camera(gui.camera_params)
+
+    assert gui._camera_close(before, after, tol=1e-9)
+
+
+def test_second_scene_camera_event_confirms_and_applies():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    cam1 = {
+        "keys": ["scene.camera"],
+        "interacting": True,
+        "camera": {
+            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
+            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "eye": {"x": 0.5, "y": 1.0, "z": 1.0},
+        },
+    }
+    cam2 = {
+        "keys": ["scene.camera"],
+        "interacting": True,
+        "camera": {
+            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
+            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "eye": {"x": 1.0, "y": 2.0, "z": 2.0},
+        },
+    }
+    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(cam1)}))
+    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(cam2)}))
 
     assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == 3.0
