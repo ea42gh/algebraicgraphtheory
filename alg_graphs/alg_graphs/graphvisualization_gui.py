@@ -1,4 +1,6 @@
 import math
+import os
+import time
 import numpy as np
 import networkx as nx
 import panel as pn
@@ -109,14 +111,19 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     signal_bar_width = param.Number(2, bounds=(0, None), softbounds=(0, 20),
                                     doc='Bar/line width for signal visualization.')
 
-    SAVE = param.Event(False, doc='Save the current camera view.')
-    RESET = param.Event(False, doc='Restore the saved camera view.')
+    SAVE = param.Event(False, doc='Save the current camera view (from Plotly).')
+    RESTORE = param.Event(False, doc='Restore the saved camera view (to Plotly).')
     camera_r = param.Number(2, bounds=(0, None), softbounds=(0, 20),
                             doc='Camera radius for 3D view.')
     camera_azimuth = param.Number(30.0, bounds=(-360, 360),
                                   doc='Camera azimuth angle (degrees).')
     camera_elevation = param.Number(30.0, bounds=(-90, 90),
                                     doc='Camera elevation angle (degrees).')
+    camera_debug = param.String(default="", doc='Camera debug info (saved values).')
+    relayout_debug = param.String(default="", doc='Relayout debug info.')
+    trace_debug = param.String(default="", doc='Detailed trace log (last N events).')
+    debug_log_path = param.String(default="", doc='Path to camera debug log file in /tmp.')
+    debug_log_enabled = param.Boolean(default=True, doc='Write camera debug traces to debug_log_path.')
     trigger_update = param.Integer(default=0, precedence=-1,
                                    doc='Internal trigger for re-rendering.')
     display_border = param.Boolean(default=True, doc='Draw a border around the plot display.')
@@ -141,7 +148,18 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._pane = None
         self._rendering = False
         self._ignore_relayout = False
-        self._ignore_relayout_events = 0
+        self._ignore_relayout_until = 0.0
+        self._suppress_camera_slider_events = False
+        self._relayout_pending = False
+        self._pending_slider_reattach = 0
+        self._pending_render = False
+        self._trace_lines = []
+        self._trace_max_lines = 40
+        self._camera_apply_seq = 0
+        self._camera_uirevision = None
+        if not self.debug_log_path:
+            self.debug_log_path = f"/tmp/graphvisualization_gui_camera_{int(time.time() * 1000)}_{os.getpid()}.log"
+        self._init_debug_log()
 
         self._rendering = False
         self._init_visualization()
@@ -149,6 +167,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._install_watchers()
         self._last_size = (int(self.height), int(self.width))
         self._render()
+        self._trace(f"debug log path: {self.debug_log_path}")
 
     def _init_visualization(self):
         self._apply_camera_params()
@@ -196,31 +215,32 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
         self._height_widget = BkSlider(title='Height', start=100, end=2000, value=int(self.height), step=1)
         self._width_widget = BkSlider(title='Width', start=100, end=2000, value=int(self.width), step=1)
-        self._camera_r_widget = BkSlider(title='Camera r', start=0, end=20, value=float(self.camera_r), step=0.1)
-        self._camera_az_widget = BkSlider(title='Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0)
-        self._camera_el_widget = BkSlider(title='Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0)
+        self._camera_r_widget = pn.widgets.FloatSlider(name='Camera r', start=0, end=20, value=float(self.camera_r), step=0.1)
+        self._camera_az_widget = pn.widgets.FloatSlider(name='Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0)
+        self._camera_el_widget = pn.widgets.FloatSlider(name='Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0)
         self._height_pane = pn.pane.Bokeh(self._height_widget)
         self._width_pane = pn.pane.Bokeh(self._width_widget)
-        self._camera_r_pane = pn.pane.Bokeh(self._camera_r_widget)
-        self._camera_az_pane = pn.pane.Bokeh(self._camera_az_widget)
-        self._camera_el_pane = pn.pane.Bokeh(self._camera_el_widget)
-        self._force3d_widget = pn.widgets.Checkbox(name="Force 3D", value=bool(self.force_3d))
-        self._force3d_binding = pn.bind(self._toggle_dimension, self._force3d_widget)
+        self._camera_r_pane = self._camera_r_widget
+        self._camera_az_pane = self._camera_az_widget
+        self._camera_el_pane = self._camera_el_widget
+        self._force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
         self._tab_general = pn.Column(
             pn.Param(self, parameters=['reset_layout', 'layout'], show_name=False),
-            self._force3d_widget,
-            self._force3d_binding,
+            self._force3d_button,
             self._height_pane,
             self._width_pane
         )
         self._tab_signal = pn.Param(self, parameters=['allow_signal', 'signal_display_option', 'signal_cmap',
                                                 'signal_marker_size', 'signal_bar_width'],
                               show_name=False, widgets=slider_widgets)
+        self._save_btn = pn.widgets.Button(name="SAVE", button_type="primary")
+        self._restore_btn = pn.widgets.Button(name="RESTORE", button_type="default")
         self._tab_camera = pn.Column(
-            pn.Param(self, parameters=['SAVE', 'RESET'], show_name=False),
+            pn.Row(self._save_btn, self._restore_btn),
             self._camera_r_pane,
             self._camera_az_pane,
-            self._camera_el_pane
+            self._camera_el_pane,
+            pn.Param(self, parameters=['debug_log_path', 'camera_debug', 'relayout_debug', 'trace_debug'], show_name=False)
         )
 
         # GraphVisualization parameter tabs (full parity)
@@ -300,18 +320,32 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _install_watchers(self):
         # Any GUI param change increments trigger_update
         self.param.watch(lambda *_: self._bump_update(), [
-            'layout', 'force_3d',
+            'layout',
             'allow_signal', 'signal_display_option', 'signal_cmap',
             'signal_marker_size', 'signal_bar_width'
         ])
-        # force_3d is driven by a Bokeh toggle for reliable mouseup behavior
+        if not hasattr(self, '_cb_height'):
+            self._cb_height = lambda attr, old, new: self._on_height_change_bk(attr, old, new)
+            self._cb_width = lambda attr, old, new: self._on_width_change_bk(attr, old, new)
+            self._cb_camera_r = lambda attr, old, new: self._on_camera_r_change_bk(attr, old, new)
+            self._cb_camera_az = lambda attr, old, new: self._on_camera_az_change_bk(attr, old, new)
+            self._cb_camera_el = lambda attr, old, new: self._on_camera_el_change_bk(attr, old, new)
+        if hasattr(self, '_force3d_button'):
+            self._force3d_button.on_click(self._on_force3d_button)
         if hasattr(self, '_height_widget'):
-            self._height_widget.on_change('value_throttled', self._on_height_change_bk)
-            self._width_widget.on_change('value_throttled', self._on_width_change_bk)
+            self._height_widget.on_change('value_throttled', self._cb_height)
+            self._width_widget.on_change('value_throttled', self._cb_width)
         if hasattr(self, '_camera_r_widget'):
-            self._camera_r_widget.on_change('value_throttled', self._on_camera_r_change_bk)
-            self._camera_az_widget.on_change('value_throttled', self._on_camera_az_change_bk)
-            self._camera_el_widget.on_change('value_throttled', self._on_camera_el_change_bk)
+            self._camera_r_widget.param.watch(self._on_camera_r_change, 'value_throttled')
+            self._camera_az_widget.param.watch(self._on_camera_az_change, 'value_throttled')
+            self._camera_el_widget.param.watch(self._on_camera_el_change, 'value_throttled')
+            self._camera_r_widget.param.watch(self._on_camera_r_drag, 'value')
+            self._camera_az_widget.param.watch(self._on_camera_az_drag, 'value')
+            self._camera_el_widget.param.watch(self._on_camera_el_drag, 'value')
+        if hasattr(self, '_save_btn'):
+            self._save_btn.on_click(self._on_save_button)
+        if hasattr(self, '_restore_btn'):
+            self._restore_btn.on_click(self._on_restore_button)
 
         # Watch GraphVisualization params for parity updates
         if hasattr(self, 'vis') and self.vis is not None:
@@ -333,6 +367,60 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             return
         self.trigger_update += 1
 
+    def _trace(self, msg):
+        try:
+            ts = f"{time.time():.3f}"
+        except Exception:
+            ts = "0.000"
+        line = f"{ts} {msg}"
+        self._trace_lines.append(line)
+        if len(self._trace_lines) > self._trace_max_lines:
+            self._trace_lines = self._trace_lines[-self._trace_max_lines:]
+        self.trace_debug = "\n".join(self._trace_lines)
+        if self.debug_log_enabled:
+            try:
+                with open(self.debug_log_path, "a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+            except Exception:
+                pass
+
+    def _init_debug_log(self):
+        if not self.debug_log_enabled:
+            return
+        try:
+            with open(self.debug_log_path, "a", encoding="utf-8") as f:
+                f.write(f"# GraphVisualizationGUI camera debug log\n")
+                f.write(f"# pid={os.getpid()} ts={time.time():.3f}\n")
+        except Exception:
+            pass
+
+    def _begin_slider_suppression(self):
+        self._suppress_camera_slider_events = True
+
+    def _set_panel_slider_value(self, slider, value):
+        try:
+            slider.value = float(value)
+            self._trace(f"set slider {getattr(slider, 'name', 'unknown')} = {float(value):.3f}")
+        except Exception:
+            try:
+                slider.value = float(value)
+                self._trace(f"set slider {getattr(slider, 'name', 'unknown')} = {float(value):.3f}")
+            except Exception:
+                pass
+
+    def _with_bokeh_slider_suppressed(self, slider, callback, value):
+        try:
+            slider.remove_on_change('value_throttled', callback)
+        except Exception:
+            pass
+        try:
+            slider.value = float(value)
+        finally:
+            try:
+                slider.on_change('value_throttled', callback)
+            except Exception:
+                pass
+
     def _on_height_change(self, event):
         new_val = event.new if hasattr(event, 'new') else self._height_widget.value
         if int(self.height) != int(new_val):
@@ -348,22 +436,55 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._update_size()
 
     def _on_camera_r_change(self, event):
+        if self._suppress_camera_slider_events:
+            return
         new_val = event.new if hasattr(event, 'new') else self._camera_r_widget.value
         with param.parameterized.discard_events(self):
             self.camera_r = float(new_val)
+        self._trace(f"slider r -> {float(new_val):.3f}")
         self.set_view_point_from_params()
 
     def _on_camera_az_change(self, event):
+        if self._suppress_camera_slider_events:
+            return
         new_val = event.new if hasattr(event, 'new') else self._camera_az_widget.value
         with param.parameterized.discard_events(self):
             self.camera_azimuth = float(new_val)
+        self._trace(f"slider az -> {float(new_val):.3f}")
         self.set_view_point_from_params()
 
     def _on_camera_el_change(self, event):
+        if self._suppress_camera_slider_events:
+            return
         new_val = event.new if hasattr(event, 'new') else self._camera_el_widget.value
         with param.parameterized.discard_events(self):
             self.camera_elevation = float(new_val)
+        self._trace(f"slider el -> {float(new_val):.3f}")
         self.set_view_point_from_params()
+
+    def _on_camera_r_drag(self, event):
+        if self._suppress_camera_slider_events:
+            return
+        old = event.old if hasattr(event, 'old') else None
+        new = event.new if hasattr(event, 'new') else self._camera_r_widget.value
+        if old != new:
+            self._trace(f"slider r mouse {float(new):.3f}")
+
+    def _on_camera_az_drag(self, event):
+        if self._suppress_camera_slider_events:
+            return
+        old = event.old if hasattr(event, 'old') else None
+        new = event.new if hasattr(event, 'new') else self._camera_az_widget.value
+        if old != new:
+            self._trace(f"slider az mouse {float(new):.3f}")
+
+    def _on_camera_el_drag(self, event):
+        if self._suppress_camera_slider_events:
+            return
+        old = event.old if hasattr(event, 'old') else None
+        new = event.new if hasattr(event, 'new') else self._camera_el_widget.value
+        if old != new:
+            self._trace(f"slider el mouse {float(new):.3f}")
 
     def _on_height_change_bk(self, attr, old, new):
         self._on_height_change(type('E', (), {'new': new}))
@@ -425,9 +546,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _toggle_dimension(self, value=None, event=None):
         desired = bool(value) if value is not None else (event.new if event is not None and hasattr(event, 'new') else self.force_3d)
-        if hasattr(self, '_force3d_widget'):
+        if hasattr(self, '_force3d_button'):
             try:
-                self._force3d_widget.value = bool(desired)
+                self._force3d_button.name = "Switch to 2D" if desired else "Switch to 3D"
             except Exception:
                 pass
         with param.parameterized.discard_events(self):
@@ -440,6 +561,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.vis.modify_pos(self.pos)
         self._refresh_controls()
         self._render()
+
+    def _on_force3d_button(self, *_):
+        desired = not bool(self.force_3d)
+        self._toggle_dimension(value=desired)
 
     def show_signal(self, signal):
         self.signal = None if signal is None else signal
@@ -469,16 +594,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def set_view_point_from_params(self):
         self._apply_camera_params()
         if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
-            if 'scene' not in self.vis.fig.layout:
-                self.vis.fig.layout['scene'] = {}
-            self._ignore_relayout_events = max(self._ignore_relayout_events, 2)
             self.vis.camera_view = dict(self.camera_params)
-            if self._pane is not None:
-                self._pane.relayout_data = {"scene.camera": self.camera_params}
-                self._pane.object = self.vis.fig
-            else:
-                self.vis.fig.update_layout(scene_camera=self.camera_params)
-                self._render()
+            if self._rendering:
+                self._pending_render = True
+                self._trace("camera update queued (render busy)")
+                return
+            self._apply_camera_to_pane()
         else:
             self._render()
 
@@ -501,68 +622,244 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                         'padding': '4px',
                         'box-sizing': 'border-box',
                     }
-                self._ignore_relayout_events = max(self._ignore_relayout_events, 1)
                 self._pane.object = self.vis.fig
                 return
         self._render()
 
-    @param.depends('SAVE', watch=True)
-    def _save_camera_params(self):
-        # Prefer the current figure camera if available (captures user-rotated view)
-        if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
-            cam = self.vis.fig.layout.scene.camera
-            self._saved_camera_params = self._normalize_camera(cam)
-            self.camera_params = dict(self._saved_camera_params)
+    def _get_plotly_camera(self):
+        cam = None
+        source = "none"
+        if hasattr(self, '_pane') and self._pane is not None and hasattr(self._pane, '_figure') and self._pane._figure is not None:
+            try:
+                cam = self._pane._figure.layout.scene.camera
+                source = "pane._figure"
+            except Exception:
+                cam = None
+        if cam is None and hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
+            try:
+                cam = self.vis.fig.layout.scene.camera
+                source = "vis.fig"
+            except Exception:
+                cam = None
+        norm = self._normalize_camera(cam, use_default=False)
+        if norm is None:
+            self._trace(f"get_plotly_camera source={source} camera=None")
+        else:
+            eye = norm['eye']
+            self._trace(f"get_plotly_camera source={source} eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")
+        return cam
+
+    def _camera_to_rae(self, camera):
+        eye = camera['eye']
+        r = math.sqrt(eye['x']**2 + eye['y']**2 + eye['z']**2)
+        az = math.degrees(math.atan2(eye['y'], eye['x']))
+        el = math.degrees(math.asin(eye['z'] / r)) if r else 0.0
+        return r, az, el
+
+    def _next_camera_uirevision(self):
+        self._camera_apply_seq += 1
+        self._camera_uirevision = f"camera-{self._camera_apply_seq}"
+        return self._camera_uirevision
+
+    def _set_camera_on_figure(self, fig, camera, uirevision=None):
+        if fig is None:
+            return
+        try:
+            kwargs = dict(scene_camera=camera)
+            if uirevision is not None:
+                kwargs["uirevision"] = uirevision
+            fig.update_layout(**kwargs)
+            eye = camera.get('eye', {})
+            self._trace(f"set scene.camera eye=({eye.get('x', 0.0):.3f},{eye.get('y', 0.0):.3f},{eye.get('z', 0.0):.3f}) uirevision={uirevision}")
+        except Exception:
+            pass
+
+    def _push_camera_to_frontend(self, camera):
+        if self._pane is None:
+            return False
+        payload = self._camera_relayout_payload(camera)
+        try:
+            self._pane._send_relayout_msg(payload)
+            self._trace("frontend relayout push: _send_relayout_msg")
+            return True
+        except Exception as e_send_relayout:
+            self._trace(f"frontend relayout _send_relayout_msg failed: {e_send_relayout}")
+            try:
+                self._pane._send_update_msg({}, payload, None, None)
+                self._trace("frontend relayout push: _send_update_msg")
+                return True
+            except Exception as e_send_update:
+                self._trace(f"frontend relayout _send_update_msg failed: {e_send_update}")
+                try:
+                    self._pane.relayout_data = payload
+                    self._trace("frontend relayout push: relayout_data")
+                except Exception as e_relayout_data:
+                    self._trace(f"frontend relayout push failed: {e_relayout_data}")
+        return False
+
+    def _adopt_camera(self, camera, sync_sliders):
+        cam = self._normalize_camera(camera)
+        self.camera_params = cam
+        eye = cam['eye']
+        self._trace(f"adopt camera eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f}) sync_sliders={sync_sliders}")
+        if hasattr(self, 'vis') and self.vis is not None:
+            self.vis.camera_view = dict(cam)
+            self._trace("vis.camera_view updated")
+        if sync_sliders:
             self._sync_camera_sliders_from_params()
+        return cam
+
+    def _apply_camera(self, camera, sync_sliders=False):
+        if not self._is_3d_pos(self.pos):
+            return
+        cam = self._adopt_camera(camera, sync_sliders=sync_sliders)
+        uirev = self._next_camera_uirevision()
+        self._trace(f"camera apply uirevision={uirev}")
+        if getattr(self, '_rendering', False):
+            self._pending_render = True
+            self._trace("camera apply queued (render busy)")
+            return
+        if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
+            self._set_camera_on_figure(self.vis.fig, cam, uirevision=uirev)
+        if self._pane is not None:
+            try:
+                self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.20)
+            except Exception:
+                pass
+            if hasattr(self._pane, '_figure') and self._pane._figure is not None:
+                self._set_camera_on_figure(self._pane._figure, cam, uirevision=uirev)
+            if self._pane.object is not None:
+                self._set_camera_on_figure(self._pane.object, cam, uirevision=uirev)
+                try:
+                    self._pane.param.trigger('object')
+                except Exception:
+                    pass
+            pushed = self._push_camera_to_frontend(cam)
+            if (not pushed) and sync_sliders:
+                self._trace("frontend push uncertain; forcing full render sync")
+                self._render()
+        elif hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
+            self._render()
+
+    def _on_save_button(self, *_):
+        cam = self._get_plotly_camera()
+        saved = self._normalize_camera(cam, use_default=False)
+        if saved is not None:
+            self._saved_camera_params = saved
+            r, az, el = self._camera_to_rae(self._saved_camera_params)
+            self.camera_debug = f"saved r={r:.3f}, az={az:.3f}, el={el:.3f}"
+            self._trace(f"SAVE r={r:.3f} az={az:.3f} el={el:.3f}")
         else:
             self._saved_camera_params = dict(self.camera_params)
+            r, az, el = self._camera_to_rae(self.camera_params)
+            self.camera_debug = f"saved r={r:.3f}, az={az:.3f}, el={el:.3f}"
+            self._trace(f"SAVE fallback r={r:.3f} az={az:.3f} el={el:.3f}")
 
-    @param.depends('RESET', watch=True)
-    def _reset_camera_params(self):
+    def _on_restore_button(self, *_):
         if hasattr(self, '_saved_camera_params'):
-            self.camera_params = dict(self._saved_camera_params)
-            self._sync_camera_sliders_from_params()
-            if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
-                if 'scene' not in self.vis.fig.layout:
-                    self.vis.fig.layout['scene'] = {}
-                self.vis.camera_view = dict(self.camera_params)
-                self._ignore_relayout_events = max(self._ignore_relayout_events, 2)
-                if self._pane is not None:
-                    self._pane.relayout_data = {"scene.camera": self.camera_params}
-                    self._pane.object = self.vis.fig
-                else:
-                    self.vis.fig.update_layout(scene_camera=self.camera_params)
-                    self._render()
-            else:
-                self._ignore_relayout_events = max(self._ignore_relayout_events, 2)
-                self._render()
+            cam = self._normalize_camera(self._saved_camera_params)
+            r, az, el = self._camera_to_rae(cam)
+            self.camera_debug = f"restore saved r={r:.3f}, az={az:.3f}, el={el:.3f}"
+            self._trace(f"RESTORE r={r:.3f} az={az:.3f} el={el:.3f}")
+            self._apply_camera(cam, sync_sliders=True)
+            # Restore must be visually reliable even if frontend relayout transport is flaky.
+            self._render()
 
-    def _normalize_camera(self, cam):
-        def _point(obj):
-            return {
-                'x': float(obj['x']),
-                'y': float(obj['y']),
-                'z': float(obj['z'])
-            }
+    def _apply_camera_to_pane(self):
+        if not hasattr(self, 'vis') or getattr(self.vis, 'fig', None) is None:
+            return
+        # Only applies to 3D views
+        if not self._is_3d_pos(self.pos):
+            return
+        self._trace("apply camera")
+        self._apply_camera(self.camera_params, sync_sliders=False)
+
+    def _camera_relayout_payload(self, camera):
+        eye = camera.get("eye", {})
+        up = camera.get("up", {})
+        center = camera.get("center", {})
         return {
-            'up': _point(cam.up),
-            'center': _point(cam.center),
-            'eye': _point(cam.eye)
+            "scene.camera.eye.x": eye.get("x", 0.0),
+            "scene.camera.eye.y": eye.get("y", 0.0),
+            "scene.camera.eye.z": eye.get("z", 0.0),
+            "scene.camera.up.x": up.get("x", 0.0),
+            "scene.camera.up.y": up.get("y", 0.0),
+            "scene.camera.up.z": up.get("z", 0.0),
+            "scene.camera.center.x": center.get("x", 0.0),
+            "scene.camera.center.y": center.get("y", 0.0),
+            "scene.camera.center.z": center.get("z", 0.0),
         }
+
+    def _normalize_camera(self, cam, use_default=True):
+        if cam is None:
+            cam = {}
+
+        def _field(container, key):
+            if container is None:
+                return None
+            try:
+                if isinstance(container, dict):
+                    return container.get(key, None)
+            except Exception:
+                pass
+            try:
+                return getattr(container, key, None)
+            except Exception:
+                return None
+
+        def _point(obj):
+            if obj is None:
+                return None
+            try:
+                x = obj.get('x', None)
+                y = obj.get('y', None)
+                z = obj.get('z', None)
+            except Exception:
+                try:
+                    x = obj['x']; y = obj['y']; z = obj['z']
+                except Exception:
+                    return None
+            if x is None or y is None or z is None:
+                return None
+            return {
+                'x': float(x),
+                'y': float(y),
+                'z': float(z)
+            }
+        up = _point(_field(cam, 'up'))
+        center = _point(_field(cam, 'center'))
+        eye = _point(_field(cam, 'eye'))
+        if eye is None and not use_default:
+            return None
+        if up is None:
+            up = {'x': 0.0, 'y': 0.0, 'z': 1.0}
+        if center is None:
+            center = {'x': 0.0, 'y': 0.0, 'z': 0.0}
+        if eye is None:
+            eye = {'x': 1.0, 'y': 1.0, 'z': 1.0}
+        return {'up': up, 'center': center, 'eye': eye}
 
     def _sync_camera_sliders_from_params(self):
         eye = self.camera_params['eye']
         r = math.sqrt(eye['x']**2 + eye['y']**2 + eye['z']**2)
         az = math.degrees(math.atan2(eye['y'], eye['x']))
         el = math.degrees(math.asin(eye['z'] / r)) if r else 0.0
-        with param.parameterized.discard_events(self):
-            self.camera_r = r
-            self.camera_azimuth = az
-            self.camera_elevation = el
-        if hasattr(self, '_camera_r_widget'):
-            self._camera_r_widget.value = float(r)
-            self._camera_az_widget.value = float(az)
-            self._camera_el_widget.value = float(el)
+        self._set_camera_sliders(r, az, el)
+
+    def _set_camera_sliders(self, r, az, el):
+        self._begin_slider_suppression()
+        try:
+            self._trace(f"sync sliders r={float(r):.3f} az={float(az):.3f} el={float(el):.3f}")
+            with param.parameterized.discard_events(self):
+                self.camera_r = r
+                self.camera_azimuth = az
+                self.camera_elevation = el
+            if hasattr(self, '_camera_r_widget'):
+                self._set_panel_slider_value(self._camera_r_widget, r)
+                self._set_panel_slider_value(self._camera_az_widget, az)
+                self._set_panel_slider_value(self._camera_el_widget, el)
+        finally:
+            self._suppress_camera_slider_events = False
 
     def _extract_camera_from_relayout(self, relayout_data):
         if not relayout_data:
@@ -581,26 +878,87 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 sub[parts[-1]] = val
         if not cam or 'eye' not in cam:
             return None
-        up = cam.get('up', self.camera_params.get('up', {'x': 0, 'y': 0, 'z': 1}))
-        center = cam.get('center', self.camera_params.get('center', {'x': 0, 'y': 0, 'z': 0}))
-        eye = cam['eye']
-        return {
-            'up': {'x': float(up['x']), 'y': float(up['y']), 'z': float(up['z'])},
-            'center': {'x': float(center['x']), 'y': float(center['y']), 'z': float(center['z'])},
-            'eye': {'x': float(eye['x']), 'y': float(eye['y']), 'z': float(eye['z'])}
-        }
+        up = cam.get('up', None)
+        center = cam.get('center', None)
+        if up is None:
+            up = self.camera_params.get('up', {'x': 0, 'y': 0, 'z': 1})
+        if center is None:
+            center = self.camera_params.get('center', {'x': 0, 'y': 0, 'z': 0})
+        eye = cam.get('eye', None)
+        if eye is None:
+            eye = self.camera_params.get('eye', {'x': 0, 'y': 0, 'z': 1})
+        try:
+            return {
+                'up': {'x': float(up['x']), 'y': float(up['y']), 'z': float(up['z'])},
+                'center': {'x': float(center['x']), 'y': float(center['y']), 'z': float(center['z'])},
+                'eye': {'x': float(eye['x']), 'y': float(eye['y']), 'z': float(eye['z'])}
+            }
+        except Exception:
+            return None
+
+    def _camera_close(self, cam, ref, tol=1e-6):
+        try:
+            for key in ('up', 'center', 'eye'):
+                for comp in ('x', 'y', 'z'):
+                    if abs(float(cam[key][comp]) - float(ref[key][comp])) > tol:
+                        return False
+        except Exception:
+            return False
+        return True
 
     def _on_relayout(self, event):
-        if self._ignore_relayout_events > 0:
-            self._ignore_relayout_events -= 1
-            return
+        keys = list((event.new or {}).keys())
+        now = time.monotonic()
+        self.relayout_debug = f"relayout event: keys={keys} ignore_until={self._ignore_relayout_until:.3f}"
+        self._trace(f"relayout keys={keys}")
         if self._ignore_relayout:
             return
         cam = self._extract_camera_from_relayout(event.new)
-        if cam is None:
+        if now < self._ignore_relayout_until and cam is not None and self._camera_close(cam, self.camera_params):
+            self._trace("relayout ignored (self-trigger)")
             return
-        self.camera_params = cam
-        self._sync_camera_sliders_from_params()
+        if cam is None:
+            live = self._get_plotly_camera()
+            if live is not None:
+                cam = self._normalize_camera(live, use_default=False)
+        if cam is not None:
+            self._adopt_camera(cam, sync_sliders=True)
+            eye = cam['eye']
+            self._trace(f"relayout cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")
+        # Always schedule a follow-up read from the live figure (handles HOME)
+        self._schedule_live_camera_sync()
+
+    def _schedule_live_camera_sync(self):
+        if self._relayout_pending:
+            return
+        self._relayout_pending = True
+        def _sync():
+            self._relayout_pending = False
+            live = None
+            if hasattr(self, '_pane') and self._pane is not None and hasattr(self._pane, '_figure') and self._pane._figure is not None:
+                try:
+                    live = self._pane._figure.layout.scene.camera
+                except Exception:
+                    live = None
+            if live is None:
+                return
+            cam = self._normalize_camera(live, use_default=False)
+            if cam is None:
+                return
+            self._adopt_camera(cam, sync_sliders=True)
+            eye = cam['eye']
+            self._trace(f"live cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")
+        try:
+            doc = pn.state.curdoc
+        except Exception:
+            doc = None
+        if doc is not None:
+            try:
+                doc.add_timeout_callback(_sync, 120)
+            except Exception:
+                _sync()
+        else:
+            _sync()
 
     def _render(self):
         if not hasattr(self, 'vis') or self.vis is None:
@@ -632,16 +990,18 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     self.vis.set_signal(self.signal)
 
             self.vis.create_figure()
+            if self._camera_uirevision is not None:
+                self.vis.fig.update_layout(uirevision=self._camera_uirevision)
+                self._trace(f"render keeps explicit uirevision={self._camera_uirevision}")
             if signal_traces:
                 self.vis.fig.add_traces(signal_traces)
             config = self.vis._plotly_config() if hasattr(self.vis, "_plotly_config") else {}
             if self._pane is None:
-                self._pane = pn.pane.Plotly(self.vis.fig, config=config, link_figure=True)
+                self._pane = pn.pane.Plotly(self.vis.fig, config=config, link_figure=False)
                 self._pane.param.watch(self._on_relayout, 'relayout_data')
             else:
                 self._ignore_relayout = True
                 try:
-                    self._ignore_relayout_events = max(self._ignore_relayout_events, 1)
                     self._pane.object = self.vis.fig
                     if config:
                         self._pane.config.update(config)
@@ -660,6 +1020,20 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._last_size = size_now
         finally:
             self._rendering = False
+            if self._pending_render:
+                self._pending_render = False
+                self._trace("render replay (pending)")
+                try:
+                    doc = pn.state.curdoc
+                except Exception:
+                    doc = None
+                if doc is not None:
+                    try:
+                        doc.add_next_tick_callback(self._render)
+                    except Exception:
+                        self._render()
+                else:
+                    self._render()
 
     @param.depends('trigger_update', watch=False)
     def view(self):
