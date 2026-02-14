@@ -119,11 +119,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                                   doc='Camera azimuth angle (degrees).')
     camera_elevation = param.Number(30.0, bounds=(-90, 90),
                                     doc='Camera elevation angle (degrees).')
-    camera_debug = param.String(default="", doc='Camera debug info (saved values).')
-    relayout_debug = param.String(default="", doc='Relayout debug info.')
-    trace_debug = param.String(default="", doc='Detailed trace log (last N events).')
-    debug_log_path = param.String(default="", doc='Path to camera debug log file in /tmp.')
-    debug_log_enabled = param.Boolean(default=True, doc='Write camera debug traces to debug_log_path.')
+    # Debug params intentionally removed from UI for normal use.
+    # To re-enable quickly, restore these as param fields and add them back to the Camera tab.
+    # camera_debug = param.String(default="", doc='Camera debug info (saved values).')
+    # relayout_debug = param.String(default="", doc='Relayout debug info.')
+    # trace_debug = param.String(default="", doc='Detailed trace log (last N events).')
+    # debug_log_path = param.String(default="", doc='Path to camera debug log file in /tmp.')
+    # debug_log_enabled = param.Boolean(default=True, doc='Write camera debug traces to debug_log_path.')
     trigger_update = param.Integer(default=0, precedence=-1,
                                    doc='Internal trigger for re-rendering.')
     display_border = param.Boolean(default=True, doc='Draw a border around the plot display.')
@@ -150,15 +152,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._ignore_relayout = False
         self._ignore_relayout_until = 0.0
         self._suppress_camera_slider_events = False
-        self._relayout_pending = False
-        self._pending_slider_reattach = 0
         self._pending_render = False
         self._trace_lines = []
         self._trace_max_lines = 40
-        self._camera_apply_seq = 0
-        self._camera_uirevision = None
-        if not self.debug_log_path:
-            self.debug_log_path = f"/tmp/graphvisualization_gui_camera_{int(time.time() * 1000)}_{os.getpid()}.log"
+        self._last_render_trigger = None
+        self._skip_next_camera_relayout = False
+        self.camera_debug = ""
+        self.relayout_debug = ""
+        self.trace_debug = ""
+        self.debug_log_path = f"/tmp/graphvisualization_gui_camera_{int(time.time() * 1000)}_{os.getpid()}.log"
+        self.debug_log_enabled = True
         self._init_debug_log()
 
         self._rendering = False
@@ -167,7 +170,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._install_watchers()
         self._last_size = (int(self.height), int(self.width))
         self._render()
-        self._trace(f"debug log path: {self.debug_log_path}")
 
     def _init_visualization(self):
         self._apply_camera_params()
@@ -240,7 +242,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._camera_r_pane,
             self._camera_az_pane,
             self._camera_el_pane,
-            pn.Param(self, parameters=['debug_log_path', 'camera_debug', 'relayout_debug', 'trace_debug'], show_name=False)
         )
 
         # GraphVisualization parameter tabs (full parity)
@@ -349,7 +350,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
         # Watch GraphVisualization params for parity updates
         if hasattr(self, 'vis') and self.vis is not None:
-            names = [n for n in self.vis.param if not n.startswith('_')]
+            names = [n for n in self.vis.param if not n.startswith('_') and n != 'camera_view']
             self.vis.param.watch(lambda *_: self._bump_update(), names)
 
     def _is_3d_pos(self, pos):
@@ -389,7 +390,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             return
         try:
             with open(self.debug_log_path, "a", encoding="utf-8") as f:
-                f.write(f"# GraphVisualizationGUI camera debug log\n")
+                f.write("# GraphVisualizationGUI camera debug log\n")
                 f.write(f"# pid={os.getpid()} ts={time.time():.3f}\n")
         except Exception:
             pass
@@ -656,19 +657,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         el = math.degrees(math.asin(eye['z'] / r)) if r else 0.0
         return r, az, el
 
-    def _next_camera_uirevision(self):
-        self._camera_apply_seq += 1
-        self._camera_uirevision = f"camera-{self._camera_apply_seq}"
-        return self._camera_uirevision
-
     def _set_camera_on_figure(self, fig, camera, uirevision=None):
         if fig is None:
             return
         try:
-            kwargs = dict(scene_camera=camera)
-            if uirevision is not None:
-                kwargs["uirevision"] = uirevision
-            fig.update_layout(**kwargs)
+            fig.update_layout(scene_camera=camera)
             eye = camera.get('eye', {})
             self._trace(f"set scene.camera eye=({eye.get('x', 0.0):.3f},{eye.get('y', 0.0):.3f},{eye.get('z', 0.0):.3f}) uirevision={uirevision}")
         except Exception:
@@ -697,14 +690,21 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     self._trace(f"frontend relayout push failed: {e_relayout_data}")
         return False
 
-    def _adopt_camera(self, camera, sync_sliders):
+    def _adopt_camera(self, camera, sync_sliders, write_back=False):
         cam = self._normalize_camera(camera)
         self.camera_params = cam
         eye = cam['eye']
-        self._trace(f"adopt camera eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f}) sync_sliders={sync_sliders}")
+        self._trace(
+            f"adopt camera eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f}) "
+            f"sync_sliders={sync_sliders} write_back={write_back}"
+        )
         if hasattr(self, 'vis') and self.vis is not None:
             self.vis.camera_view = dict(cam)
             self._trace("vis.camera_view updated")
+            if write_back and getattr(self.vis, 'fig', None) is not None:
+                self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
+        if write_back and self._pane is not None and getattr(self._pane, 'object', None) is not None:
+            self._set_camera_on_figure(self._pane.object, cam, uirevision=None)
         if sync_sliders:
             self._sync_camera_sliders_from_params()
         return cam
@@ -712,24 +712,22 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _apply_camera(self, camera, sync_sliders=False):
         if not self._is_3d_pos(self.pos):
             return
-        cam = self._adopt_camera(camera, sync_sliders=sync_sliders)
-        uirev = self._next_camera_uirevision()
-        self._trace(f"camera apply uirevision={uirev}")
+        cam = self._adopt_camera(camera, sync_sliders=sync_sliders, write_back=True)
         if getattr(self, '_rendering', False):
             self._pending_render = True
             self._trace("camera apply queued (render busy)")
             return
         if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
-            self._set_camera_on_figure(self.vis.fig, cam, uirevision=uirev)
+            self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
         if self._pane is not None:
             try:
                 self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.20)
             except Exception:
                 pass
             if hasattr(self._pane, '_figure') and self._pane._figure is not None:
-                self._set_camera_on_figure(self._pane._figure, cam, uirevision=uirev)
+                self._set_camera_on_figure(self._pane._figure, cam, uirevision=None)
             if self._pane.object is not None:
-                self._set_camera_on_figure(self._pane.object, cam, uirevision=uirev)
+                self._set_camera_on_figure(self._pane.object, cam, uirevision=None)
                 try:
                     self._pane.param.trigger('object')
                 except Exception:
@@ -896,6 +894,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         except Exception:
             return None
 
+    def _relayout_has_camera(self, relayout_data):
+        if not isinstance(relayout_data, dict):
+            return False
+        if 'scene.camera' in relayout_data:
+            return True
+        for key in relayout_data.keys():
+            if isinstance(key, str) and key.startswith('scene.camera.'):
+                return True
+        return False
+
     def _camera_close(self, cam, ref, tol=1e-6):
         try:
             for key in ('up', 'center', 'eye'):
@@ -913,52 +921,30 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._trace(f"relayout keys={keys}")
         if self._ignore_relayout:
             return
+        has_camera = self._relayout_has_camera(event.new or {})
+        if not has_camera:
+            # Non-camera relayout events must not mutate camera state.
+            try:
+                data = event.new or {}
+                if any(isinstance(k, str) and "dragmode" in k for k in data.keys()):
+                    self._skip_next_camera_relayout = True
+            except Exception:
+                pass
+            return
+        if self._skip_next_camera_relayout:
+            self._skip_next_camera_relayout = False
+            self._trace("relayout camera ignored (immediately after dragmode toggle)")
+            return
         cam = self._extract_camera_from_relayout(event.new)
         if now < self._ignore_relayout_until and cam is not None and self._camera_close(cam, self.camera_params):
             self._trace("relayout ignored (self-trigger)")
             return
-        if cam is None:
-            live = self._get_plotly_camera()
-            if live is not None:
-                cam = self._normalize_camera(live, use_default=False)
         if cam is not None:
-            self._adopt_camera(cam, sync_sliders=True)
+            self._adopt_camera(cam, sync_sliders=True, write_back=False)
             eye = cam['eye']
             self._trace(f"relayout cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")
-        # Always schedule a follow-up read from the live figure (handles HOME)
-        self._schedule_live_camera_sync()
-
-    def _schedule_live_camera_sync(self):
-        if self._relayout_pending:
-            return
-        self._relayout_pending = True
-        def _sync():
-            self._relayout_pending = False
-            live = None
-            if hasattr(self, '_pane') and self._pane is not None and hasattr(self._pane, '_figure') and self._pane._figure is not None:
-                try:
-                    live = self._pane._figure.layout.scene.camera
-                except Exception:
-                    live = None
-            if live is None:
-                return
-            cam = self._normalize_camera(live, use_default=False)
-            if cam is None:
-                return
-            self._adopt_camera(cam, sync_sliders=True)
-            eye = cam['eye']
-            self._trace(f"live cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")
-        try:
-            doc = pn.state.curdoc
-        except Exception:
-            doc = None
-        if doc is not None:
-            try:
-                doc.add_timeout_callback(_sync, 120)
-            except Exception:
-                _sync()
         else:
-            _sync()
+            self._trace("relayout camera payload ignored (unparseable)")
 
     def _render(self):
         if not hasattr(self, 'vis') or self.vis is None:
@@ -990,14 +976,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     self.vis.set_signal(self.signal)
 
             self.vis.create_figure()
-            if self._camera_uirevision is not None:
-                self.vis.fig.update_layout(uirevision=self._camera_uirevision)
-                self._trace(f"render keeps explicit uirevision={self._camera_uirevision}")
             if signal_traces:
                 self.vis.fig.add_traces(signal_traces)
             config = self.vis._plotly_config() if hasattr(self.vis, "_plotly_config") else {}
             if self._pane is None:
-                self._pane = pn.pane.Plotly(self.vis.fig, config=config, link_figure=False)
+                # Keep Plotly figure linked so backend camera updates are pushed immediately.
+                self._pane = pn.pane.Plotly(self.vis.fig, config=config, link_figure=True)
                 self._pane.param.watch(self._on_relayout, 'relayout_data')
             else:
                 self._ignore_relayout = True
@@ -1037,9 +1021,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     @param.depends('trigger_update', watch=False)
     def view(self):
-        if self._pane is None:
+        needs_render = (self._pane is None) or (self._last_render_trigger != self.trigger_update)
+        if needs_render:
             self._render()
-        self._render()
+            self._last_render_trigger = self.trigger_update
         # Add a bit of extra height to avoid clipping the border
         self.controls.height = int(self.height) + 32
         self.controls.width = 320
