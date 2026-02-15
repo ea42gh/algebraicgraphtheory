@@ -61,6 +61,141 @@ def test_slider_bar_color_is_consistent():
     assert gui._camera_el_widget.bar_color == gui._slider_bar_color
 
 
+def test_nodes_tab_renamed_and_color_controls_exist():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    tab_titles = [title for title, _ in gui._tabs_all]
+    assert "Nodes" in tab_titles
+    assert "Styling" not in tab_titles
+    assert hasattr(gui, "_node_color_widget")
+    assert hasattr(gui, "_node_cmap_widget")
+    assert hasattr(gui, "_node_show_widget")
+    assert hasattr(gui, "_node_show_labels_widget")
+    assert hasattr(gui, "_node_size_widget")
+    assert hasattr(gui, "_node_opacity_widget")
+    assert hasattr(gui, "_node_line_width_widget")
+    assert hasattr(gui, "_node_symbol_widget")
+    assert hasattr(gui, "_node_textposition_widget")
+    assert hasattr(gui, "_node_textfont_color_widget")
+    assert hasattr(gui, "_node_textfont_size_widget")
+    assert hasattr(gui, "_node_textfont_family_widget")
+
+
+def test_node_color_and_cmap_widgets_update_visualization():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    gui._node_color_widget.value = "#112233"
+    gui._node_cmap_widget.value = "viridis"
+
+    assert str(gui.vis.node_color).lower() == "#112233"
+    assert str(gui.vis.node_cmap).lower() == "viridis"
+    assert gui._pane.object is gui.vis.fig
+
+
+def test_node_controls_update_visualization():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    gui._on_show_nodes_change(type("E", (), {"new": False}))
+    gui._on_show_node_labels_change(type("E", (), {"new": False}))
+    gui._on_node_size_change(type("E", (), {"new": 19.5}))
+    gui._on_node_opacity_change(type("E", (), {"new": 0.42}))
+    gui._on_node_line_width_change(type("E", (), {"new": 2.3}))
+    gui._on_node_symbol_change(type("E", (), {"new": "diamond"}))
+    gui._on_node_textposition_change(type("E", (), {"new": "top center"}))
+    gui._on_node_textfont_color_change(type("E", (), {"new": "#123456"}))
+    gui._on_node_textfont_size_change(type("E", (), {"new": 18.0}))
+    gui._on_node_textfont_family_change(type("E", (), {"new": "Times New Roman"}))
+
+    assert gui.vis.show_nodes is False
+    assert gui.vis.show_node_labels is False
+    assert pytest.approx(float(gui.vis.node_size)) == 19.5
+    assert pytest.approx(float(gui.vis.node_opacity)) == 0.42
+    assert pytest.approx(float(gui.vis.node_line_width)) == 2.3
+    assert str(gui.vis.node_symbol).lower() == "diamond"
+    assert str(gui.vis.node_textposition).lower() == "top center"
+    assert isinstance(gui.vis.node_textfont, dict)
+    assert str(gui.vis.node_textfont.get("color", "")).lower() == "#123456"
+    assert pytest.approx(float(gui.vis.node_textfont.get("size", 0.0))) == 18.0
+    assert str(gui.vis.node_textfont.get("family", "")) == "Times New Roman"
+    assert gui._pane.object is gui.vis.fig
+
+
+def test_node_color_and_cmap_use_node_only_update_path():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    calls = []
+    orig_update = gui.vis.update
+
+    def wrapped_update(*args, **kwargs):
+        calls.append(kwargs.copy())
+        return orig_update(*args, **kwargs)
+
+    gui.vis.update = wrapped_update
+    gui._node_color_widget.value = "#334455"
+    gui._node_cmap_widget.value = "hot"
+
+    assert len(calls) >= 2
+    assert all(c.get("nodes") is True for c in calls)
+    assert all(c.get("edges") is False for c in calls)
+    assert all(c.get("arrows") is False for c in calls)
+    assert all(c.get("signal") is False for c in calls)
+    assert all(c.get("refresh") is False for c in calls)
+
+
+def test_node_controls_use_node_only_update_path():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    calls = []
+    orig_update = gui.vis.update
+
+    def wrapped_update(*args, **kwargs):
+        calls.append(kwargs.copy())
+        return orig_update(*args, **kwargs)
+
+    gui.vis.update = wrapped_update
+    gui._on_show_nodes_change(type("E", (), {"new": False}))
+    gui._on_show_node_labels_change(type("E", (), {"new": False}))
+    gui._on_node_size_change(type("E", (), {"new": 12.0}))
+    gui._on_node_opacity_change(type("E", (), {"new": 0.75}))
+    gui._on_node_line_width_change(type("E", (), {"new": 3.0}))
+    gui._on_node_symbol_change(type("E", (), {"new": "square"}))
+    gui._on_node_textposition_change(type("E", (), {"new": "bottom right"}))
+    gui._on_node_textfont_color_change(type("E", (), {"new": "#0000ff"}))
+    gui._on_node_textfont_size_change(type("E", (), {"new": 20.0}))
+    gui._on_node_textfont_family_change(type("E", (), {"new": "Courier New"}))
+
+    assert len(calls) >= 10
+    assert all(c.get("nodes") is True for c in calls)
+    assert all(c.get("edges") is False for c in calls)
+    assert all(c.get("arrows") is False for c in calls)
+    assert all(c.get("signal") is False for c in calls)
+    assert all(c.get("refresh") is False for c in calls)
+
+
+def test_node_cmap_options_are_curated():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    expected = {"viridis", "hot", "peach", "reds_r", "greys_r", "blues_r", "greens_r", "earth"}
+    assert expected.issubset(set(gui._node_cmap_widget.options))
+
+
+def test_node_symbol_options_are_restricted_in_3d_and_invalid_symbol_is_sanitized():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    allowed_3d = {"circle", "circle-open", "square", "square-open", "diamond", "diamond-open", "cross", "x"}
+    assert set(gui._node_symbol_widget.options).issubset(allowed_3d)
+
+    gui._on_node_symbol_change(type("E", (), {"new": "hexagon2"}))
+    assert gui._node_symbol_widget.value in allowed_3d
+    assert str(gui.vis.node_symbol) in allowed_3d
+
+
 def _to_3d(gui):
     if not gui.force_3d:
         gui._on_force3d_button()

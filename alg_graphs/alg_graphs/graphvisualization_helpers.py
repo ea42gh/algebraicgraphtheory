@@ -42,6 +42,13 @@ class _PlotlyBuilder:
             show_labels = False
 
         node_symbol  = viz.node_symbol       if viz.show_nodes       else None
+        if viz._is_3d and node_symbol is not None:
+            allowed_3d_symbols = {
+                "circle", "circle-open", "cross", "diamond",
+                "diamond-open", "square", "square-open", "x"
+            }
+            if node_symbol not in allowed_3d_symbols:
+                node_symbol = "circle"
         node_opacity = viz.node_opacity      if viz.show_nodes       else 0
         line_width   = viz.node_line_width   if viz.show_nodes       else 0
         textposition = viz.node_textposition if show_labels else None

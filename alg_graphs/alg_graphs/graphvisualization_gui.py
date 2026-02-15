@@ -6,6 +6,7 @@ import networkx as nx
 import panel as pn
 import param
 from bokeh.models import Slider as BkSlider, TextInput as BkTextInput
+from matplotlib.colors import to_hex
 try:
     import plotly.graph_objects as go
 except Exception:  # pragma: no cover
@@ -242,9 +243,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._height_pane,
             self._width_pane
         )
-        self._tab_signal = pn.Param(self, parameters=['allow_signal', 'signal_display_option', 'signal_cmap',
-                                                'signal_marker_size', 'signal_bar_width'],
-                              show_name=False, widgets=slider_widgets)
+        self._tab_signal = pn.Column(
+            pn.Param(self, parameters=['allow_signal', 'signal_display_option', 'signal_cmap',
+                                  'signal_marker_size', 'signal_bar_width'],
+                    show_name=False, widgets=slider_widgets)
+        )
         self._save_btn = pn.widgets.Button(name="SAVE", button_type="primary")
         self._save_btn_default_name = self._save_btn.name
         self._save_btn_default_type = self._save_btn.button_type
@@ -270,6 +273,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             gv = None
 
         self.tab_styling = None
+        self.tab_nodes = None
         self.tab_edges = None
         self.tab_arrows = None
         self.tab_signal_vis = None
@@ -278,7 +282,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
         if gv is not None:
             gv_widgets = {
-                'node_size': {'throttled': True},
                 'edge_width': {'throttled': True},
                 'signal_node_scalefactor': {'throttled': True},
                 'signal_edge_scalefactor': {'throttled': True},
@@ -287,24 +290,160 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 'dense_graph_node_size': {'throttled': True},
             }
 
-            self.tab_styling = pn.Param(gv, parameters=[
-                'show_nodes', 'show_node_labels', 'node_color', 'node_cmap', 'node_size',
-                'node_opacity', 'node_line_width', 'node_symbol', 'node_textposition', 'node_textfont'
-            ], show_name=False, widgets=gv_widgets)
+            node_color_default = self._node_color_to_hex(getattr(gv, "node_color", "rgb(173,216,230)"))
+            node_cmap_default = str(getattr(gv, "node_cmap", "Plasma"))
+            self._node_cmap_options = [
+                "viridis", "hot", "peach", "reds_r", "greys_r", "blues_r",
+                "greens_r", "earth"
+            ]
+            if node_cmap_default not in self._node_cmap_options:
+                self._node_cmap_options.append(node_cmap_default)
+            self._node_cmap_options = sorted(set(self._node_cmap_options), key=str.lower)
+            self._node_color_widget = pn.widgets.ColorPicker(name="Node color", value=node_color_default, width=80)
+            self._node_cmap_widget = pn.widgets.Select(
+                name="Node cmap",
+                options=self._node_cmap_options,
+                value=node_cmap_default,
+                width=110,
+            )
+            self._node_show_widget = pn.widgets.Checkbox(name="Show nodes", value=bool(getattr(gv, "show_nodes", True)))
+            self._node_show_labels_widget = pn.widgets.Checkbox(name="Show labels", value=bool(getattr(gv, "show_node_labels", True)))
+            self._node_size_widget = pn.widgets.FloatInput(
+                name="Node size",
+                step=0.01,
+                value=round(float(self._as_float(getattr(gv, "node_size", 15.0), 15.0)), 2),
+                format="0.00",
+                width=78,
+            )
+            self._node_opacity_widget = pn.widgets.FloatInput(
+                name="Opacity",
+                step=0.01,
+                value=round(float(self._as_float(getattr(gv, "node_opacity", 1.0), 1.0)), 2),
+                format="0.00",
+                width=78,
+            )
+            self._node_line_width_widget = pn.widgets.FloatInput(
+                name="Outline width",
+                step=0.01,
+                value=round(float(self._as_float(getattr(gv, "node_line_width", 1.0), 1.0)), 2),
+                format="0.00",
+                width=78,
+            )
+            node_symbol_default = str(getattr(gv, "node_symbol", "circle"))
+            self._node_symbol_options_2d = [
+                "circle", "circle-open", "square", "square-open", "diamond", "diamond-open",
+                "cross", "x", "triangle-up", "triangle-down", "triangle-left", "triangle-right",
+                "star", "hexagon", "hexagon2",
+            ]
+            self._node_symbol_options_3d = [
+                "circle", "circle-open", "square", "square-open", "diamond", "diamond-open",
+                "cross", "x",
+            ]
+            if node_symbol_default not in self._node_symbol_options_2d:
+                self._node_symbol_options_2d.append(node_symbol_default)
+            if node_symbol_default not in self._node_symbol_options_3d:
+                self._node_symbol_options_3d.append(node_symbol_default)
+            self._node_symbol_options_2d = sorted(set(self._node_symbol_options_2d), key=str.lower)
+            self._node_symbol_options_3d = sorted(set(self._node_symbol_options_3d), key=str.lower)
+            symbol_options = self._node_symbol_options_3d if self._is_3d_pos(self.pos) else self._node_symbol_options_2d
+            if node_symbol_default not in symbol_options:
+                node_symbol_default = "circle"
+            self._node_symbol_widget = pn.widgets.Select(
+                name="Node symbol",
+                options=symbol_options,
+                value=node_symbol_default,
+                width=140,
+            )
+            self._node_visibility_row = pn.Row(
+                self._node_show_widget,
+                self._node_show_labels_widget,
+                pn.Spacer(sizing_mode="stretch_width"),
+                sizing_mode="stretch_width",
+            )
+            self._node_size_style_row = pn.Row(
+                self._node_size_widget,
+                self._node_line_width_widget,
+                self._node_opacity_widget,
+                sizing_mode="stretch_width",
+            )
+            node_textposition_default = str(getattr(gv, "node_textposition", "middle center"))
+            self._node_textposition_options = [
+                "top left", "top center", "top right",
+                "middle left", "middle center", "middle right",
+                "bottom left", "bottom center", "bottom right",
+            ]
+            if node_textposition_default not in self._node_textposition_options:
+                self._node_textposition_options.append(node_textposition_default)
+            self._node_textposition_options = sorted(set(self._node_textposition_options), key=str.lower)
+            self._node_textposition_widget = pn.widgets.Select(
+                name="Node text position",
+                options=self._node_textposition_options,
+                value=node_textposition_default,
+                width=140,
+            )
+            self._node_symbol_textposition_row = pn.Row(
+                self._node_symbol_widget,
+                self._node_textposition_widget,
+                sizing_mode="stretch_width",
+            )
+            textfont_default = getattr(gv, "node_textfont", {})
+            if not isinstance(textfont_default, dict):
+                textfont_default = {}
+            self._node_textfont_color_widget = pn.widgets.ColorPicker(
+                name="Text color",
+                value=self._node_color_to_hex(textfont_default.get("color", "black")),
+                width=80,
+            )
+            self._node_color_row = pn.Row(
+                self._node_color_widget,
+                self._node_textfont_color_widget,
+                self._node_cmap_widget,
+                margin=(0, 0, 0, 0),
+            )
+            self._node_textfont_size_widget = pn.widgets.FloatInput(
+                name="Text size",
+                step=0.01,
+                value=round(float(self._as_float(textfont_default.get("size", 14.0), 14.0)), 2),
+                format="0.00",
+                width=95,
+            )
+            self._node_textfont_family_widget = pn.widgets.TextInput(
+                name="Font family",
+                value=str(textfont_default.get("family", "Arial")),
+                width=165,
+            )
+            self._node_textfont_row = pn.Row(
+                self._node_textfont_size_widget,
+                self._node_textfont_family_widget,
+                sizing_mode="stretch_width",
+            )
 
-            self.tab_edges = pn.Param(gv, parameters=[
-                'show_edges', 'edge_color', 'edge_cmap', 'edge_width', 'edge_opacity'
-            ], show_name=False, widgets=gv_widgets)
+            self.tab_nodes = pn.Column(
+                self._node_visibility_row,
+                self._node_color_row,
+                self._node_symbol_textposition_row,
+                self._node_size_style_row,
+                self._node_textfont_row,
+            )
+            self._sync_node_symbol_ui_state()
 
-            self.tab_arrows = pn.Param(gv, parameters=[
-                'show_arrows', 'auto_scale_arrows', 'arrow_params'
-            ], show_name=False)
+            self.tab_edges = pn.Column(
+                pn.Param(gv, parameters=[
+                    'show_edges', 'edge_color', 'edge_cmap', 'edge_width', 'edge_opacity'
+                ], show_name=False, widgets=gv_widgets),
+                pn.Spacer(height=8),
+                pn.Param(gv, parameters=[
+                    'show_arrows', 'auto_scale_arrows', 'arrow_params'
+                ], show_name=False),
+            )
 
             self.tab_signal_vis = pn.Param(gv, parameters=[
                 'show_signal', 'fixed_signal_node_size', 'fixed_signal_edge_width',
                 'signal_node_color', 'signal_edge_color',
                 'signal_node_scalefactor', 'signal_edge_scalefactor', 'signal_height_scalefactor'
             ], show_name=False, widgets=gv_widgets)
+            self._tab_signal.append(pn.Spacer(height=8))
+            self._tab_signal.append(self.tab_signal_vis)
 
             self.tab_dense = pn.Param(gv, parameters=[
                 'dense_graph_mode', 'dense_graph_edge_stride', 'dense_graph_hide_node_labels',
@@ -316,20 +455,19 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 'cache_edge_traces', 'enable_lasso_select', 'enable_box_select', 'lock_scene_on_update',
                 'display_border', 'display_border_color', 'display_border_width'
             ], show_name=False)
+            self._tab_general.append(pn.Spacer(height=8))
+            self._tab_general.append(self.tab_display)
 
         tabs = [
             ('General', self._tab_general),
             ('Signal', self._tab_signal),
             ('Camera', self._tab_camera),
         ]
-        if self.tab_styling is not None:
+        if self.tab_nodes is not None:
             tabs += [
-                ('Styling', self.tab_styling),
+                ('Nodes', self.tab_nodes),
                 ('Edges', self.tab_edges),
-                ('Arrows', self.tab_arrows),
-                ('Signal Vis', self.tab_signal_vis),
                 ('Dense', self.tab_dense),
-                ('Display', self.tab_display),
             ]
         self._tabs_all = list(tabs)
         self._controls = pn.Tabs(*self._tabs_all)
@@ -385,6 +523,40 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._restore_btn.on_click(self._on_restore_button)
         if hasattr(self, '_camera_bridge'):
             self._camera_bridge.param.watch(self._on_camera_bridge_change, 'value')
+        if hasattr(self, '_node_color_widget'):
+            self._node_color_widget.param.watch(self._on_node_color_change, 'value')
+        if hasattr(self, '_node_cmap_widget'):
+            self._node_cmap_widget.param.watch(self._on_node_cmap_change, 'value')
+        if hasattr(self, '_node_show_widget'):
+            self._node_show_widget.param.watch(self._on_show_nodes_change, 'value')
+        if hasattr(self, '_node_show_labels_widget'):
+            self._node_show_labels_widget.param.watch(self._on_show_node_labels_change, 'value')
+        if hasattr(self, '_node_size_widget'):
+            self._node_size_widget.param.watch(self._on_node_size_change, 'value')
+            if 'value_throttled' in self._node_size_widget.param:
+                self._node_size_widget.param.watch(self._on_node_size_change, 'value_throttled')
+        if hasattr(self, '_node_opacity_widget'):
+            self._node_opacity_widget.param.watch(self._on_node_opacity_change, 'value')
+            if 'value_throttled' in self._node_opacity_widget.param:
+                self._node_opacity_widget.param.watch(self._on_node_opacity_change, 'value_throttled')
+        if hasattr(self, '_node_line_width_widget'):
+            self._node_line_width_widget.param.watch(self._on_node_line_width_change, 'value')
+            if 'value_throttled' in self._node_line_width_widget.param:
+                self._node_line_width_widget.param.watch(self._on_node_line_width_change, 'value_throttled')
+        if hasattr(self, '_node_symbol_widget'):
+            self._node_symbol_widget.param.watch(self._on_node_symbol_change, 'value')
+        if hasattr(self, '_node_textposition_widget'):
+            self._node_textposition_widget.param.watch(self._on_node_textposition_change, 'value')
+        if hasattr(self, '_node_textfont_color_widget'):
+            self._node_textfont_color_widget.param.watch(self._on_node_textfont_color_change, 'value')
+        if hasattr(self, '_node_textfont_size_widget'):
+            self._node_textfont_size_widget.param.watch(self._on_node_textfont_size_change, 'value')
+            if 'value_throttled' in self._node_textfont_size_widget.param:
+                self._node_textfont_size_widget.param.watch(self._on_node_textfont_size_change, 'value_throttled')
+        if hasattr(self, '_node_textfont_family_widget'):
+            self._node_textfont_family_widget.param.watch(self._on_node_textfont_family_change, 'value')
+            if 'value_input' in self._node_textfont_family_widget.param:
+                self._node_textfont_family_widget.param.watch(self._on_node_textfont_family_change, 'value_input')
 
         # Watch GraphVisualization params for parity updates
         if hasattr(self, 'vis') and self.vis is not None:
@@ -441,6 +613,252 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 slider.on_change('value_throttled', callback)
             except Exception:
                 pass
+
+    def _node_color_to_hex(self, value):
+        if isinstance(value, str):
+            text = value.strip()
+            if text.startswith("rgb(") and text.endswith(")"):
+                try:
+                    parts = [int(float(x.strip())) for x in text[4:-1].split(",")]
+                    if len(parts) == 3 and all(0 <= v <= 255 for v in parts):
+                        return f"#{parts[0]:02x}{parts[1]:02x}{parts[2]:02x}"
+                except Exception:
+                    pass
+            try:
+                return to_hex(text)
+            except Exception:
+                pass
+        return "#add8e6"
+
+    def _as_float(self, value, default):
+        try:
+            return float(value)
+        except Exception:
+            return float(default)
+
+    def _allowed_node_symbols(self):
+        if self._is_3d_pos(getattr(self, "pos", None)):
+            return list(getattr(self, "_node_symbol_options_3d", ["circle"]))
+        return list(getattr(self, "_node_symbol_options_2d", ["circle"]))
+
+    def _sanitize_node_symbol(self, symbol):
+        allowed = self._allowed_node_symbols()
+        sym = str(symbol)
+        if sym in allowed:
+            return sym
+        return "circle" if "circle" in allowed else (allowed[0] if allowed else "circle")
+
+    def _sync_node_symbol_ui_state(self):
+        if not hasattr(self, "_node_symbol_widget") or self._node_symbol_widget is None:
+            return
+        allowed = self._allowed_node_symbols()
+        current_widget = str(getattr(self._node_symbol_widget, "value", "circle"))
+        target = self._sanitize_node_symbol(current_widget)
+        try:
+            with param.parameterized.discard_events(self._node_symbol_widget):
+                self._node_symbol_widget.options = allowed
+                self._node_symbol_widget.value = target
+        except Exception:
+            try:
+                self._node_symbol_widget.options = allowed
+                self._node_symbol_widget.value = target
+            except Exception:
+                pass
+        if hasattr(self, "vis") and self.vis is not None and str(getattr(self.vis, "node_symbol", "")) != target:
+            self._set_node_vis_attr("node_symbol", target)
+
+    def _resolve_numeric_change(self, event, widget_value, current_value, default):
+        evt = self._as_float(getattr(event, "new", widget_value), default)
+        wid = self._as_float(widget_value, default)
+        cur = self._as_float(current_value, default)
+        eps = 1e-12
+        evt_changed = abs(evt - cur) > eps
+        wid_changed = abs(wid - cur) > eps
+        if evt_changed and not wid_changed:
+            return evt
+        if wid_changed and not evt_changed:
+            return wid
+        if wid_changed and evt_changed:
+            # Prefer widget value when both differ; it tends to represent latest committed input.
+            return wid
+        return wid
+
+    def _set_node_vis_attr(self, attr_name, value):
+        if not hasattr(self, "vis") or self.vis is None:
+            return
+        try:
+            with param.parameterized.discard_events(self.vis):
+                setattr(self.vis, attr_name, value)
+        except Exception:
+            try:
+                setattr(self.vis, attr_name, value)
+            except Exception:
+                self._render()
+                return
+        self._refresh_nodes_only()
+
+    def _update_node_textfont(self, **updates):
+        if not hasattr(self, "vis") or self.vis is None:
+            return
+        current = getattr(self.vis, "node_textfont", {})
+        if not isinstance(current, dict):
+            current = {}
+        new_textfont = dict(current)
+        new_textfont.update(updates)
+        self._set_node_vis_attr("node_textfont", new_textfont)
+
+    def _on_node_color_change(self, event):
+        new_val = event.new if hasattr(event, "new") else self._node_color_widget.value
+        self._set_node_vis_attr("node_color", str(new_val))
+
+    def _on_node_cmap_change(self, event):
+        new_val = event.new if hasattr(event, "new") else self._node_cmap_widget.value
+        self._set_node_vis_attr("node_cmap", str(new_val))
+
+    def _on_show_nodes_change(self, event):
+        new_val = event.new if hasattr(event, "new") else self._node_show_widget.value
+        self._set_node_vis_attr("show_nodes", bool(new_val))
+
+    def _on_show_node_labels_change(self, event):
+        new_val = event.new if hasattr(event, "new") else self._node_show_labels_widget.value
+        self._set_node_vis_attr("show_node_labels", bool(new_val))
+
+    def _on_node_size_change(self, event):
+        resolved = self._resolve_numeric_change(
+            event=event,
+            widget_value=self._node_size_widget.value,
+            current_value=getattr(self.vis, "node_size", 15.0) if hasattr(self, "vis") and self.vis is not None else 15.0,
+            default=15.0,
+        )
+        parsed = round(float(resolved), 2)
+        parsed = max(0.0, parsed)
+        try:
+            if hasattr(self, "_node_size_widget") and self._node_size_widget is not None:
+                self._node_size_widget.value = parsed
+        except Exception:
+            pass
+        self._set_node_vis_attr("node_size", parsed)
+
+    def _on_node_opacity_change(self, event):
+        resolved = self._resolve_numeric_change(
+            event=event,
+            widget_value=self._node_opacity_widget.value,
+            current_value=getattr(self.vis, "node_opacity", 1.0) if hasattr(self, "vis") and self.vis is not None else 1.0,
+            default=1.0,
+        )
+        parsed = round(float(resolved), 2)
+        parsed = min(1.0, max(0.0, parsed))
+        try:
+            if hasattr(self, "_node_opacity_widget") and self._node_opacity_widget is not None:
+                self._node_opacity_widget.value = parsed
+        except Exception:
+            pass
+        self._set_node_vis_attr("node_opacity", parsed)
+
+    def _on_node_line_width_change(self, event):
+        resolved = self._resolve_numeric_change(
+            event=event,
+            widget_value=self._node_line_width_widget.value,
+            current_value=getattr(self.vis, "node_line_width", 1.0) if hasattr(self, "vis") and self.vis is not None else 1.0,
+            default=1.0,
+        )
+        parsed = round(float(resolved), 2)
+        parsed = max(0.0, parsed)
+        try:
+            if hasattr(self, "_node_line_width_widget") and self._node_line_width_widget is not None:
+                self._node_line_width_widget.value = parsed
+        except Exception:
+            pass
+        self._set_node_vis_attr("node_line_width", parsed)
+
+    def _on_node_symbol_change(self, event):
+        new_val = event.new if hasattr(event, "new") else self._node_symbol_widget.value
+        sanitized = self._sanitize_node_symbol(new_val)
+        try:
+            if hasattr(self, "_node_symbol_widget") and self._node_symbol_widget is not None:
+                self._node_symbol_widget.value = sanitized
+        except Exception:
+            pass
+        self._set_node_vis_attr("node_symbol", str(sanitized))
+
+    def _on_node_textposition_change(self, event):
+        new_val = event.new if hasattr(event, "new") else self._node_textposition_widget.value
+        self._set_node_vis_attr("node_textposition", str(new_val))
+
+    def _on_node_textfont_color_change(self, event):
+        new_val = event.new if hasattr(event, "new") else self._node_textfont_color_widget.value
+        self._update_node_textfont(color=str(new_val))
+
+    def _on_node_textfont_size_change(self, event):
+        textfont = getattr(self.vis, "node_textfont", {}) if hasattr(self, "vis") and self.vis is not None else {}
+        if not isinstance(textfont, dict):
+            textfont = {}
+        resolved = self._resolve_numeric_change(
+            event=event,
+            widget_value=self._node_textfont_size_widget.value,
+            current_value=textfont.get("size", 14.0),
+            default=14.0,
+        )
+        parsed = round(float(resolved), 2)
+        parsed = max(0.0, parsed)
+        try:
+            if hasattr(self, "_node_textfont_size_widget") and self._node_textfont_size_widget is not None:
+                self._node_textfont_size_widget.value = parsed
+        except Exception:
+            pass
+        self._update_node_textfont(size=parsed)
+
+    def _on_node_textfont_family_change(self, event):
+        new_val = event.new if hasattr(event, "new") else self._node_textfont_family_widget.value
+        self._update_node_textfont(family=str(new_val))
+
+    def _refresh_nodes_only(self):
+        if not hasattr(self, "vis") or self.vis is None:
+            return
+        try:
+            if getattr(self.vis, "fig", None) is None:
+                self._render()
+                return
+            self.vis.update(nodes=True, edges=False, arrows=False, signal=False, refresh=False)
+            if self._pane is not None:
+                self._pane.object = self.vis.fig
+                try:
+                    self._pane.param.trigger("object")
+                except Exception:
+                    pass
+            if not self._node_traces_match_vis_state():
+                self._render()
+        except Exception:
+            self._render()
+
+    def _node_traces_match_vis_state(self):
+        if not hasattr(self, "vis") or self.vis is None or getattr(self.vis, "fig", None) is None:
+            return False
+        try:
+            node_traces = [t for t in self.vis.fig.data if getattr(t, "name", None) == "Nodes"]
+            if not node_traces:
+                return False
+            # Text position should match whenever labels are shown.
+            if bool(getattr(self.vis, "show_node_labels", False)):
+                expected_pos = str(getattr(self.vis, "node_textposition", ""))
+                actual_pos = str(getattr(node_traces[0], "textposition", ""))
+                if expected_pos != actual_pos:
+                    return False
+            # Color sanity check for constant-color node traces.
+            if bool(getattr(self.vis, "show_nodes", False)):
+                expected_color = str(getattr(self.vis, "_get_node_color")(self.vis.node_list[0]))
+                actual_color = getattr(getattr(node_traces[0], "marker", None), "color", None)
+                if isinstance(actual_color, (list, tuple)):
+                    if not actual_color:
+                        return False
+                    actual_color = actual_color[0]
+                if actual_color is None:
+                    return False
+                if str(actual_color) != expected_color:
+                    return False
+            return True
+        except Exception:
+            return False
 
     def _on_height_change(self, event):
         new_val = event.new if hasattr(event, 'new') else self._height_widget.value
@@ -583,6 +1001,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.pos = self._pos3d_to_2d(self.pos) if self.pos is not None else None
         if hasattr(self, 'vis'):
             self.vis.modify_pos(self.pos)
+        self._sync_node_symbol_ui_state()
         self._refresh_controls()
         self._render()
 
