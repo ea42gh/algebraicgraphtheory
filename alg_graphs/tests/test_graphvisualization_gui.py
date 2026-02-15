@@ -18,18 +18,47 @@ def test_force3d_button_toggles_position_dims():
     assert gui.force_3d is False
     assert all(len(v) == 2 for v in gui.pos.values())
     assert gui._force3d_button.name == "Switch to 3D"
+    assert gui._camera_force3d_button.name == "Switch to 3D"
+    assert gui._save_btn.disabled is True
+    assert gui._restore_btn.disabled is True
+    assert gui._camera_r_widget.disabled is True
+    assert gui._camera_az_widget.disabled is True
+    assert gui._camera_el_widget.disabled is True
 
     # Toggle to 3D
     gui._on_force3d_button()
     assert gui.force_3d is True
     assert all(len(v) == 3 for v in gui.pos.values())
     assert gui._force3d_button.name == "Switch to 2D"
+    assert gui._camera_force3d_button.name == "Switch to 2D"
+    assert gui._save_btn.disabled is False
+    assert gui._restore_btn.disabled is False
+    assert gui._camera_r_widget.disabled is False
+    assert gui._camera_az_widget.disabled is False
+    assert gui._camera_el_widget.disabled is False
 
     # Toggle back to 2D
     gui._on_force3d_button()
     assert gui.force_3d is False
     assert all(len(v) == 2 for v in gui.pos.values())
     assert gui._force3d_button.name == "Switch to 3D"
+    assert gui._camera_force3d_button.name == "Switch to 3D"
+    assert gui._save_btn.disabled is True
+    assert gui._restore_btn.disabled is True
+    assert gui._camera_r_widget.disabled is True
+    assert gui._camera_az_widget.disabled is True
+    assert gui._camera_el_widget.disabled is True
+
+
+def test_slider_bar_color_is_consistent():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    assert gui._height_widget.bar_color == gui._slider_bar_color
+    assert gui._width_widget.bar_color == gui._slider_bar_color
+    assert gui._camera_r_widget.bar_color == gui._slider_bar_color
+    assert gui._camera_az_widget.bar_color == gui._slider_bar_color
+    assert gui._camera_el_widget.bar_color == gui._slider_bar_color
 
 
 def _to_3d(gui):
@@ -79,6 +108,71 @@ def test_save_restore_roundtrip_syncs_plot_and_sliders():
     assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == r
     assert pytest.approx(gui.camera_azimuth, rel=1e-7, abs=1e-7) == az
     assert pytest.approx(gui.camera_elevation, rel=1e-7, abs=1e-7) == el
+
+
+def test_save_button_shows_saved_feedback():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    gui._on_save_button()
+
+    assert gui._save_btn.name == "SAVED"
+    assert gui._save_btn.button_type == "success"
+
+
+def test_save_feedback_resets_on_slider_interaction():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    gui._on_save_button()
+    assert gui._save_btn.name == "SAVED"
+    assert gui._save_btn.button_type == "success"
+
+    gui._on_camera_az_drag(type("E", (), {"old": 30.0, "new": 31.0}))
+    assert gui._save_btn.name == "SAVE"
+    assert gui._save_btn.button_type == "primary"
+
+
+def test_save_feedback_resets_on_plot_relayout_camera():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    gui._on_save_button()
+    assert gui._save_btn.name == "SAVED"
+    assert gui._save_btn.button_type == "success"
+
+    payload = {
+        "scene.camera.eye.x": 1.0,
+        "scene.camera.eye.y": 2.0,
+        "scene.camera.eye.z": 2.0,
+        "scene.camera.up.x": 0.0,
+        "scene.camera.up.y": 0.0,
+        "scene.camera.up.z": 1.0,
+        "scene.camera.center.x": 0.0,
+        "scene.camera.center.y": 0.0,
+        "scene.camera.center.z": 0.0,
+    }
+    gui._on_relayout(type("E", (), {"new": payload}))
+    assert gui._save_btn.name == "SAVE"
+    assert gui._save_btn.button_type == "primary"
+
+
+def test_restore_sets_saved_button_state():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    gui._on_save_button()
+    gui._on_camera_az_change(type("E", (), {"new": 70.0}))
+    assert gui._save_btn.name == "SAVE"
+    assert gui._save_btn.button_type == "primary"
+
+    gui._on_restore_button()
+    assert gui._save_btn.name == "SAVED"
+    assert gui._save_btn.button_type == "success"
 
 
 def test_relayout_camera_syncs_sliders():

@@ -84,6 +84,8 @@ def graph_signal(G, pos, signal, line_color='darkred', marker_color='darkred',
 
 
 class GraphVisualizationGUI(pn.viewable.Viewer):
+    _slider_bar_color = "#7CB342"
+
     reset_layout = param.Event(False, doc='Reset layout to the initial or custom layout.')
 
     layout = param.Selector(objects=[
@@ -216,15 +218,15 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _build_gui(self):
         slider_widgets = {
-            'signal_marker_size': {'throttled': True},
-            'signal_bar_width': {'throttled': True},
+            'signal_marker_size': {'throttled': True, 'bar_color': self._slider_bar_color},
+            'signal_bar_width': {'throttled': True, 'bar_color': self._slider_bar_color},
         }
 
-        self._height_widget = BkSlider(title='Height', start=100, end=2000, value=int(self.height), step=1)
-        self._width_widget = BkSlider(title='Width', start=100, end=2000, value=int(self.width), step=1)
-        self._camera_r_widget = pn.widgets.FloatSlider(name='Camera r', start=0, end=20, value=float(self.camera_r), step=0.1)
-        self._camera_az_widget = pn.widgets.FloatSlider(name='Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0)
-        self._camera_el_widget = pn.widgets.FloatSlider(name='Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0)
+        self._height_widget = BkSlider(title='Height', start=100, end=2000, value=int(self.height), step=1, bar_color=self._slider_bar_color)
+        self._width_widget = BkSlider(title='Width', start=100, end=2000, value=int(self.width), step=1, bar_color=self._slider_bar_color)
+        self._camera_r_widget = pn.widgets.FloatSlider(name='Camera r', start=0, end=20, value=float(self.camera_r), step=0.1, bar_color=self._slider_bar_color)
+        self._camera_az_widget = pn.widgets.FloatSlider(name='Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0, bar_color=self._slider_bar_color)
+        self._camera_el_widget = pn.widgets.FloatSlider(name='Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0, bar_color=self._slider_bar_color)
         self._camera_bridge = pn.widgets.TextInput(name="camera_bridge", value="", visible=False)
         self._height_pane = pn.pane.Bokeh(self._height_widget)
         self._width_pane = pn.pane.Bokeh(self._width_widget)
@@ -232,6 +234,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._camera_az_pane = self._camera_az_widget
         self._camera_el_pane = self._camera_el_widget
         self._force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
+        self._camera_force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
+        self._camera_note = pn.pane.Markdown("**Camera controls are available in 3D mode only.**")
         self._tab_general = pn.Column(
             pn.Param(self, parameters=['reset_layout', 'layout'], show_name=False),
             self._force3d_button,
@@ -242,9 +246,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                                                 'signal_marker_size', 'signal_bar_width'],
                               show_name=False, widgets=slider_widgets)
         self._save_btn = pn.widgets.Button(name="SAVE", button_type="primary")
+        self._save_btn_default_name = self._save_btn.name
+        self._save_btn_default_type = self._save_btn.button_type
         self._restore_btn = pn.widgets.Button(name="RESTORE", button_type="default")
         self._tab_camera = pn.Column(
-            pn.Row(self._save_btn, self._restore_btn),
+            self._camera_note,
+            pn.Row(
+                self._camera_force3d_button,
+                pn.Spacer(width=24),
+                pn.Row(self._save_btn, self._restore_btn, margin=0, styles={"gap": "2px"}),
+            ),
             self._camera_r_pane,
             self._camera_az_pane,
             self._camera_el_pane,
@@ -323,7 +334,23 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._tabs_all = list(tabs)
         self._controls = pn.Tabs(*self._tabs_all)
         self.controls = self._controls
+        self._apply_slider_bar_color()
+        self._sync_camera_ui_state()
         self._refresh_controls()
+
+    def _apply_slider_bar_color(self):
+        controls = getattr(self, "controls", None)
+        if controls is None:
+            return
+        try:
+            widgets = controls.select(lambda obj: hasattr(obj, "bar_color"))
+        except Exception:
+            return
+        for w in widgets:
+            try:
+                w.bar_color = self._slider_bar_color
+            except Exception:
+                pass
 
     def _install_watchers(self):
         # Any GUI param change increments trigger_update
@@ -340,6 +367,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._cb_camera_el = lambda attr, old, new: self._on_camera_el_change_bk(attr, old, new)
         if hasattr(self, '_force3d_button'):
             self._force3d_button.on_click(self._on_force3d_button)
+        if hasattr(self, '_camera_force3d_button'):
+            self._camera_force3d_button.on_click(self._on_force3d_button)
         if hasattr(self, '_height_widget'):
             self._height_widget.on_change('value_throttled', self._cb_height)
             self._width_widget.on_change('value_throttled', self._cb_width)
@@ -430,6 +459,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_camera_r_change(self, event):
         if self._suppress_camera_slider_events:
             return
+        self._reset_save_feedback()
         new_val = event.new if hasattr(event, 'new') else self._camera_r_widget.value
         with param.parameterized.discard_events(self):
             self.camera_r = float(new_val)
@@ -439,6 +469,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_camera_az_change(self, event):
         if self._suppress_camera_slider_events:
             return
+        self._reset_save_feedback()
         new_val = event.new if hasattr(event, 'new') else self._camera_az_widget.value
         with param.parameterized.discard_events(self):
             self.camera_azimuth = float(new_val)
@@ -448,6 +479,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_camera_el_change(self, event):
         if self._suppress_camera_slider_events:
             return
+        self._reset_save_feedback()
         new_val = event.new if hasattr(event, 'new') else self._camera_el_widget.value
         with param.parameterized.discard_events(self):
             self.camera_elevation = float(new_val)
@@ -461,6 +493,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         old = event.old if hasattr(event, 'old') else None
         new = event.new if hasattr(event, 'new') else self._camera_r_widget.value
         if old != new:
+            self._reset_save_feedback()
             self._trace(f"slider r mouse {float(new):.3f}")
 
     def _on_camera_az_drag(self, event):
@@ -469,6 +502,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         old = event.old if hasattr(event, 'old') else None
         new = event.new if hasattr(event, 'new') else self._camera_az_widget.value
         if old != new:
+            self._reset_save_feedback()
             self._trace(f"slider az mouse {float(new):.3f}")
 
     def _on_camera_el_drag(self, event):
@@ -477,6 +511,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         old = event.old if hasattr(event, 'old') else None
         new = event.new if hasattr(event, 'new') else self._camera_el_widget.value
         if old != new:
+            self._reset_save_feedback()
             self._trace(f"slider el mouse {float(new):.3f}")
 
     def _on_height_change_bk(self, attr, old, new):
@@ -539,13 +574,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _toggle_dimension(self, value=None, event=None):
         desired = bool(value) if value is not None else (event.new if event is not None and hasattr(event, 'new') else self.force_3d)
-        if hasattr(self, '_force3d_button'):
-            try:
-                self._force3d_button.name = "Switch to 2D" if desired else "Switch to 3D"
-            except Exception:
-                pass
         with param.parameterized.discard_events(self):
             self.force_3d = bool(desired)
+        self._sync_camera_ui_state()
         if desired:
             self.pos = self._coerce_pos_dimension(self.pos, force_3d=True)
         else:
@@ -558,6 +589,24 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_force3d_button(self, *_):
         desired = not bool(self.force_3d)
         self._toggle_dimension(value=desired)
+
+    def _sync_camera_ui_state(self):
+        label = "Switch to 2D" if bool(self.force_3d) else "Switch to 3D"
+        for btn_name in ("_force3d_button", "_camera_force3d_button"):
+            btn = getattr(self, btn_name, None)
+            if btn is not None:
+                try:
+                    btn.name = label
+                except Exception:
+                    pass
+        is_3d = bool(self.force_3d)
+        for ctrl_name in ("_save_btn", "_restore_btn", "_camera_r_widget", "_camera_az_widget", "_camera_el_widget"):
+            ctrl = getattr(self, ctrl_name, None)
+            if ctrl is not None:
+                try:
+                    ctrl.disabled = (not is_3d)
+                except Exception:
+                    pass
 
     def show_signal(self, signal):
         self.signal = None if signal is None else signal
@@ -760,6 +809,25 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             r, az, el = self._camera_to_rae(self.camera_params)
             self.camera_debug = f"saved r={r:.3f}, az={az:.3f}, el={el:.3f}"
             self._trace(f"SAVE fallback r={r:.3f} az={az:.3f} el={el:.3f}")
+        self._mark_saved_state()
+
+    def _mark_saved_state(self):
+        if not hasattr(self, "_save_btn") or self._save_btn is None:
+            return
+        try:
+            self._save_btn.name = "SAVED"
+            self._save_btn.button_type = "success"
+        except Exception:
+            pass
+
+    def _reset_save_feedback(self):
+        if not hasattr(self, "_save_btn") or self._save_btn is None:
+            return
+        try:
+            self._save_btn.name = self._save_btn_default_name
+            self._save_btn.button_type = self._save_btn_default_type
+        except Exception:
+            pass
 
     def _on_restore_button(self, *_):
         if hasattr(self, '_saved_camera_params'):
@@ -770,6 +838,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._apply_camera(cam, sync_sliders=True)
             # Restore must be visually reliable even if frontend relayout transport is flaky.
             self._render()
+            self._mark_saved_state()
 
     def _apply_camera_to_pane(self):
         if not hasattr(self, 'vis') or getattr(self.vis, 'fig', None) is None:
@@ -935,6 +1004,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if now < self._ignore_relayout_until and self._camera_close(cam, self.camera_params):
             self._trace("relayout ignored (self-trigger)")
             return
+        self._reset_save_feedback()
         self._adopt_camera(cam, sync_sliders=True, write_back=False)
         eye = cam['eye']
         self._trace(f"relayout cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")
