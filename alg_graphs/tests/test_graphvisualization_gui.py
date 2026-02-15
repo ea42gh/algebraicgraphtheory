@@ -1,6 +1,5 @@
 import networkx as nx
 import pytest
-import json
 
 from alg_graphs.graphvisualization_gui import GraphVisualizationGUI
 
@@ -88,25 +87,17 @@ def test_relayout_camera_syncs_sliders():
     _to_3d(gui)
 
     payload = {
-        "keys": [
-            "scene.camera.eye.x",
-            "scene.camera.eye.y",
-            "scene.camera.eye.z",
-            "scene.camera.up.x",
-            "scene.camera.up.y",
-            "scene.camera.up.z",
-            "scene.camera.center.x",
-            "scene.camera.center.y",
-            "scene.camera.center.z",
-        ],
-        "interacting": True,
-        "camera": {
-            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
-            "eye": {"x": 1.0, "y": 2.0, "z": 2.0},
-        },
+        "scene.camera.eye.x": 1.0,
+        "scene.camera.eye.y": 2.0,
+        "scene.camera.eye.z": 2.0,
+        "scene.camera.up.x": 0.0,
+        "scene.camera.up.y": 0.0,
+        "scene.camera.up.z": 1.0,
+        "scene.camera.center.x": 0.0,
+        "scene.camera.center.y": 0.0,
+        "scene.camera.center.z": 0.0,
     }
-    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(payload)}))
+    gui._on_relayout(type("E", (), {"new": payload}))
 
     assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == 3.0
     assert pytest.approx(gui.camera_azimuth, rel=1e-7, abs=1e-7) == pytest.approx(63.43494882292201)
@@ -141,7 +132,7 @@ def test_dragmode_relayout_does_not_mutate_camera():
     assert gui._camera_close(before, after, tol=1e-9)
 
 
-def test_first_camera_event_after_dragmode_is_ignored():
+def test_camera_event_after_dragmode_is_applied():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
     _to_3d(gui)
@@ -162,7 +153,8 @@ def test_first_camera_event_after_dragmode_is_ignored():
     gui._on_relayout(type("E", (), {"new": cam}))
 
     after = gui._normalize_camera(gui.camera_params)
-    assert gui._camera_close(before, after, tol=1e-9)
+    assert not gui._camera_close(before, after, tol=1e-9)
+    assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == 3.0
 
 
 def test_second_camera_event_after_dragmode_is_applied():
@@ -171,38 +163,34 @@ def test_second_camera_event_after_dragmode_is_applied():
     _to_3d(gui)
 
     cam1 = {
-        "keys": [
-            "scene.camera.eye.x", "scene.camera.eye.y", "scene.camera.eye.z",
-            "scene.camera.up.x", "scene.camera.up.y", "scene.camera.up.z",
-            "scene.camera.center.x", "scene.camera.center.y", "scene.camera.center.z",
-        ],
-        "interacting": True,
-        "camera": {
-            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
-            "eye": {"x": 1.0, "y": 2.0, "z": 2.0},
-        },
+        "scene.camera.eye.x": 1.0,
+        "scene.camera.eye.y": 2.0,
+        "scene.camera.eye.z": 2.0,
+        "scene.camera.up.x": 0.0,
+        "scene.camera.up.y": 0.0,
+        "scene.camera.up.z": 1.0,
+        "scene.camera.center.x": 0.0,
+        "scene.camera.center.y": 0.0,
+        "scene.camera.center.z": 0.0,
     }
     cam2 = {
-        "keys": [
-            "scene.camera.eye.x", "scene.camera.eye.y", "scene.camera.eye.z",
-            "scene.camera.up.x", "scene.camera.up.y", "scene.camera.up.z",
-            "scene.camera.center.x", "scene.camera.center.y", "scene.camera.center.z",
-        ],
-        "interacting": True,
-        "camera": {
-            "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-            "center": {"x": 0.0, "y": 0.0, "z": 0.0},
-            "eye": {"x": 0.5, "y": 1.0, "z": 1.0},
-        },
+        "scene.camera.eye.x": 0.5,
+        "scene.camera.eye.y": 1.0,
+        "scene.camera.eye.z": 1.0,
+        "scene.camera.up.x": 0.0,
+        "scene.camera.up.y": 0.0,
+        "scene.camera.up.z": 1.0,
+        "scene.camera.center.x": 0.0,
+        "scene.camera.center.y": 0.0,
+        "scene.camera.center.z": 0.0,
     }
-    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(cam1)}))
-    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(cam2)}))
+    gui._on_relayout(type("E", (), {"new": cam1}))
+    gui._on_relayout(type("E", (), {"new": cam2}))
 
     assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == pytest.approx((0.5**2 + 1.0**2 + 1.0**2) ** 0.5)
 
 
-def test_single_scene_camera_event_is_deferred():
+def test_single_scene_camera_event_is_applied():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
     _to_3d(gui)
@@ -218,33 +206,30 @@ def test_single_scene_camera_event_is_deferred():
     gui._on_relayout(type("E", (), {"new": cam}))
     after = gui._normalize_camera(gui.camera_params)
 
-    assert gui._camera_close(before, after, tol=1e-9)
+    assert not gui._camera_close(before, after, tol=1e-9)
+    assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == pytest.approx((0.5**2 + 1.0**2 + 1.0**2) ** 0.5)
 
 
-def test_second_scene_camera_event_confirms_and_applies():
+def test_second_scene_camera_event_updates_camera():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
     _to_3d(gui)
 
     cam1 = {
-        "keys": ["scene.camera"],
-        "interacting": True,
-        "camera": {
+        "scene.camera": {
             "up": {"x": 0.0, "y": 0.0, "z": 1.0},
             "center": {"x": 0.0, "y": 0.0, "z": 0.0},
             "eye": {"x": 0.5, "y": 1.0, "z": 1.0},
-        },
+        }
     }
     cam2 = {
-        "keys": ["scene.camera"],
-        "interacting": True,
-        "camera": {
+        "scene.camera": {
             "up": {"x": 0.0, "y": 0.0, "z": 1.0},
             "center": {"x": 0.0, "y": 0.0, "z": 0.0},
             "eye": {"x": 1.0, "y": 2.0, "z": 2.0},
-        },
+        }
     }
-    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(cam1)}))
-    gui._on_camera_bridge_change(type("E", (), {"new": json.dumps(cam2)}))
+    gui._on_relayout(type("E", (), {"new": cam1}))
+    gui._on_relayout(type("E", (), {"new": cam2}))
 
     assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == 3.0

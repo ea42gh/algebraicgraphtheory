@@ -1,5 +1,4 @@
 import math
-import os
 import time
 import json
 import numpy as np
@@ -132,6 +131,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     display_border = param.Boolean(default=True, doc='Draw a border around the plot display.')
     display_border_color = param.String(default='#777777', doc='Border color for the plot display.')
     display_border_width = param.Number(default=1, bounds=(0, None), doc='Border width in pixels.')
+    hide_problematic_camera_modebar_buttons = param.Boolean(
+        default=True,
+        doc='Hide Plotly zoom/pan/rotation modebar buttons that desync GUI camera sliders.'
+    )
 
     def __init__(self, G, pos=None, signal=None, signal_bounds=None, **params):
         super().__init__(**params)
@@ -161,9 +164,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.camera_debug = ""
         self.relayout_debug = ""
         self.trace_debug = ""
-        self.debug_log_path = f"/tmp/graphvisualization_gui_camera_{int(time.time() * 1000)}_{os.getpid()}.log"
-        self.debug_log_enabled = True
-        self._init_debug_log()
+        # Debug file logging disabled for finalized camera flow.
+        # self.debug_log_path = f"/tmp/graphvisualization_gui_camera_{int(time.time() * 1000)}_{os.getpid()}.log"
+        # self.debug_log_enabled = True
+        # self._init_debug_log()
 
         self._rendering = False
         self._init_visualization()
@@ -374,31 +378,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.trigger_update += 1
 
     def _trace(self, msg):
-        try:
-            ts = f"{time.time():.3f}"
-        except Exception:
-            ts = "0.000"
-        line = f"{ts} {msg}"
-        self._trace_lines.append(line)
-        if len(self._trace_lines) > self._trace_max_lines:
-            self._trace_lines = self._trace_lines[-self._trace_max_lines:]
-        self.trace_debug = "\n".join(self._trace_lines)
-        if self.debug_log_enabled:
-            try:
-                with open(self.debug_log_path, "a", encoding="utf-8") as f:
-                    f.write(line + "\n")
-            except Exception:
-                pass
+        # Debug tracing disabled for finalized camera flow.
+        # Re-enable by restoring trace accumulation and file write logic.
+        return
 
     def _init_debug_log(self):
-        if not self.debug_log_enabled:
-            return
-        try:
-            with open(self.debug_log_path, "a", encoding="utf-8") as f:
-                f.write("# GraphVisualizationGUI camera debug log\n")
-                f.write(f"# pid={os.getpid()} ts={time.time():.3f}\n")
-        except Exception:
-            pass
+        # Debug file creation disabled for finalized camera flow.
+        return
 
     def _begin_slider_suppression(self):
         self._suppress_camera_slider_events = True
@@ -467,6 +453,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.camera_elevation = float(new_val)
         self._trace(f"slider el -> {float(new_val):.3f}")
         self.set_view_point_from_params()
+
 
     def _on_camera_r_drag(self, event):
         if self._suppress_camera_slider_events:
@@ -936,90 +923,29 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return True
 
     def _on_relayout(self, event):
-        # Raw relayout stream is retained for diagnostics only.
-        # Authoritative frontend->Python camera sync is handled by _on_camera_bridge_change.
         keys = list((event.new or {}).keys())
+        now = time.monotonic()
         self.relayout_debug = f"relayout event: keys={keys} ignore_until={self._ignore_relayout_until:.3f}"
         self._trace(f"relayout keys={keys}")
         if self._ignore_relayout:
             return
-
-    def _on_camera_bridge_change(self, event):
-        raw = event.new if hasattr(event, "new") else self._camera_bridge.value
-        if not raw:
-            return
-        try:
-            payload = json.loads(raw)
-        except Exception:
-            return
-        cam = self._normalize_camera(payload.get("camera"), use_default=False)
+        cam = self._extract_camera_from_relayout(event.new)
         if cam is None:
             return
-        keys = payload.get("keys", []) or []
-        interacting = bool(payload.get("interacting", False))
-        now = time.monotonic()
         if now < self._ignore_relayout_until and self._camera_close(cam, self.camera_params):
-            self._trace("bridge camera ignored (self-trigger)")
+            self._trace("relayout ignored (self-trigger)")
             return
-        # Reject modebar/synthetic camera transitions when not in active camera interaction.
-        if not interacting:
-            if any(isinstance(k, str) and "dragmode" in k for k in keys):
-                self._trace("bridge camera ignored (dragmode)")
-                return
-            if any(isinstance(k, str) and k.startswith("scene.aspect") for k in keys):
-                self._trace("bridge camera ignored (aspect update)")
-                return
         self._adopt_camera(cam, sync_sliders=True, write_back=False)
         eye = cam['eye']
-        self._trace(
-            f"bridge cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f}) "
-            f"interacting={interacting} keys={keys}"
-        )
+        self._trace(f"relayout cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")
+
+    def _on_camera_bridge_change(self, event):
+        # Bridge path disabled in this checkpoint; relayout path is authoritative.
+        return
 
     def _install_camera_bridge(self):
-        if self._pane is None or not hasattr(self, "_camera_bridge"):
-            return
-        if self._camera_bridge_cb is not None:
-            return
-        code = """
-            const view = Bokeh.index[cb_obj.id]
-            if (!view || !view.container) { return }
-            if (view._camera_bridge_installed) { return }
-            view._camera_bridge_installed = true
-            view._camera_interacting = false
-            view._camera_last_interacting = 0
-
-            view.container.on("plotly_relayouting", () => {
-              view._camera_interacting = true
-              view._camera_last_interacting = Date.now()
-            })
-
-            view.container.on("plotly_relayout", (eventData) => {
-              const keys = Object.keys(eventData || {})
-              const now = Date.now()
-              const interacting = (now - (view._camera_last_interacting || 0)) < 300
-              if (interacting) {
-                view._camera_last_interacting = now
-              }
-              let camera = null
-              try {
-                camera = view.container._fullLayout?.scene?.camera || null
-              } catch (err) {
-                camera = null
-              }
-              if (!camera) { return }
-              const payload = {
-                ts: now,
-                keys: keys,
-                interacting: interacting,
-                camera: JSON.parse(JSON.stringify(camera)),
-              }
-              bridge.value = JSON.stringify(payload)
-            })
-        """
-        # Bind to relayout_data so installation runs in real notebook interactions.
-        self._camera_bridge_cb = self._pane.jscallback(args={"bridge": self._camera_bridge}, relayout_data=code)
-        self._trace("camera bridge installed")
+        # Bridge path disabled in this checkpoint; relayout path is authoritative.
+        return
 
     def _render(self):
         if not hasattr(self, 'vis') or self.vis is None:
@@ -1054,6 +980,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if signal_traces:
                 self.vis.fig.add_traces(signal_traces)
             config = self.vis._plotly_config() if hasattr(self.vis, "_plotly_config") else {}
+            if self.hide_problematic_camera_modebar_buttons:
+                remove = set(config.get("modeBarButtonsToRemove", []))
+                remove.update(["zoom3d", "orbitRotation", "tableRotation"])
+                config["modeBarButtonsToRemove"] = sorted(remove)
             if self._pane is None:
                 # Keep Plotly figure linked so backend camera updates are pushed immediately.
                 self._pane = pn.pane.Plotly(self.vis.fig, config=config, link_figure=True)
