@@ -128,6 +128,14 @@ class GraphVisualization(pn.viewable.Viewer):
     show_edges        = param.Boolean(default=True, doc="Show edges.")
     show_arrows       = param.Boolean(default=False, doc="Show arrows for directed edges.")
     auto_scale_arrows = param.Boolean(default=True, doc="Automatically scale edge arrows")
+    separate_reciprocal_edges = param.Boolean(default=False, doc="Curve reciprocal directed edges apart in 2D.")
+    reciprocal_edge_curve_strength = param.Number(default=0.12, bounds=(0, None), doc="Relative bend strength for reciprocal 2D edges.")
+    self_loop_scale = param.Number(default=1.5, bounds=(0, None), doc="Scale factor for self-loop size in 2D/3D.")
+    arrow_scale_factor = param.Number(default=1.0, bounds=(0, None), doc="Arrow size scale factor applied in both 2D and 3D.")
+    normalize_3d_arrow_screen_size = param.Boolean(
+        default=True,
+        doc="Compensate 3D arrow data-unit size against scene range changes to keep apparent size stable."
+    )
     cache_edge_traces = param.Boolean(default=True, doc="Reuse cached edge traces when inputs are unchanged.")
     dense_graph_mode  = param.Boolean(default=False, doc="Enable dense graph rendering optimizations.")
     dense_graph_edge_stride = param.Integer(default=1, bounds=(1, None), doc="Render every Nth edge when dense_graph_mode is enabled.")
@@ -191,8 +199,12 @@ class GraphVisualization(pn.viewable.Viewer):
                 "style": 3,               # Arrowhead style
                 "head_size": 1.5,         # Arrowhead scale
                 "shaft_length": 0.06,     # Shaft extension beyond arrowhead (2D only)
-                "arrow_width":  1.0       # shaft and arrow thickness
+                "arrow_width":  1.0,      # shaft and arrow thickness
+                "arrow_opacity": 1.0      # arrow opacity for 2D/3D arrows
             }
+            # Internal normalization so a single arrow_scale_factor has similar visual effect in 2D and 3D.
+            self._arrow_scale_norm_2d = 1.25
+            self._arrow_scale_norm_3d = 0.25
             self._process_arrow_spec()
 
             # Store the graph
@@ -262,15 +274,33 @@ class GraphVisualization(pn.viewable.Viewer):
         )
 
         self.graph_bbox = self._data_cache.compute_bbox(self.node_x, self.node_y, self.node_z, self._is_3d)
-        # **Cache the average edge length**
+        self._arrow_scene_base_span = max(
+            1e-9,
+            float(np.linalg.norm([
+                self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
+                self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
+                self.graph_bbox["max_z"] - self.graph_bbox["min_z"],
+            ]))
+        )
+        # Cache average non-zero edge length (self-loops are zero-length in pos-space).
         if edge_lengths is not None and len(edge_lengths):
-            self.avg_edge_length = float(np.mean(edge_lengths))
+            nonzero = edge_lengths[edge_lengths > 1e-12]
+            if len(nonzero):
+                self.avg_edge_length = float(np.mean(nonzero))
+            else:
+                extent = np.linalg.norm([
+                    self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
+                    self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
+                    self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
+                ])
+                self.avg_edge_length = max(float(extent) * 0.1, 1.0)
         else:
-            self.avg_edge_length = np.linalg.norm([
+            extent = np.linalg.norm([
                 self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
                 self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
                 self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
-            ]) * 0.1  # Fallback to 10% of graph extent
+            ])
+            self.avg_edge_length = max(float(extent) * 0.1, 1.0)
 
         self._set_edge_color()  # Precompute edge colors (OGV method)
         self._set_edge_width()  # Precompute edge widths (missing in last version, restoring it)
@@ -371,7 +401,7 @@ class GraphVisualization(pn.viewable.Viewer):
             warnings.warn("Invalid arrow_params format. Expected a dictionary.")
             return
 
-        valid_keys = {"offset_fraction", "style", "head_size", "shaft_length", "arrow_width"}
+        valid_keys = {"offset_fraction", "style", "head_size", "shaft_length", "arrow_width", "arrow_opacity"}
         invalid_keys = set(self.arrow_params.keys()) - valid_keys
 
         if invalid_keys:
@@ -691,6 +721,9 @@ class GraphVisualization(pn.viewable.Viewer):
                 self.edge_opacity,
                 self.dense_graph_mode,
                 self.dense_graph_edge_stride,
+                bool(self.separate_reciprocal_edges),
+                round(float(self.reciprocal_edge_curve_strength), 6),
+                round(float(self.self_loop_scale), 6),
             )
             if cache_key == self._edge_traces_cache_key and self._edge_traces_cache is not None:
                 return self._edge_traces_cache
@@ -705,6 +738,9 @@ class GraphVisualization(pn.viewable.Viewer):
                 self.edge_opacity,
                 self.dense_graph_mode,
                 self.dense_graph_edge_stride,
+                bool(self.separate_reciprocal_edges),
+                round(float(self.reciprocal_edge_curve_strength), 6),
+                round(float(self.self_loop_scale), 6),
             )
 
         return edge_traces
@@ -938,6 +974,215 @@ class GraphVisualization(pn.viewable.Viewer):
 
         return head_x, head_y, head_z, tail_x, tail_y, tail_z, norm_dx, norm_dy, norm_dz
 
+    def _has_reciprocal_edge(self, source, target):
+        if source == target:
+            return False
+        try:
+            return (target, source) in set(self.edge_list)
+        except Exception:
+            return False
+
+    def _curve_control_point_2d(self, source, target):
+        x0, y0 = self.pos[source][0], self.pos[source][1]
+        x1, y1 = self.pos[target][0], self.pos[target][1]
+        dx, dy = x1 - x0, y1 - y0
+        length = np.hypot(dx, dy)
+        if length == 0:
+            return ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+        perp_x, perp_y = -dy / length, dx / length
+        bend = float(self.reciprocal_edge_curve_strength) * length
+        mx, my = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        return (mx + bend * perp_x, my + bend * perp_y)
+
+    def _reciprocal_sign(self, source, target):
+        # Deterministic opposite signs for (u, v) and (v, u).
+        try:
+            return 1.0 if (source, target) <= (target, source) else -1.0
+        except Exception:
+            return 1.0 if str(source) <= str(target) else -1.0
+
+    def _curve_control_point_3d(self, source, target):
+        x0, y0, z0 = self.pos[source] + (0.0,) if len(self.pos[source]) == 2 else self.pos[source]
+        x1, y1, z1 = self.pos[target] + (0.0,) if len(self.pos[target]) == 2 else self.pos[target]
+        mx, my, mz = (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5
+
+        if not bool(getattr(self, "separate_reciprocal_edges", False)):
+            return float(mx), float(my), float(mz)
+        if not self._has_reciprocal_edge(source, target):
+            return float(mx), float(my), float(mz)
+
+        # Use canonical orientation so both reciprocal directions share one plane.
+        try:
+            a, b = (source, target) if (source, target) <= (target, source) else (target, source)
+        except Exception:
+            a, b = (source, target) if str(source) <= str(target) else (target, source)
+
+        ax, ay, az = self.pos[a] + (0.0,) if len(self.pos[a]) == 2 else self.pos[a]
+        bx, by, bz = self.pos[b] + (0.0,) if len(self.pos[b]) == 2 else self.pos[b]
+        dx, dy, dz = float(bx - ax), float(by - ay), float(bz - az)
+        length = float(np.linalg.norm([dx, dy, dz]))
+        if length == 0.0:
+            return float(mx), float(my), float(mz)
+        direction = np.array([dx, dy, dz], dtype=np.float64) / length
+
+        ref = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        if abs(float(np.dot(direction, ref))) > 0.9:
+            ref = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        perp = np.cross(direction, ref)
+        perp_norm = float(np.linalg.norm(perp))
+        if perp_norm == 0.0:
+            return float(mx), float(my), float(mz)
+        perp = perp / perp_norm
+
+        sep = max(0.0, float(self.reciprocal_edge_curve_strength)) * float(
+            np.linalg.norm([float(x1 - x0), float(y1 - y0), float(z1 - z0)])
+        )
+        if sep == 0.0:
+            return float(mx), float(my), float(mz)
+        sign = self._reciprocal_sign(source, target)
+        ox, oy, oz = (perp * (sep * sign)).tolist()
+        return float(mx + ox), float(my + oy), float(mz + oz)
+
+    def _quadratic_point_and_tangent_2d(self, source, target, t):
+        x0, y0 = self.pos[source][0], self.pos[source][1]
+        x1, y1 = self.pos[target][0], self.pos[target][1]
+        cx, cy = self._curve_control_point_2d(source, target)
+        omt = 1.0 - float(t)
+        bx = (omt * omt * x0) + (2.0 * omt * t * cx) + (t * t * x1)
+        by = (omt * omt * y0) + (2.0 * omt * t * cy) + (t * t * y1)
+        tx = 2.0 * omt * (cx - x0) + 2.0 * t * (x1 - cx)
+        ty = 2.0 * omt * (cy - y0) + 2.0 * t * (y1 - cy)
+        n = np.hypot(tx, ty)
+        if n == 0:
+            tx, ty = (x1 - x0), (y1 - y0)
+            n = np.hypot(tx, ty)
+        if n == 0:
+            return bx, by, 1.0, 0.0
+        return bx, by, tx / n, ty / n
+
+    def _quadratic_point_and_tangent_3d(self, source, target, t):
+        x0, y0, z0 = self.pos[source] + (0.0,) if len(self.pos[source]) == 2 else self.pos[source]
+        x1, y1, z1 = self.pos[target] + (0.0,) if len(self.pos[target]) == 2 else self.pos[target]
+        cx, cy, cz = self._curve_control_point_3d(source, target)
+        omt = 1.0 - float(t)
+        bx = (omt * omt * x0) + (2.0 * omt * t * cx) + (t * t * x1)
+        by = (omt * omt * y0) + (2.0 * omt * t * cy) + (t * t * y1)
+        bz = (omt * omt * z0) + (2.0 * omt * t * cz) + (t * t * z1)
+        tx = 2.0 * omt * (cx - x0) + 2.0 * t * (x1 - cx)
+        ty = 2.0 * omt * (cy - y0) + 2.0 * t * (y1 - cy)
+        tz = 2.0 * omt * (cz - z0) + 2.0 * t * (z1 - cz)
+        n = float(np.linalg.norm([tx, ty, tz]))
+        if n == 0.0:
+            tx, ty, tz = float(x1 - x0), float(y1 - y0), float(z1 - z0)
+            n = float(np.linalg.norm([tx, ty, tz]))
+        if n == 0.0:
+            return float(bx), float(by), float(bz), 1.0, 0.0, 0.0
+        return float(bx), float(by), float(bz), float(tx / n), float(ty / n), float(tz / n)
+
+    def _self_loop_control_points_2d(self, node):
+        x0, y0 = self.pos[node][0], self.pos[node][1]
+        avg_sep = float(getattr(self, "avg_edge_length", 1.0))
+        bbox = getattr(self, "graph_bbox", {}) or {}
+        dx = float(bbox.get("max_x", x0) - bbox.get("min_x", x0))
+        dy = float(bbox.get("max_y", y0) - bbox.get("min_y", y0))
+        extent2d = float(np.hypot(dx, dy))
+        # Loop diameter should follow local spacing, but remain visible at large scales.
+        d = max(0.08, 0.25 * avg_sep, 0.06 * extent2d)
+        d *= max(0.0, float(getattr(self, "self_loop_scale", 1.0)))
+        ex, ey = self._self_loop_escape_direction_2d(node)
+        # Choose perpendicular orientation that keeps loop midpoint farther
+        # from nearby connected nodes.
+        px1, py1 = -ey, ex
+        px2, py2 = ey, -ex
+        score1 = self._self_loop_direction_score_2d(node, ex + px1, ey + py1)
+        score2 = self._self_loop_direction_score_2d(node, ex + px2, ey + py2)
+        if score2 < score1:
+            px1, py1 = px2, py2
+
+        p0 = (float(x0), float(y0))
+        p1 = (float(x0 + d * ex), float(y0 + d * ey))
+        p2 = (float(x0 + d * px1), float(y0 + d * py1))
+        p3 = (float(x0), float(y0))
+        return p0, p1, p2, p3
+
+    def _incident_neighbor_vectors_2d(self, node):
+        x0, y0 = float(self.pos[node][0]), float(self.pos[node][1])
+        vectors = []
+        for s, t in self.edge_list:
+            if s == node and t != node:
+                x1, y1 = float(self.pos[t][0]), float(self.pos[t][1])
+                dx, dy = x1 - x0, y1 - y0
+                n = float(np.hypot(dx, dy))
+                if n > 1e-12:
+                    vectors.append((dx / n, dy / n))
+            elif t == node and s != node:
+                x1, y1 = float(self.pos[s][0]), float(self.pos[s][1])
+                dx, dy = x1 - x0, y1 - y0
+                n = float(np.hypot(dx, dy))
+                if n > 1e-12:
+                    vectors.append((dx / n, dy / n))
+        return vectors
+
+    def _self_loop_direction_score_2d(self, node, dx, dy):
+        neighbors = self._incident_neighbor_vectors_2d(node)
+        n = float(np.hypot(dx, dy))
+        if n <= 1e-12 or not neighbors:
+            return -1.0
+        ux, uy = dx / n, dy / n
+        # Lower score is better: minimize worst alignment with any neighbor.
+        return max((ux * nx + uy * ny) for nx, ny in neighbors)
+
+    def _self_loop_escape_direction_2d(self, node):
+        neighbors = self._incident_neighbor_vectors_2d(node)
+        if not neighbors:
+            inv = float(np.sqrt(0.5))
+            return inv, inv
+        best_angle = 0.0
+        best_score = float("inf")
+        # Brute-force angular search is robust and cheap for GUI-sized graphs.
+        for k in range(72):
+            a = (2.0 * np.pi * float(k)) / 72.0
+            ux, uy = float(np.cos(a)), float(np.sin(a))
+            score = max((ux * nx + uy * ny) for nx, ny in neighbors)
+            if score < best_score:
+                best_score = score
+                best_angle = a
+        return float(np.cos(best_angle)), float(np.sin(best_angle))
+
+    def _self_loop_point_and_tangent_2d(self, node, t):
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = self._self_loop_control_points_2d(node)
+        omt = 1.0 - float(t)
+        bx = (omt ** 3) * x0 + 3.0 * (omt ** 2) * float(t) * x1 + 3.0 * omt * (float(t) ** 2) * x2 + (float(t) ** 3) * x3
+        by = (omt ** 3) * y0 + 3.0 * (omt ** 2) * float(t) * y1 + 3.0 * omt * (float(t) ** 2) * y2 + (float(t) ** 3) * y3
+        tx = 3.0 * (omt ** 2) * (x1 - x0) + 6.0 * omt * float(t) * (x2 - x1) + 3.0 * (float(t) ** 2) * (x3 - x2)
+        ty = 3.0 * (omt ** 2) * (y1 - y0) + 6.0 * omt * float(t) * (y2 - y1) + 3.0 * (float(t) ** 2) * (y3 - y2)
+        n = float(np.hypot(tx, ty))
+        if n == 0.0:
+            return float(bx), float(by), 1.0, 0.0
+        return float(bx), float(by), float(tx / n), float(ty / n)
+
+    def _self_loop_control_points_3d(self, node):
+        (x0, y0), (x1, y1), (x2, y2), (x3, y3) = self._self_loop_control_points_2d(node)
+        z0 = self.pos[node][2] if len(self.pos[node]) == 3 else 0.0
+        z = float(z0)
+        p0 = np.array([float(x0), float(y0), z], dtype=np.float64)
+        p1 = np.array([float(x1), float(y1), z], dtype=np.float64)
+        p2 = np.array([float(x2), float(y2), z], dtype=np.float64)
+        p3 = np.array([float(x3), float(y3), z], dtype=np.float64)
+        return p0, p1, p2, p3
+
+    def _self_loop_point_and_tangent_3d(self, node, t):
+        p0, p1, p2, p3 = self._self_loop_control_points_3d(node)
+        t = float(t)
+        omt = 1.0 - t
+        b = (omt ** 3) * p0 + 3.0 * (omt ** 2) * t * p1 + 3.0 * omt * (t ** 2) * p2 + (t ** 3) * p3
+        d = 3.0 * (omt ** 2) * (p1 - p0) + 6.0 * omt * t * (p2 - p1) + 3.0 * (t ** 2) * (p3 - p2)
+        n = float(np.linalg.norm(d))
+        if n < 1e-12:
+            return float(b[0]), float(b[1]), float(b[2]), 1.0, 0.0, 0.0
+        d = d / n
+        return float(b[0]), float(b[1]), float(b[2]), float(d[0]), float(d[1]), float(d[2])
+
     # ----------------------------------------------------------------------
     def _create_2d_arrows(self):
         """
@@ -962,6 +1207,11 @@ class GraphVisualization(pn.viewable.Viewer):
         head_size    = self._arrow_spec.get("head_size", 1.5)
         shaft_length = self._arrow_spec.get("shaft_length", 0.02)
         arrow_width  = self._arrow_spec.get("arrow_width", 1.)
+        arrow_opacity = self._arrow_spec.get("arrow_opacity", 1.0)
+        scale_factor = max(0.0, float(self.arrow_scale_factor)) * float(getattr(self, "_arrow_scale_norm_2d", 1.25))
+        head_size *= scale_factor
+        shaft_length *= scale_factor
+        arrow_width *= scale_factor
 
         #  Batch fetch all edge colors (arrowhead matches edge color)
         edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
@@ -972,21 +1222,53 @@ class GraphVisualization(pn.viewable.Viewer):
 
         #  Dictionary to batch arrows by color
         arrow_batches = defaultdict(list)
+        edge_set = set(self.edge_list)
+        bidir_sep = max(0.01, 0.03 * float(self.avg_edge_length))
 
+        use_curved_reciprocal = bool(self.separate_reciprocal_edges)
         #  Process each edge
         for i, (source, target) in enumerate(self.edge_list):
+            if source == target:
+                # Self-loop arrow in 2D: place on the loop and point tangentially.
+                head_x, head_y, tx, ty = self._self_loop_point_and_tangent_2d(source, t=0.42)
+                tail_x = float(head_x - shaft_length * tx)
+                tail_y = float(head_y - shaft_length * ty)
+                arrow_color = edge_colors[(source, target)]
+                arrow_batches[arrow_color].append(
+                    dict(
+                        name="2D Arrow",
+                        x=head_x, y=head_y,
+                        ax=tail_x, ay=tail_y,
+                        xref="x", yref="y",
+                        axref="x", ayref="y",
+                        showarrow=True,
+                        arrowhead=style,
+                        arrowsize=head_size,
+                        arrowwidth=arrow_width,
+                        arrowcolor=arrow_color,
+                        opacity=arrow_opacity,
+                    )
+                )
+                continue
             start_x, start_y = edge_x[i, 0], edge_y[i, 0]
             end_x, end_y     = edge_x[i, 1], edge_y[i, 1]
 
-            arrow_position = self._get_arrow_position( (start_x, start_y, 0),
-                                                       (end_x, end_y, 0),
-                                                       offset=offset,
-                                                       shaft_length=shaft_length
-                                                     )
-            if not arrow_position:
-                continue
-
-            head_x, head_y, _, tail_x, tail_y, _, _, _, _ = arrow_position
+            if use_curved_reciprocal and self._has_reciprocal_edge(source, target):
+                # For reciprocal curved edges, place arrowheads slightly before
+                # the midpoint (from each edge's own source) so they nearly meet
+                # at center without overlapping.
+                head_x, head_y, tx, ty = self._quadratic_point_and_tangent_2d(source, target, t=0.48)
+                tail_x = head_x - shaft_length * tx
+                tail_y = head_y - shaft_length * ty
+            else:
+                arrow_position = self._get_arrow_position( (start_x, start_y, 0),
+                                                           (end_x, end_y, 0),
+                                                           offset=offset,
+                                                           shaft_length=shaft_length
+                                                         )
+                if not arrow_position:
+                    continue
+                head_x, head_y, _, tail_x, tail_y, _, _, _, _ = arrow_position
 
             #  Retrieve edge color (arrowhead matches edge)
             arrow_color = edge_colors[(source, target)]
@@ -1003,7 +1285,8 @@ class GraphVisualization(pn.viewable.Viewer):
                     arrowhead  = style,
                     arrowsize  = head_size,
                     arrowwidth = arrow_width,
-                    arrowcolor = arrow_color
+                    arrowcolor = arrow_color,
+                    opacity    = arrow_opacity,
                 )
             )
 
@@ -1024,6 +1307,49 @@ class GraphVisualization(pn.viewable.Viewer):
             list: A list of Plotly cone traces for 3D arrows.
         """
         return self._builder.create_3d_arrows()
+
+    def _arrow_scene_normalization_factor_3d(self):
+        if not bool(getattr(self, "normalize_3d_arrow_screen_size", True)):
+            return 1.0
+        if not bool(getattr(self, "_is_3d", False)):
+            return 1.0
+
+        base = float(getattr(self, "_arrow_scene_base_span", 0.0))
+        if base <= 1e-12:
+            bbox = getattr(self, "graph_bbox", {}) or {}
+            base = float(np.linalg.norm([
+                float(bbox.get("max_x", 0.0)) - float(bbox.get("min_x", 0.0)),
+                float(bbox.get("max_y", 0.0)) - float(bbox.get("min_y", 0.0)),
+                float(bbox.get("max_z", 0.0)) - float(bbox.get("min_z", 0.0)),
+            ]))
+            base = max(1e-9, base)
+
+        current = None
+        try:
+            if hasattr(self, "fig") and self.fig is not None and hasattr(self.fig.layout, "scene"):
+                scene = self.fig.layout.scene
+                xr = getattr(getattr(scene, "xaxis", None), "range", None)
+                yr = getattr(getattr(scene, "yaxis", None), "range", None)
+                zr = getattr(getattr(scene, "zaxis", None), "range", None)
+                if xr is not None and yr is not None and zr is not None and len(xr) == 2 and len(yr) == 2 and len(zr) == 2:
+                    current = float(np.linalg.norm([
+                        float(xr[1]) - float(xr[0]),
+                        float(yr[1]) - float(yr[0]),
+                        float(zr[1]) - float(zr[0]),
+                    ]))
+        except Exception:
+            current = None
+
+        if current is None or current <= 1e-12:
+            bbox = getattr(self, "graph_bbox", {}) or {}
+            current = float(np.linalg.norm([
+                float(bbox.get("max_x", 0.0)) - float(bbox.get("min_x", 0.0)),
+                float(bbox.get("max_y", 0.0)) - float(bbox.get("min_y", 0.0)),
+                float(bbox.get("max_z", 0.0)) - float(bbox.get("min_z", 0.0)),
+            ]))
+
+        ratio = max(1e-9, float(current) / float(base))
+        return min(4.0, max(0.25, ratio))
     # ----------------------------------------------------------------------
     def create_figure(self, fig_size=None, **params):
         """
@@ -1179,7 +1505,11 @@ class GraphVisualization(pn.viewable.Viewer):
         self._cache_state.node_trace_cache_key = cache_key
         self._rebuild_trace_registry()
     # ----------------------------------------------------------------------
-    @pn.depends("edge_color", "edge_width", "show_edges", "show_arrows", "dense_graph_mode", "dense_graph_edge_stride", "dense_graph_hide_arrows")
+    @pn.depends(
+        "edge_color", "edge_width", "show_edges", "show_arrows",
+        "dense_graph_mode", "dense_graph_edge_stride", "dense_graph_hide_arrows",
+        "separate_reciprocal_edges", "reciprocal_edge_curve_strength", "self_loop_scale"
+    )
     def _update_edges_only(self):
         """
         Efficiently updates edge traces without re-rendering the entire figure.
@@ -1198,7 +1528,16 @@ class GraphVisualization(pn.viewable.Viewer):
             return  # No figure to update
 
         if self.show_edges and self.cache_edge_traces:
-            cache_key = (self._cache_state.edge_trace_cache_token, self.edge_opacity, self._is_3d)
+            cache_key = (
+                self._cache_state.edge_trace_cache_token,
+                self.edge_opacity,
+                self._is_3d,
+                self.dense_graph_mode,
+                self.dense_graph_edge_stride,
+                bool(self.separate_reciprocal_edges),
+                round(float(self.reciprocal_edge_curve_strength), 6),
+                round(float(self.self_loop_scale), 6),
+            )
             if cache_key == self._edge_traces_cache_key and any(
                 t.name.startswith("Edges") for t in self.fig.data
             ):
@@ -1208,7 +1547,16 @@ class GraphVisualization(pn.viewable.Viewer):
         if self.show_edges:
             edge_traces = self._create_edge_traces()
             if self.cache_edge_traces:
-                self._edge_traces_cache_key = (self._cache_state.edge_trace_cache_token, self.edge_opacity, self._is_3d)
+                self._edge_traces_cache_key = (
+                    self._cache_state.edge_trace_cache_token,
+                    self.edge_opacity,
+                    self._is_3d,
+                    self.dense_graph_mode,
+                    self.dense_graph_edge_stride,
+                    bool(self.separate_reciprocal_edges),
+                    round(float(self.reciprocal_edge_curve_strength), 6),
+                    round(float(self.self_loop_scale), 6),
+                )
 
         # Remove arrows
         if not self._is_3d:
@@ -1240,7 +1588,10 @@ class GraphVisualization(pn.viewable.Viewer):
         self._rebuild_trace_registry()
 
     # ----------------------------------------------------------------------
-    @pn.depends("arrow_params", "show_arrows", "edge_color")
+    @pn.depends(
+        "arrow_params", "show_arrows", "edge_color", "arrow_scale_factor",
+        "separate_reciprocal_edges", "reciprocal_edge_curve_strength", "self_loop_scale"
+    )
     def _update_arrows_only(self):
         """
         Ensures that arrows are updated correctly without duplicates.
@@ -1465,13 +1816,45 @@ class GraphVisualization(pn.viewable.Viewer):
             return
         if not self.lock_scene_on_update:
             return
-        bbox = self.graph_bbox
+        bbox = dict(self.graph_bbox)
+        # Expand locked ranges to include self-loop geometry, otherwise a loop
+        # anchored at a boundary node can be clipped in x/y.
+        try:
+            loop_nodes = [u for (u, v) in self.edge_list if u == v]
+        except Exception:
+            loop_nodes = []
+        if loop_nodes:
+            xs = [float(bbox["min_x"]), float(bbox["max_x"])]
+            ys = [float(bbox["min_y"]), float(bbox["max_y"])]
+            zs = [float(bbox["min_z"]), float(bbox["max_z"])]
+            for node in set(loop_nodes):
+                try:
+                    for p in self._self_loop_control_points_3d(node):
+                        xs.append(float(p[0]))
+                        ys.append(float(p[1]))
+                        zs.append(float(p[2]))
+                except Exception:
+                    pass
+            bbox["min_x"], bbox["max_x"] = min(xs), max(xs)
+            bbox["min_y"], bbox["max_y"] = min(ys), max(ys)
+            bbox["min_z"], bbox["max_z"] = min(zs), max(zs)
+
+        # Ensure non-degenerate ranges and add small padding to avoid clipping.
+        def _pad_range(lo, hi):
+            lo = float(lo); hi = float(hi)
+            span = hi - lo
+            if span <= 1e-9:
+                pad = 0.5 if abs(lo) < 1e-9 else 0.05 * abs(lo)
+                return [lo - pad, hi + pad]
+            pad = 0.04 * span
+            return [lo - pad, hi + pad]
+
         self.fig.update_layout(
             uirevision="lock",
             scene=dict(
-                xaxis=dict(range=[bbox["min_x"], bbox["max_x"]]),
-                yaxis=dict(range=[bbox["min_y"], bbox["max_y"]]),
-                zaxis=dict(range=[bbox["min_z"], bbox["max_z"]]),
+                xaxis=dict(range=_pad_range(bbox["min_x"], bbox["max_x"])),
+                yaxis=dict(range=_pad_range(bbox["min_y"], bbox["max_y"])),
+                zaxis=dict(range=_pad_range(bbox["min_z"], bbox["max_z"])),
                 aspectmode="data",
             ),
         )

@@ -536,6 +536,255 @@ def test_3d_arrows_autoscale_changes_size():
     assert traces_auto[0].sizeref != traces_fixed[0].sizeref
 
 
+def test_2d_bidirectional_arrows_are_separated():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    G.add_edge(1, 0)
+    pos = {0: (0.0, 0.0), 1: (1.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz.show_arrows = True
+    viz._is_3d = False
+    viz.separate_reciprocal_edges = True
+
+    annotations = viz._create_2d_arrows()
+    assert len(annotations) == 2
+
+    y_values = sorted(float(a["y"]) for a in annotations)
+    assert y_values[0] < 0.0
+    assert y_values[1] > 0.0
+    x_values = sorted(float(a["x"]) for a in annotations)
+    assert pytest.approx(x_values[0], abs=1e-8) == 0.48
+    assert pytest.approx(x_values[1], abs=1e-8) == 0.52
+
+
+def test_2d_bidirectional_arrows_keep_default_offset_when_not_separated():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    G.add_edge(1, 0)
+    pos = {0: (0.0, 0.0), 1: (1.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz.show_arrows = True
+    viz._is_3d = False
+    viz.separate_reciprocal_edges = False
+
+    annotations = viz._create_2d_arrows()
+    assert len(annotations) == 2
+    x_values = sorted(float(a["x"]) for a in annotations)
+    assert pytest.approx(x_values[0], abs=1e-8) == 0.48
+    assert pytest.approx(x_values[1], abs=1e-8) == 0.52
+
+
+def test_3d_bidirectional_edges_and_arrows_are_separated():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    G.add_edge(1, 0)
+    pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.show_arrows = True
+    viz.separate_reciprocal_edges = True
+    viz.reciprocal_edge_curve_strength = 0.2
+
+    edge_traces = viz._create_edge_traces()
+    assert edge_traces
+    x_all = [float(v) for tr in edge_traces for v in tr.x if v is not None]
+    y_all = [float(v) for tr in edge_traces for v in tr.y if v is not None]
+    z_all = [float(v) for tr in edge_traces for v in tr.z if v is not None]
+    assert x_all and y_all and z_all
+    # Curves must still start/end on nodes.
+    assert any(abs(x - 0.0) < 1e-8 for x in x_all)
+    assert any(abs(x - 1.0) < 1e-8 for x in x_all)
+    assert any(abs(y - 0.0) < 1e-8 for y in y_all)
+    # And reciprocal curves should bend to opposite sides.
+    assert min(y_all) < 0.0 and max(y_all) > 0.0
+
+    arrows = viz._create_3d_arrows()
+    assert arrows
+    arrow_y = [float(v) for v in arrows[0].y]
+    assert min(arrow_y) < 0.0 and max(arrow_y) > 0.0
+
+
+def test_2d_self_loop_edge_and_arrow_are_rendered():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    pos = {0: (0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = False
+    viz.show_arrows = True
+
+    edge_traces = viz._create_edge_traces()
+    assert edge_traces
+    xs = [float(v) for v in edge_traces[0].x if v is not None]
+    ys = [float(v) for v in edge_traces[0].y if v is not None]
+    assert xs and ys
+    assert (max(xs) - min(xs)) > 0.0
+    assert (max(ys) - min(ys)) > 0.0
+    assert abs(xs[0] - 0.0) < 1e-8 and abs(ys[0] - 0.0) < 1e-8
+    assert abs(xs[-1] - 0.0) < 1e-8 and abs(ys[-1] - 0.0) < 1e-8
+
+    annotations = viz._create_2d_arrows()
+    assert annotations
+
+
+def test_3d_self_loop_arrow_is_on_loop_curve():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    pos = {0: (0.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.show_arrows = True
+
+    edge_traces = viz._create_edge_traces()
+    assert edge_traces
+    loop_points = [
+        (float(x), float(y), float(z))
+        for t in edge_traces for x, y, z in zip(t.x, t.y, t.z)
+        if x is not None
+    ]
+
+    arrows = viz._create_3d_arrows()
+    assert arrows
+    for x, y, z in zip(arrows[0].x, arrows[0].y, arrows[0].z):
+        px, py, pz = float(x), float(y), float(z)
+        dmin = min(((px - qx) ** 2 + (py - qy) ** 2 + (pz - qz) ** 2) ** 0.5 for qx, qy, qz in loop_points)
+        assert dmin < 5e-3
+
+
+def test_3d_self_loop_stays_on_node_plane():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    pos = {0: (0.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+
+    edges = viz._create_edge_traces()
+    assert edges
+    zs = [float(z) for t in edges for z in t.z if z is not None]
+    assert zs and max(abs(z) for z in zs) < 1e-9
+
+
+def test_self_loop_3d_has_visible_extent_for_single_node_graph():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    pos = {0: (0.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+
+    edges = viz._create_edge_traces()
+    assert edges
+    xs = [float(x) for t in edges for x in t.x if x is not None]
+    ys = [float(y) for t in edges for y in t.y if y is not None]
+    zs = [float(z) for t in edges for z in t.z if z is not None]
+    assert (max(xs) - min(xs)) > 0.05
+    assert (max(ys) - min(ys)) > 0.05 or (max(zs) - min(zs)) > 0.05
+
+
+def test_2d_self_loop_orients_away_from_incident_neighbor():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    G.add_edge(0, 1)
+    pos = {0: (0.0, 0.0), 1: (1.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = False
+
+    (_, _), (x1, y1), _, _ = viz._self_loop_control_points_2d(0)
+    # With a neighbor to the +x direction, first tangent should point away.
+    assert x1 < 0.0
+
+
+def test_self_loop_size_scales_with_graph_extent_for_visibility():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    G.add_node(1)
+    # Large coordinate spread but only self-loop edge length is zero.
+    pos = {0: (0.0, 0.0, 0.0), 1: (100.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+
+    (x0, y0), (x1, y1), _, _ = viz._self_loop_control_points_2d(0)
+    d = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+    # extent2d ~= 100, so visibility floor from extent is ~6.
+    assert d >= 5.5
+
+
+def test_self_loop_scale_parameter_changes_loop_size():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    pos = {0: (0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = False
+
+    viz.self_loop_scale = 1.0
+    (_, _), (x1a, y1a), _, _ = viz._self_loop_control_points_2d(0)
+    da = ((x1a - 0.0) ** 2 + (y1a - 0.0) ** 2) ** 0.5
+
+    viz.self_loop_scale = 2.0
+    (_, _), (x1b, y1b), _, _ = viz._self_loop_control_points_2d(0)
+    db = ((x1b - 0.0) ** 2 + (y1b - 0.0) ** 2) ** 0.5
+    assert db > da
+
+
+def test_lock_scene_range_has_nonzero_z_span_for_flat_3d_graph():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    pos = {0: (0.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.lock_scene_on_update = True
+    viz.create_figure()
+
+    zr = viz.fig.layout.scene.zaxis.range
+    assert zr is not None
+    assert float(zr[1]) > float(zr[0])
+    assert float(zr[1]) > 0.0
+
+
+def test_lock_scene_range_includes_self_loop_xy_extent():
+    G = nx.DiGraph()
+    G.add_edge(0, 0)
+    G.add_edge(0, 1)
+    G.add_node(1)
+    pos = {0: (1.0, 0.0, 0.0), 1: (-1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.lock_scene_on_update = True
+    viz.create_figure()
+
+    xr = viz.fig.layout.scene.xaxis.range
+    assert xr is not None
+    _, p1, _, _ = viz._self_loop_control_points_3d(0)
+    # Locked x-range should extend past loop control point on +x side.
+    assert float(xr[1]) >= float(p1[0])
+
+
+def test_3d_arrow_size_normalizes_against_scene_range():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.show_arrows = True
+    viz.auto_scale_arrows = False
+    viz.normalize_3d_arrow_screen_size = True
+    viz._arrow_scene_base_span = 1.0
+    viz.create_figure()
+    viz.fig.update_layout(scene=dict(
+        xaxis=dict(range=[0.0, 2.0]),
+        yaxis=dict(range=[0.0, 0.0]),
+        zaxis=dict(range=[0.0, 0.0]),
+    ))
+    traces_wide = viz._create_3d_arrows()
+
+    viz.fig.update_layout(scene=dict(
+        xaxis=dict(range=[0.0, 1.0]),
+        yaxis=dict(range=[0.0, 0.0]),
+        zaxis=dict(range=[0.0, 0.0]),
+    ))
+    traces_base = viz._create_3d_arrows()
+    assert traces_wide and traces_base
+    assert float(traces_wide[0].sizeref) > float(traces_base[0].sizeref)
+
+
 # -------------------------------------------------------------------------------------------------
 # state_transitions deeper coverage
 # -------------------------------------------------------------------------------------------------

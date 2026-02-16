@@ -147,6 +147,8 @@ class _PlotlyBuilder:
         edge_list = viz.edge_list
         edge_colors = {edge: viz._get_edge_color(edge) for edge in edge_list}
         edge_widths = {edge: viz._get_edge_width(edge) for edge in edge_list}
+        use_reciprocal_sep = bool(getattr(viz, "separate_reciprocal_edges", False))
+        edge_set = set(edge_list) if use_reciprocal_sep else set()
 
         for idx in edge_indices:
             edge = edge_list[idx]
@@ -154,11 +156,65 @@ class _PlotlyBuilder:
             width     = edge_widths[edge]
             group_key = (color, width)
             batch     = edge_groups[group_key]
-            edge_index = idx * 3
-            batch["x"].extend([viz.edge_x[edge_index], viz.edge_x[edge_index + 1], None])
-            batch["y"].extend([viz.edge_y[edge_index], viz.edge_y[edge_index + 1], None])
-            if viz._is_3d:
-                batch["z"].extend([viz.edge_z[edge_index], viz.edge_z[edge_index + 1], None])
+            if viz._is_3d and edge[0] == edge[1]:
+                ts = np.linspace(0.0, 1.0, 40)
+                for t in ts:
+                    bx, by, bz, _, _, _ = viz._self_loop_point_and_tangent_3d(edge[0], float(t))
+                    batch["x"].append(float(bx))
+                    batch["y"].append(float(by))
+                    batch["z"].append(float(bz))
+                batch["x"].append(None)
+                batch["y"].append(None)
+                batch["z"].append(None)
+                continue
+            if (not viz._is_3d) and edge[0] == edge[1]:
+                # Render 2D self-loop as a node-anchored loop:
+                # starts and ends at the node, loop body offset from node center.
+                ts = np.linspace(0.0, 1.0, 40)
+                for t in ts:
+                    bx, by, _, _ = viz._self_loop_point_and_tangent_2d(edge[0], float(t))
+                    batch["x"].append(float(bx))
+                    batch["y"].append(float(by))
+                batch["x"].append(None)
+                batch["y"].append(None)
+                continue
+            is_recip = use_reciprocal_sep and edge[0] != edge[1] and (edge[1], edge[0]) in edge_set
+            if is_recip and viz._is_3d:
+                x0, y0, z0 = viz.pos[edge[0]] + (0.0,) if len(viz.pos[edge[0]]) == 2 else viz.pos[edge[0]]
+                x1, y1, z1 = viz.pos[edge[1]] + (0.0,) if len(viz.pos[edge[1]]) == 2 else viz.pos[edge[1]]
+                cx, cy, cz = viz._curve_control_point_3d(edge[0], edge[1])
+                ts = np.linspace(0.0, 1.0, 17)
+                for t in ts:
+                    omt = 1.0 - float(t)
+                    bx = (omt * omt * x0) + (2.0 * omt * t * cx) + (t * t * x1)
+                    by = (omt * omt * y0) + (2.0 * omt * t * cy) + (t * t * y1)
+                    bz = (omt * omt * z0) + (2.0 * omt * t * cz) + (t * t * z1)
+                    batch["x"].append(float(bx))
+                    batch["y"].append(float(by))
+                    batch["z"].append(float(bz))
+                batch["x"].append(None)
+                batch["y"].append(None)
+                batch["z"].append(None)
+            elif is_recip:
+                # Draw reciprocal directed edges as slight quadratic curves on opposite sides.
+                x0, y0 = viz.pos[edge[0]][0], viz.pos[edge[0]][1]
+                x1, y1 = viz.pos[edge[1]][0], viz.pos[edge[1]][1]
+                cx, cy = viz._curve_control_point_2d(edge[0], edge[1])
+                ts = np.linspace(0.0, 1.0, 17)
+                for t in ts:
+                    omt = 1.0 - float(t)
+                    bx = (omt * omt * x0) + (2.0 * omt * t * cx) + (t * t * x1)
+                    by = (omt * omt * y0) + (2.0 * omt * t * cy) + (t * t * y1)
+                    batch["x"].append(float(bx))
+                    batch["y"].append(float(by))
+                batch["x"].append(None)
+                batch["y"].append(None)
+            else:
+                edge_index = idx * 3
+                batch["x"].extend([viz.edge_x[edge_index], viz.edge_x[edge_index + 1], None])
+                batch["y"].extend([viz.edge_y[edge_index], viz.edge_y[edge_index + 1], None])
+                if viz._is_3d:
+                    batch["z"].extend([viz.edge_z[edge_index], viz.edge_z[edge_index + 1], None])
 
         edge_traces = []
         for (color, width), batch in edge_groups.items():
@@ -291,46 +347,72 @@ class _PlotlyBuilder:
         offset = viz._arrow_spec.get("offset_fraction", 0.525)
         head_size = viz._arrow_spec.get("head_size", 1.5)
         arrow_width = viz._arrow_spec.get("arrow_width", 1.0)
-
-        if viz.auto_scale_arrows:
+        arrow_opacity = viz._arrow_spec.get("arrow_opacity", 1.0)
+        scale_factor = max(0.0, float(getattr(viz, "arrow_scale_factor", 1.0))) * float(
+            getattr(viz, "_arrow_scale_norm_3d", 0.25)
+        )
+        scale_factor *= float(getattr(viz, "_arrow_scene_normalization_factor_3d", lambda: 1.0)())
+        if getattr(viz, "auto_scale_arrows", False):
             graph_extent = np.linalg.norm([
                 viz.graph_bbox["max_x"] - viz.graph_bbox["min_x"],
                 viz.graph_bbox["max_y"] - viz.graph_bbox["min_y"],
                 viz.graph_bbox["max_z"] - viz.graph_bbox["min_z"]
             ])
-
-            scale_factor = max(graph_extent * 0.045, viz.avg_edge_length * 0.195)
-            head_size   *= scale_factor
-            arrow_width *= scale_factor
+            auto_scale = max(graph_extent * 0.045, viz.avg_edge_length * 0.195)
+            scale_factor *= auto_scale
+        head_size *= scale_factor
+        arrow_width *= scale_factor
+        vector_scale = 0.1 * scale_factor
 
         arrow_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "u": [], "v": [], "w": []})
 
         edge_list = viz.edge_list
         edge_indices = viz._render_edge_indices()
+        use_reciprocal_sep = bool(getattr(viz, "separate_reciprocal_edges", False))
+        edge_set = set(edge_list) if use_reciprocal_sep else set()
 
         for idx in edge_indices:
             source, target = edge_list[idx]
-            x0, y0, z0 = viz.pos[source] + (0,) if len(viz.pos[source]) == 2 else viz.pos[source]
-            x1, y1, z1 = viz.pos[target] + (0,) if len(viz.pos[target]) == 2 else viz.pos[target]
-
-            dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
-            length = np.linalg.norm([dx, dy, dz])
-            if length == 0:
+            if source == target:
+                head_x, head_y, head_z, norm_dx, norm_dy, norm_dz = viz._self_loop_point_and_tangent_3d(
+                    source, t=0.42
+                )
+                arrow_color = viz._get_edge_color((source, target))
+                arrow_batches[arrow_color]["x"].append(head_x)
+                arrow_batches[arrow_color]["y"].append(head_y)
+                arrow_batches[arrow_color]["z"].append(head_z)
+                arrow_batches[arrow_color]["u"].append(norm_dx * vector_scale)
+                arrow_batches[arrow_color]["v"].append(norm_dy * vector_scale)
+                arrow_batches[arrow_color]["w"].append(norm_dz * vector_scale)
                 continue
+            is_recip = use_reciprocal_sep and source != target and (target, source) in edge_set
+            if is_recip:
+                head_x, head_y, head_z, norm_dx, norm_dy, norm_dz = viz._quadratic_point_and_tangent_3d(
+                    source, target, t=0.5
+                )
+            else:
+                x0, y0, z0 = viz.pos[source] + (0,) if len(viz.pos[source]) == 2 else viz.pos[source]
+                x1, y1, z1 = viz.pos[target] + (0,) if len(viz.pos[target]) == 2 else viz.pos[target]
+                dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+                length = np.linalg.norm([dx, dy, dz])
+                if length == 0:
+                    continue
+                norm_dx, norm_dy, norm_dz = dx / length, dy / length, dz / length
+                head_x = x0 + offset * dx
+                head_y = y0 + offset * dy
+                head_z = z0 + offset * dz
 
-            norm_dx, norm_dy, norm_dz = dx / length, dy / length, dz / length
-
-            head_x = x0 + offset * dx
-            head_y = y0 + offset * dy
-            head_z = z0 + offset * dz
+            if is_recip:
+                # keep arrow position centered on curve for reciprocal 3D edges
+                pass
 
             arrow_color = viz._get_edge_color((source, target))
             arrow_batches[arrow_color]["x"].append(head_x)
             arrow_batches[arrow_color]["y"].append(head_y)
             arrow_batches[arrow_color]["z"].append(head_z)
-            arrow_batches[arrow_color]["u"].append(norm_dx)
-            arrow_batches[arrow_color]["v"].append(norm_dy)
-            arrow_batches[arrow_color]["w"].append(norm_dz)
+            arrow_batches[arrow_color]["u"].append(norm_dx * vector_scale)
+            arrow_batches[arrow_color]["v"].append(norm_dy * vector_scale)
+            arrow_batches[arrow_color]["w"].append(norm_dz * vector_scale)
 
         arrow_traces = []
         for color, batch in arrow_batches.items():
@@ -347,6 +429,7 @@ class _PlotlyBuilder:
                     anchor="tail",
                     colorscale=[[0, color], [1, color]],
                     showscale=False,
+                    opacity=arrow_opacity,
                     hoverinfo="skip",
                     name="3D Arrow"
                 )
