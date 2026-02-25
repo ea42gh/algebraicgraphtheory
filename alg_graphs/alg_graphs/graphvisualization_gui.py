@@ -200,6 +200,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._vis_watchers = []
         self._help_message_pane = None
         self._syncing_show_arrows_widgets = False
+        self._loading_settings = False
         self._arrow_scale_default_2d = 1.0
         self._arrow_scale_default_3d = 1.0
         self.camera_debug = ""
@@ -284,13 +285,31 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             embed=False,
             width=105,
         )
-        self._settings_upload_widget = pn.widgets.FileInput(name="", accept=".json", width=105)
-        self._settings_load_btn.on_click(lambda *_: self._settings_upload_widget.param.trigger("value"))
+        self._settings_upload_widget = pn.widgets.FileInput(
+            name="",
+            accept=".json",
+            width=1,
+            height=1,
+            visible=False,
+            css_classes=["settings-load-hidden"],
+        )
+        self._settings_load_btn.js_on_click(code="""
+            const byClass = document.querySelector('.settings-load-hidden input[type=\"file\"]');
+            if (byClass) {
+              byClass.click();
+              return;
+            }
+            const fallback = document.querySelector('input[type=\"file\"]');
+            if (fallback) {
+              fallback.click();
+            }
+        """)
         self._camera_note = pn.pane.Markdown("**Camera controls are available in 3D mode only.**")
         self._tab_general = pn.Column(
             pn.Param(self, parameters=['reset_layout', 'layout'], show_name=False),
             self._force3d_button,
-            pn.Row(self._settings_load_btn, self._settings_download_widget, self._settings_upload_widget),
+            pn.Row(self._settings_load_btn, self._settings_download_widget),
+            self._settings_upload_widget,
             self._height_pane,
             self._width_pane
         )
@@ -376,13 +395,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             }
 
             has_reciprocal = self._has_reciprocal_edges_in_graph()
-            sep_default = bool(getattr(gv, "separate_reciprocal_edges", False)) if has_reciprocal else False
             show_arrows_default = bool(getattr(gv, "show_arrows", False))
-            self._separate_reciprocal_edges_widget = pn.widgets.Checkbox(
-                name="Separate reciprocal edges",
-                value=sep_default,
-                disabled=(not has_reciprocal),
-            )
             self._reciprocal_edge_curve_strength_widget = pn.widgets.FloatInput(
                 name="Reciprocal separation",
                 step=0.01,
@@ -398,6 +411,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 format="0.00",
                 width=90,
             )
+            try:
+                gv.separate_reciprocal_edges = bool(
+                    has_reciprocal and float(self._as_float(getattr(gv, "reciprocal_edge_curve_strength", 0.0), 0.0)) > 0.0
+                )
+            except Exception:
+                pass
 
             node_color_default = self._node_color_to_hex(getattr(gv, "node_color", "rgb(173,216,230)"))
             node_cmap_default = str(getattr(gv, "node_cmap", "Plasma"))
@@ -617,11 +636,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 pn.Spacer(sizing_mode="stretch_width"),
                 sizing_mode="stretch_width"
             )
-            self._edge_reciprocal_row = pn.Row(
-                self._separate_reciprocal_edges_widget,
-                pn.Spacer(sizing_mode="stretch_width"),
-                sizing_mode="stretch_width",
-            )
             self._edge_reciprocal_strength_row = pn.Row(
                 self._reciprocal_edge_curve_strength_widget,
                 self._self_loop_scale_widget,
@@ -634,7 +648,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._edge_style_row,
                 pn.Spacer(height=8),
                 self._edge_arrow_style_row,
-                self._edge_reciprocal_row,
                 self._edge_reciprocal_strength_row,
             )
 
@@ -751,8 +764,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._camera_bridge.param.watch(self._on_camera_bridge_change, 'value')
         if hasattr(self, '_settings_upload_widget'):
             self._settings_upload_widget.param.watch(self._on_settings_upload_change, 'value')
-        if hasattr(self, '_separate_reciprocal_edges_widget'):
-            self._separate_reciprocal_edges_widget.param.watch(self._on_separate_reciprocal_edges_change, 'value')
         if hasattr(self, '_reciprocal_edge_curve_strength_widget'):
             self._reciprocal_edge_curve_strength_widget.param.watch(self._on_reciprocal_edge_curve_strength_change, 'value')
         if hasattr(self, '_self_loop_scale_widget'):
@@ -950,6 +961,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             except Exception:
                 self._render()
                 return
+        if getattr(self, "_loading_settings", False):
+            return
         self._refresh_nodes_only()
 
     def _update_node_textfont(self, **updates):
@@ -979,6 +992,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             except Exception:
                 self._render()
                 return
+        if getattr(self, "_loading_settings", False):
+            return
         self._refresh_edges_only()
 
     def _on_vis_edge_arrow_change(self, event):
@@ -987,12 +1002,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         try:
             show_arrows = bool(getattr(self.vis, "show_arrows", False))
             self._set_show_arrows_widget_values(show_arrows)
-        except Exception:
-            pass
-        try:
-            sep = bool(getattr(self.vis, "separate_reciprocal_edges", False))
-            if hasattr(self, "_separate_reciprocal_edges_widget") and self._separate_reciprocal_edges_widget is not None:
-                self._separate_reciprocal_edges_widget.value = sep
         except Exception:
             pass
         try:
@@ -1077,6 +1086,18 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         except Exception:
             pass
 
+    def _effective_border_settings(self):
+        vis = getattr(self, "vis", None)
+        if vis is None:
+            return bool(self.display_border), str(self.display_border_color), float(self.display_border_width)
+        try:
+            show = bool(getattr(vis, "display_border", self.display_border))
+            color = str(getattr(vis, "display_border_color", self.display_border_color))
+            width = float(getattr(vis, "display_border_width", self.display_border_width))
+            return show, color, width
+        except Exception:
+            return bool(self.display_border), str(self.display_border_color), float(self.display_border_width)
+
     def _notify_help(self, text):
         shown_in_panel = False
         message = f"**Help**: {str(text)}"
@@ -1130,10 +1151,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         new_val = event.new if hasattr(event, "new") else self._node_show_labels_widget.value
         self._set_node_vis_attr("show_node_labels", bool(new_val))
 
-    def _on_separate_reciprocal_edges_change(self, event):
-        new_val = event.new if hasattr(event, "new") else self._separate_reciprocal_edges_widget.value
-        self._set_edge_vis_attr("separate_reciprocal_edges", bool(new_val))
-
     def _on_reciprocal_edge_curve_strength_change(self, event):
         resolved = self._resolve_numeric_change(
             event=event,
@@ -1148,6 +1165,17 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._reciprocal_edge_curve_strength_widget.value = parsed
         except Exception:
             pass
+        # Separation is now fully driven by separation strength.
+        has_recip = self._has_reciprocal_edges_in_graph()
+        if hasattr(self, "vis") and self.vis is not None:
+            try:
+                with param.parameterized.discard_events(self.vis):
+                    self.vis.separate_reciprocal_edges = bool(has_recip and parsed > 0.0)
+            except Exception:
+                try:
+                    self.vis.separate_reciprocal_edges = bool(has_recip and parsed > 0.0)
+                except Exception:
+                    pass
         self._set_edge_vis_attr("reciprocal_edge_curve_strength", parsed)
 
     def _on_self_loop_scale_change(self, event):
@@ -1460,7 +1488,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     actual_color = actual_color[0]
                 if actual_color is None:
                     return False
-                if str(actual_color) != expected_color:
+                # Normalize color formats (e.g. '#rrggbb' vs 'rgb(r,g,b)') to avoid
+                # false mismatches that would force a full re-render.
+                expected_hex = self._node_color_to_hex(str(expected_color))
+                actual_hex = self._node_color_to_hex(str(actual_color))
+                if expected_hex and actual_hex:
+                    if expected_hex.lower() != actual_hex.lower():
+                        return False
+                elif str(actual_color) != expected_color:
                     return False
             return True
         except Exception:
@@ -1481,10 +1516,15 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if isinstance(expected_edge_color, str) and self.vis.edge_list:
                 expected = self._node_color_to_hex(str(expected_edge_color))
                 actual = getattr(getattr(edge_traces[0], "line", None), "color", None)
-                if isinstance(actual, str):
-                    actual = self._node_color_to_hex(actual)
-                    if expected and actual and expected.lower() != actual.lower():
+                if isinstance(actual, (list, tuple)):
+                    if not actual:
                         return False
+                    actual = actual[0]
+                if actual is None:
+                    return False
+                actual = self._node_color_to_hex(str(actual))
+                if expected and actual and expected.lower() != actual.lower():
+                    return False
 
             # Width/opacity sanity checks on first edge trace.
             actual_w = getattr(getattr(edge_traces[0], "line", None), "width", None)
@@ -1586,7 +1626,34 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_camera_el_change_bk(self, attr, old, new):
         self._on_camera_el_change(type('E', (), {'new': new}))
 
+    def _set_widget_value_silent(self, widget, value):
+        if widget is None:
+            return
+        try:
+            with param.parameterized.discard_events(widget):
+                widget.value = value
+        except Exception:
+            try:
+                widget.value = value
+            except Exception:
+                pass
+
+    def _set_select_value_silent(self, widget, value):
+        if widget is None:
+            return
+        try:
+            options = list(getattr(widget, "options", []))
+            if options and value not in options:
+                options.append(value)
+                options = sorted(set(options), key=str.lower)
+                with param.parameterized.discard_events(widget):
+                    widget.options = options
+        except Exception:
+            pass
+        self._set_widget_value_silent(widget, value)
+
     def _settings_dict(self):
+        vis = getattr(self, "vis", None)
         return {
             "schema_version": 1,
             "gui": {
@@ -1601,6 +1668,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 "display_border_color": str(self.display_border_color),
                 "display_border_width": float(self.display_border_width),
                 "hide_problematic_camera_modebar_buttons": bool(self.hide_problematic_camera_modebar_buttons),
+                "allow_signal": bool(self.allow_signal),
+                "signal_target": str(self.signal_target),
+                "signal_display_option": str(self.signal_display_option),
+                "signal_cmap": str(self.signal_cmap),
                 "node_signal_enable": bool(self.node_signal_enable),
                 "node_signal_colorize": bool(self.node_signal_colorize),
                 "node_signal_vertical_bars": bool(self.node_signal_vertical_bars),
@@ -1616,24 +1687,32 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 "signal_bar_width": float(self.signal_bar_width),
             },
             "vis": {
-                "node_color": self.vis.node_color,
-                "node_cmap": self.vis.node_cmap,
-                "node_size": self.vis.node_size,
-                "node_opacity": self.vis.node_opacity,
-                "node_line_width": self.vis.node_line_width,
-                "show_nodes": self.vis.show_nodes,
-                "show_node_labels": self.vis.show_node_labels,
-                "node_symbol": self.vis.node_symbol,
-                "node_textposition": self.vis.node_textposition,
-                "node_textfont": dict(self.vis.node_textfont) if isinstance(self.vis.node_textfont, dict) else self.vis.node_textfont,
-                "edge_color": self.vis.edge_color,
-                "edge_cmap": self.vis.edge_cmap,
-                "edge_width": self.vis.edge_width,
-                "edge_opacity": self.vis.edge_opacity,
-                "show_edges": self.vis.show_edges,
-                "show_arrows": self.vis.show_arrows,
-                "arrow_scale_factor": self.vis.arrow_scale_factor,
-                "arrow_params": dict(self.vis.arrow_params) if isinstance(self.vis.arrow_params, dict) else self.vis.arrow_params,
+                "node_color": getattr(vis, "node_color", None),
+                "node_cmap": getattr(vis, "node_cmap", None),
+                "node_size": getattr(vis, "node_size", None),
+                "node_opacity": getattr(vis, "node_opacity", None),
+                "node_line_width": getattr(vis, "node_line_width", None),
+                "show_nodes": getattr(vis, "show_nodes", None),
+                "show_node_labels": getattr(vis, "show_node_labels", None),
+                "node_symbol": getattr(vis, "node_symbol", None),
+                "node_textposition": getattr(vis, "node_textposition", None),
+                "node_textfont": dict(getattr(vis, "node_textfont", {})) if isinstance(getattr(vis, "node_textfont", {}), dict) else getattr(vis, "node_textfont", None),
+                "edge_color": getattr(vis, "edge_color", None),
+                "edge_cmap": getattr(vis, "edge_cmap", None),
+                "edge_width": getattr(vis, "edge_width", None),
+                "edge_opacity": getattr(vis, "edge_opacity", None),
+                "show_edges": getattr(vis, "show_edges", None),
+                "show_arrows": getattr(vis, "show_arrows", None),
+                "arrow_scale_factor": getattr(vis, "arrow_scale_factor", None),
+                "arrow_params": dict(getattr(vis, "arrow_params", {})) if isinstance(getattr(vis, "arrow_params", {}), dict) else getattr(vis, "arrow_params", None),
+                "separate_reciprocal_edges": getattr(vis, "separate_reciprocal_edges", None),
+                "reciprocal_edge_curve_strength": getattr(vis, "reciprocal_edge_curve_strength", None),
+                "self_loop_scale": getattr(vis, "self_loop_scale", None),
+                "cache_edge_traces": getattr(vis, "cache_edge_traces", None),
+                "lock_scene_on_update": getattr(vis, "lock_scene_on_update", None),
+                "display_border": getattr(vis, "display_border", None),
+                "display_border_color": getattr(vis, "display_border_color", None),
+                "display_border_width": getattr(vis, "display_border_width", None),
             },
         }
 
@@ -1661,55 +1740,151 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         gui = dict(payload.get("gui", {}) or {})
         vis = dict(payload.get("vis", {}) or {})
 
-        if "height" in gui:
-            self.height = int(gui["height"])
-            self._height_widget.value = int(gui["height"])
-        if "width" in gui:
-            self.width = int(gui["width"])
-            self._width_widget.value = int(gui["width"])
-        if "force_3d" in gui and bool(gui["force_3d"]) != bool(self.force_3d):
-            self._toggle_dimension(value=bool(gui["force_3d"]))
-        if "camera_r" in gui:
-            self._on_camera_r_change(type("E", (), {"new": float(gui["camera_r"])}))
-        if "camera_azimuth" in gui:
-            self._on_camera_az_change(type("E", (), {"new": float(gui["camera_azimuth"])}))
-        if "camera_elevation" in gui:
-            self._on_camera_el_change(type("E", (), {"new": float(gui["camera_elevation"])}))
-        if "display_border" in gui:
-            self.display_border = bool(gui["display_border"])
-        if "display_border_color" in gui:
-            self.display_border_color = str(gui["display_border_color"])
-        if "display_border_width" in gui:
-            self.display_border_width = float(gui["display_border_width"])
-        if "hide_problematic_camera_modebar_buttons" in gui:
-            self.hide_problematic_camera_modebar_buttons = bool(gui["hide_problematic_camera_modebar_buttons"])
+        self._loading_settings = True
+        try:
+            if "force_3d" in gui and bool(gui["force_3d"]) != bool(self.force_3d):
+                self._toggle_dimension(value=bool(gui["force_3d"]))
 
-        for key in (
-            "node_signal_enable", "node_signal_colorize", "node_signal_vertical_bars", "node_signal_height",
-            "edge_signal_enable", "edge_signal_colorize", "edge_signal_width",
-        ):
-            if key in gui:
-                setattr(self, key, bool(gui[key]))
-        for key in ("edge_signal_width_scale", "node_signal_height_scale", "signal_marker_size", "signal_bar_width"):
-            if key in gui:
-                setattr(self, key, float(gui[key]))
-        for key in ("node_signal_cmap", "edge_signal_cmap"):
-            if key in gui:
-                setattr(self, key, str(gui[key]))
+            for key in ("height", "width"):
+                if key in gui:
+                    with param.parameterized.discard_events(self):
+                        setattr(self, key, int(gui[key]))
+            self._set_widget_value_silent(getattr(self, "_height_widget", None), int(self.height))
+            self._set_widget_value_silent(getattr(self, "_width_widget", None), int(self.width))
 
-        if "node_color" in vis:
-            self._node_color_widget.value = self._node_color_to_hex(vis["node_color"])
-        if "edge_color" in vis:
-            self._edge_color_widget.value = self._node_color_to_hex(vis["edge_color"])
-        if "node_size" in vis:
-            self._node_size_widget.value = float(vis["node_size"])
-        if "edge_width" in vis:
-            self._edge_width_widget.value = float(vis["edge_width"])
-        if "arrow_scale_factor" in vis:
-            self._arrow_scale_widget.value = float(vis["arrow_scale_factor"])
-        if "edge_cmap" in vis and hasattr(self, "_edge_cmap_widget"):
-            self._edge_cmap_widget.value = str(vis["edge_cmap"])
+            for key in ("display_border", "hide_problematic_camera_modebar_buttons", "allow_signal"):
+                if key in gui:
+                    with param.parameterized.discard_events(self):
+                        setattr(self, key, bool(gui[key]))
+            for key in ("display_border_color", "signal_target", "signal_display_option", "signal_cmap"):
+                if key in gui:
+                    with param.parameterized.discard_events(self):
+                        setattr(self, key, str(gui[key]))
+            for key in ("display_border_width",):
+                if key in gui:
+                    with param.parameterized.discard_events(self):
+                        setattr(self, key, float(gui[key]))
 
+            for key in (
+                "node_signal_enable", "node_signal_colorize", "node_signal_vertical_bars", "node_signal_height",
+                "edge_signal_enable", "edge_signal_colorize", "edge_signal_width",
+            ):
+                if key in gui:
+                    with param.parameterized.discard_events(self):
+                        setattr(self, key, bool(gui[key]))
+            for key in ("edge_signal_width_scale", "node_signal_height_scale", "signal_marker_size", "signal_bar_width"):
+                if key in gui:
+                    with param.parameterized.discard_events(self):
+                        setattr(self, key, float(gui[key]))
+            for key in ("node_signal_cmap", "edge_signal_cmap"):
+                if key in gui:
+                    with param.parameterized.discard_events(self):
+                        setattr(self, key, str(gui[key]))
+
+            cam = None
+            if "camera_params" in gui:
+                cam = self._normalize_camera(gui.get("camera_params"), use_default=False)
+            if cam is None:
+                r = float(gui.get("camera_r", self.camera_r))
+                az = float(gui.get("camera_azimuth", self.camera_azimuth))
+                el = float(gui.get("camera_elevation", self.camera_elevation))
+                with param.parameterized.discard_events(self):
+                    self.camera_r = r
+                    self.camera_azimuth = az
+                    self.camera_elevation = el
+                self._apply_camera_params()
+                cam = self._normalize_camera(self.camera_params)
+            else:
+                eye = cam.get("eye", {})
+                r, az, el = self._camera_to_rae(cam)
+                with param.parameterized.discard_events(self):
+                    self.camera_r = float(r)
+                    self.camera_azimuth = float(az)
+                    self.camera_elevation = float(el)
+                    self.camera_params = {
+                        "up": dict(cam.get("up", {"x": 0.0, "y": 0.0, "z": 1.0})),
+                        "center": dict(cam.get("center", {"x": 0.0, "y": 0.0, "z": 0.0})),
+                        "eye": {"x": float(eye.get("x", 0.0)), "y": float(eye.get("y", 0.0)), "z": float(eye.get("z", 1.0))},
+                    }
+            if hasattr(self, "vis") and self.vis is not None:
+                with param.parameterized.discard_events(self.vis):
+                    self.vis.camera_view = dict(self.camera_params)
+            self._set_widget_value_silent(getattr(self, "_camera_r_widget", None), float(self.camera_r))
+            self._set_widget_value_silent(getattr(self, "_camera_az_widget", None), float(self.camera_azimuth))
+            self._set_widget_value_silent(getattr(self, "_camera_el_widget", None), float(self.camera_elevation))
+
+            vis_bool_keys = [
+                "show_nodes", "show_node_labels", "show_edges", "show_arrows",
+                "separate_reciprocal_edges", "cache_edge_traces", "lock_scene_on_update",
+                "display_border",
+            ]
+            vis_float_keys = [
+                "node_size", "node_opacity", "node_line_width", "edge_width", "edge_opacity",
+                "arrow_scale_factor", "reciprocal_edge_curve_strength", "self_loop_scale", "display_border_width",
+            ]
+            vis_str_keys = ["node_color", "node_cmap", "node_symbol", "node_textposition", "edge_color", "edge_cmap", "display_border_color"]
+            if hasattr(self, "vis") and self.vis is not None:
+                with param.parameterized.discard_events(self.vis):
+                    for key in vis_bool_keys:
+                        if key in vis and vis[key] is not None:
+                            setattr(self.vis, key, bool(vis[key]))
+                    for key in vis_float_keys:
+                        if key in vis and vis[key] is not None:
+                            setattr(self.vis, key, float(vis[key]))
+                    for key in vis_str_keys:
+                        if key in vis and vis[key] is not None:
+                            setattr(self.vis, key, str(vis[key]))
+                    if "arrow_params" in vis and isinstance(vis["arrow_params"], dict):
+                        self.vis.arrow_params = dict(vis["arrow_params"])
+                    if "node_textfont" in vis and isinstance(vis["node_textfont"], dict):
+                        self.vis.node_textfont = dict(vis["node_textfont"])
+
+            # Sync widget state from loaded vis/gui values.
+            self._set_widget_value_silent(getattr(self, "_node_color_widget", None), self._node_color_to_hex(vis.get("node_color", getattr(self.vis, "node_color", "#add8e6"))))
+            self._set_select_value_silent(getattr(self, "_node_cmap_widget", None), str(vis.get("node_cmap", getattr(self.vis, "node_cmap", "viridis"))))
+            self._set_widget_value_silent(getattr(self, "_node_show_widget", None), bool(vis.get("show_nodes", getattr(self.vis, "show_nodes", True))))
+            self._set_widget_value_silent(getattr(self, "_node_show_labels_widget", None), bool(vis.get("show_node_labels", getattr(self.vis, "show_node_labels", True))))
+            self._set_widget_value_silent(getattr(self, "_node_size_widget", None), round(float(self._as_float(vis.get("node_size", getattr(self.vis, "node_size", 15.0)), 15.0)), 2))
+            self._set_widget_value_silent(getattr(self, "_node_opacity_widget", None), round(float(self._as_float(vis.get("node_opacity", getattr(self.vis, "node_opacity", 1.0)), 1.0)), 2))
+            self._set_widget_value_silent(getattr(self, "_node_line_width_widget", None), round(float(self._as_float(vis.get("node_line_width", getattr(self.vis, "node_line_width", 1.0)), 1.0)), 2))
+            symbol = self._sanitize_node_symbol(vis.get("node_symbol", getattr(self.vis, "node_symbol", "circle")))
+            self._set_select_value_silent(getattr(self, "_node_symbol_widget", None), symbol)
+            self._set_select_value_silent(getattr(self, "_node_textposition_widget", None), str(vis.get("node_textposition", getattr(self.vis, "node_textposition", "middle center"))))
+            node_textfont = vis.get("node_textfont", getattr(self.vis, "node_textfont", {}))
+            if not isinstance(node_textfont, dict):
+                node_textfont = {}
+            self._set_widget_value_silent(getattr(self, "_node_textfont_color_widget", None), self._node_color_to_hex(node_textfont.get("color", "black")))
+            self._set_widget_value_silent(getattr(self, "_node_textfont_size_widget", None), max(1.0, round(float(self._as_float(node_textfont.get("size", 14.0), 14.0)), 2)))
+            self._set_select_value_silent(getattr(self, "_node_textfont_family_select_widget", None), str(node_textfont.get("family", "Arial")))
+
+            self._set_widget_value_silent(getattr(self, "_edge_show_widget", None), bool(vis.get("show_edges", getattr(self.vis, "show_edges", True))))
+            self._set_show_arrows_widget_values(bool(vis.get("show_arrows", getattr(self.vis, "show_arrows", False))))
+            self._set_widget_value_silent(getattr(self, "_edge_color_widget", None), self._node_color_to_hex(vis.get("edge_color", getattr(self.vis, "edge_color", "#a9a9a9"))))
+            self._set_select_value_silent(getattr(self, "_edge_cmap_widget", None), str(vis.get("edge_cmap", getattr(self.vis, "edge_cmap", "viridis"))))
+            self._set_widget_value_silent(getattr(self, "_edge_width_widget", None), round(float(self._as_float(vis.get("edge_width", getattr(self.vis, "edge_width", 2.0)), 2.0)), 2))
+            self._set_widget_value_silent(getattr(self, "_edge_opacity_widget", None), round(float(self._as_float(vis.get("edge_opacity", getattr(self.vis, "edge_opacity", 0.8)), 0.8)), 2))
+            self._set_widget_value_silent(getattr(self, "_arrow_scale_widget", None), round(float(self._as_float(vis.get("arrow_scale_factor", getattr(self.vis, "arrow_scale_factor", 1.0)), 1.0)), 2))
+            arrow_params = vis.get("arrow_params", getattr(self.vis, "arrow_params", {}))
+            arrow_opacity = 1.0
+            if isinstance(arrow_params, dict):
+                arrow_opacity = float(self._as_float(arrow_params.get("arrow_opacity", 1.0), 1.0))
+            self._set_widget_value_silent(getattr(self, "_arrow_opacity_widget", None), round(min(1.0, max(0.0, arrow_opacity)), 2))
+            self._set_widget_value_silent(getattr(self, "_reciprocal_edge_curve_strength_widget", None), round(max(0.0, float(self._as_float(vis.get("reciprocal_edge_curve_strength", getattr(self.vis, "reciprocal_edge_curve_strength", 0.12)), 0.12))), 2))
+            self._set_widget_value_silent(getattr(self, "_self_loop_scale_widget", None), round(max(0.0, float(self._as_float(vis.get("self_loop_scale", getattr(self.vis, "self_loop_scale", 1.0)), 1.0))), 2))
+
+            # Enforce new reciprocal behavior: separation is on iff strength > 0.
+            try:
+                curve_now = float(self._as_float(getattr(self.vis, "reciprocal_edge_curve_strength", 0.0), 0.0))
+                has_recip = self._has_reciprocal_edges_in_graph()
+                self.vis.separate_reciprocal_edges = bool(has_recip and curve_now > 0.0)
+            except Exception:
+                pass
+        finally:
+            self._loading_settings = False
+
+        self._sync_node_symbol_ui_state()
+        self._sync_camera_ui_state()
+        self._sync_display_control_state_from_vis()
         self._render()
         return payload
 
@@ -1841,6 +2016,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     @param.depends('camera_r', 'camera_azimuth', 'camera_elevation', watch=True)
     def set_view_point_from_params(self):
         self._apply_camera_params()
+        if getattr(self, "_loading_settings", False):
+            if hasattr(self, 'vis') and self.vis is not None:
+                try:
+                    self.vis.camera_view = dict(self.camera_params)
+                except Exception:
+                    pass
+            return
         if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
             self.vis.camera_view = dict(self.camera_params)
             if self._rendering:
@@ -1853,7 +2035,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     @param.depends('height', 'width', watch=True)
     def _update_size(self):
-        if self._rendering:
+        if self._rendering or getattr(self, "_loading_settings", False):
             return
         size_now = (int(self.height), int(self.width))
         if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
@@ -1864,9 +2046,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._pane.height = size_now[0]
                 self._pane.width = size_now[1]
                 self._pane.sizing_mode = "fixed"
-                if self.display_border and self.display_border_width > 0:
+                show_border, border_color, border_width = self._effective_border_settings()
+                if show_border and border_width > 0:
                     self._pane.styles = {
-                        'border': f'{int(self.display_border_width)}px solid {self.display_border_color}',
+                        'border': f'{int(border_width)}px solid {border_color}',
                         'padding': '4px',
                         'box-sizing': 'border-box',
                     }
@@ -2309,9 +2492,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._pane.height = size_now[0]
             self._pane.width = size_now[1]
             self._pane.sizing_mode = "fixed"
-            if self.display_border and self.display_border_width > 0:
+            show_border, border_color, border_width = self._effective_border_settings()
+            if show_border and border_width > 0:
                 self._pane.styles = {
-                    'border': f'{int(self.display_border_width)}px solid {self.display_border_color}',
+                    'border': f'{int(border_width)}px solid {border_color}',
                     'padding': '4px',
                     'box-sizing': 'border-box',
                 }

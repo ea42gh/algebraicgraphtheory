@@ -85,11 +85,10 @@ def test_nodes_tab_renamed_and_color_controls_exist():
     assert isinstance(gui._node_textfont_family_select_widget, pn.widgets.Select)
     assert "Times New Roman" in set(gui._node_textfont_family_select_widget.options)
     assert "Helvetica" in set(gui._node_textfont_family_select_widget.options)
-    assert hasattr(gui, "_separate_reciprocal_edges_widget")
     assert hasattr(gui, "_reciprocal_edge_curve_strength_widget")
     assert hasattr(gui, "_self_loop_scale_widget")
     assert hasattr(gui, "_edge_show_arrows_widget")
-    assert gui._separate_reciprocal_edges_widget.disabled is True
+    assert gui._reciprocal_edge_curve_strength_widget.disabled is True
 
 
 def test_node_color_and_cmap_widgets_update_visualization():
@@ -202,6 +201,30 @@ def test_node_color_change_does_not_force_full_render():
     gui._on_node_color_change(type("E", (), {"new": "#445566"}))
     assert calls["n"] == 0
     assert str(gui.vis.node_color).lower() == "#445566"
+
+
+def test_node_trace_color_validation_accepts_hex_vs_rgb_equivalence():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    gui._on_node_color_change(type("E", (), {"new": "#445566"}))
+
+    node_traces = [t for t in gui.vis.fig.data if getattr(t, "name", None) == "Nodes"]
+    assert node_traces
+    node_traces[0].marker.color = "rgb(68,85,102)"
+
+    assert gui._node_traces_match_vis_state() is True
+
+
+def test_edge_trace_color_validation_accepts_hex_vs_rgb_equivalence():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    gui._on_edge_color_change(type("E", (), {"new": "#445566"}))
+
+    edge_traces = [t for t in gui.vis.fig.data if getattr(t, "name", None) == "Edges"]
+    assert edge_traces
+    edge_traces[0].line.color = "rgb(68,85,102)"
+
+    assert gui._edge_traces_match_vis_state() is True
 
 
 def test_node_controls_use_node_only_update_path():
@@ -492,6 +515,41 @@ def test_save_load_settings_roundtrip_restores_controls(tmp_path):
     assert gui.node_signal_cmap == "hot"
 
 
+def test_save_load_settings_roundtrip_restores_reciprocal_and_node_edge_widget_state():
+    G = nx.DiGraph()
+    G.add_edges_from([(0, 1), (1, 0), (1, 2)])
+    pos = {0: (0.0, 0.0), 1: (1.0, 0.0), 2: (2.0, 0.0)}
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    gui._reciprocal_edge_curve_strength_widget.value = 0.31
+    gui._self_loop_scale_widget.value = 1.42
+    gui._node_cmap_widget.value = "hot"
+    gui._node_show_widget.value = False
+    gui._node_show_labels_widget.value = False
+    gui._node_textposition_widget.value = "top right"
+    gui._edge_show_widget.value = False
+    gui._edge_opacity_widget.value = 0.46
+    gui._arrow_opacity_widget.value = 0.63
+    gui._edge_cmap_widget.value = "greens_r"
+
+    payload = gui.save_settings()
+
+    gui2 = GraphVisualizationGUI(G, pos=pos)
+    gui2.load_settings(payload)
+
+    assert gui2.vis.separate_reciprocal_edges is True
+    assert pytest.approx(float(gui2.vis.reciprocal_edge_curve_strength), abs=1e-6) == 0.31
+    assert pytest.approx(float(gui2.vis.self_loop_scale), abs=1e-6) == 1.42
+    assert str(gui2._node_cmap_widget.value).lower() == "hot"
+    assert gui2._node_show_widget.value is False
+    assert gui2._node_show_labels_widget.value is False
+    assert str(gui2._node_textposition_widget.value).lower() == "top right"
+    assert gui2._edge_show_widget.value is False
+    assert pytest.approx(float(gui2._edge_opacity_widget.value), abs=1e-6) == 0.46
+    assert pytest.approx(float(gui2._arrow_opacity_widget.value), abs=1e-6) == 0.63
+    assert str(gui2._edge_cmap_widget.value).lower() == "greens_r"
+
+
 def test_edge_signal_widgets_affect_graph():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
@@ -692,9 +750,12 @@ def test_separate_reciprocal_edges_control_enabled_for_reciprocal_digraph():
     G.add_edge(1, 0)
     pos = {0: (0.0, 0.0), 1: (1.0, 0.0)}
     gui = GraphVisualizationGUI(G, pos=pos)
-    assert gui._separate_reciprocal_edges_widget.disabled is False
-    gui._separate_reciprocal_edges_widget.value = True
+    assert gui._reciprocal_edge_curve_strength_widget.disabled is False
+    gui._reciprocal_edge_curve_strength_widget.value = 0.25
     assert gui.vis.separate_reciprocal_edges is True
+    assert pytest.approx(float(gui.vis.reciprocal_edge_curve_strength)) == 0.25
+    gui._reciprocal_edge_curve_strength_widget.value = 0.0
+    assert gui.vis.separate_reciprocal_edges is False
     gui._reciprocal_edge_curve_strength_widget.value = 0.25
     assert pytest.approx(float(gui.vis.reciprocal_edge_curve_strength)) == 0.25
     gui._self_loop_scale_widget.value = 1.75
