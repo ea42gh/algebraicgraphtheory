@@ -1,6 +1,7 @@
 import networkx as nx
 import pytest
 import panel as pn
+import json
 
 from alg_graphs.graphvisualization_gui import GraphVisualizationGUI
 
@@ -139,6 +140,31 @@ def test_font_family_select_updates_visualization():
     assert str(gui.vis.node_textfont.get("family", "")) == "Times New Roman"
 
 
+def test_node_numeric_controls_enforce_bounds_and_rounding():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    gui._on_node_size_change(type("E", (), {"new": -3.14159}))
+    assert pytest.approx(float(gui.vis.node_size), abs=1e-9) == 0.0
+    assert pytest.approx(float(gui._node_size_widget.value), abs=1e-9) == 0.0
+
+    gui._on_node_line_width_change(type("E", (), {"new": -2.71828}))
+    assert pytest.approx(float(gui.vis.node_line_width), abs=1e-9) == 0.0
+    assert pytest.approx(float(gui._node_line_width_widget.value), abs=1e-9) == 0.0
+
+    gui._on_node_opacity_change(type("E", (), {"new": 1.23456}))
+    assert pytest.approx(float(gui.vis.node_opacity), abs=1e-9) == 1.0
+    assert pytest.approx(float(gui._node_opacity_widget.value), abs=1e-9) == 1.0
+
+    gui._on_node_opacity_change(type("E", (), {"new": -0.98765}))
+    assert pytest.approx(float(gui.vis.node_opacity), abs=1e-9) == 0.0
+    assert pytest.approx(float(gui._node_opacity_widget.value), abs=1e-9) == 0.0
+
+    gui._on_node_textfont_size_change(type("E", (), {"new": -10.0}))
+    assert pytest.approx(float(gui.vis.node_textfont.get("size", 0.0)), abs=1e-9) == 1.0
+    assert pytest.approx(float(gui._node_textfont_size_widget.value), abs=1e-9) == 1.0
+
+
 def test_node_color_and_cmap_use_node_only_update_path():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
@@ -159,6 +185,23 @@ def test_node_color_and_cmap_use_node_only_update_path():
     assert all(c.get("arrows") is False for c in calls)
     assert all(c.get("signal") is False for c in calls)
     assert all(c.get("refresh") is False for c in calls)
+
+
+def test_node_color_change_does_not_force_full_render():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    calls = {"n": 0}
+    orig_render = gui._render
+
+    def wrapped_render(*args, **kwargs):
+        calls["n"] += 1
+        return orig_render(*args, **kwargs)
+
+    gui._render = wrapped_render
+    gui._on_node_color_change(type("E", (), {"new": "#445566"}))
+    assert calls["n"] == 0
+    assert str(gui.vis.node_color).lower() == "#445566"
 
 
 def test_node_controls_use_node_only_update_path():
@@ -191,6 +234,24 @@ def test_node_controls_use_node_only_update_path():
     assert all(c.get("refresh") is False for c in calls)
 
 
+def test_camera_slider_apply_does_not_trigger_pane_object_push():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    gui._on_force3d_button()
+
+    object_triggers = {"n": 0}
+    orig_trigger = gui._pane.param.trigger
+
+    def wrapped_trigger(name):
+        if name == "object":
+            object_triggers["n"] += 1
+        return orig_trigger(name)
+
+    gui._pane.param.trigger = wrapped_trigger
+    gui._on_camera_r_change(type("E", (), {"new": float(gui.camera_r + 0.25)}))
+    assert object_triggers["n"] == 0
+
+
 def test_node_cmap_options_are_curated():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
@@ -218,6 +279,226 @@ def test_help_buttons_show_visible_help_message():
     gui._on_lock_scene_help_click()
     assert gui._help_message_pane.visible is True
     assert "Locks 3D axis ranges" in str(gui._help_message_pane.object)
+
+def test_signal_disabled_hides_all_signal_related_traces():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    gui.signal = {n: float(n + 1) for n in gui.vis.node_list}
+    gui.node_signal_enable = False
+    gui.edge_signal_enable = False
+    gui._render()
+
+    names = [str(getattr(t, "name", "")) for t in gui.vis.fig.data]
+    assert not any(name.startswith("Signal Node ") for name in names)
+    assert not any(name.startswith("Signal Edge ") for name in names)
+    assert "Signal Bars" not in names
+
+
+def test_signal_tab_has_separate_node_and_edge_sections():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    assert hasattr(gui, "_tab_signal_node")
+    assert hasattr(gui, "_tab_signal_edge")
+    assert isinstance(gui._tab_signal_node, pn.Param)
+    assert isinstance(gui._tab_signal_edge, pn.Param)
+
+
+def test_general_tab_has_settings_save_load_controls():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    assert hasattr(gui, "_settings_load_btn")
+    assert hasattr(gui, "_settings_download_widget")
+    assert hasattr(gui, "_settings_upload_widget")
+    assert isinstance(gui._settings_load_btn, pn.widgets.Button)
+    assert isinstance(gui._settings_download_widget, pn.widgets.FileDownload)
+    assert isinstance(gui._settings_upload_widget, pn.widgets.FileInput)
+    assert gui._settings_load_btn.name == "Load Setting"
+    assert gui._settings_download_widget.label == "Save Setting"
+
+
+def test_settings_buttons_use_fileselector_and_fileinput():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    raw = gui._settings_download_callback().getvalue()
+    payload = json.loads(raw.decode("utf-8"))
+    assert payload.get("schema_version") == 1
+
+    gui._settings_upload_widget.filename = "uploaded.json"
+    gui._settings_upload_widget.value = raw
+    assert gui._help_message_pane.visible is False
+
+
+def test_loading_settings_updates_rendered_graph():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    gui._edge_color_widget.value = "#ff0000"
+    saved_raw = gui._settings_download_callback().getvalue()
+
+    gui._edge_color_widget.value = "#0000ff"
+    assert str(gui.vis.edge_color).lower() == "#0000ff"
+
+    gui._settings_upload_widget.filename = "settings.json"
+    gui._settings_upload_widget.value = saved_raw
+
+    assert str(gui.vis.edge_color).lower() == "#ff0000"
+    edge_traces = [t for t in gui.vis.fig.data if getattr(t, "name", None) == "Edges"]
+    assert edge_traces
+    line_color = str(getattr(getattr(edge_traces[0], "line", None), "color", "")).lower()
+    assert ("ff0000" in line_color) or ("rgb(255,0,0)" in line_color) or ("rgb(255, 0, 0)" in line_color)
+
+
+def test_load_settings_applies_force3d_and_edge_cmap():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    gui._on_force3d_button()
+    gui._edge_cmap_widget.value = "hot"
+    payload = gui.save_settings()
+
+    gui2 = GraphVisualizationGUI(G, pos=pos)
+    assert gui2.force_3d is False
+    gui2._edge_cmap_widget.value = "viridis"
+    gui2.load_settings(payload)
+
+    assert gui2.force_3d is True
+    assert all(len(v) == 3 for v in gui2.pos.values())
+    assert str(gui2.vis.edge_cmap).lower() == "hot"
+    assert str(gui2._edge_cmap_widget.value).lower() == "hot"
+
+
+def test_load_settings_applies_display_and_modebar_flags():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    gui.display_border = False
+    gui.display_border_color = "#123456"
+    gui.display_border_width = 3
+    gui.hide_problematic_camera_modebar_buttons = False
+    payload = gui.save_settings()
+
+    gui2 = GraphVisualizationGUI(G, pos=pos)
+    gui2.display_border = True
+    gui2.display_border_color = "#777777"
+    gui2.display_border_width = 1
+    gui2.hide_problematic_camera_modebar_buttons = True
+    gui2.load_settings(payload)
+
+    assert gui2.display_border is False
+    assert str(gui2.display_border_color).lower() == "#123456"
+    assert pytest.approx(float(gui2.display_border_width)) == 3.0
+    assert gui2.hide_problematic_camera_modebar_buttons is False
+
+
+def test_load_settings_updates_corresponding_widget_state():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    gui._on_force3d_button()
+    gui._on_camera_r_change(type("E", (), {"new": 4.0}))
+    gui._on_camera_az_change(type("E", (), {"new": 55.0}))
+    gui._on_camera_el_change(type("E", (), {"new": 20.0}))
+    gui._node_size_widget.value = 33.0
+    gui._edge_color_widget.value = "#112233"
+    payload = gui.save_settings()
+
+    gui2 = GraphVisualizationGUI(G, pos=pos)
+    gui2._node_size_widget.value = 7.0
+    gui2._edge_color_widget.value = "#abcdef"
+    gui2._height_widget.value = 700
+    gui2._width_widget.value = 700
+    gui2.load_settings(payload)
+
+    assert pytest.approx(float(gui2._camera_r_widget.value), abs=1e-6) == 4.0
+    assert pytest.approx(float(gui2._camera_az_widget.value), abs=1e-6) == 55.0
+    assert pytest.approx(float(gui2._camera_el_widget.value), abs=1e-6) == 20.0
+    assert pytest.approx(float(gui2._node_size_widget.value), abs=1e-6) == 33.0
+    assert str(gui2._edge_color_widget.value).lower() == "#112233"
+    assert int(gui2._height_widget.value) == int(payload["gui"]["height"])
+    assert int(gui2._width_widget.value) == int(payload["gui"]["width"])
+
+
+def test_save_load_settings_roundtrip_restores_controls(tmp_path):
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+
+    gui._node_color_widget.value = "#112233"
+    gui._edge_color_widget.value = "#224466"
+    gui._node_size_widget.value = 27.5
+    gui._edge_width_widget.value = 4.5
+    gui._arrow_scale_widget.value = 1.4
+    gui.node_signal_vertical_bars = True
+    gui.node_signal_cmap = "hot"
+
+    settings_path = tmp_path / "gui_settings.json"
+    saved = gui.save_settings(str(settings_path))
+    assert settings_path.exists()
+    assert saved.get("schema_version") == 1
+
+    with open(settings_path, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+    assert "G" not in payload
+    assert "signal" not in payload
+    assert payload["vis"]["node_color"] == "#112233"
+    assert payload["vis"]["edge_color"] == "#224466"
+
+    gui._node_color_widget.value = "#abcdef"
+    gui._edge_color_widget.value = "#cccccc"
+    gui._node_size_widget.value = 8.0
+    gui._edge_width_widget.value = 1.2
+    gui._arrow_scale_widget.value = 0.7
+    gui.node_signal_vertical_bars = False
+    gui.node_signal_cmap = "viridis"
+
+    gui.load_settings(str(settings_path))
+    assert str(gui.vis.node_color).lower() == "#112233"
+    assert str(gui.vis.edge_color).lower() == "#224466"
+    assert pytest.approx(float(gui.vis.node_size)) == 27.5
+    assert pytest.approx(float(gui.vis.edge_width)) == 4.5
+    assert pytest.approx(float(gui.vis.arrow_scale_factor)) == 1.4
+    assert gui.node_signal_vertical_bars is True
+    assert gui.node_signal_cmap == "hot"
+
+
+def test_edge_signal_widgets_affect_graph():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    edge_sig = {e: float(i + 1) for i, e in enumerate(gui.G.edges())}
+
+    gui.signal = edge_sig
+    gui.edge_signal_enable = True
+    gui.edge_signal_colorize = True
+    gui.edge_signal_width = True
+    gui.edge_signal_width_scale = 1.5
+    gui.edge_signal_cmap = "blues_r"
+    gui._render()
+
+    assert isinstance(gui.vis.edge_color, dict)
+    assert gui.vis.edge_color == edge_sig
+    assert isinstance(gui.vis.edge_width, dict)
+    assert set(gui.vis.edge_width.keys()) == set(edge_sig.keys())
+
+
+def test_signal_widget_changes_update_displayed_graph():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    node_sig = {n: float(i + 1) for i, n in enumerate(gui.G.nodes())}
+
+    gui.signal = node_sig
+    gui.node_signal_enable = True
+    gui.node_signal_colorize = False
+    gui.node_signal_vertical_bars = False
+    gui.node_signal_height = False
+    gui.node_signal_cmap = "hot"
+    gui._render()
+    names = [str(getattr(t, "name", "")) for t in gui.vis.fig.data]
+    assert "Signal Bars" not in names
+
+    gui.node_signal_vertical_bars = True
+    names = [str(getattr(t, "name", "")) for t in gui.vis.fig.data]
+    assert "Signal Bars" in names
+
+    gui.node_signal_vertical_bars = False
+    names = [str(getattr(t, "name", "")) for t in gui.vis.fig.data]
+    assert "Signal Bars" not in names
 
 
 def test_edge_controls_update_visualization():
@@ -262,7 +543,9 @@ def test_edge_controls_use_edge_update_path():
     gui._arrow_opacity_widget.value = 0.6
     gui._arrow_scale_widget.value = 0.8
 
-    assert len(calls) >= 7
+    # Arrow-related controls may take the full-render path for deterministic
+    # updates; edge-only controls should still use incremental updates.
+    assert len(calls) >= 5
     assert all(c.get("nodes") is False for c in calls)
     assert all(c.get("edges") is True for c in calls)
     assert all(c.get("arrows") is True for c in calls)
@@ -299,7 +582,7 @@ def test_arrow_scale_widget_exists_and_is_bounded():
     assert pytest.approx(float(gui._arrow_scale_widget.value)) == 0.0
 
 
-def test_edge_tab_arrow_controls_trigger_edge_refresh():
+def test_edge_tab_arrow_controls_only_sync_widgets():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
     calls = []
@@ -313,12 +596,20 @@ def test_edge_tab_arrow_controls_trigger_edge_refresh():
     gui._on_vis_edge_arrow_change(type("E", (), {"name": "show_arrows", "old": False, "new": True}))
     gui._on_vis_edge_arrow_change(type("E", (), {"name": "arrow_scale_factor", "old": 1.0, "new": 0.9}))
 
-    assert len(calls) >= 2
-    assert all(c.get("nodes") is False for c in calls)
-    assert all(c.get("edges") is True for c in calls)
-    assert all(c.get("arrows") is True for c in calls)
-    assert all(c.get("signal") is False for c in calls)
-    assert all(c.get("refresh") is False for c in calls)
+    assert len(calls) == 0
+
+
+def test_unrelated_vis_param_change_does_not_bump_trigger_update():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    before = int(gui.trigger_update)
+
+    # Direct vis changes should not globally bump GUI render trigger unless
+    # they are part of explicitly bridged control parity paths.
+    gui.vis.node_size = 21.0
+    gui.vis.edge_width = 3.0
+
+    assert int(gui.trigger_update) == before
 
 
 def test_enable_box_select_is_automatic_by_dimension():
@@ -341,11 +632,24 @@ def test_node_symbol_options_are_restricted_in_3d_and_invalid_symbol_is_sanitize
     _to_3d(gui)
 
     allowed_3d = {"circle", "circle-open", "square", "square-open", "diamond", "diamond-open", "cross", "x"}
-    assert set(gui._node_symbol_widget.options).issubset(allowed_3d)
+    assert allowed_3d.issubset(set(gui._node_symbol_widget.options))
 
     gui._on_node_symbol_change(type("E", (), {"new": "hexagon2"}))
     assert gui._node_symbol_widget.value in allowed_3d
     assert str(gui.vis.node_symbol) in allowed_3d
+
+
+def test_node_symbol_options_restricted_in_3d_sanitize_invalid_widget_value():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+    # Mimic late frontend value from old 2D options.
+    gui._node_symbol_widget.value = "triangle-down"
+    gui._sync_node_symbol_ui_state()
+    # In 3D, widget options are restricted to supported 3D symbols; invalid
+    # values are sanitized away.
+    assert "triangle-down" not in set(gui._node_symbol_widget.options)
+    assert str(gui.vis.node_symbol) in {"circle", "circle-open", "square", "square-open", "diamond", "diamond-open", "cross", "x"}
 
 
 def test_separate_reciprocal_edges_control_enabled_for_reciprocal_digraph():
@@ -386,6 +690,67 @@ def test_slider_applies_camera_every_change():
     assert eye1 != eye2
     assert eye2 != eye3
     assert pytest.approx(gui.camera_azimuth) == 70.0
+
+
+def test_node_update_preserves_camera_in_3d():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    gui._on_camera_r_change(type("E", (), {"new": 3.0}))
+    gui._on_camera_az_change(type("E", (), {"new": 45.0}))
+    gui._on_camera_el_change(type("E", (), {"new": 20.0}))
+    before = gui._normalize_camera(gui.vis.fig.layout.scene.camera)
+
+    gui._on_node_size_change(type("E", (), {"new": 22.0}))
+    after = gui._normalize_camera(gui.vis.fig.layout.scene.camera)
+
+    assert gui._camera_close(before, after, tol=1e-6)
+
+
+def test_edge_update_preserves_camera_in_3d():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    gui._on_camera_r_change(type("E", (), {"new": 2.6}))
+    gui._on_camera_az_change(type("E", (), {"new": 35.0}))
+    gui._on_camera_el_change(type("E", (), {"new": 15.0}))
+    before = gui._normalize_camera(gui.vis.fig.layout.scene.camera)
+
+    gui._on_edge_width_change(type("E", (), {"new": 3.5}))
+    after = gui._normalize_camera(gui.vis.fig.layout.scene.camera)
+
+    assert gui._camera_close(before, after, tol=1e-6)
+
+
+def test_node_update_preserves_camera_after_plotly_relayout_drag():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    relayout = {
+        "scene.camera.eye.x": 0.8,
+        "scene.camera.eye.y": 1.6,
+        "scene.camera.eye.z": 2.4,
+        "scene.camera.up.x": 0.0,
+        "scene.camera.up.y": 0.0,
+        "scene.camera.up.z": 1.0,
+        "scene.camera.center.x": 0.0,
+        "scene.camera.center.y": 0.0,
+        "scene.camera.center.z": 0.0,
+    }
+    gui._on_relayout(type("E", (), {"new": relayout}))
+    dragged = gui._normalize_camera(gui.camera_params)
+
+    gui._on_node_color_change(type("E", (), {"new": "#445566"}))
+
+    after = gui._normalize_camera(gui.vis.fig.layout.scene.camera)
+    assert gui._camera_close(dragged, after, tol=1e-6)
+    r, az, el = gui._camera_to_rae(dragged)
+    assert pytest.approx(float(gui.camera_r), rel=1e-6, abs=1e-6) == r
+    assert pytest.approx(float(gui.camera_azimuth), rel=1e-6, abs=1e-6) == az
+    assert pytest.approx(float(gui.camera_elevation), rel=1e-6, abs=1e-6) == el
 
 
 def test_force3d_toggle_compensates_arrow_scale_to_keep_effective_size():

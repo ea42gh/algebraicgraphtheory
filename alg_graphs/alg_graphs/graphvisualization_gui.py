@@ -443,7 +443,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._node_textfont_size_widget = pn.widgets.FloatInput(
                 name="Text size",
                 step=0.01,
-                value=round(float(self._as_float(textfont_default.get("size", 14.0), 14.0)), 2),
+                value=max(1.0, round(float(self._as_float(textfont_default.get("size", 14.0), 14.0)), 2)),
                 format="0.00",
                 width=95,
             )
@@ -657,9 +657,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._height_widget.on_change('value_throttled', self._cb_height)
             self._width_widget.on_change('value_throttled', self._cb_width)
         if hasattr(self, '_camera_r_widget'):
-            self._camera_r_widget.param.watch(self._on_camera_r_change, 'value_throttled')
-            self._camera_az_widget.param.watch(self._on_camera_az_change, 'value_throttled')
-            self._camera_el_widget.param.watch(self._on_camera_el_change, 'value_throttled')
+            self._camera_r_widget.param.watch(self._on_camera_r_change, 'value')
+            self._camera_az_widget.param.watch(self._on_camera_az_change, 'value')
+            self._camera_el_widget.param.watch(self._on_camera_el_change, 'value')
             self._camera_r_widget.param.watch(self._on_camera_r_drag, 'value')
             self._camera_az_widget.param.watch(self._on_camera_az_drag, 'value')
             self._camera_el_widget.param.watch(self._on_camera_el_drag, 'value')
@@ -898,6 +898,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             current = {}
         new_textfont = dict(current)
         new_textfont.update(updates)
+        if "size" in new_textfont:
+            try:
+                new_textfont["size"] = max(1.0, round(float(self._as_float(new_textfont.get("size", 14.0), 14.0)), 2))
+            except Exception:
+                new_textfont["size"] = 14.0
         self._set_node_vis_attr("node_textfont", new_textfont)
 
     def _set_edge_vis_attr(self, attr_name, value):
@@ -1050,9 +1055,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_node_color_change(self, event):
         new_val = event.new if hasattr(event, "new") else self._node_color_widget.value
         self._set_node_vis_attr("node_color", str(new_val))
-        # ColorPicker updates can appear delayed in some notebook frontends when
-        # relying only on incremental trace updates; force a full render sync.
-        self._render()
 
     def _on_node_cmap_change(self, event):
         new_val = event.new if hasattr(event, "new") else self._node_cmap_widget.value
@@ -1198,7 +1200,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             default=14.0,
         )
         parsed = round(float(resolved), 2)
-        parsed = max(0.0, parsed)
+        parsed = max(1.0, parsed)
         try:
             if hasattr(self, "_node_textfont_size_widget") and self._node_textfont_size_widget is not None:
                 self._node_textfont_size_widget.value = parsed
@@ -1303,6 +1305,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._render()
                 return
             self.vis.update(nodes=True, edges=False, arrows=False, signal=False, refresh=False)
+            self._preserve_live_camera_on_incremental_update()
             if self._pane is not None:
                 self._pane.object = self.vis.fig
                 try:
@@ -1322,6 +1325,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._render()
                 return
             self.vis.update(nodes=False, edges=True, arrows=True, signal=False, refresh=False)
+            self._preserve_live_camera_on_incremental_update()
             if self._pane is not None:
                 self._pane.object = self.vis.fig
                 try:
@@ -1332,6 +1336,43 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._render()
         except Exception:
             self._render()
+
+    def _preserve_live_camera_on_incremental_update(self):
+        # Incremental trace updates should not perturb the current 3D view.
+        if not self._is_3d_pos(getattr(self, "pos", None)):
+            return
+        cam_from_relayout = None
+        try:
+            if hasattr(self, "_pane") and self._pane is not None:
+                cam_from_relayout = self._extract_camera_from_relayout(getattr(self._pane, "relayout_data", None))
+        except Exception:
+            cam_from_relayout = None
+        # Precedence:
+        # 1) explicit relayout camera (latest interactive drag state)
+        # 2) current GUI camera_params (latest slider/adopted state)
+        # 3) live pane camera snapshot
+        cam = cam_from_relayout
+        if cam is None:
+            cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
+        if cam is None:
+            cam = self._get_live_pane_camera()
+        if cam is None:
+            return
+        try:
+            self.camera_params = cam
+        except Exception:
+            pass
+        try:
+            self._sync_camera_sliders_from_params()
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "vis") and self.vis is not None:
+                self.vis.camera_view = dict(cam)
+                if getattr(self.vis, "fig", None) is not None:
+                    self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
+        except Exception:
+            pass
 
     def _node_traces_match_vis_state(self):
         if not hasattr(self, "vis") or self.vis is None or getattr(self.vis, "fig", None) is None:
@@ -1733,36 +1774,34 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _apply_camera(self, camera, sync_sliders=False):
         if not self._is_3d_pos(self.pos):
-            return
+            return False
         cam = self._adopt_camera(camera, sync_sliders=sync_sliders, write_back=True)
         if getattr(self, '_rendering', False):
             self._pending_render = True
             self._trace("camera apply queued (render busy)")
-            return
+            return False
         if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
             self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
+        pushed = False
         if self._pane is not None:
             try:
                 self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.20)
             except Exception:
                 pass
-            if hasattr(self._pane, '_figure') and self._pane._figure is not None:
-                self._set_camera_on_figure(self._pane._figure, cam, uirevision=None)
-            if self._pane.object is not None:
-                self._set_camera_on_figure(self._pane.object, cam, uirevision=None)
-                try:
-                    self._pane.param.trigger('object')
-                except Exception:
-                    pass
-            pushed = self._push_camera_to_frontend(cam)
+            # Single transport path for camera slider updates to avoid
+            # intermediate+final double visual updates.
+            pushed = bool(self._push_camera_to_frontend(cam))
             if (not pushed) and sync_sliders:
                 self._trace("frontend push uncertain; forcing full render sync")
                 self._render()
         elif hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
             self._render()
+        return pushed
 
     def _on_save_button(self, *_):
-        cam = self._get_plotly_camera()
+        cam = self._get_live_pane_camera()
+        if cam is None:
+            cam = self._get_plotly_camera()
         saved = self._normalize_camera(cam, use_default=False)
         if saved is not None:
             self._saved_camera_params = saved
@@ -1800,9 +1839,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             r, az, el = self._camera_to_rae(cam)
             self.camera_debug = f"restore saved r={r:.3f}, az={az:.3f}, el={el:.3f}"
             self._trace(f"RESTORE r={r:.3f} az={az:.3f} el={el:.3f}")
-            self._apply_camera(cam, sync_sliders=True)
-            # Restore must be visually reliable even if frontend relayout transport is flaky.
-            self._render()
+            pushed = self._apply_camera(cam, sync_sliders=True)
+            # Fallback only when frontend camera transport appears unavailable.
+            if not pushed:
+                self._render()
             self._mark_saved_state()
 
     def _apply_camera_to_pane(self):
