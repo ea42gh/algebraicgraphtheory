@@ -735,10 +735,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._arrow_scale_widget.param.watch(self._on_arrow_scale_change, 'value')
             if 'value_throttled' in self._arrow_scale_widget.param:
                 self._arrow_scale_widget.param.watch(self._on_arrow_scale_change, 'value_throttled')
-        # Watch GraphVisualization params for parity updates
+        # Watch GraphVisualization params for targeted UI parity updates only.
+        # Broad vis-param -> trigger_update wiring caused spurious renders.
         if hasattr(self, 'vis') and self.vis is not None:
-            names = [n for n in self.vis.param if not n.startswith('_') and n != 'camera_view']
-            self._vis_watchers.append(self.vis.param.watch(lambda *_: self._bump_update(), names))
             self._vis_watchers.append(self.vis.param.watch(self._on_vis_edge_arrow_change, [
                 "show_arrows", "arrow_params", "arrow_scale_factor",
                 "separate_reciprocal_edges", "reciprocal_edge_curve_strength", "self_loop_scale"
@@ -960,8 +959,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._self_loop_scale_widget.value = loop_scale
         except Exception:
             pass
-        # Keep edge tab controls and figure in sync when arrow controls change from pn.Param widgets.
-        self._refresh_edges_only()
 
     def _on_vis_plotly_config_change(self, event):
         if not hasattr(self, "vis") or self.vis is None:
