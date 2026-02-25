@@ -234,6 +234,40 @@ def test_node_controls_use_node_only_update_path():
     assert all(c.get("refresh") is False for c in calls)
 
 
+def test_node_size_widget_change_emits_single_node_refresh():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    calls = []
+    orig_update = gui.vis.update
+
+    def wrapped_update(*args, **kwargs):
+        calls.append(kwargs.copy())
+        return orig_update(*args, **kwargs)
+
+    gui.vis.update = wrapped_update
+    gui._node_size_widget.value = 23.0
+
+    node_calls = [c for c in calls if c.get("nodes") is True and c.get("edges") is False and c.get("arrows") is False]
+    assert len(node_calls) == 1
+
+
+def test_edge_width_widget_change_emits_single_edge_refresh():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    calls = []
+    orig_update = gui.vis.update
+
+    def wrapped_update(*args, **kwargs):
+        calls.append(kwargs.copy())
+        return orig_update(*args, **kwargs)
+
+    gui.vis.update = wrapped_update
+    gui._edge_width_widget.value = 3.25
+
+    edge_calls = [c for c in calls if c.get("nodes") is False and c.get("edges") is True and c.get("arrows") is True]
+    assert len(edge_calls) == 1
+
+
 def test_camera_slider_apply_does_not_trigger_pane_object_push():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
@@ -751,6 +785,38 @@ def test_node_update_preserves_camera_after_plotly_relayout_drag():
     assert pytest.approx(float(gui.camera_r), rel=1e-6, abs=1e-6) == r
     assert pytest.approx(float(gui.camera_azimuth), rel=1e-6, abs=1e-6) == az
     assert pytest.approx(float(gui.camera_elevation), rel=1e-6, abs=1e-6) == el
+
+
+def test_node_color_change_ignores_stale_relayout_camera_snapshot():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+
+    gui._on_camera_r_change(type("E", (), {"new": 3.2}))
+    gui._on_camera_az_change(type("E", (), {"new": 58.0}))
+    gui._on_camera_el_change(type("E", (), {"new": 19.0}))
+    active_before = gui._normalize_camera(gui.vis.fig.layout.scene.camera)
+
+    # Inject stale relayout data that should not override the active camera.
+    if hasattr(gui, "_pane") and gui._pane is not None:
+        gui._ignore_relayout = True
+        gui._pane.relayout_data = {
+            "scene.camera.eye.x": 0.2,
+            "scene.camera.eye.y": 0.4,
+            "scene.camera.eye.z": 0.6,
+            "scene.camera.up.x": 0.0,
+            "scene.camera.up.y": 0.0,
+            "scene.camera.up.z": 1.0,
+            "scene.camera.center.x": 0.0,
+            "scene.camera.center.y": 0.0,
+            "scene.camera.center.z": 0.0,
+        }
+        gui._ignore_relayout = False
+
+    gui._on_node_color_change(type("E", (), {"new": "#334455"}))
+    active_after = gui._normalize_camera(gui.vis.fig.layout.scene.camera)
+
+    assert gui._camera_close(active_before, active_after, tol=1e-6)
 
 
 def test_force3d_toggle_compensates_arrow_scale_to_keep_effective_size():

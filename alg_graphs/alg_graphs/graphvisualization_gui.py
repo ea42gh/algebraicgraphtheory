@@ -1,6 +1,8 @@
 import math
 import time
 import json
+import os
+import io
 import numpy as np
 import networkx as nx
 import panel as pn
@@ -13,6 +15,7 @@ except Exception:  # pragma: no cover
     go = None
 
 from .graphvisualization import GraphVisualization
+from .assign_colors_and_sizes import compute_edge_width
 
 
 def _nx_planar_layout(G):
@@ -84,6 +87,17 @@ def graph_signal(G, pos, signal, line_color='darkred', marker_color='darkred',
                          colorscale=colorscale, colorbar=colorbar, width=width, size=size)
 
 
+def _canonical_cmap_name(name):
+    text = str(name)
+    aliases = {
+        "blues_r": "Blues_r",
+        "greens_r": "Greens_r",
+        "reds_r": "Reds_r",
+        "greys_r": "Greys_r",
+    }
+    return aliases.get(text.lower(), text)
+
+
 class GraphVisualizationGUI(pn.viewable.Viewer):
     _slider_bar_color = "#7CB342"
 
@@ -103,6 +117,25 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                              doc='Force 3D view by adding z=0 to node positions; disable for true 2D.')
 
     allow_signal = param.Boolean(False, doc='Enable signal visualization controls.')
+    signal_target = param.Selector(objects=['node', 'edge'], default='node',
+                                   doc='Attach signal values to nodes or edges.')
+    node_signal_enable = param.Boolean(True, doc='Enable node-signal rendering.')
+    node_signal_colorize = param.Boolean(True, doc='Colorize nodes by node signal.')
+    node_signal_vertical_bars = param.Boolean(False, doc='Show vertical bars for node signals.')
+    node_signal_height = param.Boolean(False, doc='Set node height proportional to node signal.')
+    edge_signal_enable = param.Boolean(False, doc='Enable edge-signal rendering.')
+    edge_signal_colorize = param.Boolean(True, doc='Colorize edges by edge signal.')
+    edge_signal_width = param.Boolean(False, doc='Set edge width proportional to edge signal.')
+    edge_signal_width_scale = param.Number(1.0, bounds=(0, None), softbounds=(0, 20),
+                                           doc='Scale factor for edge-signal width mapping.')
+    node_signal_cmap = param.Selector(objects=['viridis', 'hot', 'peach', 'reds_r', 'greys_r', 'blues_r',
+                                               'greens_r', 'earth'], default='viridis',
+                                      doc='Colormap for node-signal visualization.')
+    edge_signal_cmap = param.Selector(objects=['viridis', 'hot', 'peach', 'reds_r', 'greys_r', 'blues_r',
+                                               'greens_r', 'earth'], default='viridis',
+                                      doc='Colormap for edge-signal visualization.')
+    node_signal_height_scale = param.Number(1.0, bounds=(0, None), softbounds=(0, 20),
+                                            doc='Height scale for node-signal elevation.')
     signal_display_option = param.Selector(objects=['colorize_node', 'show_vertical_bars'],
                                            default='colorize_node',
                                            doc='Signal display mode.')
@@ -241,10 +274,23 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._camera_el_pane = self._camera_el_widget
         self._force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
         self._camera_force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
+        self._settings_load_btn = pn.widgets.Button(name="Load Setting", button_type="default", width=105)
+        self._settings_download_widget = pn.widgets.FileDownload(
+            callback=self._settings_download_callback,
+            filename="graphvisualization_gui_settings.json",
+            label="Save Setting",
+            button_type="default",
+            auto=True,
+            embed=False,
+            width=105,
+        )
+        self._settings_upload_widget = pn.widgets.FileInput(name="", accept=".json", width=105)
+        self._settings_load_btn.on_click(lambda *_: self._settings_upload_widget.param.trigger("value"))
         self._camera_note = pn.pane.Markdown("**Camera controls are available in 3D mode only.**")
         self._tab_general = pn.Column(
             pn.Param(self, parameters=['reset_layout', 'layout'], show_name=False),
             self._force3d_button,
+            pn.Row(self._settings_load_btn, self._settings_download_widget, self._settings_upload_widget),
             self._height_pane,
             self._width_pane
         )
@@ -264,6 +310,29 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                                   'signal_marker_size', 'signal_bar_width'],
                     show_name=False, widgets=slider_widgets)
         )
+        self._tab_signal_node = pn.Param(
+            self,
+            parameters=[
+                'node_signal_enable', 'node_signal_colorize', 'node_signal_vertical_bars',
+                'node_signal_height', 'node_signal_height_scale', 'node_signal_cmap',
+                'signal_marker_size', 'signal_bar_width'
+            ],
+            show_name=False,
+            widgets=slider_widgets,
+        )
+        self._tab_signal_edge = pn.Param(
+            self,
+            parameters=[
+                'edge_signal_enable', 'edge_signal_colorize', 'edge_signal_width',
+                'edge_signal_width_scale', 'edge_signal_cmap'
+            ],
+            show_name=False,
+            widgets=slider_widgets,
+        )
+        self._tab_signal.append(pn.Spacer(height=8))
+        self._tab_signal.append(self._tab_signal_node)
+        self._tab_signal.append(pn.Spacer(height=8))
+        self._tab_signal.append(self._tab_signal_edge)
         self._save_btn = pn.widgets.Button(name="SAVE", button_type="primary")
         self._save_btn_default_name = self._save_btn.name
         self._save_btn_default_type = self._save_btn.button_type
@@ -641,6 +710,17 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.param.watch(lambda *_: self._bump_update(), [
             'layout',
             'allow_signal', 'signal_display_option', 'signal_cmap',
+            'signal_marker_size', 'signal_bar_width',
+            'signal_target',
+            'node_signal_enable', 'node_signal_colorize', 'node_signal_vertical_bars', 'node_signal_height',
+            'edge_signal_enable', 'edge_signal_colorize', 'edge_signal_width', 'edge_signal_width_scale',
+            'node_signal_cmap', 'edge_signal_cmap', 'node_signal_height_scale',
+        ])
+        self.param.watch(lambda *_: self._render(), [
+            'signal_target',
+            'node_signal_enable', 'node_signal_colorize', 'node_signal_vertical_bars', 'node_signal_height',
+            'edge_signal_enable', 'edge_signal_colorize', 'edge_signal_width', 'edge_signal_width_scale',
+            'node_signal_cmap', 'edge_signal_cmap', 'node_signal_height_scale',
             'signal_marker_size', 'signal_bar_width'
         ])
         if not hasattr(self, '_cb_height'):
@@ -669,16 +749,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._restore_btn.on_click(self._on_restore_button)
         if hasattr(self, '_camera_bridge'):
             self._camera_bridge.param.watch(self._on_camera_bridge_change, 'value')
+        if hasattr(self, '_settings_upload_widget'):
+            self._settings_upload_widget.param.watch(self._on_settings_upload_change, 'value')
         if hasattr(self, '_separate_reciprocal_edges_widget'):
             self._separate_reciprocal_edges_widget.param.watch(self._on_separate_reciprocal_edges_change, 'value')
         if hasattr(self, '_reciprocal_edge_curve_strength_widget'):
             self._reciprocal_edge_curve_strength_widget.param.watch(self._on_reciprocal_edge_curve_strength_change, 'value')
-            if 'value_throttled' in self._reciprocal_edge_curve_strength_widget.param:
-                self._reciprocal_edge_curve_strength_widget.param.watch(self._on_reciprocal_edge_curve_strength_change, 'value_throttled')
         if hasattr(self, '_self_loop_scale_widget'):
             self._self_loop_scale_widget.param.watch(self._on_self_loop_scale_change, 'value')
-            if 'value_throttled' in self._self_loop_scale_widget.param:
-                self._self_loop_scale_widget.param.watch(self._on_self_loop_scale_change, 'value_throttled')
         if hasattr(self, '_node_color_widget'):
             self._node_color_widget.param.watch(self._on_node_color_change, 'value')
         if hasattr(self, '_node_cmap_widget'):
@@ -689,16 +767,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._node_show_labels_widget.param.watch(self._on_show_node_labels_change, 'value')
         if hasattr(self, '_node_size_widget'):
             self._node_size_widget.param.watch(self._on_node_size_change, 'value')
-            if 'value_throttled' in self._node_size_widget.param:
-                self._node_size_widget.param.watch(self._on_node_size_change, 'value_throttled')
         if hasattr(self, '_node_opacity_widget'):
             self._node_opacity_widget.param.watch(self._on_node_opacity_change, 'value')
-            if 'value_throttled' in self._node_opacity_widget.param:
-                self._node_opacity_widget.param.watch(self._on_node_opacity_change, 'value_throttled')
         if hasattr(self, '_node_line_width_widget'):
             self._node_line_width_widget.param.watch(self._on_node_line_width_change, 'value')
-            if 'value_throttled' in self._node_line_width_widget.param:
-                self._node_line_width_widget.param.watch(self._on_node_line_width_change, 'value_throttled')
         if hasattr(self, '_node_symbol_widget'):
             self._node_symbol_widget.param.watch(self._on_node_symbol_change, 'value')
         if hasattr(self, '_node_textposition_widget'):
@@ -707,8 +779,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._node_textfont_color_widget.param.watch(self._on_node_textfont_color_change, 'value')
         if hasattr(self, '_node_textfont_size_widget'):
             self._node_textfont_size_widget.param.watch(self._on_node_textfont_size_change, 'value')
-            if 'value_throttled' in self._node_textfont_size_widget.param:
-                self._node_textfont_size_widget.param.watch(self._on_node_textfont_size_change, 'value_throttled')
         if hasattr(self, '_node_textfont_family_select_widget'):
             self._node_textfont_family_select_widget.param.watch(self._on_node_textfont_family_select_change, 'value')
         if hasattr(self, '_edge_show_widget'):
@@ -721,20 +791,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._edge_cmap_widget.param.watch(self._on_edge_cmap_change, 'value')
         if hasattr(self, '_edge_width_widget'):
             self._edge_width_widget.param.watch(self._on_edge_width_change, 'value')
-            if 'value_throttled' in self._edge_width_widget.param:
-                self._edge_width_widget.param.watch(self._on_edge_width_change, 'value_throttled')
         if hasattr(self, '_edge_opacity_widget'):
             self._edge_opacity_widget.param.watch(self._on_edge_opacity_change, 'value')
-            if 'value_throttled' in self._edge_opacity_widget.param:
-                self._edge_opacity_widget.param.watch(self._on_edge_opacity_change, 'value_throttled')
         if hasattr(self, '_arrow_opacity_widget'):
             self._arrow_opacity_widget.param.watch(self._on_arrow_opacity_change, 'value')
-            if 'value_throttled' in self._arrow_opacity_widget.param:
-                self._arrow_opacity_widget.param.watch(self._on_arrow_opacity_change, 'value_throttled')
         if hasattr(self, '_arrow_scale_widget'):
             self._arrow_scale_widget.param.watch(self._on_arrow_scale_change, 'value')
-            if 'value_throttled' in self._arrow_scale_widget.param:
-                self._arrow_scale_widget.param.watch(self._on_arrow_scale_change, 'value_throttled')
         # Watch GraphVisualization params for targeted UI parity updates only.
         # Broad vis-param -> trigger_update wiring caused spurious renders.
         if hasattr(self, 'vis') and self.vis is not None:
@@ -1348,14 +1410,15 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         except Exception:
             cam_from_relayout = None
         # Precedence:
-        # 1) explicit relayout camera (latest interactive drag state)
-        # 2) current GUI camera_params (latest slider/adopted state)
-        # 3) live pane camera snapshot
-        cam = cam_from_relayout
-        if cam is None:
-            cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
+        # 1) GUI camera_params (authoritative state adopted from sliders/relayout)
+        # 2) live pane camera (current rendered view)
+        # 3) relayout snapshot fallback
+        # This avoids stale relayout payloads overriding active camera state.
+        cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
         if cam is None:
             cam = self._get_live_pane_camera()
+        if cam is None:
+            cam = cam_from_relayout
         if cam is None:
             return
         try:
@@ -1522,6 +1585,143 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _on_camera_el_change_bk(self, attr, old, new):
         self._on_camera_el_change(type('E', (), {'new': new}))
+
+    def _settings_dict(self):
+        return {
+            "schema_version": 1,
+            "gui": {
+                "height": int(self.height),
+                "width": int(self.width),
+                "force_3d": bool(self.force_3d),
+                "camera_r": float(self.camera_r),
+                "camera_azimuth": float(self.camera_azimuth),
+                "camera_elevation": float(self.camera_elevation),
+                "camera_params": dict(self.camera_params),
+                "display_border": bool(self.display_border),
+                "display_border_color": str(self.display_border_color),
+                "display_border_width": float(self.display_border_width),
+                "hide_problematic_camera_modebar_buttons": bool(self.hide_problematic_camera_modebar_buttons),
+                "node_signal_enable": bool(self.node_signal_enable),
+                "node_signal_colorize": bool(self.node_signal_colorize),
+                "node_signal_vertical_bars": bool(self.node_signal_vertical_bars),
+                "node_signal_height": bool(self.node_signal_height),
+                "edge_signal_enable": bool(self.edge_signal_enable),
+                "edge_signal_colorize": bool(self.edge_signal_colorize),
+                "edge_signal_width": bool(self.edge_signal_width),
+                "edge_signal_width_scale": float(self.edge_signal_width_scale),
+                "node_signal_cmap": str(self.node_signal_cmap),
+                "edge_signal_cmap": str(self.edge_signal_cmap),
+                "node_signal_height_scale": float(self.node_signal_height_scale),
+                "signal_marker_size": float(self.signal_marker_size),
+                "signal_bar_width": float(self.signal_bar_width),
+            },
+            "vis": {
+                "node_color": self.vis.node_color,
+                "node_cmap": self.vis.node_cmap,
+                "node_size": self.vis.node_size,
+                "node_opacity": self.vis.node_opacity,
+                "node_line_width": self.vis.node_line_width,
+                "show_nodes": self.vis.show_nodes,
+                "show_node_labels": self.vis.show_node_labels,
+                "node_symbol": self.vis.node_symbol,
+                "node_textposition": self.vis.node_textposition,
+                "node_textfont": dict(self.vis.node_textfont) if isinstance(self.vis.node_textfont, dict) else self.vis.node_textfont,
+                "edge_color": self.vis.edge_color,
+                "edge_cmap": self.vis.edge_cmap,
+                "edge_width": self.vis.edge_width,
+                "edge_opacity": self.vis.edge_opacity,
+                "show_edges": self.vis.show_edges,
+                "show_arrows": self.vis.show_arrows,
+                "arrow_scale_factor": self.vis.arrow_scale_factor,
+                "arrow_params": dict(self.vis.arrow_params) if isinstance(self.vis.arrow_params, dict) else self.vis.arrow_params,
+            },
+        }
+
+    def _settings_download_callback(self):
+        payload = self._settings_dict()
+        return io.BytesIO(json.dumps(payload, indent=2).encode("utf-8"))
+
+    def save_settings(self, path=None):
+        payload = self._settings_dict()
+        if path is None:
+            return payload
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        return payload
+
+    def load_settings(self, settings_or_path):
+        if isinstance(settings_or_path, (str, bytes, os.PathLike)):
+            with open(settings_or_path, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+        elif isinstance(settings_or_path, dict):
+            payload = settings_or_path
+        else:
+            raise TypeError("settings_or_path must be a dict or a filesystem path.")
+
+        gui = dict(payload.get("gui", {}) or {})
+        vis = dict(payload.get("vis", {}) or {})
+
+        if "height" in gui:
+            self.height = int(gui["height"])
+            self._height_widget.value = int(gui["height"])
+        if "width" in gui:
+            self.width = int(gui["width"])
+            self._width_widget.value = int(gui["width"])
+        if "force_3d" in gui and bool(gui["force_3d"]) != bool(self.force_3d):
+            self._toggle_dimension(value=bool(gui["force_3d"]))
+        if "camera_r" in gui:
+            self._on_camera_r_change(type("E", (), {"new": float(gui["camera_r"])}))
+        if "camera_azimuth" in gui:
+            self._on_camera_az_change(type("E", (), {"new": float(gui["camera_azimuth"])}))
+        if "camera_elevation" in gui:
+            self._on_camera_el_change(type("E", (), {"new": float(gui["camera_elevation"])}))
+        if "display_border" in gui:
+            self.display_border = bool(gui["display_border"])
+        if "display_border_color" in gui:
+            self.display_border_color = str(gui["display_border_color"])
+        if "display_border_width" in gui:
+            self.display_border_width = float(gui["display_border_width"])
+        if "hide_problematic_camera_modebar_buttons" in gui:
+            self.hide_problematic_camera_modebar_buttons = bool(gui["hide_problematic_camera_modebar_buttons"])
+
+        for key in (
+            "node_signal_enable", "node_signal_colorize", "node_signal_vertical_bars", "node_signal_height",
+            "edge_signal_enable", "edge_signal_colorize", "edge_signal_width",
+        ):
+            if key in gui:
+                setattr(self, key, bool(gui[key]))
+        for key in ("edge_signal_width_scale", "node_signal_height_scale", "signal_marker_size", "signal_bar_width"):
+            if key in gui:
+                setattr(self, key, float(gui[key]))
+        for key in ("node_signal_cmap", "edge_signal_cmap"):
+            if key in gui:
+                setattr(self, key, str(gui[key]))
+
+        if "node_color" in vis:
+            self._node_color_widget.value = self._node_color_to_hex(vis["node_color"])
+        if "edge_color" in vis:
+            self._edge_color_widget.value = self._node_color_to_hex(vis["edge_color"])
+        if "node_size" in vis:
+            self._node_size_widget.value = float(vis["node_size"])
+        if "edge_width" in vis:
+            self._edge_width_widget.value = float(vis["edge_width"])
+        if "arrow_scale_factor" in vis:
+            self._arrow_scale_widget.value = float(vis["arrow_scale_factor"])
+        if "edge_cmap" in vis and hasattr(self, "_edge_cmap_widget"):
+            self._edge_cmap_widget.value = str(vis["edge_cmap"])
+
+        self._render()
+        return payload
+
+    def _on_settings_upload_change(self, event):
+        raw = getattr(event, "new", None)
+        if not raw:
+            return
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+            self.load_settings(payload)
+        except Exception as exc:
+            self._notify_help(f"Failed to load settings: {exc}")
 
 
 
@@ -2039,19 +2239,49 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     self.vis.modify_pos(self.pos)
 
             signal_traces = None
-            if self.allow_signal and self.signal is not None:
-                if self.signal_display_option == 'show_vertical_bars':
-                    signal_traces = graph_signal(
-                        self.G, self.pos, self.signal,
-                        colorscale=self.signal_cmap,
-                        width=self.signal_bar_width,
-                        size=self.signal_marker_size,
-                    )
-                else:
-                    self.vis.signal_cmap = self.signal_cmap
-                    self.vis.signal_node_scalefactor = self.signal_marker_size
-                    self.vis.signal_edge_scalefactor = self.signal_bar_width
-                    self.vis.set_signal(self.signal)
+            if self.signal is not None:
+                node_signal = None
+                edge_signal = None
+                if isinstance(self.signal, dict):
+                    node_keys = set(self.G.nodes())
+                    edge_keys = set(self.G.edges())
+                    if all(k in node_keys for k in self.signal.keys()):
+                        node_signal = dict(self.signal)
+                    elif all(k in edge_keys for k in self.signal.keys()):
+                        edge_signal = dict(self.signal)
+
+                if self.node_signal_enable and node_signal is not None:
+                    if self.node_signal_colorize:
+                        self.vis.node_color = dict(node_signal)
+                        self.vis.node_cmap = _canonical_cmap_name(self.node_signal_cmap)
+                        try:
+                            self.vis._set_node_color()
+                        except Exception:
+                            pass
+                    if self.node_signal_vertical_bars:
+                        signal_traces = graph_signal(
+                            self.G, self.pos, node_signal,
+                            colorscale=self.node_signal_cmap,
+                            width=self.signal_bar_width,
+                            size=self.signal_marker_size,
+                        )
+
+                if self.edge_signal_enable and edge_signal is not None:
+                    if self.edge_signal_colorize:
+                        self.vis.edge_color = dict(edge_signal)
+                        self.vis.edge_cmap = _canonical_cmap_name(self.edge_signal_cmap)
+                        try:
+                            self.vis._set_edge_color()
+                        except Exception:
+                            pass
+                    if self.edge_signal_width:
+                        width_scale = max(0.0, float(self.edge_signal_width_scale))
+                        max_width = max(0.5, 6.0 * width_scale)
+                        self.vis.edge_width = compute_edge_width(edge_signal, min_width=0.5, max_width=max_width)
+                        try:
+                            self.vis._set_edge_width()
+                        except Exception:
+                            pass
 
             self.vis.create_figure()
             if signal_traces:

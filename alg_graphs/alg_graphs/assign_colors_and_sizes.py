@@ -3,6 +3,41 @@ import warnings
 import colorcet as cc
 import matplotlib.pyplot as plt
 from .color_conversions import convert_to_rgb_batch
+
+
+def _resolve_colormap(cmap):
+    """
+    Resolve a colormap from colorcet or matplotlib, accepting common case variants.
+    Returns None when no colormap can be resolved.
+    """
+    if cmap is None:
+        return None
+
+    name = str(cmap).strip()
+    if not name:
+        return None
+
+    # 1) Try colorcet exact key first.
+    cm = cc.cm.get(name)
+    if cm is not None:
+        return cm
+
+    # 2) Try matplotlib exact name.
+    try:
+        return plt.get_cmap(name)
+    except Exception:
+        pass
+
+    # 3) Try case-insensitive matplotlib match (e.g. blues_r -> Blues_r).
+    lname = name.lower()
+    for candidate in plt.colormaps():
+        if candidate.lower() == lname:
+            try:
+                return plt.get_cmap(candidate)
+            except Exception:
+                continue
+
+    return None
 # -------------------------------------------------------------------------------------------------
 def all_values_equal(value_dict:dict, tolerance=1e-6):
     """
@@ -75,8 +110,12 @@ def assign_colors(value_dict: dict, cmap="viridis", equalizer=None, all_equal_to
 
     equal = all_values_equal(value_dict, tolerance=all_equal_tolerance)
 
+    colormap = _resolve_colormap(cmap)
+    if colormap is None:
+        warnings.warn(f"Colormap '{cmap}' not found. Defaulting to gray.", UserWarning)
+        return {key: "rgb(128,128,128)" for key in value_dict}
+
     if equal:
-        colormap   = cc.cm.get(cmap, plt.get_cmap(cmap))
         base_color = convert_to_rgb_batch({k: colormap(0.5) for k in value_dict})
         return base_color if base_color else {key: "rgb(128,128,128)" for key in value_dict}
 
@@ -84,16 +123,8 @@ def assign_colors(value_dict: dict, cmap="viridis", equalizer=None, all_equal_to
 
     # Handle case where all values normalize to the same value
     if len(set(normalized_values.values())) == 1:
-        colormap = cc.cm.get(cmap, plt.get_cmap(cmap))
         base_color = convert_to_rgb_batch({k: colormap(0.5) for k in value_dict})
         return base_color if base_color else {key: "rgb(128,128,128)" for key in value_dict}
-
-    # Generate color mapping
-    try:
-        colormap = cc.cm.get(cmap, plt.get_cmap(cmap.lower()))
-    except (KeyError, ValueError):
-        warnings.warn(f"Colormap '{cmap}' not found. Defaulting to gray.", UserWarning)
-        return {key: "rgb(128,128,128)" for key in value_dict}
 
     # Convert colormap output to valid "rgb(R,G,B)" format using convert_to_rgb_batch()
     color_mapping = {
