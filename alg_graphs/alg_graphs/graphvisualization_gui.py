@@ -192,7 +192,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._rendering = False
         self._ignore_relayout = False
         self._ignore_relayout_until = 0.0
-        self._ignore_dragmode_camera_until = 0.0
+        self._ignore_foreign_camera_relayout_until = 0.0
         self._suppress_camera_slider_events = False
         self._pending_render = False
         self._trace_lines = []
@@ -208,10 +208,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.camera_debug = ""
         self.relayout_debug = ""
         self.trace_debug = ""
-        # Debug file logging disabled for finalized camera flow.
-        # self.debug_log_path = f"/tmp/graphvisualization_gui_camera_{int(time.time() * 1000)}_{os.getpid()}.log"
-        # self.debug_log_enabled = True
-        # self._init_debug_log()
+        self.debug_log_path = "/tmp/gv_gui_debug.jsonl"
+        self.debug_log_enabled = False
+        # Trace logging is intentionally disabled in normal operation.
+        # To re-enable for debugging, set `debug_log_enabled = True`
+        # and call `_init_debug_log()`.
 
         self._rendering = False
         self._init_visualization()
@@ -894,13 +895,117 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.trigger_update += 1
 
     def _trace(self, msg):
-        # Debug tracing disabled for finalized camera flow.
-        # Re-enable by restoring trace accumulation and file write logic.
+        # Disabled by default. Reinstate by restoring trace accumulation and file writes.
         return
 
     def _init_debug_log(self):
-        # Debug file creation disabled for finalized camera flow.
+        # Disabled by default. Reinstate by restoring debug log initialization.
         return
+
+    def clear_debug_log(self):
+        path = str(getattr(self, "debug_log_path", "/tmp/gv_gui_debug.jsonl"))
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("")
+            self._trace_lines = []
+            self.trace_debug = ""
+            return path
+        except Exception:
+            return path
+
+    def debug_state_snapshot(self, tag="snapshot"):
+        def _norm_cam(cam):
+            try:
+                return self._normalize_camera(cam, use_default=False)
+            except Exception:
+                return None
+
+        vis_fig_cam = None
+        pane_obj_cam = None
+        pane_fig_cam = None
+        relayout_data = None
+        try:
+            if hasattr(self, "vis") and self.vis is not None and getattr(self.vis, "fig", None) is not None:
+                vis_fig_cam = _norm_cam(getattr(getattr(self.vis.fig.layout, "scene", None), "camera", None))
+        except Exception:
+            vis_fig_cam = None
+        try:
+            if hasattr(self, "_pane") and self._pane is not None:
+                relayout_data = getattr(self._pane, "relayout_data", None)
+                pane_obj = getattr(self._pane, "object", None)
+                if pane_obj is not None:
+                    pane_obj_cam = _norm_cam(getattr(getattr(pane_obj.layout, "scene", None), "camera", None))
+                pane_fig = getattr(self._pane, "_figure", None)
+                if pane_fig is not None:
+                    pane_fig_cam = _norm_cam(getattr(getattr(pane_fig.layout, "scene", None), "camera", None))
+        except Exception:
+            pane_obj_cam = None
+            pane_fig_cam = None
+
+        payload = {
+            "tag": str(tag),
+            "t_monotonic": float(time.monotonic()),
+            "mode": {
+                "force_3d": bool(getattr(self, "force_3d", False)),
+                "pos_is_3d": bool(self._is_3d_pos(getattr(self, "pos", None))),
+            },
+            "flags": {
+                "loading_settings": bool(getattr(self, "_loading_settings", False)),
+                "rendering": bool(getattr(self, "_rendering", False)),
+                "pending_render": bool(getattr(self, "_pending_render", False)),
+                "suppress_camera_slider_events": bool(getattr(self, "_suppress_camera_slider_events", False)),
+            },
+            "widgets": {
+                "_height_widget": {"value": getattr(getattr(self, "_height_widget", None), "value", None)},
+                "_width_widget": {"value": getattr(getattr(self, "_width_widget", None), "value", None)},
+                "_camera_r_widget": {"value": getattr(getattr(self, "_camera_r_widget", None), "value", None)},
+                "_camera_az_widget": {"value": getattr(getattr(self, "_camera_az_widget", None), "value", None)},
+                "_camera_el_widget": {"value": getattr(getattr(self, "_camera_el_widget", None), "value", None)},
+                "_node_size_widget": {"value": getattr(getattr(self, "_node_size_widget", None), "value", None)},
+                "_edge_width_widget": {"value": getattr(getattr(self, "_edge_width_widget", None), "value", None)},
+                "_arrow_scale_widget": {"value": getattr(getattr(self, "_arrow_scale_widget", None), "value", None)},
+                "_node_color_widget": {"value": getattr(getattr(self, "_node_color_widget", None), "value", None)},
+                "_edge_color_widget": {"value": getattr(getattr(self, "_edge_color_widget", None), "value", None)},
+            },
+            "vis": {
+                "node_size": getattr(getattr(self, "vis", None), "node_size", None),
+                "edge_width": getattr(getattr(self, "vis", None), "edge_width", None),
+                "arrow_scale_factor": getattr(getattr(self, "vis", None), "arrow_scale_factor", None),
+                "node_color": getattr(getattr(self, "vis", None), "node_color", None),
+                "edge_color": getattr(getattr(self, "vis", None), "edge_color", None),
+                "show_nodes": getattr(getattr(self, "vis", None), "show_nodes", None),
+                "show_edges": getattr(getattr(self, "vis", None), "show_edges", None),
+                "show_arrows": getattr(getattr(self, "vis", None), "show_arrows", None),
+            },
+            "figure": {
+                "trace_count": len(getattr(getattr(self, "vis", None), "fig", type("F", (), {"data": []})) .data)
+                if getattr(getattr(self, "vis", None), "fig", None) is not None else 0
+            },
+            "camera": {
+                "camera_params": _norm_cam(getattr(self, "camera_params", None)),
+                "saved_camera_params": _norm_cam(getattr(self, "_saved_camera_params", None)),
+                "vis_fig_scene_camera": vis_fig_cam,
+                "pane_object_scene_camera": pane_obj_cam,
+                "pane_internal_scene_camera": pane_fig_cam,
+                "relayout_camera": _norm_cam(self._extract_camera_from_relayout(relayout_data)),
+                "relayout_keys": list(relayout_data.keys()) if isinstance(relayout_data, dict) else None,
+            },
+        }
+        if bool(getattr(self, "debug_log_enabled", False)):
+            path = str(getattr(self, "debug_log_path", "/tmp/gv_gui_debug.jsonl"))
+            try:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(payload, ensure_ascii=True) + "\n")
+            except Exception:
+                pass
+        return payload
+
+    def debug_camera_report(self):
+        """
+        Convenience helper for notebook debugging: writes a detailed camera snapshot
+        and returns it to the caller.
+        """
+        return self.debug_state_snapshot(tag="camera_report")
 
     def _begin_slider_suppression(self):
         self._suppress_camera_slider_events = True
@@ -1001,6 +1106,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _set_node_vis_attr(self, attr_name, value):
         if not hasattr(self, "vis") or self.vis is None:
             return
+        try:
+            self._trace(f"set_node_vis_attr {attr_name}={value}")
+        except Exception:
+            pass
         try:
             with param.parameterized.discard_events(self.vis):
                 setattr(self.vis, attr_name, value)
@@ -1186,6 +1295,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _on_node_color_change(self, event):
         new_val = event.new if hasattr(event, "new") else self._node_color_widget.value
+        try:
+            self._trace(f"node_color_change new={new_val}")
+        except Exception:
+            pass
         self._set_node_vis_attr("node_color", str(new_val))
 
     def _on_node_cmap_change(self, event):
@@ -1440,15 +1553,57 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not hasattr(self, "vis") or self.vis is None:
             return
         try:
+            if self._is_3d_pos(getattr(self, "pos", None)):
+                if getattr(self.vis, "fig", None) is None:
+                    self._render()
+                    return
+                cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
+                self.vis.update(nodes=True, edges=False, arrows=False, signal=False, refresh=False)
+                if cam is not None:
+                    try:
+                        self.vis.camera_view = dict(cam)
+                    except Exception:
+                        pass
+                    try:
+                        self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
+                    except Exception:
+                        pass
+                if self._pane is not None:
+                    self._ignore_relayout = True
+                    try:
+                        self._pane.object = self.vis.fig
+                    finally:
+                        self._ignore_relayout = False
+                    if cam is not None:
+                        try:
+                            self._set_camera_on_figure(self._pane.object, cam, uirevision=None)
+                        except Exception:
+                            pass
+                        try:
+                            self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.35)
+                            self._push_camera_to_frontend(cam)
+                        except Exception:
+                            pass
+                return
             if getattr(self.vis, "fig", None) is None:
                 self._render()
                 return
             self.vis.update(nodes=True, edges=False, arrows=False, signal=False, refresh=False)
             self._preserve_live_camera_on_incremental_update()
+            self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
+            self._arm_camera_relayout_guard(0.6, reason="refresh_nodes")
             if self._pane is not None:
-                self._pane.object = self.vis.fig
                 try:
-                    self._pane.param.trigger("object")
+                    if getattr(self._pane, "object", None) is not self.vis.fig:
+                        self._pane.object = self.vis.fig
+                        self._trace("refresh_nodes: pane.object replaced")
+                    else:
+                        self._trace("refresh_nodes: pane.object unchanged (linked figure)")
+                        try:
+                            self._pane.param.trigger("object")
+                            self._trace("refresh_nodes: triggered pane.object")
+                        except Exception:
+                            pass
                 except Exception:
                     pass
             if not self._node_traces_match_vis_state():
@@ -1460,15 +1615,57 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not hasattr(self, "vis") or self.vis is None:
             return
         try:
+            if self._is_3d_pos(getattr(self, "pos", None)):
+                if getattr(self.vis, "fig", None) is None:
+                    self._render()
+                    return
+                cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
+                self.vis.update(nodes=False, edges=True, arrows=True, signal=False, refresh=False)
+                if cam is not None:
+                    try:
+                        self.vis.camera_view = dict(cam)
+                    except Exception:
+                        pass
+                    try:
+                        self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
+                    except Exception:
+                        pass
+                if self._pane is not None:
+                    self._ignore_relayout = True
+                    try:
+                        self._pane.object = self.vis.fig
+                    finally:
+                        self._ignore_relayout = False
+                    if cam is not None:
+                        try:
+                            self._set_camera_on_figure(self._pane.object, cam, uirevision=None)
+                        except Exception:
+                            pass
+                        try:
+                            self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.35)
+                            self._push_camera_to_frontend(cam)
+                        except Exception:
+                            pass
+                return
             if getattr(self.vis, "fig", None) is None:
                 self._render()
                 return
             self.vis.update(nodes=False, edges=True, arrows=True, signal=False, refresh=False)
             self._preserve_live_camera_on_incremental_update()
+            self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
+            self._arm_camera_relayout_guard(0.6, reason="refresh_edges")
             if self._pane is not None:
-                self._pane.object = self.vis.fig
                 try:
-                    self._pane.param.trigger("object")
+                    if getattr(self._pane, "object", None) is not self.vis.fig:
+                        self._pane.object = self.vis.fig
+                        self._trace("refresh_edges: pane.object replaced")
+                    else:
+                        self._trace("refresh_edges: pane.object unchanged (linked figure)")
+                        try:
+                            self._pane.param.trigger("object")
+                            self._trace("refresh_edges: triggered pane.object")
+                        except Exception:
+                            pass
                 except Exception:
                     pass
             if not self._edge_traces_match_vis_state():
@@ -2162,6 +2359,29 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         except Exception:
             pass
 
+    def _ensure_3d_uirevision(self, fig):
+        if fig is None:
+            return
+        if not self._is_3d_pos(getattr(self, "pos", None)):
+            return
+        try:
+            fig.update_layout(uirevision="gv-camera", scene_uirevision="gv-camera")
+        except Exception:
+            pass
+
+    def _arm_camera_relayout_guard(self, seconds=0.6, reason=""):
+        try:
+            seconds = max(0.0, float(seconds))
+            until = time.monotonic() + seconds
+            self._ignore_foreign_camera_relayout_until = max(
+                float(getattr(self, "_ignore_foreign_camera_relayout_until", 0.0)),
+                until,
+            )
+            if reason:
+                self._trace(f"camera relayout guard {seconds:.2f}s reason={reason}")
+        except Exception:
+            pass
+
     def _push_camera_to_frontend(self, camera):
         if self._pane is None:
             return False
@@ -2272,6 +2492,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.camera_debug = f"restore saved r={r:.3f}, az={az:.3f}, el={el:.3f}"
             self._trace(f"RESTORE r={r:.3f} az={az:.3f} el={el:.3f}")
             pushed = self._apply_camera(cam, sync_sliders=True)
+            self._arm_camera_relayout_guard(1.0, reason="restore")
             # Fallback only when frontend camera transport appears unavailable.
             if not pushed:
                 self._render()
@@ -2442,17 +2663,17 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             isinstance(k, str) and (k == "dragmode" or k.endswith(".dragmode"))
             for k in keys
         )
-        if has_dragmode_change:
-            # Tool switches (pan/orbit/turntable) can emit transient camera relayout
-            # payloads that should not overwrite active camera state.
-            self._ignore_dragmode_camera_until = now + 0.5
-            self._trace("relayout ignored (dragmode change)")
-            return
-        if now < float(getattr(self, "_ignore_dragmode_camera_until", 0.0)):
-            self._trace("relayout ignored (post-dragmode debounce)")
+        if has_dragmode_change and not self._relayout_has_camera(payload):
+            self._trace("relayout ignored (dragmode-only change)")
             return
         cam = self._extract_camera_from_relayout(payload)
         if cam is None:
+            return
+        if (
+            now < float(getattr(self, "_ignore_foreign_camera_relayout_until", 0.0))
+            and not self._camera_close(cam, self.camera_params, tol=1e-3)
+        ):
+            self._trace("relayout ignored (guarded foreign camera event)")
             return
         if now < self._ignore_relayout_until and self._camera_close(cam, self.camera_params):
             self._trace("relayout ignored (self-trigger)")
@@ -2474,9 +2695,18 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not hasattr(self, 'vis') or self.vis is None:
             return
         if self._rendering:
+            self._pending_render = True
+            self._trace("render queued (already rendering)")
             return
         self._rendering = True
         try:
+            try:
+                self._trace(
+                    f"render start node_color={getattr(self.vis, 'node_color', None)} "
+                    f"cam_eye={getattr(getattr(self, 'camera_params', {}), 'get', lambda *_: {})('eye', {})}"
+                )
+            except Exception:
+                pass
             self._sync_effective_box_select()
             self._sync_display_control_state_from_vis()
             size_now = (int(self.height), int(self.width))
@@ -2532,6 +2762,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                             pass
 
             self.vis.create_figure()
+            self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
             if signal_traces:
                 self.vis.fig.add_traces(signal_traces)
             config = self.vis._plotly_config() if hasattr(self.vis, "_plotly_config") else {}
@@ -2566,6 +2797,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 }
             self._pane.margin = (12, 12, 12, 12)
             self._last_size = size_now
+            try:
+                fig_cam = None
+                if getattr(self.vis, "fig", None) is not None:
+                    fig_cam = self._normalize_camera(getattr(getattr(self.vis.fig.layout, "scene", None), "camera", None), use_default=False)
+                self._trace(f"render end fig_cam={fig_cam}")
+            except Exception:
+                pass
         finally:
             self._rendering = False
             if self._pending_render:
