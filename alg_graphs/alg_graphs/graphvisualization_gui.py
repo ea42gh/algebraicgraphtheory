@@ -202,6 +202,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._vis_watchers = []
         self._help_message_pane = None
         self._syncing_show_arrows_widgets = False
+        self._syncing_node_symbol_widget = False
         self._loading_settings = False
         self._arrow_scale_default_2d = 1.0
         self._arrow_scale_default_3d = 1.0
@@ -519,8 +520,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             ]
             if node_symbol_default not in self._node_symbol_options_2d:
                 self._node_symbol_options_2d.append(node_symbol_default)
-            if node_symbol_default not in self._node_symbol_options_3d:
-                self._node_symbol_options_3d.append(node_symbol_default)
             self._node_symbol_options_2d = sorted(set(self._node_symbol_options_2d), key=str.lower)
             self._node_symbol_options_3d = sorted(set(self._node_symbol_options_3d), key=str.lower)
             symbol_options = self._node_symbol_options_3d if self._is_3d_pos(self.pos) else self._node_symbol_options_2d
@@ -1073,19 +1072,27 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             return
         allowed = self._allowed_node_symbols()
         current_widget = str(getattr(self._node_symbol_widget, "value", "circle"))
-        target = self._sanitize_node_symbol(current_widget)
+        vis_symbol = str(getattr(getattr(self, "vis", None), "node_symbol", current_widget))
+        target = self._sanitize_node_symbol(vis_symbol if vis_symbol else current_widget)
+        self._syncing_node_symbol_widget = True
         try:
-            with param.parameterized.discard_events(self._node_symbol_widget):
-                self._node_symbol_widget.options = allowed
-                self._node_symbol_widget.value = target
+            # Do not suppress widget events here; frontend options must be updated
+            # immediately when switching dimensions.
+            self._node_symbol_widget.options = allowed
+            self._node_symbol_widget.value = target
         except Exception:
-            try:
-                self._node_symbol_widget.options = allowed
-                self._node_symbol_widget.value = target
-            except Exception:
-                pass
+            pass
+        finally:
+            self._syncing_node_symbol_widget = False
         if hasattr(self, "vis") and self.vis is not None and str(getattr(self.vis, "node_symbol", "")) != target:
-            self._set_node_vis_attr("node_symbol", target)
+            try:
+                with param.parameterized.discard_events(self.vis):
+                    self.vis.node_symbol = target
+            except Exception:
+                try:
+                    self.vis.node_symbol = target
+                except Exception:
+                    pass
 
     def _resolve_numeric_change(self, event, widget_value, current_value, default):
         evt = self._as_float(getattr(event, "new", widget_value), default)
@@ -1424,6 +1431,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._set_node_vis_attr("node_line_width", parsed)
 
     def _on_node_symbol_change(self, event):
+        if bool(getattr(self, "_syncing_node_symbol_widget", False)):
+            return
         new_val = event.new if hasattr(event, "new") else self._node_symbol_widget.value
         sanitized = self._sanitize_node_symbol(new_val)
         try:
@@ -2418,8 +2427,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._trace("vis.camera_view updated")
             if write_back and getattr(self.vis, 'fig', None) is not None:
                 self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
-        if write_back and self._pane is not None and getattr(self._pane, 'object', None) is not None:
-            self._set_camera_on_figure(self._pane.object, cam, uirevision=None)
+        # Do not write camera directly to pane.object here; _apply_camera handles
+        # frontend transport to avoid duplicate camera transitions.
         if sync_sliders:
             self._sync_camera_sliders_from_params()
         return cam
@@ -2432,16 +2441,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._pending_render = True
             self._trace("camera apply queued (render busy)")
             return False
-        if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
-            self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
         pushed = False
         if self._pane is not None:
             try:
                 self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.20)
             except Exception:
                 pass
-            # Single transport path for camera slider updates to avoid
-            # intermediate+final double visual updates.
+            # Single frontend transport path for slider/camera updates.
             pushed = bool(self._push_camera_to_frontend(cam))
             if (not pushed) and sync_sliders:
                 self._trace("frontend push uncertain; forcing full render sync")

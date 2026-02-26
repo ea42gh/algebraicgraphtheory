@@ -2,14 +2,12 @@
 
 ## Scope
 This repository is in an active migration from `alg_graphs_orig` to `alg_graphs`.
-Primary focus right now is **GraphVisualization GUI camera correctness** in notebooks.
+Primary focus right now is the development of the **GraphVisualization GUI** in notebooks.
 
 ## Current Objective
-Stabilize camera behavior in `GraphVisualizationGUI` so the following are reliable:
-1. Dragging camera sliders updates the plot every time.
-2. `SAVE` stores the current live camera.
-3. `RESTORE` always restores both the plot camera and slider values.
-4. Plot interactions (rotate/pan/home) keep camera sliders in sync.
+Go through each of the tabs of the GUI and implement the controls in that tab
+1. The General Tab and the Camera Tab are functional.
+2. We are now starting on the remaining tabs.
 
 ## Active Files
 - `alg_graphs/alg_graphs/graphvisualization_gui.py`
@@ -17,44 +15,39 @@ Stabilize camera behavior in `GraphVisualizationGUI` so the following are reliab
 - `alg_graphs/tests/test_graphvisualization_gui.py`
 - Notebook used for manual validation: `GraphVisualization_GUI.ipynb`
 
-## Known Repro (still failing)
-- Some modebar interactions (`zoom`, `pan`, `turntable`) can still induce camera jumps after interaction sequences.
-
-## What Has Been Tried
-- Bokeh slider callbacks via `value_throttled` + manual suppression.
-- Panel slider callbacks via `param.watch(..., 'value_throttled')`.
-- `plotly_relayout` path with relayout payloads.
-- Full pane `object` refresh and explicit trigger.
-- Full `_render()` on camera change.
-- Queued re-render when `_render` is busy.
-- Debug traces to `/tmp`.
-- Multiple relayout guards and fallback-read strategies.
-
 ## Important Context
 - Old implementation in `alg_graphs_orig/alg_graphs/new_visualize_with_plotly.py` (`PlotlyDisplay`) had working camera behavior.
 - Prefer behavior parity with `PlotlyDisplay` over incremental local hacks.
 - Keep strict non-destructive git behavior. Do not revert unrelated user changes.
 
-## Next-Thread Priority Plan
-1. Replace mixed relayout inference with a deterministic camera channel (JS bridge).
-2. Keep one authoritative Python camera state and one apply function.
-3. Accept camera updates only from explicit camera payloads emitted by the bridge.
-4. Keep modebar `dragmode` events out of camera state transitions.
-5. Re-validate interactively in `GraphVisualization_GUI.ipynb`.
-
-## Validation Checklist (must pass before closing)
-- Slider drag updates plot on every drag release.
-- `SAVE` does not unexpectedly move sliders.
-- `RESTORE` always restores plot + sliders in one click.
-- Clicking plotly home updates sliders.
-- Repeated cycles of rotate -> save -> rotate -> restore remain stable.
-- Modebar button clicks do not induce camera jumps.
-
 ## Session Handoff
 Snapshot date: 2026-02-14
 
-Git snapshot baseline commit (pre-JS-bridge):
-- `cd3a9ee` (`snapshot: current camera event-flow debugging baseline`)
-
 Current git status after recording this file:
 - `?? AGENTS.md`
+
+## Migration Next Steps
+0. Node symbol control filtering in 3D:
+   - When in 3D mode, filter node symbol options to only symbols supported in 3D.
+   - Prevent invalid symbol selections from being presented in the widget.
+   - Ensure switching 2D/3D updates the symbol option list and selected value safely.
+1. Stabilize controls tab-by-tab with strict behavior checks:
+   - `General`, `Camera`, `Nodes`, `Edges`, `Signal`.
+   - Ensure each widget change deterministically updates the displayed graph.
+2. Harden settings save/load:
+   - Save and restore all non-data GUI/vis settings.
+   - On load: update widget values, apply to visualization, and render immediately.
+   - Add/expand tests for settings round-trip (including 2D/3D and camera).
+3. Finalize Signal tab implementation:
+   - Keep node-signal and edge-signal control paths separate and fully wired.
+   - Validate colorize/bars/height/width behaviors against intended semantics.
+4. Camera stability cleanup:
+   - Preserve current stable behavior during node/edge updates.
+   - Remove redundant camera guards only after equivalent tests pass.
+   - Add integration tests for “style change does not move camera”.
+5. Close migration parity vs `PlotlyDisplay`:
+   - Maintain a feature matrix: implemented / intentionally changed / deferred.
+   - Document intentional deviations in `README` and docstrings.
+6. Git checkpointing strategy:
+   - Commit/push per completed migration block (not per micro-fix).
+   - Create a stability tag after tab parity + settings round-trip are complete.
