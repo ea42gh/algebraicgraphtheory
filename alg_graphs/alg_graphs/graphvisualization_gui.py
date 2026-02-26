@@ -100,6 +100,7 @@ def _canonical_cmap_name(name):
 
 class GraphVisualizationGUI(pn.viewable.Viewer):
     _slider_bar_color = "#7CB342"
+    _settings_css_installed = False
 
     reset_layout = param.Event(False, doc='Reset layout to the initial or custom layout.')
 
@@ -257,6 +258,66 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._prewarm_pane = None
 
     def _build_gui(self):
+        if not GraphVisualizationGUI._settings_css_installed:
+            try:
+                pn.config.raw_css.append("""
+                .gv-settings-load,
+                .gv-settings-load *,
+                .gv-settings-save,
+                .gv-settings-save * {
+                  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif !important;
+                  font-size: 13px !important;
+                  font-weight: 400 !important;
+                  line-height: 1.2 !important;
+                }
+                .gv-settings-load input[type="file"]::file-selector-button {
+                  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif !important;
+                  font-size: 13px !important;
+                  background: #f0f0f0;
+                  border: 1px solid #c0c0c0;
+                  border-radius: 4px;
+                  padding: 4px 10px;
+                }
+                /* WebKit fallback: replace native Choose File caption with custom text */
+                .gv-settings-load input[type="file"]::-webkit-file-upload-button {
+                  visibility: hidden;
+                }
+                .gv-settings-load input[type="file"]::before {
+                  content: "Load setting";
+                  display: inline-block;
+                  background: #f0f0f0;
+                  color: #222222;
+                  border: 1px solid #c0c0c0;
+                  border-radius: 4px;
+                  padding: 4px 10px;
+                  font-size: 13px !important;
+                  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif !important;
+                  font-weight: 400 !important;
+                  line-height: 1.2;
+                  white-space: nowrap;
+                  vertical-align: middle;
+                  cursor: pointer;
+                }
+                .gv-settings-load input[type="file"] {
+                  font-size: 13px !important;
+                  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif !important;
+                  font-weight: 400 !important;
+                }
+                .gv-settings-save.bk-btn {
+                  background: #f0f0f0;
+                  color: #222222;
+                  border: 1px solid #000000 !important;
+                  border-radius: 0 !important;
+                  padding: 4px 10px;
+                  font-size: 13px !important;
+                  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif !important;
+                  font-weight: 400 !important;
+                }
+                """)
+            except Exception:
+                pass
+            GraphVisualizationGUI._settings_css_installed = True
+
         slider_widgets = {
             'signal_marker_size': {'throttled': True, 'bar_color': self._slider_bar_color},
             'signal_bar_width': {'throttled': True, 'bar_color': self._slider_bar_color},
@@ -275,7 +336,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._camera_el_pane = self._camera_el_widget
         self._force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
         self._camera_force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
-        self._settings_load_btn = pn.widgets.Button(name="Load Setting", button_type="default", width=105)
+        self._settings_load_widget = pn.widgets.FileInput(
+            name="",
+            accept=".json",
+            width=120,
+            height=30,
+            css_classes=["gv-settings-load"],
+        )
         self._settings_download_widget = pn.widgets.FileDownload(
             callback=self._settings_download_callback,
             filename="graphvisualization_gui_settings.json",
@@ -283,33 +350,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             button_type="default",
             auto=True,
             embed=False,
-            width=105,
+            width=120,
+            css_classes=["gv-settings-save"],
         )
-        self._settings_upload_widget = pn.widgets.FileInput(
-            name="",
-            accept=".json",
-            width=1,
-            height=1,
-            visible=False,
-            css_classes=["settings-load-hidden"],
-        )
-        self._settings_load_btn.js_on_click(code="""
-            const byClass = document.querySelector('.settings-load-hidden input[type=\"file\"]');
-            if (byClass) {
-              byClass.click();
-              return;
-            }
-            const fallback = document.querySelector('input[type=\"file\"]');
-            if (fallback) {
-              fallback.click();
-            }
-        """)
         self._camera_note = pn.pane.Markdown("**Camera controls are available in 3D mode only.**")
         self._tab_general = pn.Column(
             pn.Param(self, parameters=['reset_layout', 'layout'], show_name=False),
             self._force3d_button,
-            pn.Row(self._settings_load_btn, self._settings_download_widget),
-            self._settings_upload_widget,
+            pn.Row(self._settings_load_widget, self._settings_download_widget),
             self._height_pane,
             self._width_pane
         )
@@ -762,8 +810,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._restore_btn.on_click(self._on_restore_button)
         if hasattr(self, '_camera_bridge'):
             self._camera_bridge.param.watch(self._on_camera_bridge_change, 'value')
-        if hasattr(self, '_settings_upload_widget'):
-            self._settings_upload_widget.param.watch(self._on_settings_upload_change, 'value')
+        if hasattr(self, '_settings_load_widget'):
+            self._settings_load_widget.param.watch(self._on_settings_upload_change, 'value')
         if hasattr(self, '_reciprocal_edge_curve_strength_widget'):
             self._reciprocal_edge_curve_strength_widget.param.watch(self._on_reciprocal_edge_curve_strength_change, 'value')
         if hasattr(self, '_self_loop_scale_widget'):
@@ -2380,13 +2428,23 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return True
 
     def _on_relayout(self, event):
-        keys = list((event.new or {}).keys())
+        payload = event.new or {}
+        keys = list(payload.keys())
         now = time.monotonic()
         self.relayout_debug = f"relayout event: keys={keys} ignore_until={self._ignore_relayout_until:.3f}"
         self._trace(f"relayout keys={keys}")
         if self._ignore_relayout:
             return
-        cam = self._extract_camera_from_relayout(event.new)
+        # Modebar drag-tool changes can emit dragmode plus camera fields.
+        # Treat these as tool-state events (not camera movement) to prevent jumps.
+        has_dragmode_change = any(
+            isinstance(k, str) and (k == "dragmode" or k.endswith(".dragmode"))
+            for k in keys
+        )
+        if has_dragmode_change:
+            self._trace("relayout ignored (dragmode change)")
+            return
+        cam = self._extract_camera_from_relayout(payload)
         if cam is None:
             return
         if now < self._ignore_relayout_until and self._camera_close(cam, self.camera_params):

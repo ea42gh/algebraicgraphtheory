@@ -364,13 +364,11 @@ def test_signal_tab_has_separate_node_and_edge_sections():
 def test_general_tab_has_settings_save_load_controls():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
-    assert hasattr(gui, "_settings_load_btn")
+    assert hasattr(gui, "_settings_load_widget")
     assert hasattr(gui, "_settings_download_widget")
-    assert hasattr(gui, "_settings_upload_widget")
-    assert isinstance(gui._settings_load_btn, pn.widgets.Button)
+    assert isinstance(gui._settings_load_widget, pn.widgets.FileInput)
+    assert gui._settings_load_widget.name == ""
     assert isinstance(gui._settings_download_widget, pn.widgets.FileDownload)
-    assert isinstance(gui._settings_upload_widget, pn.widgets.FileInput)
-    assert gui._settings_load_btn.name == "Load Setting"
     assert gui._settings_download_widget.label == "Save Setting"
 
 
@@ -381,8 +379,8 @@ def test_settings_buttons_use_fileselector_and_fileinput():
     payload = json.loads(raw.decode("utf-8"))
     assert payload.get("schema_version") == 1
 
-    gui._settings_upload_widget.filename = "uploaded.json"
-    gui._settings_upload_widget.value = raw
+    gui._settings_load_widget.filename = "uploaded.json"
+    gui._settings_load_widget.value = raw
     assert gui._help_message_pane.visible is False
 
 
@@ -396,8 +394,8 @@ def test_loading_settings_updates_rendered_graph():
     gui._edge_color_widget.value = "#0000ff"
     assert str(gui.vis.edge_color).lower() == "#0000ff"
 
-    gui._settings_upload_widget.filename = "settings.json"
-    gui._settings_upload_widget.value = saved_raw
+    gui._settings_load_widget.filename = "settings.json"
+    gui._settings_load_widget.value = saved_raw
 
     assert str(gui.vis.edge_color).lower() == "#ff0000"
     edge_traces = [t for t in gui.vis.fig.data if getattr(t, "name", None) == "Edges"]
@@ -1048,6 +1046,29 @@ def test_dragmode_relayout_does_not_mutate_camera():
     before = gui._normalize_camera(gui.camera_params)
     gui._on_relayout(type("E", (), {"new": {"scene.dragmode": "turntable"}}))
 
+    after = gui._normalize_camera(gui.camera_params)
+    assert gui._camera_close(before, after, tol=1e-9)
+
+
+def test_dragmode_plus_camera_relayout_is_ignored_to_prevent_tool_jump():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+    gui._on_camera_r_change(type("E", (), {"new": 6.0}))
+    before = gui._normalize_camera(gui.camera_params)
+    gui._on_relayout(type("E", (), {"new": {
+        "scene.dragmode": "pan",
+        "dragmode": "pan",
+        "scene.camera.eye.x": 0.2,
+        "scene.camera.eye.y": 0.4,
+        "scene.camera.eye.z": 0.6,
+        "scene.camera.up.x": 0.0,
+        "scene.camera.up.y": 0.0,
+        "scene.camera.up.z": 1.0,
+        "scene.camera.center.x": 0.0,
+        "scene.camera.center.y": 0.0,
+        "scene.camera.center.z": 0.0,
+    }}))
     after = gui._normalize_camera(gui.camera_params)
     assert gui._camera_close(before, after, tol=1e-9)
 
