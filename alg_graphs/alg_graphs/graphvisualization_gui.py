@@ -192,6 +192,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._rendering = False
         self._ignore_relayout = False
         self._ignore_relayout_until = 0.0
+        self._ignore_dragmode_camera_until = 0.0
         self._suppress_camera_slider_events = False
         self._pending_render = False
         self._trace_lines = []
@@ -2442,7 +2443,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             for k in keys
         )
         if has_dragmode_change:
+            # Tool switches (pan/orbit/turntable) can emit transient camera relayout
+            # payloads that should not overwrite active camera state.
+            self._ignore_dragmode_camera_until = now + 0.5
             self._trace("relayout ignored (dragmode change)")
+            return
+        if now < float(getattr(self, "_ignore_dragmode_camera_until", 0.0)):
+            self._trace("relayout ignored (post-dragmode debounce)")
             return
         cam = self._extract_camera_from_relayout(payload)
         if cam is None:

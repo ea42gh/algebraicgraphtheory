@@ -1073,6 +1073,28 @@ def test_dragmode_plus_camera_relayout_is_ignored_to_prevent_tool_jump():
     assert gui._camera_close(before, after, tol=1e-9)
 
 
+def test_camera_payload_immediately_after_dragmode_is_ignored():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    _to_3d(gui)
+    before = gui._normalize_camera(gui.camera_params)
+
+    gui._on_relayout(type("E", (), {"new": {"scene.dragmode": "pan", "dragmode": "pan"}}))
+    gui._on_relayout(type("E", (), {"new": {
+        "scene.camera.eye.x": 0.2,
+        "scene.camera.eye.y": 0.4,
+        "scene.camera.eye.z": 0.6,
+        "scene.camera.up.x": 0.0,
+        "scene.camera.up.y": 0.0,
+        "scene.camera.up.z": 1.0,
+        "scene.camera.center.x": 0.0,
+        "scene.camera.center.y": 0.0,
+        "scene.camera.center.z": 0.0,
+    }}))
+    after = gui._normalize_camera(gui.camera_params)
+    assert gui._camera_close(before, after, tol=1e-9)
+
+
 def test_camera_event_after_dragmode_is_applied():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
@@ -1080,6 +1102,7 @@ def test_camera_event_after_dragmode_is_applied():
     before = gui._normalize_camera(gui.camera_params)
 
     gui._on_relayout(type("E", (), {"new": {"scene.dragmode": "turntable", "dragmode": "turntable"}}))
+    gui._ignore_dragmode_camera_until = 0.0
     cam = {
         "scene.camera.eye.x": 1.0,
         "scene.camera.eye.y": 2.0,
