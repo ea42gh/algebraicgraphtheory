@@ -533,7 +533,9 @@ def test_3d_arrows_autoscale_changes_size():
     traces_fixed = viz._create_3d_arrows()
 
     assert traces_auto and traces_fixed
-    assert traces_auto[0].sizeref != traces_fixed[0].sizeref
+    mag_auto = float(np.sqrt(float(traces_auto[0].u[0]) ** 2 + float(traces_auto[0].v[0]) ** 2 + float(traces_auto[0].w[0]) ** 2))
+    mag_fixed = float(np.sqrt(float(traces_fixed[0].u[0]) ** 2 + float(traces_fixed[0].v[0]) ** 2 + float(traces_fixed[0].w[0]) ** 2))
+    assert mag_auto != mag_fixed
 
 
 def test_2d_bidirectional_arrows_are_separated():
@@ -553,8 +555,8 @@ def test_2d_bidirectional_arrows_are_separated():
     assert y_values[0] < 0.0
     assert y_values[1] > 0.0
     x_values = sorted(float(a["x"]) for a in annotations)
-    assert pytest.approx(x_values[0], abs=1e-8) == 0.48
-    assert pytest.approx(x_values[1], abs=1e-8) == 0.52
+    assert pytest.approx(x_values[0], abs=1e-8) == 0.5
+    assert pytest.approx(x_values[1], abs=1e-8) == 0.5
 
 
 def test_2d_bidirectional_arrows_keep_default_offset_when_not_separated():
@@ -570,8 +572,10 @@ def test_2d_bidirectional_arrows_keep_default_offset_when_not_separated():
     annotations = viz._create_2d_arrows()
     assert len(annotations) == 2
     x_values = sorted(float(a["x"]) for a in annotations)
-    assert pytest.approx(x_values[0], abs=1e-8) == 0.48
-    assert pytest.approx(x_values[1], abs=1e-8) == 0.52
+    assert x_values[0] < 0.5
+    assert x_values[1] > 0.5
+    y_values = [float(a["y"]) for a in annotations]
+    assert all(abs(y) < 1e-8 for y in y_values)
 
 
 def test_3d_bidirectional_edges_and_arrows_are_separated():
@@ -602,6 +606,135 @@ def test_3d_bidirectional_edges_and_arrows_are_separated():
     assert arrows
     arrow_y = [float(v) for v in arrows[0].y]
     assert min(arrow_y) < 0.0 and max(arrow_y) > 0.0
+
+
+def test_3d_arrow_scene_normalization_changes_smoothly_with_reciprocal_separation():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    G.add_edge(1, 0)
+    pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.show_arrows = True
+    viz.separate_reciprocal_edges = True
+    viz.normalize_3d_arrow_screen_size = True
+
+    viz.reciprocal_edge_curve_strength = 0.0
+    f0 = float(viz._arrow_scene_normalization_factor_3d())
+    viz.reciprocal_edge_curve_strength = 0.05
+    f1 = float(viz._arrow_scene_normalization_factor_3d())
+    viz.reciprocal_edge_curve_strength = 0.10
+    f2 = float(viz._arrow_scene_normalization_factor_3d())
+
+    assert f0 <= f1 <= f2
+    assert (f2 - f0) < 0.2
+
+
+def test_3d_arrow_scene_normalization_is_not_driven_by_plotly_scene_ranges():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    G.add_edge(1, 0)
+    pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.show_arrows = True
+    viz.separate_reciprocal_edges = True
+    viz.reciprocal_edge_curve_strength = 0.1
+    viz.normalize_3d_arrow_screen_size = True
+
+    f_before = float(viz._arrow_scene_normalization_factor_3d())
+    fig = viz.create_figure()
+    fig.update_layout(
+        scene=dict(
+            xaxis=dict(range=[-100, 100]),
+            yaxis=dict(range=[-100, 100]),
+            zaxis=dict(range=[-100, 100]),
+        )
+    )
+    f_after = float(viz._arrow_scene_normalization_factor_3d())
+    assert pytest.approx(f_after, rel=1e-12, abs=1e-12) == f_before
+
+
+def test_3d_arrow_size_is_invariant_to_reciprocal_separation():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    G.add_edge(1, 0)
+    pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.show_arrows = True
+    viz.auto_scale_arrows = False
+    viz.arrow_scale_factor = 1.0
+
+    viz.separate_reciprocal_edges = False
+    viz.reciprocal_edge_curve_strength = 0.0
+    t0 = viz._create_3d_arrows()[0]
+    s0 = float(t0.sizeref)
+    m0 = float(np.sqrt(float(t0.u[0]) ** 2 + float(t0.v[0]) ** 2 + float(t0.w[0]) ** 2))
+
+    viz.separate_reciprocal_edges = True
+    viz.reciprocal_edge_curve_strength = 0.2
+    t1 = viz._create_3d_arrows()[0]
+    s1 = float(t1.sizeref)
+    m1 = float(np.sqrt(float(t1.u[0]) ** 2 + float(t1.v[0]) ** 2 + float(t1.w[0]) ** 2))
+
+    assert pytest.approx(s1, rel=1e-12, abs=1e-12) == s0
+    assert pytest.approx(m1, rel=1e-12, abs=1e-12) == m0
+
+
+def test_3d_arrow_scale_factor_one_uses_reduced_3d_baseline():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.show_arrows = True
+    viz.auto_scale_arrows = False
+    viz.arrow_scale_factor = 1.0
+
+    traces = viz._create_3d_arrows()
+    assert traces
+    tr = traces[0]
+    mag = float(np.sqrt(float(tr.u[0]) ** 2 + float(tr.v[0]) ** 2 + float(tr.w[0]) ** 2))
+    assert pytest.approx(float(tr.sizeref), abs=1e-12) == 0.024
+    assert pytest.approx(mag, abs=1e-12) == 0.03
+
+
+def test_3d_arrow_scale_widget_is_intuitive_monotonic():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.show_arrows = True
+    viz.auto_scale_arrows = False
+
+    viz.arrow_scale_factor = 0.01
+    small = viz._create_3d_arrows()[0]
+    viz.arrow_scale_factor = 1.0
+    mid = viz._create_3d_arrows()[0]
+    viz.arrow_scale_factor = 2.0
+    big = viz._create_3d_arrows()[0]
+
+    assert float(small.sizeref) < float(mid.sizeref) < float(big.sizeref)
+
+
+def test_arrow_scale_zero_hides_arrows_2d_and_3d():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    pos2 = {0: (0.0, 0.0), 1: (1.0, 0.0)}
+    viz2 = GraphVisualization(G, pos=pos2)
+    viz2._is_3d = False
+    viz2.show_arrows = True
+    viz2.arrow_scale_factor = 0.0
+    assert viz2._create_2d_arrows() == []
+
+    pos3 = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz3 = GraphVisualization(G, pos=pos3)
+    viz3._is_3d = True
+    viz3.show_arrows = True
+    viz3.arrow_scale_factor = 0.0
+    assert viz3._create_3d_arrows() == []
 
 
 def test_2d_self_loop_edge_and_arrow_are_rendered():
@@ -724,6 +857,34 @@ def test_self_loop_scale_parameter_changes_loop_size():
     assert db > da
 
 
+def test_node_label_placement_uses_plotly_textposition():
+    G = nx.Graph()
+    G.add_node(0)
+    pos = {0: (0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = False
+    viz.show_nodes = True
+    viz.show_node_labels = True
+    viz.node_text = None
+
+    for pos_name in (
+        "top left",
+        "top center",
+        "top right",
+        "middle left",
+        "middle center",
+        "middle right",
+        "bottom left",
+        "bottom center",
+        "bottom right",
+    ):
+        viz.node_textposition = pos_name
+        traces = viz._create_node_traces()
+        node_trace = [t for t in traces if getattr(t, "name", "") == "Nodes"][0]
+        assert getattr(node_trace, "textposition", None) == pos_name
+        assert [t for t in traces if getattr(t, "name", "") == "Node Labels"] == []
+
+
 def test_lock_scene_range_has_nonzero_z_span_for_flat_3d_graph():
     G = nx.DiGraph()
     G.add_edge(0, 0)
@@ -757,7 +918,30 @@ def test_lock_scene_range_includes_self_loop_xy_extent():
     assert float(xr[1]) >= float(p1[0])
 
 
-def test_3d_arrow_size_normalizes_against_scene_range():
+def test_lock_scene_range_is_stable_vs_reciprocal_separation():
+    G = nx.DiGraph()
+    G.add_edge(0, 1)
+    G.add_edge(1, 0)
+    pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
+    viz = GraphVisualization(G, pos=pos)
+    viz._is_3d = True
+    viz.lock_scene_on_update = True
+
+    viz.separate_reciprocal_edges = False
+    viz.reciprocal_edge_curve_strength = 0.0
+    viz.create_figure()
+    yr0 = tuple(float(v) for v in viz.fig.layout.scene.yaxis.range)
+
+    viz.separate_reciprocal_edges = True
+    viz.reciprocal_edge_curve_strength = 0.2
+    viz.create_figure()
+    yr1 = tuple(float(v) for v in viz.fig.layout.scene.yaxis.range)
+
+    assert pytest.approx(yr1[0], abs=1e-12) == yr0[0]
+    assert pytest.approx(yr1[1], abs=1e-12) == yr0[1]
+
+
+def test_3d_arrow_size_normalization_is_independent_of_scene_range():
     G = nx.DiGraph()
     G.add_edge(0, 1)
     pos = {0: (0.0, 0.0, 0.0), 1: (1.0, 0.0, 0.0)}
@@ -782,7 +966,7 @@ def test_3d_arrow_size_normalizes_against_scene_range():
     ))
     traces_base = viz._create_3d_arrows()
     assert traces_wide and traces_base
-    assert float(traces_wide[0].sizeref) > float(traces_base[0].sizeref)
+    assert pytest.approx(float(traces_wide[0].sizeref), rel=1e-12, abs=1e-12) == float(traces_base[0].sizeref)
 
 
 # -------------------------------------------------------------------------------------------------

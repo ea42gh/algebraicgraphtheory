@@ -160,6 +160,18 @@ def test_assign_colors_fallback_to_gray():
     assert isinstance(result, dict)
     assert all(v == "rgb(128,128,128)" for v in result.values())  # Ensure fallback is triggered
 
+def test_assign_colors_accepts_lowercase_matplotlib_cmap_name():
+    """Lowercase variants like blues_r should resolve (matplotlib uses Blues_r)."""
+    values = {'a': 1, 'b': 2, 'c': 3}
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        result = assign_colors(values, cmap="blues_r")
+
+    assert isinstance(result, dict)
+    assert all(v.startswith("rgb(") for v in result.values())
+    assert not any("Defaulting to gray" in str(msg.message) for msg in w)
+    assert any(v != "rgb(128,128,128)" for v in result.values())
+
 def test_assign_colors_identical_normalized_values():
     """Test that assign_colors assigns a single color when all normalized values are identical."""
     
@@ -196,4 +208,3 @@ def test_normalize_values_with_failing_equalizer():
     # The function should fall back to normalizing the raw values
     expected = {'a': 0.0, 'b': 0.375, 'c': 1.0}  # Normalized without transformation
     assert result == expected
-

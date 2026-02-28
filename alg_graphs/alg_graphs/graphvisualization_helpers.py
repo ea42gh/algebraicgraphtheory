@@ -342,27 +342,55 @@ class _PlotlyBuilder:
         viz = self.viz
         go = viz._plotly_go()
         if not viz.show_arrows:
+            try:
+                viz._last_3d_arrow_sizing = {"enabled": False, "reason": "show_arrows_false"}
+            except Exception:
+                pass
+            return []
+        if float(getattr(viz, "arrow_scale_factor", 1.0)) <= 0.0:
+            try:
+                viz._last_3d_arrow_sizing = {"enabled": False, "reason": "scale_le_zero"}
+            except Exception:
+                pass
             return []
 
         offset = viz._arrow_spec.get("offset_fraction", 0.525)
-        head_size = viz._arrow_spec.get("head_size", 1.5)
-        arrow_width = viz._arrow_spec.get("arrow_width", 1.0)
         arrow_opacity = viz._arrow_spec.get("arrow_opacity", 1.0)
         scale_factor = max(0.0, float(getattr(viz, "arrow_scale_factor", 1.0))) * float(
-            getattr(viz, "_arrow_scale_norm_3d", 0.25)
+            getattr(viz, "_arrow_scale_norm_3d", 1.0)
         )
-        scale_factor *= float(getattr(viz, "_arrow_scene_normalization_factor_3d", lambda: 1.0)())
+        # Simple sizing model:
+        #  - base on average edge length
+        #  - arrow_scale_factor scales arrow size directly
+        #  - reciprocal separation does not enter size math
+        base_len = max(1e-9, float(getattr(viz, "avg_edge_length", 1.0)))
         if getattr(viz, "auto_scale_arrows", False):
-            graph_extent = np.linalg.norm([
-                viz.graph_bbox["max_x"] - viz.graph_bbox["min_x"],
-                viz.graph_bbox["max_y"] - viz.graph_bbox["min_y"],
-                viz.graph_bbox["max_z"] - viz.graph_bbox["min_z"]
-            ])
-            auto_scale = max(graph_extent * 0.045, viz.avg_edge_length * 0.195)
-            scale_factor *= auto_scale
-        head_size *= scale_factor
-        arrow_width *= scale_factor
-        vector_scale = 0.1 * scale_factor
+            # Keep autoscale simple and bounded.
+            base_len *= 1.25
+        # Direct, simple scaling: size tracks avg edge length and arrow scale.
+        # Remap user scale so 1.0 corresponds to the previous visually-good
+        # baseline around 0.03.
+        effective_scale = 0.03 * max(0.0, float(scale_factor))
+        vector_scale = 0.03 * base_len
+        cone_sizeref = 0.8 * base_len * effective_scale
+        try:
+            viz._last_3d_arrow_sizing = {
+                "enabled": True,
+                "arrow_scale_factor": float(getattr(viz, "arrow_scale_factor", 1.0)),
+                "arrow_scale_norm_3d": float(getattr(viz, "_arrow_scale_norm_3d", 1.0)),
+                "scale_factor": float(scale_factor),
+                "effective_scale": float(effective_scale),
+                "auto_scale_arrows": bool(getattr(viz, "auto_scale_arrows", False)),
+                "base_len": float(base_len),
+                "vector_scale": float(vector_scale),
+                "cone_sizeref": float(cone_sizeref),
+                "avg_edge_length": float(getattr(viz, "avg_edge_length", 1.0)),
+                "edge_count": int(len(getattr(viz, "edge_list", []) or [])),
+                "separate_reciprocal_edges": bool(getattr(viz, "separate_reciprocal_edges", False)),
+                "reciprocal_edge_curve_strength": float(getattr(viz, "reciprocal_edge_curve_strength", 0.0)),
+            }
+        except Exception:
+            pass
 
         arrow_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "u": [], "v": [], "w": []})
 
@@ -425,7 +453,7 @@ class _PlotlyBuilder:
                     v=batch["v"],
                     w=batch["w"],
                     sizemode="absolute",
-                    sizeref=head_size * arrow_width,
+                    sizeref=cone_sizeref,
                     anchor="tail",
                     colorscale=[[0, color], [1, color]],
                     showscale=False,

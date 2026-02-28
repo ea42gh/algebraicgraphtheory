@@ -451,24 +451,88 @@ def test_load_settings_updates_corresponding_widget_state():
     gui._on_camera_r_change(type("E", (), {"new": 4.0}))
     gui._on_camera_az_change(type("E", (), {"new": 55.0}))
     gui._on_camera_el_change(type("E", (), {"new": 20.0}))
+    gui._node_color_widget.value = "#335577"
+    gui._node_textfont_color_widget.value = "#111111"
+    gui._node_textfont_size_widget.value = 17.25
+    gui._node_textfont_family_select_widget.value = "Helvetica"
     gui._node_size_widget.value = 33.0
+    gui._node_opacity_widget.value = 0.61
+    gui._node_line_width_widget.value = 2.25
     gui._edge_color_widget.value = "#112233"
+    gui._edge_cmap_widget.value = "hot"
+    gui._edge_width_widget.value = 4.5
+    gui._edge_opacity_widget.value = 0.44
+    gui._arrow_scale_widget.value = 1.35
+    gui._arrow_opacity_widget.value = 0.72
     payload = gui.save_settings()
 
     gui2 = GraphVisualizationGUI(G, pos=pos)
     gui2._node_size_widget.value = 7.0
+    gui2._node_color_widget.value = "#abcdee"
     gui2._edge_color_widget.value = "#abcdef"
     gui2._height_widget.value = 700
     gui2._width_widget.value = 700
     gui2.load_settings(payload)
 
+    assert gui2.force_3d is True
+    assert gui2._camera_r_widget.disabled is False
+    assert gui2._camera_az_widget.disabled is False
+    assert gui2._camera_el_widget.disabled is False
     assert pytest.approx(float(gui2._camera_r_widget.value), abs=1e-6) == 4.0
     assert pytest.approx(float(gui2._camera_az_widget.value), abs=1e-6) == 55.0
     assert pytest.approx(float(gui2._camera_el_widget.value), abs=1e-6) == 20.0
+    assert str(gui2._node_color_widget.value).lower() == "#335577"
+    assert str(gui2._node_textfont_color_widget.value).lower() == "#111111"
+    assert pytest.approx(float(gui2._node_textfont_size_widget.value), abs=1e-6) == 17.25
+    assert str(gui2._node_textfont_family_select_widget.value) == "Helvetica"
     assert pytest.approx(float(gui2._node_size_widget.value), abs=1e-6) == 33.0
+    assert pytest.approx(float(gui2._node_opacity_widget.value), abs=1e-6) == 0.61
+    assert pytest.approx(float(gui2._node_line_width_widget.value), abs=1e-6) == 2.25
     assert str(gui2._edge_color_widget.value).lower() == "#112233"
+    assert str(gui2._edge_cmap_widget.value).lower() == "hot"
+    assert pytest.approx(float(gui2._edge_width_widget.value), abs=1e-6) == 4.5
+    assert pytest.approx(float(gui2._edge_opacity_widget.value), abs=1e-6) == 0.44
+    assert pytest.approx(float(gui2._arrow_scale_widget.value), abs=1e-6) == 1.35
+    assert pytest.approx(float(gui2._arrow_opacity_widget.value), abs=1e-6) == 0.72
     assert int(gui2._height_widget.value) == int(payload["gui"]["height"])
     assert int(gui2._width_widget.value) == int(payload["gui"]["width"])
+
+
+def test_load_settings_preserves_dict_colors_without_coercing_to_string():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    node_sig = {n: float(i + 1) for i, n in enumerate(gui.G.nodes())}
+    edge_sig = {e: float(i + 1) for i, e in enumerate(gui.G.edges())}
+    payload = gui.save_settings()
+    payload["vis"]["node_color"] = node_sig
+    payload["vis"]["edge_color"] = edge_sig
+
+    gui2 = GraphVisualizationGUI(G, pos=pos)
+    gui2.load_settings(payload)
+
+    assert isinstance(gui2.vis.node_color, dict)
+    assert gui2.vis.node_color == node_sig
+    assert isinstance(gui2.vis.edge_color, dict)
+    assert gui2.vis.edge_color == edge_sig
+
+
+def test_load_settings_clears_stale_runtime_signal_so_node_color_restores():
+    G, pos = _sample_graph()
+    gui = GraphVisualizationGUI(G, pos=pos)
+    gui._node_color_widget.value = "#445566"
+    payload = gui.save_settings()
+
+    gui2 = GraphVisualizationGUI(G, pos=pos)
+    gui2.signal = {n: float(i + 1) for i, n in enumerate(gui2.G.nodes())}
+    gui2.node_signal_enable = True
+    gui2.node_signal_colorize = True
+    gui2._render()
+    assert isinstance(gui2.vis.node_color, dict)
+
+    gui2.load_settings(payload)
+    assert gui2.signal is None
+    assert str(gui2.vis.node_color).lower() == "#445566"
+    assert str(gui2._node_color_widget.value).lower() == "#445566"
 
 
 def test_save_load_settings_roundtrip_restores_controls(tmp_path):
@@ -633,12 +697,12 @@ def test_edge_controls_use_edge_update_path():
     gui._arrow_opacity_widget.value = 0.6
     gui._arrow_scale_widget.value = 0.8
 
-    # Arrow-related controls may take the full-render path for deterministic
-    # updates; edge-only controls should still use incremental updates.
+    # Edge controls update edges+arrows; arrow controls now use an arrows-only
+    # incremental path for lower latency.
     assert len(calls) >= 5
     assert all(c.get("nodes") is False for c in calls)
-    assert all(c.get("edges") is True for c in calls)
-    assert all(c.get("arrows") is True for c in calls)
+    assert any(c.get("edges") is True and c.get("arrows") is True for c in calls)
+    assert any(c.get("edges") is False and c.get("arrows") is True for c in calls)
     assert all(c.get("signal") is False for c in calls)
     assert all(c.get("refresh") is False for c in calls)
 
@@ -1050,7 +1114,7 @@ def test_dragmode_relayout_does_not_mutate_camera():
     assert gui._camera_close(before, after, tol=1e-9)
 
 
-def test_dragmode_plus_camera_relayout_is_ignored_to_prevent_tool_jump():
+def test_dragmode_plus_camera_relayout_updates_camera():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
     _to_3d(gui)
@@ -1070,10 +1134,10 @@ def test_dragmode_plus_camera_relayout_is_ignored_to_prevent_tool_jump():
         "scene.camera.center.z": 0.0,
     }}))
     after = gui._normalize_camera(gui.camera_params)
-    assert gui._camera_close(before, after, tol=1e-9)
+    assert not gui._camera_close(before, after, tol=1e-9)
 
 
-def test_camera_payload_immediately_after_dragmode_is_ignored():
+def test_camera_payload_immediately_after_dragmode_is_applied():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
     _to_3d(gui)
@@ -1092,7 +1156,7 @@ def test_camera_payload_immediately_after_dragmode_is_ignored():
         "scene.camera.center.z": 0.0,
     }}))
     after = gui._normalize_camera(gui.camera_params)
-    assert gui._camera_close(before, after, tol=1e-9)
+    assert not gui._camera_close(before, after, tol=1e-9)
 
 
 def test_camera_event_after_dragmode_is_applied():
@@ -1102,7 +1166,6 @@ def test_camera_event_after_dragmode_is_applied():
     before = gui._normalize_camera(gui.camera_params)
 
     gui._on_relayout(type("E", (), {"new": {"scene.dragmode": "turntable", "dragmode": "turntable"}}))
-    gui._ignore_dragmode_camera_until = 0.0
     cam = {
         "scene.camera.eye.x": 1.0,
         "scene.camera.eye.y": 2.0,

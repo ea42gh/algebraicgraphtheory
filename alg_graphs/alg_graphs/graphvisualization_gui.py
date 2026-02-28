@@ -204,6 +204,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._syncing_show_arrows_widgets = False
         self._syncing_node_symbol_widget = False
         self._loading_settings = False
+        self._inhibit_render = False
+        self._suppress_widget_callbacks = False
         self._arrow_scale_default_2d = 1.0
         self._arrow_scale_default_3d = 1.0
         self.camera_debug = ""
@@ -894,12 +896,34 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.trigger_update += 1
 
     def _trace(self, msg):
-        # Disabled by default. Reinstate by restoring trace accumulation and file writes.
-        return
+        if not bool(getattr(self, "debug_log_enabled", False)):
+            return
+        try:
+            t = float(time.monotonic())
+            line = f"{t:.6f} | {str(msg)}"
+            self._trace_lines.append(line)
+            if len(self._trace_lines) > int(getattr(self, "_trace_max_lines", 40)):
+                self._trace_lines = self._trace_lines[-int(self._trace_max_lines):]
+            self.trace_debug = "\n".join(self._trace_lines)
+            path = str(getattr(self, "debug_log_path", "/tmp/gv_gui_debug.jsonl"))
+            payload = {"type": "trace", "t_monotonic": t, "msg": str(msg)}
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(payload, ensure_ascii=True) + "\n")
+        except Exception:
+            pass
 
     def _init_debug_log(self):
-        # Disabled by default. Reinstate by restoring debug log initialization.
-        return
+        if not bool(getattr(self, "debug_log_enabled", False)):
+            return
+        path = str(getattr(self, "debug_log_path", "/tmp/gv_gui_debug.jsonl"))
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("")
+            self._trace_lines = []
+            self.trace_debug = ""
+            self._trace("debug log initialized")
+        except Exception:
+            pass
 
     def clear_debug_log(self):
         path = str(getattr(self, "debug_log_path", "/tmp/gv_gui_debug.jsonl"))
@@ -964,17 +988,21 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 "_edge_width_widget": {"value": getattr(getattr(self, "_edge_width_widget", None), "value", None)},
                 "_arrow_scale_widget": {"value": getattr(getattr(self, "_arrow_scale_widget", None), "value", None)},
                 "_node_color_widget": {"value": getattr(getattr(self, "_node_color_widget", None), "value", None)},
+                "_node_textfont_color_widget": {"value": getattr(getattr(self, "_node_textfont_color_widget", None), "value", None)},
                 "_edge_color_widget": {"value": getattr(getattr(self, "_edge_color_widget", None), "value", None)},
             },
             "vis": {
                 "node_size": getattr(getattr(self, "vis", None), "node_size", None),
                 "edge_width": getattr(getattr(self, "vis", None), "edge_width", None),
                 "arrow_scale_factor": getattr(getattr(self, "vis", None), "arrow_scale_factor", None),
+                "auto_scale_arrows": getattr(getattr(self, "vis", None), "auto_scale_arrows", None),
                 "node_color": getattr(getattr(self, "vis", None), "node_color", None),
                 "edge_color": getattr(getattr(self, "vis", None), "edge_color", None),
                 "show_nodes": getattr(getattr(self, "vis", None), "show_nodes", None),
                 "show_edges": getattr(getattr(self, "vis", None), "show_edges", None),
                 "show_arrows": getattr(getattr(self, "vis", None), "show_arrows", None),
+                "avg_edge_length": getattr(getattr(self, "vis", None), "avg_edge_length", None),
+                "last_3d_arrow_sizing": getattr(getattr(self, "vis", None), "_last_3d_arrow_sizing", None),
             },
             "figure": {
                 "trace_count": len(getattr(getattr(self, "vis", None), "fig", type("F", (), {"data": []})) .data)
@@ -988,6 +1016,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 "pane_internal_scene_camera": pane_fig_cam,
                 "relayout_camera": _norm_cam(self._extract_camera_from_relayout(relayout_data)),
                 "relayout_keys": list(relayout_data.keys()) if isinstance(relayout_data, dict) else None,
+            },
+            "controls": {
+                "active_tab_index": getattr(getattr(self, "controls", None), "active", None),
             },
         }
         if bool(getattr(self, "debug_log_enabled", False)):
@@ -1113,6 +1144,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _set_node_vis_attr(self, attr_name, value):
         if not hasattr(self, "vis") or self.vis is None:
             return
+        if bool(getattr(self, "_suppress_widget_callbacks", False)):
+            return
         try:
             self._trace(f"set_node_vis_attr {attr_name}={value}")
         except Exception:
@@ -1148,6 +1181,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _set_edge_vis_attr(self, attr_name, value):
         if not hasattr(self, "vis") or self.vis is None:
             return
+        if bool(getattr(self, "_suppress_widget_callbacks", False)):
+            return
         try:
             with param.parameterized.discard_events(self.vis):
                 setattr(self.vis, attr_name, value)
@@ -1159,7 +1194,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 return
         if getattr(self, "_loading_settings", False):
             return
-        self._refresh_edges_only()
+        if attr_name in ("show_arrows", "arrow_params", "arrow_scale_factor"):
+            self._refresh_arrows_only()
+        else:
+            self._refresh_edges_only()
 
     def _on_vis_edge_arrow_change(self, event):
         if not hasattr(self, "vis") or self.vis is None:
@@ -1301,12 +1339,15 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._set_edge_vis_attr("lock_scene_on_update", new_val)
 
     def _on_node_color_change(self, event):
+        if bool(getattr(self, "_suppress_widget_callbacks", False)):
+            return
         new_val = event.new if hasattr(event, "new") else self._node_color_widget.value
         try:
             self._trace(f"node_color_change new={new_val}")
         except Exception:
             pass
         self._set_node_vis_attr("node_color", str(new_val))
+        self._trace(f"node_color_after vis={getattr(self.vis, 'node_color', None)} widget={getattr(self._node_color_widget, 'value', None)}")
 
     def _on_node_cmap_change(self, event):
         new_val = event.new if hasattr(event, "new") else self._node_cmap_widget.value
@@ -1378,9 +1419,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_show_arrows_change(self, event):
         if getattr(self, "_syncing_show_arrows_widgets", False):
             return
+        t0 = time.monotonic()
         new_val = bool(event.new) if hasattr(event, "new") else bool(getattr(self.vis, "show_arrows", False))
         self._set_show_arrows_widget_values(new_val)
         self._set_edge_vis_attr("show_arrows", new_val)
+        self._trace(f"show_arrows_change handled in {(time.monotonic()-t0):.4f}s value={new_val}")
 
     def _on_node_size_change(self, event):
         resolved = self._resolve_numeric_change(
@@ -1447,8 +1490,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._set_node_vis_attr("node_textposition", str(new_val))
 
     def _on_node_textfont_color_change(self, event):
+        if bool(getattr(self, "_suppress_widget_callbacks", False)):
+            return
         new_val = event.new if hasattr(event, "new") else self._node_textfont_color_widget.value
         self._update_node_textfont(color=str(new_val))
+        self._trace(
+            f"node_text_color_after vis={getattr(getattr(self.vis, 'node_textfont', {}), 'get', lambda *_: None)('color', None)} "
+            f"widget={getattr(self._node_textfont_color_widget, 'value', None)}"
+        )
 
     def _on_node_textfont_size_change(self, event):
         textfont = getattr(self.vis, "node_textfont", {}) if hasattr(self, "vis") and self.vis is not None else {}
@@ -1481,8 +1530,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._set_edge_vis_attr("show_edges", bool(new_val))
 
     def _on_edge_color_change(self, event):
+        if bool(getattr(self, "_suppress_widget_callbacks", False)):
+            return
         new_val = event.new if hasattr(event, "new") else self._edge_color_widget.value
         self._set_edge_vis_attr("edge_color", str(new_val))
+        self._trace(f"edge_color_after vis={getattr(self.vis, 'edge_color', None)} widget={getattr(self._edge_color_widget, 'value', None)}")
 
     def _on_edge_cmap_change(self, event):
         new_val = event.new if hasattr(event, "new") else self._edge_cmap_widget.value
@@ -1679,6 +1731,63 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     pass
             if not self._edge_traces_match_vis_state():
                 self._render()
+        except Exception:
+            self._render()
+
+    def _refresh_arrows_only(self):
+        if not hasattr(self, "vis") or self.vis is None:
+            return
+        t0 = time.monotonic()
+        try:
+            if self._is_3d_pos(getattr(self, "pos", None)):
+                if getattr(self.vis, "fig", None) is None:
+                    self._render()
+                    return
+                cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
+                self.vis.update(nodes=False, edges=False, arrows=True, signal=False, refresh=False)
+                if cam is not None:
+                    try:
+                        self.vis.camera_view = dict(cam)
+                    except Exception:
+                        pass
+                    try:
+                        self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
+                    except Exception:
+                        pass
+                if self._pane is not None:
+                    # Keep incremental arrow updates lightweight: avoid
+                    # redundant pane replacement / relayout transport.
+                    try:
+                        if getattr(self._pane, "object", None) is not self.vis.fig:
+                            self._ignore_relayout = True
+                            try:
+                                self._pane.object = self.vis.fig
+                            finally:
+                                self._ignore_relayout = False
+                        else:
+                            try:
+                                self._pane.param.trigger("object")
+                            except Exception:
+                                pass
+                    except Exception:
+                        pass
+                self._trace(f"refresh_arrows_only 3d dt={(time.monotonic()-t0):.4f}s")
+                return
+            if getattr(self.vis, "fig", None) is None:
+                self._render()
+                return
+            self.vis.update(nodes=False, edges=False, arrows=True, signal=False, refresh=False)
+            if self._pane is not None:
+                try:
+                    if getattr(self._pane, "object", None) is not self.vis.fig:
+                        self._pane.object = self.vis.fig
+                    try:
+                        self._pane.param.trigger("object")
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+            self._trace(f"refresh_arrows_only 2d dt={(time.monotonic()-t0):.4f}s")
         except Exception:
             self._render()
 
@@ -1884,6 +1993,33 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _set_widget_value_silent(self, widget, value):
         if widget is None:
             return
+        if bool(getattr(self, "_suppress_widget_callbacks", False)):
+            try:
+                widget.value = value
+                try:
+                    widget.param.trigger("value")
+                except Exception:
+                    pass
+                return
+            except Exception:
+                pass
+        try:
+            if isinstance(widget, pn.widgets.FloatSlider):
+                widget.value = float(value)
+                try:
+                    widget.param.trigger("value")
+                except Exception:
+                    pass
+                return
+            if isinstance(widget, pn.widgets.ColorPicker):
+                widget.value = value
+                try:
+                    widget.param.trigger("value")
+                except Exception:
+                    pass
+                return
+        except Exception:
+            pass
         try:
             with param.parameterized.discard_events(widget):
                 widget.value = value
@@ -1994,11 +2130,23 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
         gui = dict(payload.get("gui", {}) or {})
         vis = dict(payload.get("vis", {}) or {})
+        self._trace(
+            f"load_settings start force3d={gui.get('force_3d', None)} "
+            f"vis.node_color={vis.get('node_color', None)} vis.edge_color={vis.get('edge_color', None)} "
+            f"vis.text_color={((vis.get('node_textfont') or {}).get('color') if isinstance(vis.get('node_textfont', {}), dict) else None)}"
+        )
+
+        # Runtime signal payload is intentionally not persisted in settings.
+        # Clear stale in-memory signal state so loaded style values are honored.
+        self.signal = None
 
         self._loading_settings = True
+        self._inhibit_render = True
+        self._suppress_widget_callbacks = True
+        self._suppress_camera_slider_events = True
         try:
             if "force_3d" in gui and bool(gui["force_3d"]) != bool(self.force_3d):
-                self._toggle_dimension(value=bool(gui["force_3d"]))
+                self._toggle_dimension(value=bool(gui["force_3d"]), render=False)
 
             for key in ("height", "width"):
                 if key in gui:
@@ -2077,7 +2225,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 "node_size", "node_opacity", "node_line_width", "edge_width", "edge_opacity",
                 "arrow_scale_factor", "reciprocal_edge_curve_strength", "self_loop_scale", "display_border_width",
             ]
-            vis_str_keys = ["node_color", "node_cmap", "node_symbol", "node_textposition", "edge_color", "edge_cmap", "display_border_color"]
+            vis_str_keys = ["node_cmap", "node_symbol", "node_textposition", "edge_cmap", "display_border_color"]
             if hasattr(self, "vis") and self.vis is not None:
                 with param.parameterized.discard_events(self.vis):
                     for key in vis_bool_keys:
@@ -2089,10 +2237,30 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     for key in vis_str_keys:
                         if key in vis and vis[key] is not None:
                             setattr(self.vis, key, str(vis[key]))
+                    if "node_color" in vis and vis["node_color"] is not None:
+                        self.vis.node_color = vis["node_color"]
+                    if "edge_color" in vis and vis["edge_color"] is not None:
+                        self.vis.edge_color = vis["edge_color"]
                     if "arrow_params" in vis and isinstance(vis["arrow_params"], dict):
                         self.vis.arrow_params = dict(vis["arrow_params"])
                     if "node_textfont" in vis and isinstance(vis["node_textfont"], dict):
                         self.vis.node_textfont = dict(vis["node_textfont"])
+                # When settings are applied under discard_events, param watchers do
+                # not fire. Recompute color caches explicitly so rendered traces use
+                # loaded colors immediately.
+                try:
+                    self.vis._set_node_color()
+                except Exception:
+                    pass
+                try:
+                    self.vis._set_edge_color()
+                except Exception:
+                    pass
+            self._trace(
+                f"load_settings vis_applied node_color={getattr(self.vis, 'node_color', None)} "
+                f"edge_color={getattr(self.vis, 'edge_color', None)} "
+                f"text_color={((getattr(self.vis, 'node_textfont', {}) or {}).get('color') if isinstance(getattr(self.vis, 'node_textfont', {}), dict) else None)}"
+            )
 
             # Sync widget state from loaded vis/gui values.
             self._set_widget_value_silent(getattr(self, "_node_color_widget", None), self._node_color_to_hex(vis.get("node_color", getattr(self.vis, "node_color", "#add8e6"))))
@@ -2112,6 +2280,43 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._set_widget_value_silent(getattr(self, "_node_textfont_size_widget", None), max(1.0, round(float(self._as_float(node_textfont.get("size", 14.0), 14.0)), 2)))
             self._set_select_value_silent(getattr(self, "_node_textfont_family_select_widget", None), str(node_textfont.get("family", "Arial")))
 
+            # Keep node and node-text colors deterministic after load by
+            # normalizing from payload -> vis -> widgets.
+            loaded_node_color = vis.get("node_color", getattr(self.vis, "node_color", None))
+            if isinstance(loaded_node_color, str):
+                try:
+                    with param.parameterized.discard_events(self.vis):
+                        self.vis.node_color = str(loaded_node_color)
+                except Exception:
+                    try:
+                        self.vis.node_color = str(loaded_node_color)
+                    except Exception:
+                        pass
+                self._set_widget_value_silent(
+                    getattr(self, "_node_color_widget", None),
+                    self._node_color_to_hex(str(loaded_node_color)),
+                )
+
+            loaded_text_color = node_textfont.get("color", None)
+            if isinstance(loaded_text_color, str):
+                current_textfont = getattr(self.vis, "node_textfont", {})
+                if not isinstance(current_textfont, dict):
+                    current_textfont = {}
+                new_textfont = dict(current_textfont)
+                new_textfont["color"] = str(loaded_text_color)
+                try:
+                    with param.parameterized.discard_events(self.vis):
+                        self.vis.node_textfont = new_textfont
+                except Exception:
+                    try:
+                        self.vis.node_textfont = new_textfont
+                    except Exception:
+                        pass
+                self._set_widget_value_silent(
+                    getattr(self, "_node_textfont_color_widget", None),
+                    self._node_color_to_hex(str(loaded_text_color)),
+                )
+
             self._set_widget_value_silent(getattr(self, "_edge_show_widget", None), bool(vis.get("show_edges", getattr(self.vis, "show_edges", True))))
             self._set_show_arrows_widget_values(bool(vis.get("show_arrows", getattr(self.vis, "show_arrows", False))))
             self._set_widget_value_silent(getattr(self, "_edge_color_widget", None), self._node_color_to_hex(vis.get("edge_color", getattr(self.vis, "edge_color", "#a9a9a9"))))
@@ -2126,6 +2331,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._set_widget_value_silent(getattr(self, "_arrow_opacity_widget", None), round(min(1.0, max(0.0, arrow_opacity)), 2))
             self._set_widget_value_silent(getattr(self, "_reciprocal_edge_curve_strength_widget", None), round(max(0.0, float(self._as_float(vis.get("reciprocal_edge_curve_strength", getattr(self.vis, "reciprocal_edge_curve_strength", 0.12)), 0.12))), 2))
             self._set_widget_value_silent(getattr(self, "_self_loop_scale_widget", None), round(max(0.0, float(self._as_float(vis.get("self_loop_scale", getattr(self.vis, "self_loop_scale", 1.0)), 1.0))), 2))
+            self._trace(
+                f"load_settings widgets_applied node_widget={getattr(getattr(self, '_node_color_widget', None), 'value', None)} "
+                f"edge_widget={getattr(getattr(self, '_edge_color_widget', None), 'value', None)} "
+                f"text_widget={getattr(getattr(self, '_node_textfont_color_widget', None), 'value', None)}"
+            )
 
             # Enforce new reciprocal behavior: separation is on iff strength > 0.
             try:
@@ -2136,21 +2346,53 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 pass
         finally:
             self._loading_settings = False
+            self._inhibit_render = False
+            self._suppress_widget_callbacks = False
+            self._suppress_camera_slider_events = False
 
         self._sync_node_symbol_ui_state()
         self._sync_camera_ui_state()
         self._sync_display_control_state_from_vis()
+        self._trace("load_settings pre_render")
         self._render()
+        self._flush_pane_after_load()
+        self._schedule_post_load_refresh()
+        try:
+            self._bump_update()
+            self._trace("load_settings post_render bump_update")
+        except Exception:
+            pass
+        self._trace("load_settings end")
         return payload
 
     def _on_settings_upload_change(self, event):
         raw = getattr(event, "new", None)
         if not raw:
             return
+        raw_bytes = None
         try:
-            payload = json.loads(raw.decode("utf-8"))
+            if isinstance(raw, bytes):
+                raw_bytes = raw
+            elif isinstance(raw, memoryview):
+                raw_bytes = raw.tobytes()
+            elif isinstance(raw, str):
+                raw_bytes = raw.encode("utf-8")
+            else:
+                raw_bytes = bytes(raw)
+        except Exception:
+            raw_bytes = None
+        self._trace(
+            f"settings_upload start type={type(raw).__name__} "
+            f"bytes={len(raw_bytes) if raw_bytes is not None else 'NA'}"
+        )
+        try:
+            if raw_bytes is None:
+                raise TypeError(f"Unsupported settings upload payload type: {type(raw).__name__}")
+            payload = json.loads(raw_bytes.decode("utf-8"))
             self.load_settings(payload)
+            self._trace("settings_upload done")
         except Exception as exc:
+            self._trace(f"settings_upload failed: {exc}")
             self._notify_help(f"Failed to load settings: {exc}")
 
 
@@ -2196,7 +2438,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._refresh_controls()
         self._render()
 
-    def _toggle_dimension(self, value=None, event=None):
+    def _toggle_dimension(self, value=None, event=None, render=True):
         desired = bool(value) if value is not None else (event.new if event is not None and hasattr(event, 'new') else self.force_3d)
         with param.parameterized.discard_events(self):
             self.force_3d = bool(desired)
@@ -2220,11 +2462,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._sync_effective_box_select()
         self._sync_node_symbol_ui_state()
         self._refresh_controls()
-        self._render()
+        if bool(render):
+            self._render()
 
     def _on_force3d_button(self, *_):
         desired = not bool(self.force_3d)
-        self._toggle_dimension(value=desired)
+        self._toggle_dimension(value=desired, render=True)
 
     def _sync_camera_ui_state(self):
         label = "Switch to 2D" if bool(self.force_3d) else "Switch to 3D"
@@ -2444,9 +2687,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         pushed = False
         if self._pane is not None:
             try:
-                self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.20)
+                self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.40)
             except Exception:
                 pass
+            # Guard against delayed stale relayout payloads overriding slider-applied camera.
+            self._arm_camera_relayout_guard(1.0, reason="apply_camera")
             # Single frontend transport path for slider/camera updates.
             pushed = bool(self._push_camera_to_frontend(cam))
             if (not pushed) and sync_sliders:
@@ -2677,6 +2922,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             return
         if (
             now < float(getattr(self, "_ignore_foreign_camera_relayout_until", 0.0))
+            and not has_dragmode_change
             and not self._camera_close(cam, self.camera_params, tol=1e-3)
         ):
             self._trace("relayout ignored (guarded foreign camera event)")
@@ -2698,6 +2944,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return
 
     def _render(self):
+        if getattr(self, "_inhibit_render", False):
+            self._pending_render = True
+            self._trace("render inhibited")
+            return
         if not hasattr(self, 'vis') or self.vis is None:
             return
         if self._rendering:
@@ -2807,7 +3057,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 fig_cam = None
                 if getattr(self.vis, "fig", None) is not None:
                     fig_cam = self._normalize_camera(getattr(getattr(self.vis.fig.layout, "scene", None), "camera", None), use_default=False)
-                self._trace(f"render end fig_cam={fig_cam}")
+                self._trace(
+                    f"render end fig_cam={fig_cam} "
+                    f"node_widget={getattr(getattr(self, '_node_color_widget', None), 'value', None)} "
+                    f"edge_widget={getattr(getattr(self, '_edge_color_widget', None), 'value', None)} "
+                    f"text_widget={getattr(getattr(self, '_node_textfont_color_widget', None), 'value', None)} "
+                    f"trace_count={len(getattr(getattr(self.vis, 'fig', None), 'data', []) or [])}"
+                )
             except Exception:
                 pass
         finally:
@@ -2815,17 +3071,40 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if self._pending_render:
                 self._pending_render = False
                 self._trace("render replay (pending)")
+                self._render()
+
+    def _flush_pane_after_load(self):
+        if getattr(self, "_pane", None) is None or getattr(self, "vis", None) is None:
+            return
+        try:
+            self._ignore_relayout = True
+            try:
+                # Use a fresh figure object identity so the frontend cannot
+                # coalesce this update away when data changed in-place.
+                self._pane.object = go.Figure(self.vis.fig)
                 try:
-                    doc = pn.state.curdoc
+                    self._pane.param.trigger("object")
                 except Exception:
-                    doc = None
-                if doc is not None:
-                    try:
-                        doc.add_next_tick_callback(self._render)
-                    except Exception:
-                        self._render()
-                else:
-                    self._render()
+                    pass
+            finally:
+                self._ignore_relayout = False
+            self._trace("post-load pane flush done")
+        except Exception as exc:
+            self._trace(f"post-load pane flush failed: {exc}")
+
+    def _schedule_post_load_refresh(self):
+        if getattr(self, "_pane", None) is None:
+            return
+        try:
+            doc = pn.state.curdoc
+        except Exception:
+            doc = None
+        if doc is not None:
+            try:
+                doc.add_next_tick_callback(self._flush_pane_after_load)
+                self._trace("post-load next_tick flush scheduled")
+            except Exception as exc:
+                self._trace(f"post-load next_tick scheduling failed: {exc}")
 
     @param.depends('trigger_update', watch=False)
     def view(self):
