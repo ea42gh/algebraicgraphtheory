@@ -547,32 +547,18 @@ def test_signal_node_color(graph_2d, graph_3d, signal_node_color, cmap_value, ex
         traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Node")]
         assert traces, f"❌ Expected at least one signal trace, but found: {[trace.name for trace in graph.fig.data]}"
 
-        # ✅ Validate color assignment
-        for trace in traces:
-            if isinstance(signal_node_color, dict) and all(isinstance(v, (int, float)) for v in signal_node_color.values()):
-                node = next(n for n in graph.node_list if trace.name == f"Signal Node {n}")
-                np.testing.assert_array_equal(trace.marker.color, [signal_node_color[node]])
-                assert (trace.marker.cmin, trace.marker.cmax) == (min(signal_node_color.values()), max(signal_node_color.values()))
-                continue
-            actual_color = convert_to_rgb(trace.marker.color)
-
-            if isinstance(signal_node_color, str):
-                expected_color = convert_to_rgb(signal_node_color)
-                assert actual_color == expected_color, f"❌ Expected {expected_color}, got {actual_color}"
-
-            elif isinstance(signal_node_color, dict):
-                expected_batch_colors = assign_colors(signal_node_color, cmap_value)  # ✅ Use assign_colors()
-
-                actual_color = convert_to_rgb(actual_color)
-                expected_batch_colors = {convert_to_rgb(v) for v in expected_batch_colors.values()}
-
-                assert actual_color in expected_batch_colors, \
-                    f"❌ Unexpected color {actual_color}, expected one of {expected_batch_colors}"
-
-            elif callable(signal_node_color):
-                expected_batch_colors = {convert_to_rgb(signal_node_color(node)) for node in graph.node_list}
-                assert actual_color in expected_batch_colors, \
-                    f"❌ Unexpected color {actual_color}, expected one of {expected_batch_colors}"
+        assert len(traces) == 1
+        trace = traces[0]
+        if isinstance(signal_node_color, dict) and all(isinstance(v, (int, float)) for v in signal_node_color.values()):
+            np.testing.assert_array_equal(trace.marker.color, [signal_node_color[n] for n in graph.node_list])
+            assert (trace.marker.cmin, trace.marker.cmax) == (min(signal_node_color.values()), max(signal_node_color.values()))
+        else:
+            actual = ([trace.marker.color] * len(graph.node_list) if isinstance(trace.marker.color, str)
+                      else list(trace.marker.color))
+            expected = ([signal_node_color] * len(graph.node_list) if isinstance(signal_node_color, str)
+                        else [signal_node_color[n] if isinstance(signal_node_color, dict) else signal_node_color(n)
+                              for n in graph.node_list])
+            assert [convert_to_rgb(c) for c in actual] == [convert_to_rgb(c) for c in expected]
 # ---------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("signal_edge_color, cmap_value, expected_type", [
     ("red", None, str),  # ✅ Single color
@@ -673,7 +659,7 @@ def test_signal_edge_scalefactor_behavior(graph_2d, graph_3d, fixed, scalefactor
             normalized_signal = signal_values / max_signal
             expected_widths = (normalized_signal * scalefactor).tolist()
 
-        actual_widths = [trace.line.width for trace in traces]
+        actual_widths = _signal_widths_in_node_order(graph, traces)
 
         print(f"📏 Rendered widths: {actual_widths}")
         print(f"✅ Expected widths: {expected_widths}")
@@ -751,7 +737,7 @@ def test_signal_node_scalefactor(graph_2d, graph_3d, fixed, scalefactor):
             print("✅ Correctly omitted node traces")
         else:
             assert traces, "❌ No signal node traces found when expected"
-            rendered_sizes = [trace.marker.size for trace in traces]
+            rendered_sizes = [size for trace in traces for size in trace.marker.size]
 
             if fixed:
                 expected_sizes = [scalefactor] * len(graph.node_list)
@@ -795,11 +781,11 @@ def test_signal_edge_scalefactor(graph_2d, graph_3d, fixed, scalefactor):
             # Optionally assert edge traces should still exist but be invisible (depending on renderer)
             print("ℹ️ Fixed edge width is 0 — traces may still exist but width should be 0")
             assert traces, "❌ Expected edge traces even if width is zero"
-            rendered_widths = [trace.line.width for trace in traces]
+            rendered_widths = _signal_widths_in_node_order(graph, traces)
             expected_widths = [0.0] * len(graph.node_list)
         else:
             assert traces, "❌ No signal edge traces found when expected"
-            rendered_widths = [trace.line.width for trace in traces]
+            rendered_widths = _signal_widths_in_node_order(graph, traces)
 
             if fixed:
                 expected_widths = [scalefactor] * len(graph.node_list)
@@ -841,7 +827,9 @@ def test_signal_height_scalefactor(graph_2d, graph_3d, scalefactor):
         traces = [trace for trace in graph.fig.data if trace.name.startswith("Signal Node")]
         assert traces, "❌ No signal node traces found."
 
-        for i, trace in enumerate(traces):
+        assert len(traces) == 1
+        trace = traces[0]
+        for i in range(len(graph.node_list)):
             base_y = graph.node_y[i]
             base_z = graph.node_z[i] if is_3d else None
 
@@ -851,7 +839,7 @@ def test_signal_height_scalefactor(graph_2d, graph_3d, scalefactor):
             normalized_height = (scalefactor * signal_val / max_signal) if max_signal > 0 else 0
 
             # Check signal node vertical position
-            lifted = trace.y[0] if not is_3d else trace.z[0]
+            lifted = trace.y[i] if not is_3d else trace.z[i]
             expected = base_y + normalized_height if not is_3d else base_z + normalized_height
 
             print(f"🔍 Node {i} → Lifted: {lifted:.3f}, Expected: {expected:.3f}")
@@ -1053,3 +1041,143 @@ def test_transactions_belong_to_each_viewer(monkeypatch):
         viewers[1].update()
         assert calls == [1]
     assert calls == [1, 0]
+
+
+def _signal_widths_in_node_order(graph, traces):
+    widths = np.empty(len(graph.node_list))
+    for trace in traces:
+        for index in trace.customdata[::3]:
+            widths[int(index)] = trace.line.width
+    return widths
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_signal_batching_retains_signed_geometry_and_exact_styles(dimension):
+    """Signed heights coexist with nonnegative magnitudes and exact stem styles."""
+    nodes = ["c", ("a", "b"), "a", "d"]
+    pos = {n: tuple(float(i + j) for j in range(dimension)) for i, n in enumerate(nodes)}
+    viewer = GraphVisualization(nx.path_graph(nodes), pos=pos, fixed_signal_node_size=False,
+        fixed_signal_edge_width=False, signal_node_scalefactor=12, signal_edge_scalefactor=4,
+        signal_height_scalefactor=2, signal_node_color=[-2, 1, 0, -2],
+        signal_edge_color=["red", "red", "blue", "red"], signal_clim=(-2, 2), signal_showscale=True)
+    viewer.create_figure()
+    viewer.set_signal([-2., 1., 0., -2.])
+    marker = next(t for t in viewer.fig.data if t.name == "Signal Node markers")
+    np.testing.assert_array_equal(marker.customdata, np.arange(4))
+    np.testing.assert_array_equal(marker.marker.color, [-2, 1, 0, -2])
+    np.testing.assert_allclose(marker.marker.size, [12, 6, 0, 12])
+    np.testing.assert_allclose(marker.z if dimension == 3 else marker.y,
+        (viewer.node_z if dimension == 3 else viewer.node_y) + np.array([-2, 1, 0, -2]))
+    assert "Signal: -2" in marker.text[0]
+    stems = [t for t in viewer.fig.data if t.mode == "lines" and t.name.startswith("Signal Edge ")]
+    assert len(stems) == 3
+    np.testing.assert_allclose(_signal_widths_in_node_order(viewer, stems), [4, 2, 0, 4])
+    seen = []
+    for trace in stems:
+        for offset in range(0, len(trace.x), 3):
+            i = int(trace.customdata[offset])
+            seen.append(i)
+            assert trace.x[offset + 2] is None
+            assert trace.line.color == ("rgb(0,0,255)" if i == 2 else "rgb(255,0,0)")
+    assert sorted(seen) == list(range(4))
+
+
+def test_uniform_signal_uses_two_traces_for_many_nodes():
+    """Constant styles should require one endpoint trace and one disconnected stem trace."""
+    graph = nx.path_graph(1000)
+    viewer = GraphVisualization(graph, pos={i: (float(i), 0.) for i in graph})
+    viewer.create_figure()
+    viewer.set_signal(np.ones(1000))
+    traces = [t for t in viewer.fig.data if t.name.startswith("Signal ")]
+    assert len(traces) == 2
+    assert len(next(t for t in traces if t.mode == "markers").x) == 1000
+    assert len(next(t for t in traces if t.mode == "lines").x) == 3000
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_signal_batches_hide_show_and_transaction_preserve_other_layers(monkeypatch, dimension):
+    """Repeated signal edits queue once and cannot replace graph layers or camera."""
+    graph = nx.path_graph(3)
+    viewer = GraphVisualization(graph, pos={i: tuple(float(i + j) for j in range(dimension)) for i in graph})
+    figure = viewer.create_figure()
+    graph_traces = list(figure.data)
+    camera = figure.layout.scene.camera.to_plotly_json()
+    calls = []
+    original = viewer._update_signal_only
+    def update_signal():
+        calls.append(1)
+        return original()
+    monkeypatch.setattr(viewer, "_update_signal_only", update_signal)
+    with viewer.transaction():
+        viewer.set_signal([-1., 0., 1.])
+        viewer.set_signal([1., 0., -1.])
+        assert calls == []
+    assert calls == [1]
+    for hide in [True, False, True, False]:
+        viewer.show_signal = not hide
+        viewer.update(nodes=False, edges=False, arrows=False, signal=True)
+        traces = [t for t in figure.data if t.name.startswith("Signal ")]
+        assert len(traces) == (0 if hide else 2)
+        assert all(any(current is trace for current in figure.data) for trace in graph_traces)
+        assert figure.layout.scene.camera.to_plotly_json() == camera
+
+
+@pytest.mark.parametrize("values", [[np.nan, 0], [np.inf, 0], [1j, 0], [[1], [2]]])
+def test_invalid_signal_keeps_previous_data_and_display(values):
+    """Reject nonfinite, complex, and nonvector signals before changing owned data."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    viewer.create_figure()
+    viewer.set_signal([1., -1.])
+    before = viewer.fig.to_json()
+    owned = viewer.signal_values
+    with pytest.raises(ValueError, match="finite real vector"):
+        viewer.set_signal(values)
+    assert viewer.signal_values is owned
+    assert viewer.fig.to_json() == before
+
+
+@pytest.mark.parametrize("count", [0, 1])
+def test_signal_batch_empty_and_singleton(count):
+    """Empty signals add no traces and zero singleton signals have finite geometry."""
+    viewer = GraphVisualization(nx.empty_graph(count), pos={i: (float(i), 0.) for i in range(count)})
+    viewer.create_figure()
+    viewer.set_signal(np.zeros(count))
+    signals = [t for t in viewer.fig.data if t.name.startswith("Signal ")]
+    assert len(signals) == (2 if count else 0)
+
+
+def test_numeric_stem_colorbar_survives_hidden_endpoints():
+    """Suppressing endpoints must not lose the numeric stem scale with equal bounds."""
+    viewer = GraphVisualization(nx.path_graph(3), pos={i: (float(i), 0.) for i in range(3)},
+        signal_node_color=[-1., 0., 1.], signal_edge_color=[-1., 0., 1.],
+        signal_node_scalefactor=0, signal_showscale=True, signal_clim=(-1, 1))
+    viewer.create_figure()
+    viewer.set_signal([-1., 0., 1.])
+    carrier = next(t for t in viewer.fig.data if t.name == "Signal Edge color scale")
+    assert carrier.marker.showscale
+    assert (carrier.marker.cmin, carrier.marker.cmax) == (-1, 1)
+    assert not any(t.name.startswith("Signal Node ") for t in viewer.fig.data)
+
+
+def test_dense_signal_hide_show_does_not_reuse_removed_trace_cache():
+    """The private signal refresh path must rebuild after dense-mode suppression."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    viewer.create_figure()
+    viewer.set_signal([1., -1.])
+    viewer.dense_graph_mode = True
+    viewer.dense_graph_hide_signal = True
+    viewer._update_signal_only()
+    assert not any(t.name.startswith("Signal ") for t in viewer.fig.data)
+    viewer.dense_graph_hide_signal = False
+    viewer._update_signal_only()
+    assert len([t for t in viewer.fig.data if t.name.startswith("Signal ")]) == 2
+
+
+def test_locked_scene_includes_signed_signal_endpoints():
+    """A locked 3D range must not clip stems above or below the graph plane."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0., 0.), 1: (1., 0., 0.)},
+                                signal_height_scalefactor=3)
+    viewer.create_figure()
+    viewer.set_signal([-1., 1.])
+    low, high = viewer.fig.layout.scene.zaxis.range
+    assert low < -3 and high > 3

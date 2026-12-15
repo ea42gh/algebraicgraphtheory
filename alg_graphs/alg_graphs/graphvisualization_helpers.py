@@ -195,121 +195,68 @@ class _PlotlyBuilder:
         return edge_traces
 
     def create_signal_traces(self):
+        """Batch endpoints and exact matching stem styles in explicit node order."""
         viz = self.viz
-        go = viz._plotly_go()
-        if not viz.show_signal or not hasattr(viz, "signal_values"):
+        values = getattr(viz, "signal_values", None)
+        if not viz.show_signal or values is None or not len(values):
             return []
+        go = viz._plotly_go()
+        scatter = go.Scatter3d if viz._is_3d else go.Scatter
+        denominator = viz.signal_max_value or 1.
+        heights = viz.signal_height_scalefactor * (values / denominator)
+        magnitudes = np.abs(values / denominator)
+        sizes = (np.full(len(values), viz.signal_node_scalefactor) if viz.fixed_signal_node_size
+                 else viz.signal_node_scalefactor * magnitudes)
+        widths = (np.full(len(values), viz.signal_edge_scalefactor) if viz.fixed_signal_edge_width
+                  else viz.signal_edge_scalefactor * magnitudes)
+        node_channel = viz._color_channels["signal_node_color"]
+        edge_channel = viz._color_channels["signal_edge_color"]
+        end_y = viz.node_y if viz._is_3d else viz.node_y + heights
+        end_z = viz.node_z + heights if viz._is_3d else None
+        endpoints = []
+        if viz.signal_node_scalefactor > 0:
+            marker = node_channel.marker(showscale=viz.signal_showscale,
+                                         title=viz.signal_colorbar_title)
+            marker.update(size=sizes, opacity=viz.node_opacity)
+            if node_channel.values.kind == "numeric":
+                marker["colorbar"]["x"] = 1.34
+            args = dict(x=viz.node_x, y=end_y, mode="markers", marker=marker,
+                        customdata=np.arange(len(values)), hoverinfo="text",
+                        text=[f"Node: {node}<br>Signal: {value:.3g}"
+                              for node, value in zip(viz.node_list, values)],
+                        showlegend=False, name="Signal Node markers")
+            if viz._is_3d:
+                args["z"] = end_z
+            endpoints.append(scatter(**args))
 
-        is_3d = viz._is_3d
-        signal_values_array = viz.signal_values
-        signal_height_scalefactor = viz.signal_height_scalefactor / (viz.signal_max_value + 1e-12)
-        signal_nodesize_scalefactor = viz.signal_node_scalefactor / (viz.signal_max_value + 1e-12)
-        signal_edgewidth_scalefactor = viz.signal_edge_scalefactor / (viz.signal_max_value + 1e-12)
+        batches = defaultdict(list)
+        for i, (color, width) in enumerate(zip(edge_channel.colors, widths)):
+            batches[(color, float(width))].append(i)
+        stems = []
+        for batch, ((color, width), indices) in enumerate(batches.items()):
+            args = dict(x=[v for i in indices for v in (viz.node_x[i], viz.node_x[i], None)],
+                        y=[v for i in indices for v in (viz.node_y[i], end_y[i], None)],
+                        customdata=[v for i in indices for v in (i, i, None)],
+                        mode="lines", line=dict(color=color, width=width),
+                        hoverinfo="skip", showlegend=False, name=f"Signal Edge batch {batch}")
+            if viz._is_3d:
+                args["z"] = [v for i in indices for v in (viz.node_z[i], end_z[i], None)]
+            stems.append(scatter(**args))
 
-        if not hasattr(viz, "_signal_node_color_cache"):
-            viz._set_signal_node_color()
-        if not hasattr(viz, "_signal_edge_color_cache"):
-            viz._set_signal_edge_color()
-
-        if viz.fixed_signal_node_size:
-            signal_node_sizes = [viz.signal_node_scalefactor] * len(viz.signal_values)
-        else:
-            signal_node_sizes = signal_nodesize_scalefactor * signal_values_array
-
-        if viz.fixed_signal_edge_width:
-            signal_edge_widths = [viz.signal_edge_scalefactor] * len(viz.signal_values)
-        else:
-            signal_edge_widths = signal_edgewidth_scalefactor * signal_values_array
-
-        signal_heights = signal_height_scalefactor * signal_values_array
-
-        node_channel = viz._color_channels.get("signal_node_color")
-        signal_node_colors = ([None] * len(viz.node_list) if node_channel is not None and node_channel.values.kind == "numeric"
-                              else [viz._signal_node_color_cache[node] for node in viz.node_list])
-        signal_edge_colors = [
-            viz._signal_edge_color_cache[node] for node in viz.node_list
-        ]
-
-        signal_node_x = viz.node_x.copy()
-        signal_node_y = viz.node_y.copy()
-        signal_node_z = viz.node_z.copy() if is_3d else None
-
-        if is_3d:
-            signal_node_z += signal_heights
-        else:
-            signal_node_y += signal_heights
-
-        signal_node_traces = []
-        if viz.signal_node_scalefactor > 0.:
-            for i, node in enumerate(viz.node_list):
-                signal_value = viz.signal_values[i]
-                formatted_signal = f"{signal_value:.3g}"
-                hover_text = f"Node: {node}<br>Signal: {formatted_signal}"
-
-                trace = go.Scatter3d(
-                    x=[viz.node_x[i]],
-                    y=[viz.node_y[i]],
-                    z=[signal_node_z[i]] if is_3d else None,
-                    mode="markers",
-                    marker=dict(
-                        size=signal_node_sizes[i],
-                        color=signal_node_colors[i],
-                        opacity=viz.node_opacity
-                    ),
-                    hoverinfo="text",
-                    text=hover_text,
-                    name=f"Signal Node {node}"
-                ) if is_3d else go.Scatter(
-                    x=[viz.node_x[i]],
-                    y=[signal_node_y[i]],
-                    mode="markers",
-                    marker=dict(
-                        size=signal_node_sizes[i],
-                        color=signal_node_colors[i],
-                        opacity=viz.node_opacity
-                    ),
-                    hoverinfo="text",
-                    text=hover_text,
-                    name=f"Signal Node {node}"
-                )
-                if node_channel is not None and node_channel.values.kind == "numeric":
-                    marker = node_channel.marker(showscale=viz.signal_showscale and i == 0,
-                                                 title=viz.signal_colorbar_title)
-                    marker["color"] = [node_channel.values.numeric[i]]
-                    marker["colorbar"]["x"] = 1.34
-                    trace.marker.update(marker)
-                signal_node_traces.append(trace)
-
-        signal_edge_traces = []
-        for i, node in enumerate(viz.node_list):
-            trace = go.Scatter3d(
-                x=[viz.node_x[i], signal_node_x[i], None],
-                y=[viz.node_y[i], signal_node_y[i], None],
-                z=[viz.node_z[i], signal_node_z[i], None] if is_3d else None,
-                mode="lines",
-                line=dict(width=signal_edge_widths[i], color=signal_edge_colors[i]),
-                hoverinfo="skip",
-                name=f"Signal Edge {node}"
-            ) if is_3d else go.Scatter(
-                x=[viz.node_x[i], signal_node_x[i], None],
-                y=[viz.node_y[i], signal_node_y[i], None],
-                mode="lines",
-                line=dict(width=signal_edge_widths[i], color=signal_edge_colors[i]),
-                hoverinfo="skip",
-                name=f"Signal Edge {node}"
-            )
-            signal_edge_traces.append(trace)
-
-        edge_channel = viz._color_channels.get("signal_edge_color")
-        if (viz.signal_showscale and edge_channel is not None and edge_channel.values.kind == "numeric"
-                and (node_channel is None or node_channel.values.kind != "numeric" or node_channel.limits != edge_channel.limits)):
+        # When endpoints are hidden, stems must still carry their numeric scale.
+        shared_scale = (endpoints and node_channel.values.kind == "numeric"
+                        and node_channel.limits == edge_channel.limits
+                        and node_channel.palette == edge_channel.palette)
+        if viz.signal_showscale and edge_channel.values.kind == "numeric" and not shared_scale:
             marker = edge_channel.marker(showscale=True, title=viz.signal_colorbar_title + " (stems)")
             marker.update(color=list(edge_channel.limits), size=0)
             marker["colorbar"]["x"] = 1.5
             args = dict(x=[None, None], y=[None, None], mode="markers", marker=marker,
                         hoverinfo="skip", showlegend=False, name="Signal Edge color scale")
-            signal_edge_traces.append(go.Scatter3d(z=[None, None], **args) if is_3d else go.Scatter(**args))
-        return signal_edge_traces + signal_node_traces
+            if viz._is_3d:
+                args["z"] = [None, None]
+            stems.append(scatter(**args))
+        return stems + endpoints
 
     def create_3d_arrows(self):
         viz = self.viz

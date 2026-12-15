@@ -12,7 +12,9 @@ performance efficiency, maintainability, compatibility, and usable interaction.
 The star rating was an engineering assessment, not a certification.
 
 Milestone 3a now adds [explicit nested update transactions](viewer-milestone3.md);
-GUI ownership consolidation and signal batching remain open.
+[Milestone 3b](viewer-milestone3b.md) batches signal endpoints and exact stem styles.
+GUI ownership consolidation and browser camera-event synchronization remain open;
+the container notebook camera reset is a release blocker.
 
 ## Delivery order
 

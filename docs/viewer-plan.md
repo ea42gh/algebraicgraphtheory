@@ -17,7 +17,8 @@ browser check verify display behavior. See [milestone 2](viewer-milestone2.md)
 for results and measured construction/payload tradeoffs.
 
 Milestone 3a now provides [explicit nested update transactions](viewer-milestone3.md).
-The remaining milestone 3 work consolidates GUI update ownership and invalidation,
-batch signal endpoints/stems, and verify one publication per update transaction
-while preserving unaffected layers. Lifecycle cleanup and measured browser/memory
-budgets follow under the quality roadmap's separate acceptance gates.
+[Milestone 3b](viewer-milestone3b.md) now batches signal endpoints/stems and routes
+signal assignments through the update transaction. Next, resolve the browser's
+missing camera-event synchronization and consolidate GUI publication ownership.
+The visible camera reset remains a release blocker despite passing numerical tests.
+Lifecycle cleanup and measured browser/memory budgets follow under separate gates.

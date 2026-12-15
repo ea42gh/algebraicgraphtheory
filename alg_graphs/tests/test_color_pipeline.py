@@ -215,10 +215,10 @@ def test_signal_scale_is_shared_by_endpoints_and_independent_of_topology(dimensi
     viewer.create_figure()
     viewer.set_signal([-1., 0., 1.])
     nodes = [t for t in viewer.fig.data if t.name.startswith("Signal Node ")]
-    assert len(nodes) == 3  # Endpoint batching is tracked for milestone 3.
+    assert len(nodes) == 1
     assert sum(bool(t.marker.showscale) for t in nodes) == 1
     assert all((t.marker.cmin, t.marker.cmax) == (-5, 5) for t in nodes)
-    np.testing.assert_array_equal([t.marker.color[0] for t in nodes], [-2, 0, 2])
+    np.testing.assert_array_equal(nodes[0].marker.color, [-2, 0, 2])
     graph_node = next(t for t in viewer.fig.data if t.name == "Nodes")
     assert graph_node.marker.color == "rgb(0,128,0)"
     viewer.show_signal = False

@@ -54,7 +54,7 @@ class _GraphDataCache:
                 return (arr[0], arr[1], 0.0)
             return (arr[0], arr[1], arr[2])
 
-        pos_array = np.array([_to_xyz(new_pos[node]) for node in self.node_list], dtype=np.float64)
+        pos_array = np.array([_to_xyz(new_pos[node]) for node in self.node_list], dtype=np.float64).reshape(-1, 3)
         return pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
 
     def edge_position_arrays(self, node_x, node_y, node_z, is_3d):
@@ -92,6 +92,8 @@ class _GraphDataCache:
         return edge_x, edge_y, edge_z, edge_lengths
 
     def compute_bbox(self, node_x, node_y, node_z, is_3d):
+        if not len(node_x):
+            return dict(min_x=0., max_x=0., min_y=0., max_y=0., min_z=0., max_z=0.)
         return {
             "min_x": np.min(node_x), "max_x": np.max(node_x),
             "min_y": np.min(node_y), "max_y": np.max(node_y),
@@ -383,7 +385,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 warnings.warn(f"⚠️ Signal length {len(signal)} does not match node count {len(self.node_list)}. Signal not updated.")
                 return
 
-            self.signal_values    = np.array(signal, dtype=float)
+            candidate = np.asarray(signal)
 
         elif isinstance(signal, dict):
             missing_nodes = [node for node in self.node_list if node not in signal]
@@ -391,15 +393,16 @@ class GraphVisualization(pn.viewable.Viewer):
                 warnings.warn(f"⚠️ Signal dictionary missing values for nodes: {missing_nodes}. Signal not updated.")
                 return
 
-            # Map dictionary values to node_list order, setting missing values to 0.0
-            self.signal_values = np.array(
-                [signal.get(node, 0.0) for node in self.node_list], dtype=float
-            )
+            # Map validated dictionary entries to explicit node order.
+            candidate = np.asarray([signal[node] for node in self.node_list])
         else:
             warnings.warn(f"⚠️ Invalid signal format: {type(signal)}. Expected list, NumPy array, or dictionary. Signal not updated.")
             return
 
-        self.signal_max_value = np.max(np.abs(self.signal_values)) or 1.0  # prevent divide by 0
+        if candidate.ndim != 1 or candidate.dtype.kind not in "iuf" or not np.isfinite(candidate).all():
+            raise ValueError("Signal values must be a finite real vector in node order")
+        self.signal_values = np.array(candidate, dtype=float, copy=True)
+        self.signal_max_value = float(np.max(np.abs(self.signal_values), initial=0)) or 1.0
 
         # Set visual properties for signal nodes and edges
         self._set_signal_node_color()
@@ -407,7 +410,8 @@ class GraphVisualization(pn.viewable.Viewer):
 
         # Ensure visualization updates
         self._cache_state.invalidate_signals()
-        self._update_signal_only()
+        if self._update_depth or getattr(self, "fig", None) is not None:
+            self.update(nodes=False, edges=False, arrows=False, signal=True)
 
     # ----------------------------------------------------------------------
     @property
@@ -1741,6 +1745,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if not hasattr(self, "signal_values") or self.signal_values is None:
             return  # No signal data
         if self.dense_graph_mode and self.dense_graph_hide_signal:
+            self._cache_state.signal_trace_cache_key = None
             # Remove any existing signal traces and exit
             self._replace_traces_by_key(
                 "signal_nodes",
@@ -1766,6 +1771,8 @@ class GraphVisualization(pn.viewable.Viewer):
             self.signal_height_scalefactor,
             self.signal_max_value,
             self.node_opacity,
+            self.signal_showscale,
+            self.signal_colorbar_title,
             id(self.signal_values),
         )
         if cache_key == self._cache_state.signal_trace_cache_key:
@@ -1940,6 +1947,10 @@ class GraphVisualization(pn.viewable.Viewer):
         xs = [float(bbox["min_x"]), float(bbox["max_x"])]
         ys = [float(bbox["min_y"]), float(bbox["max_y"])]
         zs = [float(bbox["min_z"]), float(bbox["max_z"])]
+        if (self.show_signal and self.signal_values is not None
+                and not (self.dense_graph_mode and self.dense_graph_hide_signal)):
+            heights = self.signal_height_scalefactor * (self.signal_values / self.signal_max_value)
+            zs.extend((self.node_z + heights).tolist())
         # Expand locked ranges to include self-loop geometry.
         try:
             loop_nodes = [u for (u, v) in self.edge_list if u == v]
