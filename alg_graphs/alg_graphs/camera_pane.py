@@ -53,6 +53,12 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         self._camera_initializers[root.ref["id"]] = initializer
         return wrapper
 
+    def _send_relayout_msg(self, relayout_data, source_view_id=None):
+        if self.link_figure:
+            return super()._send_relayout_msg(relayout_data, source_view_id)
+        for ref, (model, _) in self._models.copy().items():
+            self._apply_update([], {"relayout": dict(relayout_data)}, model, ref)
+
     def _cleanup(self, root=None):
         keys = list(self._camera_initializers) if root is None else [root.ref["id"]]
         for key in keys:

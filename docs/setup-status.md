@@ -7,8 +7,8 @@ were substituted.
 
 On Windows ARM64/Python 3.14.2, editable root installation with development and
 notebook extras succeeded. The pre-change library/course baseline was 448 passing
-tests. After the camera refresh fix, all 525 library/course tests pass on Windows and Linux,
-and all five course notebooks execute successfully on both platforms. A live
+tests. After GUI ownership consolidation, all 548 library/course tests pass on Windows and Linux,
+and all six course notebooks execute successfully on both platforms. A live
 Jupyter browser check exercised the numeric scales and GUI palette controls.
 See [milestone 2 evidence](viewer-milestone2.md) for verification details
 and the [quality roadmap](viewer-quality-roadmap.md) for remaining release gates.
@@ -30,3 +30,6 @@ kernel/server and is reported separately from headless notebook execution.
 The signal notebook camera reset is fixed, including first drag and deliberate
 reset. See [camera refresh verification](viewer-camera-refresh.md). The shipped
 JavaScript adapter also has 15 passing Node regression tests.
+
+The [GUI ownership notebook](../notebooks/viewer_step4_gui_updates.ipynb) verifies
+counted publications, signal/settings routes and live camera-preserving controls.

@@ -1,0 +1,93 @@
+# GUI update ownership
+
+GUI control callbacks now request layers through `_request_gui_update`.
+`_flush_gui_updates` is the synchronous, per-instance owner: it chooses one
+renderer update for unioned layer flags, or one full build when required, then
+calls `_publish_figure` once. Node/edge/arrow refresh methods remain compatibility
+wrappers. Signal parameters have one watcher route. Reading `view()` returns a
+stable layout and performs no render work.
+
+```python
+with gui.transaction():
+    gui._node_size_widget.value = 24
+    gui._edge_width_widget.value = 3
+
+# Custom renderer edits also have an explicit GUI-owned entry point.
+gui.vis.node_size = 30
+gui.update(nodes=True, edges=False, arrows=False, signal=False)
+```
+
+Nested transactions merge requests. Full rebuilds dominate partial flags and
+resolve pending size/width caches before construction. Assignments are immediate;
+exceptions discard queued requests without rolling back parameters. Invalid
+selected color inputs propagate their validation error before publication, and
+owner guards are reset so corrected work can proceed. Transactions are synchronous
+batching boundaries, not thread-safety, rollback or asynchronous scheduling APIs.
+Use `gui.update(rebuild=True)` to retry GUI-level signal/layout preparation after
+an aborted batch; selected layer flags suffice for custom renderer style edits.
+
+The GUI's camera-preserving pane uses `link_figure=False`: mutations in renderer
+helpers cannot implicitly publish intermediate figures. Only the GUI publisher
+assigns/triggers the displayed object. It also owns configuration, size and border
+updates. Numeric feedback suppresses GUI callbacks while still synchronizing
+rounded values to widgets. Settings load now publishes once synchronously, without
+figure cloning or delayed repeat flushes. Layout changes have one dependency route.
+
+Explicit camera controls retain a lightweight relayout path. The pane adapter
+sends relayout messages for unlinked figures; an explicit camera revision prevents
+a retained drag snapshot from overriding a requested camera change. Style edits
+reuse the same revision, preserving the frontend drag even when Python relayout
+notifications are absent. Existing GUI camera normalization and save/restore
+semantics remain in place.
+
+Ownership does not imply a single transport packet or browser frame: one complete
+publication can update several Bokeh properties. Signal preparation still uses a
+full rebuild, and the historical GUI signal-bar helper remains separate from the
+renderer signal batches. Layer-identity cleanup, full lifecycle teardown and
+measured browser/memory budgets remain on the roadmap.
+
+The [verification notebook](../notebooks/viewer_step4_gui_updates.ipynb) includes
+counted publications, nested style edits, signal/settings/size checks and the live
+Nodes, Edges, Signal, Camera and dimension controls. Regression tests cover the
+same routes, failure/retry, view identity, independent viewers, numeric feedback,
+unchanged layers/camera and explicit camera delivery without figure publication.
+
+
+## Verification
+
+The new regressions add 23 cases, including all numeric feedback controls. Final
+checks include the complete Python suite on Windows and Linux, the JavaScript
+camera suite, course notebook execution and source/wheel packaging.
+
+The live notebook's counter advanced once for rounded node-size and edge-width
+edits, node color/palette, arrow visibility, signal bars/colorization, grouped
+styles, dimension switches and layout selection. Camera radius changed through
+relayout without increasing that counter. A dragged camera survived node, edge
+and signal changes; the selected tab and pane stayed in place. Explicit camera
+changes remained effective on subsequent style edits. Settings and size checks
+also execute in the notebook. These are manual integration observations, not
+browser latency or single-network-packet guarantees.
+
+
+Final validation: **548 Python tests pass on Windows and Linux**, **15 camera
+JavaScript tests pass**, and all six notebooks execute on both platforms. A
+comparison with the preceding commit reproduced two publications for a signal
+change followed by reading the view; the new owner produces one.
+
+One final run exposed an existing unseeded diameter-test fixture that occasionally
+created a disconnected graph. The fixture now uses a fixed seed and asserts its
+connected precondition; graph algorithms were unchanged. Existing Panel widget
+deprecation warnings remain.
+
+| Responsibility | Owner |
+| --- | --- |
+| Widget intent and normalized feedback | GUI control handlers |
+| Queued layers, nested transactions and rebuild selection | `_flush_gui_updates` |
+| Numerical values, geometry and selected layers | `GraphVisualization` |
+| Complete displayed figure, config, size and border | `_publish_figure` |
+| Explicit camera transport, including deferred requests | GUI camera path and pane relayout adapter |
+| Frontend drag snapshot and event listener cleanup | Camera-preserving plot view |
+| Stable control/pane layout | Cached `view()` result |
+
+GUI-wide subscription teardown remains the later lifecycle block; this change
+consolidates update ownership without claiming an implemented `close()` API.

@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import math
 import time
 import json
@@ -14,6 +15,7 @@ try:
 except Exception:  # pragma: no cover
     go = None
 
+from .camera_pane import CameraPreservingPlotly
 from .graphvisualization import GraphVisualization
 from .assign_colors_and_sizes import compute_edge_width
 
@@ -189,6 +191,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.signal = signal
         self.signal_bounds = signal_bounds
         self._pane = None
+        self._gui_update_depth = 0
+        self._gui_pending = set()
+        self._gui_updating = False
+        self._gui_camera_revision = 0
+        self._view_layout = None
         self._rendering = False
         self._ignore_relayout = False
         self._ignore_relayout_until = 0.0
@@ -770,22 +777,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 pass
 
     def _install_watchers(self):
-        # Any GUI param change increments trigger_update
+        # Signal controls have one request route; layout, size and camera use dependencies.
         self.param.watch(lambda *_: self._bump_update(), [
-            'layout',
             'allow_signal', 'signal_display_option', 'signal_cmap',
             'signal_marker_size', 'signal_bar_width',
             'signal_target',
             'node_signal_enable', 'node_signal_colorize', 'node_signal_vertical_bars', 'node_signal_height',
             'edge_signal_enable', 'edge_signal_colorize', 'edge_signal_width', 'edge_signal_width_scale',
             'node_signal_cmap', 'edge_signal_cmap', 'node_signal_height_scale',
-        ])
-        self.param.watch(lambda *_: self._render(), [
-            'signal_target',
-            'node_signal_enable', 'node_signal_colorize', 'node_signal_vertical_bars', 'node_signal_height',
-            'edge_signal_enable', 'edge_signal_colorize', 'edge_signal_width', 'edge_signal_width_scale',
-            'node_signal_cmap', 'edge_signal_cmap', 'node_signal_height_scale',
-            'signal_marker_size', 'signal_bar_width'
         ])
         if not hasattr(self, '_cb_height'):
             self._cb_height = lambda attr, old, new: self._on_height_change_bk(attr, old, new)
@@ -891,9 +890,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.controls.width = 320
 
     def _bump_update(self):
-        if getattr(self, '_rendering', False):
-            return
         self.trigger_update += 1
+        self._render()
 
     def _trace(self, msg):
         if not bool(getattr(self, "debug_log_enabled", False)):
@@ -1141,6 +1139,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             return wid
         return wid
 
+    def _set_control_value(self, widget, value):
+        previous = self._suppress_widget_callbacks
+        self._suppress_widget_callbacks = True
+        try:
+            widget.value = value
+        finally:
+            self._suppress_widget_callbacks = previous
+
     def _set_node_vis_attr(self, attr_name, value):
         if not hasattr(self, "vis") or self.vis is None:
             return
@@ -1240,27 +1246,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             pass
 
     def _on_vis_plotly_config_change(self, event):
-        if not hasattr(self, "vis") or self.vis is None:
-            return
-        self._sync_effective_box_select()
-        self._sync_display_control_state_from_vis()
-        if self._pane is None:
-            self._render()
-            return
-        try:
-            config = self.vis._plotly_config() if hasattr(self.vis, "_plotly_config") else {}
-            if self.hide_problematic_camera_modebar_buttons:
-                remove = set(config.get("modeBarButtonsToRemove", []))
-                remove.update(["zoom3d", "orbitRotation", "tableRotation"])
-                config["modeBarButtonsToRemove"] = sorted(remove)
-            self._pane.config.update(config)
-            self._pane.object = self.vis.fig
-            try:
-                self._pane.param.trigger("object")
-            except Exception:
-                pass
-        except Exception:
-            self._render()
+        self._request_gui_update(config=True)
 
     def _sync_effective_box_select(self):
         if not hasattr(self, "vis") or self.vis is None:
@@ -1438,7 +1424,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         parsed = max(0.0, parsed)
         try:
             if hasattr(self, "_node_size_widget") and self._node_size_widget is not None:
-                self._node_size_widget.value = parsed
+                self._set_control_value(self._node_size_widget, parsed)
         except Exception:
             pass
         self._set_node_vis_attr("node_size", parsed)
@@ -1454,7 +1440,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         parsed = min(1.0, max(0.0, parsed))
         try:
             if hasattr(self, "_node_opacity_widget") and self._node_opacity_widget is not None:
-                self._node_opacity_widget.value = parsed
+                self._set_control_value(self._node_opacity_widget, parsed)
         except Exception:
             pass
         self._set_node_vis_attr("node_opacity", parsed)
@@ -1470,7 +1456,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         parsed = max(0.0, parsed)
         try:
             if hasattr(self, "_node_line_width_widget") and self._node_line_width_widget is not None:
-                self._node_line_width_widget.value = parsed
+                self._set_control_value(self._node_line_width_widget, parsed)
         except Exception:
             pass
         self._set_node_vis_attr("node_line_width", parsed)
@@ -1515,7 +1501,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         parsed = max(1.0, parsed)
         try:
             if hasattr(self, "_node_textfont_size_widget") and self._node_textfont_size_widget is not None:
-                self._node_textfont_size_widget.value = parsed
+                self._set_control_value(self._node_textfont_size_widget, parsed)
         except Exception:
             pass
         self._update_node_textfont(size=parsed)
@@ -1553,7 +1539,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         parsed = max(0.0, parsed)
         try:
             if hasattr(self, "_edge_width_widget") and self._edge_width_widget is not None:
-                self._edge_width_widget.value = parsed
+                self._set_control_value(self._edge_width_widget, parsed)
         except Exception:
             pass
         self._set_edge_vis_attr("edge_width", parsed)
@@ -1569,7 +1555,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         parsed = min(1.0, max(0.0, parsed))
         try:
             if hasattr(self, "_edge_opacity_widget") and self._edge_opacity_widget is not None:
-                self._edge_opacity_widget.value = parsed
+                self._set_control_value(self._edge_opacity_widget, parsed)
         except Exception:
             pass
         self._set_edge_vis_attr("edge_opacity", parsed)
@@ -1586,7 +1572,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         parsed = min(1.0, max(0.0, parsed))
         try:
             if hasattr(self, "_arrow_opacity_widget") and self._arrow_opacity_widget is not None:
-                self._arrow_opacity_widget.value = parsed
+                self._set_control_value(self._arrow_opacity_widget, parsed)
         except Exception:
             pass
         current = getattr(self.vis, "arrow_params", {}) if hasattr(self, "vis") and self.vis is not None else {}
@@ -1607,191 +1593,19 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         parsed = max(0.0, parsed)
         try:
             if hasattr(self, "_arrow_scale_widget") and self._arrow_scale_widget is not None:
-                self._arrow_scale_widget.value = parsed
+                self._set_control_value(self._arrow_scale_widget, parsed)
         except Exception:
             pass
         self._set_edge_vis_attr("arrow_scale_factor", parsed)
 
     def _refresh_nodes_only(self):
-        if not hasattr(self, "vis") or self.vis is None:
-            return
-        try:
-            if self._is_3d_pos(getattr(self, "pos", None)):
-                if getattr(self.vis, "fig", None) is None:
-                    self._render()
-                    return
-                cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
-                self.vis.update(nodes=True, edges=False, arrows=False, signal=False, refresh=False)
-                if cam is not None:
-                    try:
-                        self.vis.camera_view = dict(cam)
-                    except Exception:
-                        pass
-                    try:
-                        self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
-                    except Exception:
-                        pass
-                if self._pane is not None:
-                    self._ignore_relayout = True
-                    try:
-                        self._pane.object = self.vis.fig
-                    finally:
-                        self._ignore_relayout = False
-                    if cam is not None:
-                        try:
-                            self._set_camera_on_figure(self._pane.object, cam, uirevision=None)
-                        except Exception:
-                            pass
-                        try:
-                            self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.35)
-                            self._push_camera_to_frontend(cam)
-                        except Exception:
-                            pass
-                return
-            if getattr(self.vis, "fig", None) is None:
-                self._render()
-                return
-            self.vis.update(nodes=True, edges=False, arrows=False, signal=False, refresh=False)
-            self._preserve_live_camera_on_incremental_update()
-            self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
-            self._arm_camera_relayout_guard(0.6, reason="refresh_nodes")
-            if self._pane is not None:
-                try:
-                    if getattr(self._pane, "object", None) is not self.vis.fig:
-                        self._pane.object = self.vis.fig
-                        self._trace("refresh_nodes: pane.object replaced")
-                    else:
-                        self._trace("refresh_nodes: pane.object unchanged (linked figure)")
-                        try:
-                            self._pane.param.trigger("object")
-                            self._trace("refresh_nodes: triggered pane.object")
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
-            if not self._node_traces_match_vis_state():
-                self._render()
-        except Exception:
-            self._render()
+        self._request_gui_update(nodes=True)
 
     def _refresh_edges_only(self):
-        if not hasattr(self, "vis") or self.vis is None:
-            return
-        try:
-            if self._is_3d_pos(getattr(self, "pos", None)):
-                if getattr(self.vis, "fig", None) is None:
-                    self._render()
-                    return
-                cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
-                self.vis.update(nodes=False, edges=True, arrows=True, signal=False, refresh=False)
-                if cam is not None:
-                    try:
-                        self.vis.camera_view = dict(cam)
-                    except Exception:
-                        pass
-                    try:
-                        self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
-                    except Exception:
-                        pass
-                if self._pane is not None:
-                    self._ignore_relayout = True
-                    try:
-                        self._pane.object = self.vis.fig
-                    finally:
-                        self._ignore_relayout = False
-                    if cam is not None:
-                        try:
-                            self._set_camera_on_figure(self._pane.object, cam, uirevision=None)
-                        except Exception:
-                            pass
-                        try:
-                            self._ignore_relayout_until = max(self._ignore_relayout_until, time.monotonic() + 0.35)
-                            self._push_camera_to_frontend(cam)
-                        except Exception:
-                            pass
-                return
-            if getattr(self.vis, "fig", None) is None:
-                self._render()
-                return
-            self.vis.update(nodes=False, edges=True, arrows=True, signal=False, refresh=False)
-            self._preserve_live_camera_on_incremental_update()
-            self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
-            self._arm_camera_relayout_guard(0.6, reason="refresh_edges")
-            if self._pane is not None:
-                try:
-                    if getattr(self._pane, "object", None) is not self.vis.fig:
-                        self._pane.object = self.vis.fig
-                        self._trace("refresh_edges: pane.object replaced")
-                    else:
-                        self._trace("refresh_edges: pane.object unchanged (linked figure)")
-                        try:
-                            self._pane.param.trigger("object")
-                            self._trace("refresh_edges: triggered pane.object")
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
-            if not self._edge_traces_match_vis_state():
-                self._render()
-        except Exception:
-            self._render()
+        self._request_gui_update(edges=True, arrows=True)
 
     def _refresh_arrows_only(self):
-        if not hasattr(self, "vis") or self.vis is None:
-            return
-        t0 = time.monotonic()
-        try:
-            if self._is_3d_pos(getattr(self, "pos", None)):
-                if getattr(self.vis, "fig", None) is None:
-                    self._render()
-                    return
-                cam = self._normalize_camera(getattr(self, "camera_params", None), use_default=False)
-                self.vis.update(nodes=False, edges=False, arrows=True, signal=False, refresh=False)
-                if cam is not None:
-                    try:
-                        self.vis.camera_view = dict(cam)
-                    except Exception:
-                        pass
-                    try:
-                        self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
-                    except Exception:
-                        pass
-                if self._pane is not None:
-                    # Keep incremental arrow updates lightweight: avoid
-                    # redundant pane replacement / relayout transport.
-                    try:
-                        if getattr(self._pane, "object", None) is not self.vis.fig:
-                            self._ignore_relayout = True
-                            try:
-                                self._pane.object = self.vis.fig
-                            finally:
-                                self._ignore_relayout = False
-                        else:
-                            try:
-                                self._pane.param.trigger("object")
-                            except Exception:
-                                pass
-                    except Exception:
-                        pass
-                self._trace(f"refresh_arrows_only 3d dt={(time.monotonic()-t0):.4f}s")
-                return
-            if getattr(self.vis, "fig", None) is None:
-                self._render()
-                return
-            self.vis.update(nodes=False, edges=False, arrows=True, signal=False, refresh=False)
-            if self._pane is not None:
-                try:
-                    if getattr(self._pane, "object", None) is not self.vis.fig:
-                        self._pane.object = self.vis.fig
-                    try:
-                        self._pane.param.trigger("object")
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
-            self._trace(f"refresh_arrows_only 2d dt={(time.monotonic()-t0):.4f}s")
-        except Exception:
-            self._render()
+        self._request_gui_update(arrows=True)
 
     def _preserve_live_camera_on_incremental_update(self):
         # Incremental trace updates should not perturb the current 3D view.
@@ -2378,14 +2192,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._sync_camera_ui_state()
         self._sync_display_control_state_from_vis()
         self._trace("load_settings pre_render")
+        self._gui_camera_revision += 1
         self._render()
-        self._flush_pane_after_load()
-        self._schedule_post_load_refresh()
-        try:
-            self._bump_update()
-            self._trace("load_settings post_render bump_update")
-        except Exception:
-            pass
         self._trace("load_settings end")
         return payload
 
@@ -2457,8 +2265,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _change_layout(self):
         pos2d = self.layout(self.G)
         self.pos = self._pos2d_to_3d(pos2d) if self.force_3d else pos2d
-        if hasattr(self, 'vis'):
-            self.vis.modify_pos(self.pos)
         self._refresh_controls()
         self._render()
 
@@ -2559,25 +2365,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _update_size(self):
         if self._rendering or getattr(self, "_loading_settings", False):
             return
-        size_now = (int(self.height), int(self.width))
-        if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
-            with param.parameterized.discard_events(self.vis):
-                self.vis.fig_size = size_now
-            self.vis.fig.update_layout(height=size_now[0], width=size_now[1])
-            if self._pane is not None:
-                self._pane.height = size_now[0]
-                self._pane.width = size_now[1]
-                self._pane.sizing_mode = "fixed"
-                show_border, border_color, border_width = self._effective_border_settings()
-                if show_border and border_width > 0:
-                    self._pane.styles = {
-                        'border': f'{int(border_width)}px solid {border_color}',
-                        'padding': '4px',
-                        'box-sizing': 'border-box',
-                    }
-                self._pane.object = self.vis.fig
-                return
-        self._render()
+        self._request_gui_update(size=True)
 
     def _get_plotly_camera(self):
         cam = None
@@ -2661,7 +2449,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _push_camera_to_frontend(self, camera):
         if self._pane is None:
             return False
+        self._gui_camera_revision += 1
+        self.vis.fig.update_layout(scene_uirevision=f"gui-camera-{self._gui_camera_revision}")
         payload = self._camera_relayout_payload(camera)
+        payload["scene.uirevision"] = f"gui-camera-{self._gui_camera_revision}"
         try:
             self._pane._send_relayout_msg(payload)
             self._trace("frontend relayout push: _send_relayout_msg")
@@ -2967,184 +2758,182 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         # Bridge path disabled in this checkpoint; relayout path is authoritative.
         return
 
-    def _render(self):
-        if getattr(self, "_inhibit_render", False):
-            self._pending_render = True
-            self._trace("render inhibited")
-            return
-        if not hasattr(self, 'vis') or self.vis is None:
-            return
-        if self._rendering:
-            self._pending_render = True
-            self._trace("render queued (already rendering)")
-            return
-        self._rendering = True
+    @contextmanager
+    def transaction(self):
+        """Coalesce GUI update requests; assignments are immediate, not rolled back."""
+        previous = set(self._gui_pending)
+        self._gui_update_depth += 1
         try:
-            try:
-                self._trace(
-                    f"render start node_color={getattr(self.vis, 'node_color', None)} "
-                    f"cam_eye={getattr(getattr(self, 'camera_params', {}), 'get', lambda *_: {})('eye', {})}"
-                )
-            except Exception:
-                pass
-            self._sync_effective_box_select()
-            self._sync_display_control_state_from_vis()
-            size_now = (int(self.height), int(self.width))
-            with param.parameterized.discard_events(self.vis):
-                self.vis.fig_size = size_now
-                self.vis.camera_view = self.camera_params
-                if self.pos is not None:
-                    self.vis.modify_pos(self.pos)
-
-            signal_traces = None
-            if self.signal is not None:
-                node_signal = None
-                edge_signal = None
-                if isinstance(self.signal, dict):
-                    node_keys = set(self.G.nodes())
-                    edge_keys = set(self.G.edges())
-                    if all(k in node_keys for k in self.signal.keys()):
-                        node_signal = dict(self.signal)
-                    elif all(k in edge_keys for k in self.signal.keys()):
-                        edge_signal = dict(self.signal)
-
-                if self.node_signal_enable and node_signal is not None:
-                    if self.node_signal_colorize:
-                        self.vis.node_color = dict(node_signal)
-                        self.vis.node_cmap = _canonical_cmap_name(self.node_signal_cmap)
-                        try:
-                            self.vis._set_node_color()
-                        except Exception:
-                            pass
-                    if self.node_signal_vertical_bars:
-                        signal_traces = graph_signal(
-                            self.G, self.pos, node_signal,
-                            colorscale=self.node_signal_cmap,
-                            width=self.signal_bar_width,
-                            size=self.signal_marker_size,
-                        )
-
-                if self.edge_signal_enable and edge_signal is not None:
-                    if self.edge_signal_colorize:
-                        self.vis.edge_color = dict(edge_signal)
-                        self.vis.edge_cmap = _canonical_cmap_name(self.edge_signal_cmap)
-                        try:
-                            self.vis._set_edge_color()
-                        except Exception:
-                            pass
-                    if self.edge_signal_width:
-                        width_scale = max(0.0, float(self.edge_signal_width_scale))
-                        max_width = max(0.5, 6.0 * width_scale)
-                        self.vis.edge_width = compute_edge_width(edge_signal, min_width=0.5, max_width=max_width)
-                        try:
-                            self.vis._set_edge_width()
-                        except Exception:
-                            pass
-
-            self.vis.create_figure()
-            self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
-            if signal_traces:
-                self.vis.fig.add_traces(signal_traces)
-            config = self.vis._plotly_config() if hasattr(self.vis, "_plotly_config") else {}
-            if self.hide_problematic_camera_modebar_buttons:
-                remove = set(config.get("modeBarButtonsToRemove", []))
-                remove.update(["zoom3d", "orbitRotation", "tableRotation"])
-                config["modeBarButtonsToRemove"] = sorted(remove)
-            if self._pane is None:
-                # Keep Plotly figure linked so backend camera updates are pushed immediately.
-                self._pane = pn.pane.Plotly(self.vis.fig, config=config, link_figure=True)
-                self._pane.param.watch(self._on_relayout, 'relayout_data')
-                self._camera_bridge_cb = None
-                self._install_camera_bridge()
-            else:
-                self._ignore_relayout = True
-                try:
-                    self._pane.object = self.vis.fig
-                    if config:
-                        self._pane.config.update(config)
-                finally:
-                    self._ignore_relayout = False
-                self._install_camera_bridge()
-            self._pane.height = size_now[0]
-            self._pane.width = size_now[1]
-            self._pane.sizing_mode = "fixed"
-            show_border, border_color, border_width = self._effective_border_settings()
-            if show_border and border_width > 0:
-                self._pane.styles = {
-                    'border': f'{int(border_width)}px solid {border_color}',
-                    'padding': '4px',
-                    'box-sizing': 'border-box',
-                }
-            self._pane.margin = (12, 12, 12, 12)
-            self._last_size = size_now
-            try:
-                fig_cam = None
-                if getattr(self.vis, "fig", None) is not None:
-                    fig_cam = self._normalize_camera(getattr(getattr(self.vis.fig.layout, "scene", None), "camera", None), use_default=False)
-                self._trace(
-                    f"render end fig_cam={fig_cam} "
-                    f"node_widget={getattr(getattr(self, '_node_color_widget', None), 'value', None)} "
-                    f"edge_widget={getattr(getattr(self, '_edge_color_widget', None), 'value', None)} "
-                    f"text_widget={getattr(getattr(self, '_node_textfont_color_widget', None), 'value', None)} "
-                    f"trace_count={len(getattr(getattr(self.vis, 'fig', None), 'data', []) or [])}"
-                )
-            except Exception:
-                pass
+            yield self
+        except BaseException:
+            self._gui_pending = previous
+            raise
         finally:
-            self._rendering = False
+            self._gui_update_depth -= 1
+        if not self._gui_update_depth:
+            self._flush_gui_updates()
+
+    def update(self, nodes=True, edges=True, arrows=True, signal=True, rebuild=False):
+        """Publish renderer edits through the GUI owner, or queue them in a transaction."""
+        self._request_gui_update(nodes=nodes, edges=edges, arrows=arrows,
+                                 signal=signal, full=rebuild)
+        return self.vis.fig
+
+    def _request_gui_update(self, **flags):
+        if not hasattr(self, "vis") or self.vis is None:
+            return
+        self._gui_pending.update(key for key, enabled in flags.items() if enabled)
+        if not self._gui_update_depth and not self._gui_updating:
+            self._flush_gui_updates()
+
+    def _flush_gui_updates(self):
+        if self._gui_updating or self._gui_update_depth or self._inhibit_render:
+            return
+        while self._gui_pending:
+            pending, self._gui_pending = self._gui_pending, set()
+            self._gui_updating = self._rendering = True
+            suppressed = self._suppress_widget_callbacks
+            self._suppress_widget_callbacks = True
+            try:
+                if "full" in pending or getattr(self.vis, "fig", None) is None:
+                    self._build_figure()
+                else:
+                    if pending.intersection({"nodes", "edges", "arrows", "signal"}):
+                        self.vis.update(nodes="nodes" in pending, edges="edges" in pending,
+                                        arrows="arrows" in pending, signal="signal" in pending,
+                                        refresh=False)
+                    if "size" in pending:
+                        self.vis.fig_size = (int(self.height), int(self.width))
+                        self.vis.fig.update_layout(height=int(self.height), width=int(self.width))
+                    if self._is_3d_pos(self.pos):
+                        camera = self._normalize_camera(self.camera_params, use_default=False)
+                        if camera is not None:
+                            self.vis.camera_view = dict(camera)
+                            self._set_camera_on_figure(self.vis.fig, camera, uirevision=None)
+                self._publish_figure()
+            finally:
+                self._gui_updating = self._rendering = False
+                self._suppress_widget_callbacks = suppressed
             if self._pending_render:
                 self._pending_render = False
-                self._trace("render replay (pending)")
-                self._render()
+                self._apply_camera_to_pane()
+
+    def _render(self):
+        self._request_gui_update(full=True)
+
+    def _build_figure(self):
+        self._sync_effective_box_select()
+        self._sync_display_control_state_from_vis()
+        size_now = (int(self.height), int(self.width))
+        with param.parameterized.discard_events(self.vis):
+            self.vis.fig_size = size_now
+            self.vis.camera_view = self.camera_params
+            if self.pos is not None:
+                self.vis.modify_pos(self.pos)
+
+        signal_traces = None
+        if self.signal is not None:
+            node_signal = None
+            edge_signal = None
+            if isinstance(self.signal, dict):
+                node_keys = set(self.G.nodes())
+                edge_keys = set(self.G.edges())
+                if all(k in node_keys for k in self.signal.keys()):
+                    node_signal = dict(self.signal)
+                elif all(k in edge_keys for k in self.signal.keys()):
+                    edge_signal = dict(self.signal)
+
+            if self.node_signal_enable and node_signal is not None:
+                if self.node_signal_colorize:
+                    self.vis.node_color = dict(node_signal)
+                    self.vis.node_cmap = _canonical_cmap_name(self.node_signal_cmap)
+                    try:
+                        self.vis._set_node_color()
+                    except Exception:
+                        pass
+                if self.node_signal_vertical_bars:
+                    signal_traces = graph_signal(
+                        self.G, self.pos, node_signal,
+                        colorscale=self.node_signal_cmap,
+                        width=self.signal_bar_width,
+                        size=self.signal_marker_size,
+                    )
+
+            if self.edge_signal_enable and edge_signal is not None:
+                if self.edge_signal_colorize:
+                    self.vis.edge_color = dict(edge_signal)
+                    self.vis.edge_cmap = _canonical_cmap_name(self.edge_signal_cmap)
+                    try:
+                        self.vis._set_edge_color()
+                    except Exception:
+                        pass
+                if self.edge_signal_width:
+                    width_scale = max(0.0, float(self.edge_signal_width_scale))
+                    max_width = max(0.5, 6.0 * width_scale)
+                    self.vis.edge_width = compute_edge_width(edge_signal, min_width=0.5, max_width=max_width)
+                    try:
+                        self.vis._set_edge_width()
+                    except Exception:
+                        pass
+
+        self.vis._set_node_size()
+        self.vis._set_edge_width()
+        self.vis.create_figure()
+        self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
+        if signal_traces:
+            self.vis.fig.add_traces(signal_traces)
+
+    def _publish_figure(self):
+        """The single GUI owner of complete figure publication and pane settings."""
+        self._sync_effective_box_select()
+        self._sync_display_control_state_from_vis()
+        self._ensure_3d_uirevision(self.vis.fig)
+        if self._is_3d_pos(self.pos):
+            self.vis.fig.update_layout(scene_uirevision=f"gui-camera-{self._gui_camera_revision}")
+        config = self.vis._plotly_config()
+        if self.hide_problematic_camera_modebar_buttons:
+            config["modeBarButtonsToRemove"] = sorted(set(config.get("modeBarButtonsToRemove", [])) |
+                                                      {"zoom3d", "orbitRotation", "tableRotation"})
+        self._ignore_relayout = True
+        try:
+            if self._pane is None:
+                self._pane = CameraPreservingPlotly(self.vis.fig, config=config, link_figure=False)
+                self._pane.param.watch(self._on_relayout, "relayout_data")
+            else:
+                if self._pane.config != config:
+                    self._pane.config = config
+                if self._pane.object is self.vis.fig:
+                    self._pane.param.trigger("object")
+                else:
+                    self._pane.object = self.vis.fig
+            self._pane.param.update(height=int(self.height), width=int(self.width), sizing_mode="fixed")
+            show, color, width = self._effective_border_settings()
+            self._pane.styles = ({"border": f"{int(width)}px solid {color}", "padding": "4px",
+                                  "box-sizing": "border-box"} if show and width > 0 else {})
+            self._pane.margin = (12, 12, 12, 12)
+            self.controls.height = int(self.height) + 32
+            self.controls.width = 320
+            self._height_widget.value = int(self.height)
+            self._width_widget.value = int(self.width)
+            self._last_size = (int(self.height), int(self.width))
+        finally:
+            self._ignore_relayout = False
 
     def _flush_pane_after_load(self):
-        if getattr(self, "_pane", None) is None or getattr(self, "vis", None) is None:
-            return
-        try:
-            self._ignore_relayout = True
-            try:
-                # Use a fresh figure object identity so the frontend cannot
-                # coalesce this update away when data changed in-place.
-                self._pane.object = go.Figure(self.vis.fig)
-                try:
-                    self._pane.param.trigger("object")
-                except Exception:
-                    pass
-            finally:
-                self._ignore_relayout = False
-            self._trace("post-load pane flush done")
-        except Exception as exc:
-            self._trace(f"post-load pane flush failed: {exc}")
+        self._request_gui_update(config=True)
 
     def _schedule_post_load_refresh(self):
-        if getattr(self, "_pane", None) is None:
-            return
-        try:
-            doc = pn.state.curdoc
-        except Exception:
-            doc = None
-        if doc is not None:
-            try:
-                doc.add_next_tick_callback(self._flush_pane_after_load)
-                self._trace("post-load next_tick flush scheduled")
-            except Exception as exc:
-                self._trace(f"post-load next_tick scheduling failed: {exc}")
+        # Loading now publishes synchronously through the same GUI owner.
+        return
 
-    @param.depends('trigger_update', watch=False)
     def view(self):
-        needs_render = (self._pane is None) or (self._last_render_trigger != self.trigger_update)
-        if needs_render:
-            self._render()
-            self._last_render_trigger = self.trigger_update
-        # Add a bit of extra height to avoid clipping the border
-        self.controls.height = int(self.height) + 32
-        self.controls.width = 320
-        prewarm = self._prewarm_pane if hasattr(self, '_prewarm_pane') and self._prewarm_pane is not None else pn.Spacer(height=1, width=1, visible=False)
-        return pn.Row(
-            self.controls,
-            pn.Column(prewarm, pn.Spacer(height=20), self._help_message_pane, self._pane),
-            sizing_mode='stretch_height'
-        )
+        """Return the stable GUI layout; reading the view performs no updates."""
+        if self._view_layout is None:
+            prewarm = self._prewarm_pane or pn.Spacer(height=1, width=1, visible=False)
+            self._view_layout = pn.Row(self.controls,
+                pn.Column(prewarm, pn.Spacer(height=20), self._help_message_pane, self._pane),
+                sizing_mode="stretch_height")
+        return self._view_layout
 
     def __panel__(self):
         return self.view()

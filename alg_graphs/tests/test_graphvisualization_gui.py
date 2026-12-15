@@ -1260,3 +1260,225 @@ def test_second_scene_camera_event_updates_camera():
     gui._on_relayout(type("E", (), {"new": cam2}))
 
     assert pytest.approx(gui.camera_r, rel=1e-7, abs=1e-7) == 3.0
+
+
+def _owned_gui(dimension=2):
+    graph = nx.DiGraph([(0, 1), (1, 0), (1, 2)])
+    pos = {i: tuple(float(i + j) for j in range(dimension)) for i in graph}
+    return GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3)
+
+
+def _observe_gui_updates(gui, monkeypatch):
+    calls = {"build": [], "update": [], "publish": [], "object": []}
+    for key, owner, name in [("build", gui, "_build_figure"),
+                             ("update", gui.vis, "update"), ("publish", gui, "_publish_figure")]:
+        original = getattr(owner, name)
+        def wrapped(*args, original=original, key=key, **kwargs):
+            calls[key].append(kwargs)
+            return original(*args, **kwargs)
+        monkeypatch.setattr(owner, name, wrapped)
+    gui._pane.param.watch(lambda event: calls["object"].append(event), "object")
+    return calls
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_partial_controls_have_one_publication_owner(monkeypatch, dimension):
+    """Node edits update once without replacing edge objects, pane, layout or camera."""
+    gui = _owned_gui(dimension)
+    calls = _observe_gui_updates(gui, monkeypatch)
+    figure, pane, layout = gui.vis.fig, gui._pane, gui.view()
+    edges = [t for t in figure.data if t.name.startswith("Edges")]
+    camera = figure.layout.scene.camera.to_plotly_json()
+    gui._node_size_widget.value = 24
+    assert len(calls["update"]) == len(calls["publish"]) == len(calls["object"]) == 1
+    assert not calls["build"]
+    assert calls["update"][0] == dict(nodes=True, edges=False, arrows=False, signal=False, refresh=False)
+    assert gui.vis.fig is figure and gui._pane is pane
+    assert gui.view() is layout and gui.view() is layout
+    assert len(calls["publish"]) == 1
+    assert all(any(current is edge for current in figure.data) for edge in edges)
+    assert figure.layout.scene.camera.to_plotly_json() == camera
+    assert gui._pane.link_figure is False
+
+
+@pytest.mark.parametrize("control, value, flags", [
+    ("_edge_width_widget", 3.25, dict(nodes=False, edges=True, arrows=True, signal=False, refresh=False)),
+    ("_edge_show_arrows_widget", True, dict(nodes=False, edges=False, arrows=True, signal=False, refresh=False)),
+])
+def test_gui_edge_controls_publish_once(monkeypatch, control, value, flags):
+    """Edge and arrow control routes share publication without redundant figure builds."""
+    gui = _owned_gui(3)
+    calls = _observe_gui_updates(gui, monkeypatch)
+    getattr(gui, control).value = value
+    assert calls["update"] == [flags]
+    assert not calls["build"]
+    assert len(calls["publish"]) == len(calls["object"]) == 1
+
+
+def test_gui_nested_transaction_unions_layers_and_publishes_once(monkeypatch):
+    """Several node/edge widgets can commit together through one renderer update."""
+    gui = _owned_gui(3)
+    calls = _observe_gui_updates(gui, monkeypatch)
+    before = gui.vis.fig.to_json()
+    with gui.transaction():
+        gui._node_color_widget.value = "#334455"
+        with gui.transaction():
+            gui._node_size_widget.value = 23
+            gui._edge_width_widget.value = 4
+        assert not calls["publish"]
+        assert gui.vis.fig.to_json() == before
+    assert calls["update"] == [dict(nodes=True, edges=True, arrows=True, signal=False, refresh=False)]
+    assert len(calls["publish"]) == len(calls["object"]) == 1
+    assert not calls["build"]
+
+
+def test_signal_atomic_changes_build_once_and_view_reads_do_not_rebuild(monkeypatch):
+    """Signal parameters have one watcher route instead of direct and reactive renders."""
+    gui = _owned_gui(3)
+    gui.signal = {node: float(i) for i, node in enumerate(gui.G)}
+    calls = _observe_gui_updates(gui, monkeypatch)
+    pane, layout = gui._pane, gui.view()
+    gui.param.update(node_signal_vertical_bars=True, signal_bar_width=3)
+    assert len(calls["build"]) == len(calls["publish"]) == len(calls["object"]) == 1
+    assert "Signal Bars" in [t.name for t in gui.vis.fig.data]
+    assert gui._pane is pane and gui.view() is layout
+    assert len(calls["build"]) == 1
+
+
+def test_gui_full_request_dominates_partial_requests(monkeypatch):
+    """A signal rebuild includes queued styles without an additional partial update."""
+    gui = _owned_gui(3)
+    gui.signal = {node: float(node + 1) for node in gui.G}
+    calls = _observe_gui_updates(gui, monkeypatch)
+    with gui.transaction():
+        gui._node_size_widget.value = 26
+        gui.node_signal_vertical_bars = True
+        gui._edge_width_widget.value = 3
+    assert len(calls["build"]) == len(calls["publish"]) == len(calls["object"]) == 1
+    assert not calls["update"]
+    assert list(next(t for t in gui.vis.fig.data if t.name == "Nodes").marker.size) == [26] * 3
+
+
+def test_gui_aborted_transaction_does_not_publish_and_can_retry(monkeypatch):
+    """Aborts discard pending work, preserve the displayed figure and allow correction."""
+    gui = _owned_gui()
+    calls = _observe_gui_updates(gui, monkeypatch)
+    before = gui.vis.fig.to_json()
+    with pytest.raises(RuntimeError, match="abort"):
+        with gui.transaction():
+            gui._node_size_widget.value = 29
+            raise RuntimeError("abort")
+    assert not calls["publish"] and not gui._gui_pending
+    assert gui.vis.fig.to_json() == before
+    assert gui.vis.node_size == 29
+    gui._refresh_nodes_only()
+    assert len(calls["publish"]) == 1
+
+
+def test_gui_failed_update_does_not_publish_or_hide_validation(monkeypatch):
+    """A bad numeric scale fails visibly before publication and does not poison the owner."""
+    gui = _owned_gui()
+    gui.vis.node_color = [1., 2., 3.]
+    gui.vis.node_clim = (1, 1)
+    calls = _observe_gui_updates(gui, monkeypatch)
+    before = gui.vis.fig.to_json()
+    with pytest.raises(ValueError, match="node_color"):
+        gui._refresh_nodes_only()
+    assert not calls["publish"] and not gui._gui_updating and not gui._rendering
+    assert gui.vis.fig.to_json() == before
+    gui.vis.node_clim = (0, 3)
+    gui._refresh_nodes_only()
+    assert len(calls["publish"]) == 1
+
+
+def test_gui_settings_load_has_one_synchronous_publication(monkeypatch):
+    """Loading settings no longer clones or schedules repeated pane flushes."""
+    gui = _owned_gui(3)
+    settings = gui.save_settings()
+    gui._node_size_widget.value = 27
+    calls = _observe_gui_updates(gui, monkeypatch)
+    pane = gui._pane
+    gui.load_settings(settings)
+    assert len(calls["build"]) == len(calls["publish"]) == len(calls["object"]) == 1
+    assert gui._pane is pane and pane.object is gui.vis.fig
+
+
+def test_gui_layout_and_size_changes_each_have_one_owner(monkeypatch):
+    """Layout's own dependency handles its change; size edits avoid graph rebuilding."""
+    gui = _owned_gui()
+    calls = _observe_gui_updates(gui, monkeypatch)
+    gui.layout = nx.circular_layout
+    assert len(calls["build"]) == len(calls["publish"]) == 1
+    figure = gui.vis.fig
+    gui.param.update(height=500, width=600)
+    assert len(calls["build"]) == 1 and len(calls["publish"]) == 2
+    assert gui.vis.fig is figure and figure.layout.height == 500 and figure.layout.width == 600
+    assert gui._height_widget.value == 500 and gui._width_widget.value == 600
+
+
+def test_gui_updates_are_independent_between_viewers(monkeypatch):
+    """One GUI transaction cannot defer another GUI's widget change."""
+    a, b = _owned_gui(), _owned_gui()
+    ca, cb = _observe_gui_updates(a, monkeypatch), _observe_gui_updates(b, monkeypatch)
+    with a.transaction():
+        a._node_size_widget.value = 21
+        b._node_size_widget.value = 25
+        assert not ca["publish"] and len(cb["publish"]) == 1
+    assert len(ca["publish"]) == len(cb["publish"]) == 1
+
+
+def test_unlinked_gui_camera_controls_use_relayout_without_object_publication(monkeypatch):
+    """Explicit camera changes still reach the Bokeh model without publishing a figure."""
+    from bokeh.document import Document
+    gui = _owned_gui(3)
+    root = gui._pane.get_root(Document())
+    model = root.children[0]
+    calls = _observe_gui_updates(gui, monkeypatch)
+    gui._on_camera_r_change(type("Event", (), {"new": 3.5}))
+    assert not calls["publish"] and not calls["object"]
+    assert "scene.camera.eye.x" in model.relayout
+    assert model.relayout["scene.uirevision"].startswith("gui-camera-")
+
+
+@pytest.mark.parametrize("control, value", [
+    ("_node_size_widget", 23.56789), ("_edge_width_widget", 3.14159),
+    ("_node_opacity_widget", 0.74567), ("_node_line_width_widget", 2.34567),
+    ("_node_textfont_size_widget", 17.34567), ("_edge_opacity_widget", 0.64567),
+    ("_arrow_opacity_widget", 0.84567), ("_arrow_scale_widget", 1.23456),
+])
+def test_gui_numeric_rounding_does_not_publish_a_second_update(monkeypatch, control, value):
+    """Feedback of a normalized value must not re-enter the update owner."""
+    gui = _owned_gui()
+    calls = _observe_gui_updates(gui, monkeypatch)
+    getattr(gui, control).value = value
+    assert len(calls["update"]) == len(calls["publish"]) == len(calls["object"]) == 1
+    assert getattr(gui, control).value == round(value, 2)
+
+
+def test_gui_public_update_publishes_explicit_renderer_edits(monkeypatch):
+    """Custom renderer edits have a public route through the GUI publication owner."""
+    gui = _owned_gui()
+    calls = _observe_gui_updates(gui, monkeypatch)
+    gui.vis.node_size = 31
+    figure = gui.update(nodes=True, edges=False, arrows=False, signal=False)
+    assert figure is gui.vis.fig
+    assert list(next(t for t in figure.data if t.name == "Nodes").marker.size) == [31] * 3
+    assert len(calls["update"]) == len(calls["publish"]) == 1
+
+
+def test_gui_camera_request_during_publication_is_delivered_after_commit(monkeypatch):
+    """A camera request from a publication observer must not be dropped or rebuild the graph."""
+    gui = _owned_gui(3)
+    calls = _observe_gui_updates(gui, monkeypatch)
+    pushed = []
+    original = gui._push_camera_to_frontend
+    def push(camera):
+        pushed.append(camera)
+        return original(camera)
+    monkeypatch.setattr(gui, "_push_camera_to_frontend", push)
+    gui._pane.param.watch(lambda event: setattr(gui, "camera_r", 3.5), "object")
+    gui._node_size_widget.value = 24
+    assert len(calls["publish"]) == len(pushed) == 1
+    assert not calls["build"] and not gui._pending_render
+    eye = pushed[0]["eye"]
+    assert sum(value ** 2 for value in eye.values()) ** 0.5 == pytest.approx(3.5)

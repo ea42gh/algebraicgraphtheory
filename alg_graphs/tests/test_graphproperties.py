@@ -84,7 +84,8 @@ def test_compute_graph_diameter():
     assert compute_graph_diameter(G, weight="weight") == 9  # Weighted diameter calculation
 
     # Test approximation
-    G = nx.erdos_renyi_graph(100, 0.1)
+    G = nx.erdos_renyi_graph(100, 0.1, seed=0)
+    assert nx.is_connected(G)
     approximate_diameter = compute_graph_diameter(G, approximate=True)
     assert isinstance(approximate_diameter, int)
 

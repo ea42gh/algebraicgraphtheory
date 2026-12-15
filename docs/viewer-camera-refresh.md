@@ -35,7 +35,8 @@ layout snapshot shared nested scene dictionaries with the mutable Python figure.
 The pane now copies the layout snapshot, so changes remain detectable. It copies
 the layout, not graph coordinate/color arrays or the whole figure. An explicit
 `refresh_display()` triggers object publication even when the figure identity is
-unchanged. GUI callback ownership consolidation remains separate work.
+unchanged. [GUI callback ownership](viewer-gui-updates.md) now uses the same camera-preserving
+pane with explicit, unlinked publication and lightweight relayout transport.
 
 ## Compatibility boundary
 
