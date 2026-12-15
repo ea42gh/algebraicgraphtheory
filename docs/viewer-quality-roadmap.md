@@ -11,6 +11,9 @@ The quality goals follow the intent of ISO/IEC 25010: correctness, reliability,
 performance efficiency, maintainability, compatibility, and usable interaction.
 The star rating was an engineering assessment, not a certification.
 
+Milestone 3a now adds [explicit nested update transactions](viewer-milestone3.md);
+GUI ownership consolidation and signal batching remain open.
+
 ## Delivery order
 
 | Block | Deliverables | Completion evidence |

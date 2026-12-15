@@ -932,3 +932,124 @@ def test_edge_trace_cache_invalidation_on_modify_pos():
     gv.modify_pos(new_pos)
     traces_after = gv._create_edge_traces()
     assert traces_after is not traces_first
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_transaction_coalesces_layers_and_preserves_unaffected_state(monkeypatch, dimension):
+    """Nested requests build each requested layer and publish the cached pane once."""
+    graph = nx.path_graph(["b", "a", "c"])
+    pos = {node: tuple(float(i + axis) for axis in range(dimension))
+           for i, node in enumerate(graph)}
+    viewer = GraphVisualization(graph, pos=pos)
+    figure = viewer.create_figure()
+    pane = viewer.view()
+    edges = [t for t in figure.data if t.name.startswith("Edges")]
+    camera = figure.layout.scene.camera.to_plotly_json()
+    calls = []
+    original = viewer._update_nodes_only
+    def update_nodes():
+        calls.append("nodes")
+        return original()
+    monkeypatch.setattr(viewer, "_update_nodes_only", update_nodes)
+    monkeypatch.setattr(viewer, "refresh_display", lambda: calls.append("publish"))
+    before = figure.to_json()
+    with viewer.transaction(refresh=True):
+        viewer.node_color = "red"
+        viewer.update(nodes=True, edges=False, arrows=False, signal=False)
+        with viewer.transaction():
+            viewer.node_size = 27
+            viewer.update(nodes=True, edges=False, arrows=False, signal=False, refresh=True)
+        assert figure.to_json() == before
+        assert calls == []
+    assert calls == ["nodes", "publish"]
+    assert viewer.fig is figure
+    assert viewer._plotly_pane is pane
+    assert figure.layout.scene.camera.to_plotly_json() == camera
+    assert all(any(t is edge for t in figure.data) for edge in edges)
+    np.testing.assert_array_equal(next(t for t in figure.data if t.name == "Nodes").marker.size, [27] * 3)
+
+
+def test_transaction_unions_flags_once(monkeypatch):
+    """Different nested layers share a single application and refresh request."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0, 0), 1: (1, 0)})
+    calls = []
+    monkeypatch.setattr(viewer, "_apply_update", lambda **flags: calls.append(flags))
+    with viewer.transaction():
+        viewer.update(nodes=True, edges=False, arrows=False, signal=False)
+        with viewer.transaction(refresh=True):
+            viewer.update(nodes=False, edges=True, arrows=True, signal=False)
+        viewer.update(nodes=False, edges=False, arrows=False, signal=True)
+    assert calls == [dict(nodes=True, edges=True, arrows=True, signal=True, refresh=True)]
+
+
+def test_failed_transaction_discards_requests_and_can_retry(monkeypatch):
+    """An aborted batch publishes nothing; assignments remain available for retry."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0, 0), 1: (1, 0)})
+    calls = []
+    monkeypatch.setattr(viewer, "_apply_update", lambda **flags: calls.append(flags))
+    with pytest.raises(RuntimeError, match="abort"):
+        with viewer.transaction(refresh=True):
+            viewer.node_color = "red"
+            viewer.update()
+            raise RuntimeError("abort")
+    assert calls == []
+    assert viewer.node_color == "red"
+    assert viewer._update_depth == 0
+    assert viewer._pending_update is None
+    viewer.update(nodes=True, edges=False, arrows=False, signal=False)
+    assert len(calls) == 1
+
+
+def test_caught_inner_failure_retains_only_outer_requests(monkeypatch):
+    """A failed inner context cannot leak its invalidation flags into the outer one."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0, 0), 1: (1, 0)})
+    calls = []
+    monkeypatch.setattr(viewer, "_apply_update", lambda **flags: calls.append(flags))
+    with viewer.transaction():
+        viewer.update(nodes=True, edges=False, arrows=False, signal=False)
+        with pytest.raises(ValueError):
+            with viewer.transaction(refresh=True):
+                viewer.update(nodes=False, edges=True, arrows=True, signal=True)
+                raise ValueError("abort inner")
+    assert calls == [dict(nodes=True, edges=False, arrows=False, signal=False, refresh=False)]
+
+
+def test_empty_transaction_does_not_build_or_publish(monkeypatch):
+    """A batching boundary alone performs no display work."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0, 0), 1: (1, 0)})
+    monkeypatch.setattr(viewer, "_apply_update", lambda **flags: pytest.fail("unexpected update"))
+    with viewer.transaction(refresh=True):
+        pass
+
+
+def test_selected_color_validation_precedes_all_trace_mutation():
+    """A bad node domain must not leave the requested edge style partly applied."""
+    viewer = GraphVisualization(nx.path_graph(3), pos={i: (i, 0) for i in range(3)})
+    viewer.create_figure()
+    before = viewer.fig.to_json()
+    viewer.edge_color = "red"
+    viewer.node_clim = (1, 1)
+    viewer.node_color = [1, 2, 3]
+    with pytest.raises(ValueError, match="node_color"):
+        with viewer.transaction(refresh=True):
+            viewer.update(nodes=False, edges=True, arrows=False, signal=False)
+            viewer.update(nodes=True, edges=False, arrows=False, signal=False)
+    assert viewer.fig.to_json() == before
+    assert viewer._pending_update is None
+    viewer.node_clim = (0, 3)
+    viewer.update(nodes=True, edges=True, arrows=False, signal=False)
+    assert viewer.fig.to_json() != before
+
+
+def test_transactions_belong_to_each_viewer(monkeypatch):
+    """A deferred viewer cannot delay an independent viewer's immediate update."""
+    graph = nx.path_graph(2)
+    viewers = [GraphVisualization(graph, pos={0: (0, 0), 1: (1, 0)}) for _ in range(2)]
+    calls = []
+    for i, viewer in enumerate(viewers):
+        monkeypatch.setattr(viewer, "_apply_update", lambda i=i, **flags: calls.append(i))
+    with viewers[0].transaction():
+        viewers[0].update()
+        viewers[1].update()
+        assert calls == [1]
+    assert calls == [1, 0]

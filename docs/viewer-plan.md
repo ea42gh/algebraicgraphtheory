@@ -16,7 +16,8 @@ trace. Its numerical, cache, GUI and settings tests pass; the notebook and live
 browser check verify display behavior. See [milestone 2](viewer-milestone2.md)
 for results and measured construction/payload tradeoffs.
 
-The next block is milestone 3: consolidate update ownership and invalidation,
+Milestone 3a now provides [explicit nested update transactions](viewer-milestone3.md).
+The remaining milestone 3 work consolidates GUI update ownership and invalidation,
 batch signal endpoints/stems, and verify one publication per update transaction
 while preserving unaffected layers. Lifecycle cleanup and measured browser/memory
 budgets follow under the quality roadmap's separate acceptance gates.

@@ -7,6 +7,7 @@ except Exception as _plotly_import_error:  # pragma: no cover - environment spec
     go = None
 import warnings
 import types
+from contextlib import contextmanager
 from collections.abc import Callable, Mapping
 from numbers import Real
 import panel as pn
@@ -240,6 +241,8 @@ class GraphVisualization(pn.viewable.Viewer):
             self._color_channels = {}
             self._color_scales = {}
             self._category_indices = {}
+            self._update_depth = 0
+            self._pending_update = None
 
             if pos is None:
                 pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
@@ -1807,33 +1810,69 @@ class GraphVisualization(pn.viewable.Viewer):
         self._update_arrows_only()
         self._update_signal_only()
     # ----------------------------------------------------------------------
-    def update(self, nodes=True, edges=True, arrows=True, signal=True, refresh=False):
-        """
-        Public update entry point to refresh selected parts of the figure.
+    @contextmanager
+    def transaction(self, *, refresh=False):
+        """Coalesce explicit update requests and refresh once at the outer exit.
 
-        Args:
-            nodes (bool): Update node traces.
-            edges (bool): Update edge traces.
-            arrows (bool): Update arrows.
-            signal (bool): Update signal traces.
-            refresh (bool): Refresh the displayed pane after updates.
+        Parameter assignments still take effect immediately; call ``update`` to
+        mark affected layers. An exception discards requests from that context,
+        but does not roll back parameter assignments. This is a synchronous,
+        per-instance batching boundary, not a cross-thread transaction.
         """
-        if not hasattr(self, "fig") or self.fig is None:
-            self.create_figure()
+        previous = None if self._pending_update is None else dict(self._pending_update)
+        self._update_depth += 1
+        try:
+            yield self
+        except BaseException:
+            self._pending_update = previous
+            raise
+        else:
+            if refresh and self._pending_update is not None:
+                self._pending_update["refresh"] = True
+        finally:
+            self._update_depth -= 1
+        if self._update_depth == 0 and self._pending_update is not None:
+            pending, self._pending_update = self._pending_update, None
+            self._apply_update(**pending)
+
+    def update(self, nodes=True, edges=True, arrows=True, signal=True, refresh=False):
+        """Update selected layers now, or merge their flags inside a transaction.
+
+        Within a transaction the return value is the current figure (possibly
+        None before first construction); changes appear at the outer exit.
+        ``refresh=True`` explicitly refreshes the cached pane once after updates.
+        """
+        requested = dict(nodes=bool(nodes), edges=bool(edges), arrows=bool(arrows),
+                         signal=bool(signal), refresh=bool(refresh))
+        if self._update_depth:
+            if self._pending_update is None:
+                self._pending_update = requested
+            else:
+                for key, value in requested.items():
+                    self._pending_update[key] |= value
+            return getattr(self, "fig", None)
+        return self._apply_update(**requested)
+
+    def _apply_update(self, nodes=True, edges=True, arrows=True, signal=True, refresh=False):
+        # Resolve all selected colors/sizes before mutating any figure layer.
         if edges:
             self._set_edge_color()
             self._set_edge_width()
-            self._update_edges_only()
         if nodes:
             self._set_node_color()
             self._set_node_size()
+        if signal and self.signal_values is not None:
+            self._set_signal_node_color()
+            self._set_signal_edge_color()
+        if not hasattr(self, "fig") or self.fig is None:
+            self.create_figure()
+        if edges:
+            self._update_edges_only()
+        if nodes:
             self._update_nodes_only()
         if arrows:
             self._update_arrows_only()
         if signal:
-            if hasattr(self, "signal_values") and self.signal_values is not None:
-                self._set_signal_node_color()
-                self._set_signal_edge_color()
             self._update_signal_only()
         self._lock_3d_scene()
         if refresh:

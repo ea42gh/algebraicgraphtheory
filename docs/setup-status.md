@@ -7,8 +7,8 @@ were substituted.
 
 On Windows ARM64/Python 3.14.2, editable root installation with development and
 notebook extras succeeded. The pre-change library/course baseline was 448 passing
-tests. After milestone 2, all 499 library/course tests pass on Windows and Linux,
-and all three course notebooks execute successfully on both platforms. A live
+tests. After milestone 3a, all 507 library/course tests pass on Windows and Linux,
+and all four course notebooks execute successfully on both platforms. A live
 Jupyter browser check exercised the numeric scales and GUI palette controls.
 See [milestone 2 evidence](viewer-milestone2.md) for verification details
 and the [quality roadmap](viewer-quality-roadmap.md) for remaining release gates.
