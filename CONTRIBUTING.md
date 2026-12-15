@@ -1,0 +1,26 @@
+# Development
+
+Install from the root using `README.md`. Read `AGENTS.md` and the relevant
+design documents before editing. Keep changes focused and preserve existing
+notebooks. New Python lessons belong in `notebooks/`; reusable code belongs in
+`alg_graphs/alg_graphs/`.
+
+Run `python -m pytest tests` for starter integration and
+`python -m pytest alg_graphs/tests` for the existing library suite. Report
+existing failures separately. Run `python scripts/check_notebooks.py --execute`
+to restart and execute the new course headlessly. This does not establish that
+browser rendering or widget interaction works.
+
+Copy `templates/lesson.ipynb` when authoring a lesson and follow
+`docs/notebook-guide.md`. Keep exercises executable: use Markdown prompts or
+empty code cells rather than deliberate exceptions. Clear outputs before
+committing; in JupyterLab use Edit → Clear Outputs of All Cells, then save.
+Executed validation copies go under ignored `build/executed/`.
+
+Declare dependencies in root `pyproject.toml`. Keep optional teaching backends
+out of core requirements. Test numerical properties with tolerances. Preserve
+node order and test nonconsecutive/string labels when changing conversion code.
+Keep Panel state local to each viewer instance/session.
+
+Document sources, units, licenses, and preprocessing for future external data.
+The project license remains an author decision.

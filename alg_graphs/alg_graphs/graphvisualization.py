@@ -7,6 +7,8 @@ except Exception as _plotly_import_error:  # pragma: no cover - environment spec
     go = None
 import warnings
 import types
+from collections.abc import Callable, Mapping
+from numbers import Real
 import panel as pn
 import param
 import matplotlib.pyplot as plt
@@ -18,6 +20,7 @@ from matplotlib.colors import CSS4_COLORS
 
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
+from .color_scales import ColorMapping, ColorScale, resolve_channel, resolve_values
 from .graphvisualization_helpers import _CacheState, _PlotlyBuilder
 
 
@@ -105,9 +108,14 @@ class GraphVisualization(pn.viewable.Viewer):
     show_node_labels  = param.Boolean(default=True, doc="Show node labels.")
     node_size         = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
                                      default=15, doc="Node size mapping.")
-    node_color        = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
+    node_color        = param.ClassSelector(class_=(str, Real, Mapping, Callable, np.ndarray, list, tuple),
                                      default="rgb(173,216,230)",    doc="Node color mapping.")
-    node_cmap         = param.String(default="Plasma", doc="Colormap for node colors (if numeric).")
+    node_cmap         = param.ClassSelector(class_=(str, list, tuple), default="Plasma", doc="Named or custom node palette.")
+    node_clim = param.NumericTuple(default=None, length=2, allow_None=True, doc="Fixed numeric color limits; None autoscales.")
+    node_color_center = param.Number(default=None, allow_None=True, doc="Symmetric autoscale center; fixed limits take precedence.")
+    node_color_mode = param.Selector(default="auto", objects=["auto", "numeric", "literal", "categorical"])
+    node_showscale = param.Boolean(default=False, doc="Show the numeric node colorbar.")
+    node_colorbar_title = param.String(default="Node value")
     node_opacity      = param.Number(default=1.0, bounds=(0, 1),    doc="Node transparency")
     node_line_width   = param.Number(default=1.0, bounds=(0, None), doc="Outline thickness")
     node_symbol       = param.String(default="circle",              doc="Node shape (e.g., 'circle', 'square')")
@@ -120,9 +128,14 @@ class GraphVisualization(pn.viewable.Viewer):
 
     edge_width        = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
                                           default=2.0, doc="Edge width mapping.")
-    edge_color        = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
+    edge_color        = param.ClassSelector(class_=(str, Real, Mapping, Callable, np.ndarray, list, tuple),
                                           default="rgb(169,169,169)", doc="Edge color mapping.")
-    edge_cmap         = param.String(default="Viridis", doc="Colormap for edge colors (if numeric).")
+    edge_cmap         = param.ClassSelector(class_=(str, list, tuple), default="Viridis", doc="Named or custom edge palette.")
+    edge_clim = param.NumericTuple(default=None, length=2, allow_None=True)
+    edge_color_center = param.Number(default=None, allow_None=True)
+    edge_color_mode = param.Selector(default="auto", objects=["auto", "numeric", "literal", "categorical"])
+    edge_showscale = param.Boolean(default=False, doc="Show a scale matching the sampled line colors.")
+    edge_colorbar_title = param.String(default="Edge value")
 
     edge_opacity      = param.Number(default=0.8, bounds=(0, 1), doc="Edge opacity.")
     show_edges        = param.Boolean(default=True, doc="Show edges.")
@@ -154,12 +167,16 @@ class GraphVisualization(pn.viewable.Viewer):
     #                                       doc="Determines which colorbar to display.")
     # Signal scaling ================================================================================
     fixed_signal_node_size    = param.Boolean( default=True, doc="If true, the signal node size is signal_node_scalefactor * 1")
-    signal_node_color         = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
+    signal_node_color         = param.ClassSelector(class_=(str, Real, Mapping, Callable, np.ndarray, list, tuple),
                                              default="rgb(173,216,230)",    doc="Signal node color mapping.")
     fixed_signal_edge_width   = param.Boolean( default=True, doc="If true, the signal edge width is signal_edge_scalefactor * 1")
-    signal_edge_color         = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
+    signal_edge_color         = param.ClassSelector(class_=(str, Real, Mapping, Callable, np.ndarray, list, tuple),
                                              default="rgb(169,169,169)", doc="Signal edge color mapping.")
-    signal_cmap               = param.String(default="Plasma", doc="Colormap for signal node colors.")
+    signal_cmap               = param.ClassSelector(class_=(str, list, tuple), default="Plasma", doc="Named or custom signal palette.")
+    signal_clim = param.NumericTuple(default=None, length=2, allow_None=True)
+    signal_color_center = param.Number(default=None, allow_None=True)
+    signal_color_mode = param.Selector(default="auto", objects=["auto", "numeric", "literal", "categorical"])
+    signal_colorbar_title = param.String(default="Signal value")
 
     signal_node_scalefactor   = param.Number(default=1.0, bounds=(0, None), doc="Scale for normalized signal values.")
     signal_height_scalefactor = param.Number(default=1.0, bounds=(0, None), doc="Scale for normalized signal values.")
@@ -219,6 +236,10 @@ class GraphVisualization(pn.viewable.Viewer):
             self._data_cache = _GraphDataCache(self.node_list, self.edge_list, self.node_index)
             self._cache_state = _CacheState()
             self._builder = _PlotlyBuilder(self)
+            self._color_inputs = {}
+            self._color_channels = {}
+            self._color_scales = {}
+            self._category_indices = {}
 
             if pos is None:
                 pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
@@ -606,37 +627,18 @@ class GraphVisualization(pn.viewable.Viewer):
 
         return edge_style
     # ----------------------------------------------------------------------
-    @pn.depends("signal_node_color")
     def _set_signal_node_color(self):
-        """
-        Updates cached node colors based on `node_color` parameter.
-        """
-        if not hasattr(self, "signal_values") or self.signal_values.size == 0:
-            warnings.warn("Signal array not set or is empty; skipping signal node color update.")
+        if getattr(self, "signal_values", None) is None:
             return
-        if hasattr(self, "_signal_node_color_cache"):
-            delattr(self, "_signal_node_color_cache")
-
-        colors = {
-            node: self._get_attribute_value("signal_node_color", node, "rgb(173,216,230)", cmap=self.signal_cmap)
-            for node in self.node_list
-        }
-
-        self._signal_node_color_cache = convert_to_rgb_batch(colors)  # FIX: np.array?
+        self._resolve_color_channel("signal_node_color", "rgb(173,216,230)", "signal")
+        self._cache_state.invalidate_signals()
 
     # ----------------------------------------------------------------------
-    @pn.depends("signal_edge_color")
     def _set_signal_edge_color(self):
-        """
-        Updates cached edge colors based on `edge_color` parameter.
-        """
-        if not hasattr(self, "signal_values") or self.signal_values.size == 0:
+        if getattr(self, "signal_values", None) is None:
             return
-        if hasattr(self, "_signal_edge_color_cache"):
-            delattr(self, "_signal_edge_color_cache")
-        colors = {node: self._get_attribute_value("signal_edge_color", node, "rgb(10,10,10)", cmap=self.signal_cmap)
-                  for node in self.node_list}
-        self._signal_edge_color_cache = convert_to_rgb_batch(colors)
+        self._resolve_color_channel("signal_edge_color", "rgb(10,10,10)", "signal")
+        self._cache_state.invalidate_signals()
     # ----------------------------------------------------------------------
     @pn.depends("signal_node_color")
     def _get_signal_node_color(self, node):
@@ -646,17 +648,56 @@ class GraphVisualization(pn.viewable.Viewer):
     def _get_signal_edge_color(self, node):
         return self._get_cached_attribute("signal_edge_color", node, "rgb(10,10,10)")
     # ----------------------------------------------------------------------
-    @pn.depends("node_color")
-    def _set_node_color(self):
-        """
-        Updates cached node colors based on `node_color` parameter.
-        """
-        if hasattr(self, "_node_color_map"):
-            delattr(self, "_node_color_map")
+    def _resolve_color_channel(self, attribute, default, prefix):
+        source = getattr(self, attribute)
+        mode = getattr(self, f"{prefix}_color_mode")
+        is_edge = attribute == "edge_color"
+        entities = self.edge_list if is_edge else self.node_list
+        old_input = self._color_inputs.get(attribute)
+        try:
+            if old_input is not None and old_input[0] is source and old_input[1] == mode:
+                values = old_input[2]
+            else:
+                values = resolve_values(source, entities, default=default,
+                                        domain="edge" if is_edge else "node",
+                                        directed=self.graph.is_directed(), mode=mode)
+            scale = ColorScale(getattr(self, f"{prefix}_cmap"),
+                               getattr(self, f"{prefix}_clim"),
+                               getattr(self, f"{prefix}_color_center"))
+            channel = resolve_channel(values, scale,
+                                      categories=self._category_indices.setdefault(attribute, {}),
+                                      previous=self._color_channels.get(attribute),
+                                      previous_scale=self._color_scales.get(attribute))
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"{attribute}: {error}") from error
+        # Commit only a fully validated channel; no stale input survives a failure.
+        self._color_inputs[attribute] = (source, mode, values)
+        self._color_channels[attribute] = channel
+        self._color_scales[attribute] = scale
+        indices = self.edge_index if is_edge else self.node_index
+        setattr(self, f"_{attribute}_cache", ColorMapping(channel, indices))
+        return channel
 
-        colors = {node: self._get_attribute_value("node_color", node, "rgb(173,216,230)", cmap=self.node_cmap)
-                  for node in self.node_list}
-        self._node_color_cache = convert_to_rgb_batch(colors)
+    def refresh_color_values(self, *attributes, reset_categories=False):
+        """Explicitly reread mutated arrays/mappings or changed callable closures.
+
+        Palette/limit edits otherwise reuse the owned input snapshot. New source
+        assignments resolve automatically on the next update. Category identities
+        persist until explicitly reset or the viewer is discarded.
+        """
+        allowed = ("node_color", "edge_color", "signal_node_color", "signal_edge_color")
+        selected = attributes or allowed
+        for attribute in selected:
+            if attribute not in allowed:
+                raise ValueError(f"Unknown color channel {attribute!r}")
+        for attribute in selected:
+            self._color_inputs.pop(attribute, None)
+            if reset_categories:
+                self._category_indices.pop(attribute, None)
+            getattr(self, "_set_" + attribute)()
+
+    def _set_node_color(self):
+        self._resolve_color_channel("node_color", "rgb(173,216,230)", "node")
         self._cache_state.invalidate_nodes()
     # ----------------------------------------------------------------------
     @pn.depends("node_size")
@@ -670,16 +711,8 @@ class GraphVisualization(pn.viewable.Viewer):
         self._node_size_cache = sizes
         self._cache_state.invalidate_nodes()
     # ----------------------------------------------------------------------
-    @pn.depends("edge_color")
     def _set_edge_color(self):
-        """
-        Updates cached edge colors based on `edge_color` parameter.
-        """
-        if hasattr(self, "_edge_color_map"):
-            delattr(self, "_edge_color_map")
-        colors = {edge: self._get_attribute_value("edge_color", edge, "rgb(10,10,10)", cmap=self.edge_cmap)
-                  for edge in self.edge_list}
-        self._edge_color_cache = convert_to_rgb_batch(colors)
+        self._resolve_color_channel("edge_color", "rgb(10,10,10)", "edge")
         self._invalidate_edge_trace_cache()
     # ----------------------------------------------------------------------
     @pn.depends("edge_width")
@@ -1418,6 +1451,8 @@ class GraphVisualization(pn.viewable.Viewer):
         if fig_size is not None:
             self.fig_size=fig_size
 
+        self._set_node_color()
+        self._set_edge_color()
         self.fig = go.Figure()
 
         edges = self._create_edge_traces()
@@ -1533,6 +1568,8 @@ class GraphVisualization(pn.viewable.Viewer):
             self.node_symbol,
             self.node_opacity,
             self.node_line_width,
+            self.node_showscale,
+            self.node_colorbar_title,
             self.node_textposition,
             textfont_key,
             id(self.node_text),
@@ -1731,7 +1768,8 @@ class GraphVisualization(pn.viewable.Viewer):
         if cache_key == self._cache_state.signal_trace_cache_key:
             return
 
-        # Generate new signal traces using `_create_signal_traces()`
+        # Hidden signals remove their old layers without referencing stale data.
+        signal_traces = []
         if self.show_signal:
             signal_traces = self._create_signal_traces()
 

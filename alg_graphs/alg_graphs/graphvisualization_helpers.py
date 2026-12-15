@@ -34,100 +34,49 @@ class _PlotlyBuilder:
     def create_node_traces(self):
         viz = self.viz
         go = viz._plotly_go()
-        if not viz.show_nodes and not viz.show_node_labels:
+        if (not viz.show_nodes and not viz.show_node_labels) or not viz.node_list:
             return []
-
-        show_labels = viz.show_node_labels
-        if viz.dense_graph_mode and viz.dense_graph_hide_node_labels:
-            show_labels = False
-
-        node_symbol  = viz.node_symbol       if viz.show_nodes       else None
-        if viz._is_3d and node_symbol is not None:
-            allowed_3d_symbols = {
-                "circle", "circle-open", "cross", "diamond",
-                "diamond-open", "square", "square-open", "x"
-            }
-            if node_symbol not in allowed_3d_symbols:
-                node_symbol = "circle"
-        node_opacity = viz.node_opacity      if viz.show_nodes       else 0
-        line_width   = viz.node_line_width   if viz.show_nodes       else 0
-        textposition = viz.node_textposition if show_labels else None
-        textfont     = viz.node_textfont     if show_labels else None
-
-        node_batches = defaultdict(lambda: {"x": [], "y": [], "z": [], "sizes": [], "texts": [], "nodes": []})
-        node_x, node_y, node_z = viz.node_x, viz.node_y, viz.node_z
-
-        for i, node in enumerate(viz.node_list):
-            x, y = node_x[i], node_y[i]
-            z = node_z[i] if viz._is_3d else None
-
-            node_color = viz._get_node_color(node) if viz.show_nodes else None
-            if viz.show_nodes:
-                if viz.dense_graph_mode and viz.dense_graph_reduce_node_size:
-                    node_size = float(viz.dense_graph_node_size)
-                else:
-                    node_size = viz._get_node_size(node)
+        show_labels = viz.show_node_labels and not (viz.dense_graph_mode and viz.dense_graph_hide_node_labels)
+        symbol = viz.node_symbol
+        if viz._is_3d and symbol not in {"circle", "circle-open", "cross", "diamond", "diamond-open", "square", "square-open", "x"}:
+            symbol = "circle"
+        channel = viz._color_channels["node_color"]
+        marker = channel.marker(showscale=viz.node_showscale and viz.show_nodes,
+                                title=viz.node_colorbar_title)
+        sizes, labels = [], []
+        for node in viz.node_list:
+            size = viz.dense_graph_node_size if viz.dense_graph_mode and viz.dense_graph_reduce_node_size else viz._get_node_size(node)
+            sizes.append(size if viz.show_nodes else 0)
+            if viz.node_text is None:
+                label = str(node)
+            elif isinstance(viz.node_text, dict):
+                label = viz.node_text.get(node, str(node))
+            elif callable(viz.node_text):
+                try:
+                    label = viz.node_text(node)
+                except Exception:
+                    label = str(node)
             else:
-                node_size = 0
-
-            text_label = None
-            if show_labels:
-                if viz.node_text is None:
-                    text_label = str(node)
-                elif isinstance(viz.node_text, dict) and node in viz.node_text:
-                    text_label = viz.node_text[node]
-                elif callable(viz.node_text):
-                    try:
-                        text_label = viz.node_text(node)
-                    except Exception:
-                        text_label = str(node)
-                elif isinstance(viz.node_text, str):
-                    text_label = viz.node_text
-                else:
-                    warnings.warn(f"Invalid format for `node_text` ({type(viz.node_text)}). Using default.", UserWarning)
-                    text_label = str(node)
-
-            node_batches[node_color]["x"].append(x)
-            node_batches[node_color]["y"].append(y)
-            node_batches[node_color]["sizes"].append(node_size)
-            node_batches[node_color]["texts"].append(text_label)
-            if viz._is_3d:
-                node_batches[node_color]["z"].append(z)
-            node_batches[node_color]["nodes"].append(node)
-
-        node_traces = []
-        for color, batch in node_batches.items():
-            marker_dict = {
-                "size": batch["sizes"] if viz.show_nodes else [0] * len(batch["sizes"]),
-                "symbol": node_symbol,
-                "opacity": node_opacity,
-                "color": color if viz.show_nodes else "rgba(0,0,0,0)",
-                "line": dict(width=line_width, color="black") if viz.show_nodes else None,
-            }
-
-            text_params = {
-                "text": batch["texts"] if show_labels else None,
-                "textposition": textposition,
-                "textfont": textfont,
-            }
-
-            trace_args = {
-                "x": batch["x"],
-                "y": batch["y"],
-                "mode": "markers+text" if show_labels else "markers",
-                "marker": marker_dict,
-                "hoverinfo": "text",
-                "name": "Nodes",
-                **text_params,
-            }
-
-            if viz._is_3d:
-                trace_args["z"] = batch["z"]
-                node_traces.append(go.Scatter3d(**trace_args))
-            else:
-                node_traces.append(go.Scatter(**trace_args))
-
-        return node_traces
+                label = str(viz.node_text)
+            labels.append(label)
+        marker.update(size=sizes, symbol=symbol, opacity=viz.node_opacity if viz.show_nodes else 0,
+                      line=dict(width=viz.node_line_width if viz.show_nodes else 0, color="black"))
+        marker["colorbar"] = dict(title=dict(text=viz.node_colorbar_title), x=1.02)
+        hovertext = [str(node) for node in viz.node_list]
+        hovertemplate = "%{hovertext}<extra></extra>"
+        if channel.values.kind == "numeric":
+            hovertemplate = "%{hovertext}<br>Value: %{marker.color}<extra></extra>"
+        elif channel.values.kind == "categorical":
+            hovertext = [f"{node}<br>Category: {category}" for node, category in zip(viz.node_list, channel.values.values)]
+        args = dict(x=viz.node_x, y=viz.node_y, mode="markers+text" if show_labels else "markers",
+                    marker=marker, text=labels if show_labels else None,
+                    textposition=viz.node_textposition if show_labels else None,
+                    textfont=viz.node_textfont if show_labels else None,
+                    hovertext=hovertext, hovertemplate=hovertemplate,
+                    customdata=np.arange(len(viz.node_list)), name="Nodes")
+        if viz._is_3d:
+            return [go.Scatter3d(z=viz.node_z, **args)]
+        return [go.Scatter(**args)]
 
     def create_edge_traces(self):
         viz = self.viz
@@ -234,6 +183,15 @@ class _PlotlyBuilder:
                 trace = go.Scatter(**trace_kwargs)
             edge_traces.append(trace)
 
+        channel = viz._color_channels.get("edge_color")
+        if viz.edge_showscale and channel is not None and channel.values.kind == "numeric":
+            marker = channel.marker(showscale=True, title=viz.edge_colorbar_title)
+            marker["color"] = list(channel.limits)
+            marker["size"] = 0
+            marker["colorbar"]["x"] = 1.18
+            args = dict(x=[None, None], y=[None, None], mode="markers", marker=marker,
+                        hoverinfo="skip", showlegend=False, name="Edges color scale")
+            edge_traces.append(go.Scatter3d(z=[None, None], **args) if viz._is_3d else go.Scatter(**args))
         return edge_traces
 
     def create_signal_traces(self):
@@ -265,9 +223,9 @@ class _PlotlyBuilder:
 
         signal_heights = signal_height_scalefactor * signal_values_array
 
-        signal_node_colors = [
-            viz._signal_node_color_cache[node] for node in viz.node_list
-        ]
+        node_channel = viz._color_channels.get("signal_node_color")
+        signal_node_colors = ([None] * len(viz.node_list) if node_channel is not None and node_channel.values.kind == "numeric"
+                              else [viz._signal_node_color_cache[node] for node in viz.node_list])
         signal_edge_colors = [
             viz._signal_edge_color_cache[node] for node in viz.node_list
         ]
@@ -314,6 +272,12 @@ class _PlotlyBuilder:
                     text=hover_text,
                     name=f"Signal Node {node}"
                 )
+                if node_channel is not None and node_channel.values.kind == "numeric":
+                    marker = node_channel.marker(showscale=viz.signal_showscale and i == 0,
+                                                 title=viz.signal_colorbar_title)
+                    marker["color"] = [node_channel.values.numeric[i]]
+                    marker["colorbar"]["x"] = 1.34
+                    trace.marker.update(marker)
                 signal_node_traces.append(trace)
 
         signal_edge_traces = []
@@ -336,6 +300,15 @@ class _PlotlyBuilder:
             )
             signal_edge_traces.append(trace)
 
+        edge_channel = viz._color_channels.get("signal_edge_color")
+        if (viz.signal_showscale and edge_channel is not None and edge_channel.values.kind == "numeric"
+                and (node_channel is None or node_channel.values.kind != "numeric" or node_channel.limits != edge_channel.limits)):
+            marker = edge_channel.marker(showscale=True, title=viz.signal_colorbar_title + " (stems)")
+            marker.update(color=list(edge_channel.limits), size=0)
+            marker["colorbar"]["x"] = 1.5
+            args = dict(x=[None, None], y=[None, None], mode="markers", marker=marker,
+                        hoverinfo="skip", showlegend=False, name="Signal Edge color scale")
+            signal_edge_traces.append(go.Scatter3d(z=[None, None], **args) if is_3d else go.Scatter(**args))
         return signal_edge_traces + signal_node_traces
 
     def create_3d_arrows(self):

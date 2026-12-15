@@ -1342,6 +1342,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if bool(getattr(self, "_suppress_widget_callbacks", False)):
             return
         new_val = event.new if hasattr(event, "new") else self._node_color_widget.value
+        if hasattr(self, "vis"):
+            self.vis.node_color_mode = "auto"
         try:
             self._trace(f"node_color_change new={new_val}")
         except Exception:
@@ -1844,6 +1846,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     return False
             # Color sanity check for constant-color node traces.
             if bool(getattr(self.vis, "show_nodes", False)):
+                channel = getattr(self.vis, "_color_channels", {}).get("node_color")
+                if channel is not None and channel.values.kind == "numeric":
+                    # Numeric marker arrays use the palette/domain in the browser;
+                    # comparing their numbers with an RGB string forces a rebuild.
+                    if len(node_traces) != 1:
+                        return False
+                    marker = node_traces[0].marker
+                    return (np.array_equal(np.asarray(marker.color), channel.values.numeric)
+                            and (marker.cmin, marker.cmax) == channel.limits
+                            and tuple(marker.colorscale) == channel.palette.stops)
                 expected_color = str(getattr(self.vis, "_get_node_color")(self.vis.node_list[0]))
                 actual_color = getattr(getattr(node_traces[0], "marker", None), "color", None)
                 if isinstance(actual_color, (list, tuple)):
@@ -2080,6 +2092,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             "vis": {
                 "node_color": getattr(vis, "node_color", None),
                 "node_cmap": getattr(vis, "node_cmap", None),
+                **{f"{prefix}_{suffix}": getattr(vis, f"{prefix}_{suffix}", None)
+                   for prefix in ("node", "edge", "signal")
+                   for suffix in ("clim", "color_center", "color_mode", "colorbar_title", "showscale")},
+                "signal_cmap": getattr(vis, "signal_cmap", None),
                 "node_size": getattr(vis, "node_size", None),
                 "node_opacity": getattr(vis, "node_opacity", None),
                 "node_line_width": getattr(vis, "node_line_width", None),
@@ -2225,9 +2241,17 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 "node_size", "node_opacity", "node_line_width", "edge_width", "edge_opacity",
                 "arrow_scale_factor", "reciprocal_edge_curve_strength", "self_loop_scale", "display_border_width",
             ]
-            vis_str_keys = ["node_cmap", "node_symbol", "node_textposition", "edge_cmap", "display_border_color"]
+            vis_str_keys = ["node_symbol", "node_textposition", "display_border_color"]
             if hasattr(self, "vis") and self.vis is not None:
                 with param.parameterized.discard_events(self.vis):
+                    for prefix in ("node", "edge", "signal"):
+                        for suffix in ("clim", "color_center", "color_mode", "colorbar_title", "showscale", "cmap"):
+                            key = f"{prefix}_{suffix}"
+                            if key in vis:
+                                value = vis[key]
+                                if suffix == "clim" and value is not None:
+                                    value = tuple(value)
+                                setattr(self.vis, key, value)
                     for key in vis_bool_keys:
                         if key in vis and vis[key] is not None:
                             setattr(self.vis, key, bool(vis[key]))

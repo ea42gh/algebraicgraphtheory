@@ -1,0 +1,15 @@
+image: python:3.12
+
+stages:
+  - validate
+
+setup-and-course:
+  stage: validate
+  script:
+    - python -m pip install -e ".[dev,notebooks]"
+    - python -m pip check
+    - python -m pytest tests
+    - python -m pytest alg_graphs/tests
+    - python scripts/check_notebooks.py
+    - python scripts/check_notebooks.py --execute
+    - python -m build

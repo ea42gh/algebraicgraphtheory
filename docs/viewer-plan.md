@@ -1,0 +1,22 @@
+# Active viewer plan
+
+Continue development from remote `current` at `47a006f`. This version already
+contains `GraphVisualizationGUI`, cache helpers, dense rendering controls,
+reciprocal/self-loop geometry and a refactored state machine. Preserve these
+features while adding the next color/rendering milestone.
+
+See the [quality roadmap](viewer-quality-roadmap.md) for the long-term lifecycle,
+performance, compatibility and interaction requirements and their acceptance
+criteria. The earlier plan and milestone-1 review on
+`codex/viewer-baseline-review` apply to its older local snapshot.
+
+Milestone 2 implements a shared color pipeline with ordered input values,
+separate normalization, bounded immutable palette caching and one graph marker
+trace. Its numerical, cache, GUI and settings tests pass; the notebook and live
+browser check verify display behavior. See [milestone 2](viewer-milestone2.md)
+for results and measured construction/payload tradeoffs.
+
+The next block is milestone 3: consolidate update ownership and invalidation,
+batch signal endpoints/stems, and verify one publication per update transaction
+while preserving unaffected layers. Lifecycle cleanup and measured browser/memory
+budgets follow under the quality roadmap's separate acceptance gates.

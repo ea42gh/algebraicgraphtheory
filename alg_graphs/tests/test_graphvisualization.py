@@ -41,8 +41,7 @@ def graph_2d():
     """Fixture to initialize a 2D GraphVisualization object."""
     G = nx.Graph()
     G.add_edges_from([(0, 1), (1, 2), (2, 3)])
-    graph = GraphVisualization(G)
-    graph._is_3d=False
+    graph = GraphVisualization(G, pos={node: (float(node), 0.0) for node in G})
     return graph
 
 @pytest.fixture
@@ -50,8 +49,7 @@ def graph_3d():
     """Fixture to initialize a 3D GraphVisualization object."""
     G = nx.Graph()
     G.add_edges_from([(0, 1), (1, 2), (2, 3)])
-    graph = GraphVisualization(G)
-    graph._is_3d=True
+    graph = GraphVisualization(G, pos={node: (float(node), 0.0, 0.0) for node in G})
     return graph
 
 def get_trace_by_name(graph, name):
@@ -61,8 +59,8 @@ def get_trace_by_name(graph, name):
 
 def get_annotation_by_name(graph, name):
     """Retrieve all annotations labeled as `name` (e.g., `"2D Arrow"`)."""
-    return [annotation for annotation in graph.fig.layout.annotations 
-            if isinstance(annotation, dict) and annotation.get("name") == name]
+    return [annotation for annotation in graph.fig.layout.annotations
+            if annotation.name == name]
 ################################################################################################
 @pytest.mark.parametrize("attribute, values, entity_type, default", [
     ("node_color", [
@@ -176,38 +174,33 @@ def test_node_size(graph_2d, graph_3d, size_value):
     ({0: 0.1, 1: 0.5, 2: 0.9, 3: 1.0}, "Plasma", dict),  # ✅ Numeric values with colormap
 ])
 def test_node_color(graph_2d, graph_3d, color_value, cmap_value, expected_type):
-    """Test `node_color` with and without colormap (`node_cmap`)."""
+    """Assert per-node colors and numeric scale data, independently of batching."""
     for graph in [graph_2d, graph_3d]:
         if cmap_value:
-            graph.node_cmap = cmap_value  # ✅ Apply colormap if provided
+            graph.node_cmap = cmap_value
         graph.node_color = color_value
         graph.create_figure()
-
-        graph._set_node_color()  # ✅ Ensure colors update
-        graph._update_nodes_only()  # ✅ Update traces
-
-        traces = [get_trace_by_name(graph, "Nodes")]
-        assert traces, "At least one node trace should exist"
-
-        for trace in traces:
-            assert isinstance(trace.marker.color, str), f"Expected a single color, but got {type(trace.marker.color)}"
-            actual_color = convert_to_rgb(trace.marker.color)
-
+        graph._set_node_color()
+        graph._update_nodes_only()
+        traces = [t for t in graph.fig.data if t.name == "Nodes"]
+        assert len(traces) == 1
+        trace = traces[0]
+        if isinstance(color_value, dict) and all(isinstance(v, (int, float)) for v in color_value.values()):
+            expected = [color_value[node] for node in graph.node_list]
+            np.testing.assert_array_equal(trace.marker.color, expected)
+            assert (trace.marker.cmin, trace.marker.cmax) == (min(expected), max(expected))
+        else:
             if isinstance(color_value, str):
-                expected_color = convert_to_rgb(color_value)
-                assert actual_color == expected_color, f"Expected {expected_color}, got {actual_color}"
-
+                expected = [color_value] * len(graph.node_list)
             elif isinstance(color_value, dict):
-                with warnings.catch_warnings(record=True) as caught_warnings:
-                    warnings.simplefilter("always")  # Ensure all warnings are caught
-
-                    expected_batch_colors = assign_colors(color_value, cmap_value)  # ✅ Use assign_colors()
-
-                    assert actual_color in expected_batch_colors.values(), f"Unexpected color {actual_color}, expected one of {expected_batch_colors.values()}"
-
-            elif callable(color_value):
-                expected_batch_colors = {convert_to_rgb(color_value(node)) for node in graph.node_list}
-                assert actual_color in expected_batch_colors, f"Unexpected color {actual_color}, expected one of {expected_batch_colors}"
+                expected = [color_value[node] for node in graph.node_list]
+            else:
+                expected = [color_value(node) for node in graph.node_list]
+            actual = trace.marker.color
+            if isinstance(actual, str):
+                actual = [actual] * len(graph.node_list)
+            assert [convert_to_rgb(v) for v in actual] == [convert_to_rgb(v) for v in expected]
+        assert list(trace.text) == [str(node) for node in graph.node_list]
 # ---------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("opacity_value", [0.0, 0.5, 1.0])
 def test_node_opacity(graph_2d, graph_3d, opacity_value):
@@ -556,6 +549,11 @@ def test_signal_node_color(graph_2d, graph_3d, signal_node_color, cmap_value, ex
 
         # ✅ Validate color assignment
         for trace in traces:
+            if isinstance(signal_node_color, dict) and all(isinstance(v, (int, float)) for v in signal_node_color.values()):
+                node = next(n for n in graph.node_list if trace.name == f"Signal Node {n}")
+                np.testing.assert_array_equal(trace.marker.color, [signal_node_color[node]])
+                assert (trace.marker.cmin, trace.marker.cmax) == (min(signal_node_color.values()), max(signal_node_color.values()))
+                continue
             actual_color = convert_to_rgb(trace.marker.color)
 
             if isinstance(signal_node_color, str):
