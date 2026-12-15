@@ -1603,3 +1603,166 @@ def test_gui_signal_bar_identity_survives_partial_node_refresh():
     assert any(t is bars[0] and t.uid == identity for t in gui.vis.fig.data)
     gui.update(rebuild=True)
     assert [t.uid for t in gui.vis.fig.data if gui.vis._owns_trace(t, "gui_signal")] == [identity]
+
+
+@pytest.mark.parametrize("mounted", [False, True])
+def test_gui_close_detaches_owned_callbacks_and_preserves_external_observers(mounted):
+    """Close owns its UI/renderer, not external Param/Bokeh observers or graph data."""
+    from bokeh.document import Document
+    from pyviz_comms import Comm
+    gui = _owned_gui()
+    graph, vis, pane, widget = gui.G, gui.vis, gui._pane, gui._node_size_widget
+    slider, download = gui._height_widget, gui._settings_download_widget
+    layout = gui.view()
+    external = []
+    widget.param.watch(lambda e: external.append("widget"), "value")
+    slider.on_change("value_throttled", lambda attr, old, new: external.append("bokeh"))
+    if mounted:
+        layout.get_root(Document(), comm=Comm())
+    gui.close(); gui.close()
+    assert gui.closed and vis.closed and gui.vis is None
+    assert not layout.objects and not layout._models and not pane._models
+    assert not pane._camera_initializers and not gui._gui_pending
+    assert not gui._subscriptions._disconnectors and not gui._pane_subscriptions._disconnectors
+    assert not gui._dependency_watchers
+    assert widget.disabled and download.callback is None
+    assert gui.G is None and gui.pos is None and gui.signal is None
+    assert gui._height_widget is None and gui._width_widget is None
+    with pytest.raises(RuntimeError, match="closed"):
+        layout.get_root(Document())
+    widget.value = 25
+    slider.trigger("value_throttled", 400, 450)
+    gui.width = 700
+    gui.layout = nx.circular_layout
+    gui._on_relayout(type("Event", (), {"new": {"scene.camera.eye.x": 99}}))
+    assert external == ["widget", "bokeh"]
+    assert not gui._gui_pending and vis.fig is None
+    assert len(graph) == 3
+
+
+@pytest.mark.parametrize("entry", ["view", "update", "show_signal", "transaction", "save_settings", "load_settings", "_install_watchers"])
+def test_gui_public_entry_points_reject_use_after_close(entry):
+    """The terminal API cannot reconnect widgets or publish after disposal."""
+    gui = _owned_gui()
+    gui.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        if entry == "transaction":
+            with gui.transaction(): pass
+        elif entry == "show_signal": gui.show_signal([1., 2., 3.])
+        elif entry == "load_settings": gui.load_settings({})
+        else: getattr(gui, entry)()
+
+
+def test_gui_close_discards_pending_transaction_and_exception():
+    """Closing an active batch must discard previously queued rebuilds on all exits."""
+    gui = _owned_gui()
+    with pytest.raises(ValueError):
+        with gui.transaction():
+            gui.allow_signal = True
+            with gui.transaction():
+                gui.close()
+                raise ValueError("aborted")
+    assert gui.closed and not gui._gui_pending and gui._gui_update_depth == 0
+    assert gui.vis is None and gui._pane is None
+
+
+def test_gui_close_during_publication_does_not_resume_or_recreate_resources():
+    """An application observer may close the GUI during synchronous publication."""
+    gui = _owned_gui()
+    gui._pane.param.watch(lambda e: gui.close(), "object")
+    gui._node_size_widget.value = 24
+    assert gui.closed and not gui._gui_pending and gui._pane is None
+    assert not gui._gui_updating and gui._suppress_widget_callbacks
+
+
+def test_close_one_gui_keeps_a_shared_parent_and_another_gui_usable():
+    """Dispose only the owned subtree, preserving a caller-owned enclosing root."""
+    from bokeh.document import Document
+    from pyviz_comms import Comm
+    a, b = _owned_gui(), _owned_gui()
+    parent = pn.Column(a.view(), b.view())
+    root = parent.get_root(Document(), comm=Comm())
+    before = b._pane.object
+    a.close()
+    assert root.id in pn.state._views and parent._models
+    assert not b.closed and b._pane._models
+    b._node_size_widget.value = 29
+    assert b._pane.object is before
+    assert list(next(t for t in before.data if b.vis._owns_trace(t, "nodes")).marker.size) == [29] * 3
+    b.close()
+    parent._cleanup(root)
+    pn.state._views.pop(root.id, None)
+
+
+def test_gui_server_session_teardown_closes_final_view():
+    """Document session destruction must release the complete GUI and renderer."""
+    from bokeh.document import Document
+    gui = _owned_gui()
+    layout = gui.view()
+    doc = Document()
+    root = layout.get_root(doc)
+    callback = layout._mounts.roots[root.id][2]
+    assert callback in doc.session_destroyed_callbacks
+    callback(type("Context", (), {"_document": doc})())
+    assert gui.closed and not layout._models
+    assert not layout._mounts.roots and not doc.session_destroyed_callbacks
+    assert root.id not in pn.state._views
+
+
+def test_repeated_gui_mount_update_close_releases_retained_widget_bindings():
+    """Retained framework controls/figures/roots cannot keep closed viewers alive."""
+    import gc, weakref
+    from bokeh.document import Document
+    from pyviz_comms import Comm
+    references, retained = [], []
+    for _ in range(5):
+        gui = _owned_gui()
+        vis, pane = gui.vis, gui._pane
+        layout = gui.view()
+        param_pane = layout.select(pn.Param)[0]
+        retained.extend([gui._node_size_widget, gui._height_widget, param_pane,
+                         gui._settings_download_widget, vis.fig, layout.get_root(Document(), comm=Comm())])
+        gui._node_size_widget.value = 25
+        references.extend([weakref.ref(gui), weakref.ref(vis), weakref.ref(pane)])
+        gui.close()
+    del gui, vis, pane, layout, param_pane
+    gc.collect()
+    assert all(reference() is None for reference in references)
+    assert len(retained) == 30
+
+
+
+def test_queued_owned_callback_is_inert_and_does_not_retain_closed_gui():
+    """An event already dispatched before unwatch cannot execute after close."""
+    import gc, weakref
+    gui = _owned_gui()
+    widget = gui._node_size_widget
+    watcher = next(w for w in widget.param.watchers["value"]["value"]
+                   if w.fn.__module__ == "alg_graphs.subscriptions")
+    callback = watcher.fn
+    reference = weakref.ref(gui)
+    gui.close()
+    callback(type("Event", (), {"new": 28., "old": 15.})())
+    assert gui.vis is None
+    del gui, watcher
+    gc.collect()
+    assert reference() is None
+
+
+
+def test_close_preserves_external_bokeh_event_callbacks_after_notebook_mount():
+    """Disposal preserves application event handlers as well as property observers."""
+    from bokeh.document import Document
+    from bokeh.events import ModelEvent
+    from pyviz_comms import Comm
+    gui = _owned_gui()
+    slider = gui._height_widget
+    events = []
+    class ApplicationEvent(ModelEvent):
+        event_name = "application_lifecycle_test"
+    slider.on_event(ApplicationEvent, lambda event: events.append(event))
+    gui.view().get_root(Document(), comm=Comm())
+    gui.close()
+    event = ApplicationEvent(model=slider)
+    slider._trigger_event(event)
+    assert events == [event]

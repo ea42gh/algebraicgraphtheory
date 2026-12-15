@@ -20,6 +20,7 @@ import colorcet as cc
 import colorsys
 from matplotlib.colors import CSS4_COLORS
 
+from .lifecycle import _Mounts
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
@@ -211,6 +212,7 @@ class GraphVisualization(pn.viewable.Viewer):
             pos (dict, optional): Node positions as {node: (x, y) or (x, y, z)}.
             **params: Additional visualization parameters.
         """
+        self._closed = False
         super().__init__(**params)
         with param.parameterized.discard_events(self):
             self.fig_size=fig_size
@@ -281,6 +283,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Raises:
             Warning: If `new_pos` is invalid or missing nodes.
         """
+        self._require_open()
         if not self._validate_pos(new_pos):
             warnings.warn("Invalid pos dictionary. Must be {node_id: position} for all nodes.")
             return
@@ -381,6 +384,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Args:
             signal (dict or list): A mapping of {node: signal_value} or list indexed by `self.node_list`.
         """
+        self._require_open()
         if isinstance(signal, (list, np.ndarray)):
             # Store directly as a NumPy array (ordering remains as given)
             if len(signal) != len(self.node_list):
@@ -1454,6 +1458,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             go.Figure: A Plotly figure containing the graph visualization.
         """
+        self._require_open()
         go = self._plotly_go()
         with param.parameterized.discard_events(self):
             for key, value in params.items():
@@ -1830,19 +1835,21 @@ class GraphVisualization(pn.viewable.Viewer):
         but does not roll back parameter assignments. This is a synchronous,
         per-instance batching boundary, not a cross-thread transaction.
         """
+        self._require_open()
         previous = None if self._pending_update is None else dict(self._pending_update)
         self._update_depth += 1
         try:
             yield self
         except BaseException:
-            self._pending_update = previous
+            if not self.closed:
+                self._pending_update = previous
             raise
         else:
             if refresh and self._pending_update is not None:
                 self._pending_update["refresh"] = True
         finally:
             self._update_depth -= 1
-        if self._update_depth == 0 and self._pending_update is not None:
+        if not self.closed and self._update_depth == 0 and self._pending_update is not None:
             pending, self._pending_update = self._pending_update, None
             self._apply_update(**pending)
 
@@ -1853,6 +1860,7 @@ class GraphVisualization(pn.viewable.Viewer):
         None before first construction); changes appear at the outer exit.
         ``refresh=True`` explicitly refreshes the cached pane once after updates.
         """
+        self._require_open()
         requested = dict(nodes=bool(nodes), edges=bool(edges), arrows=bool(arrows),
                          signal=bool(signal), refresh=bool(refresh))
         if self._update_depth:
@@ -1912,6 +1920,7 @@ class GraphVisualization(pn.viewable.Viewer):
         - Updates the pane's .object to the latest figure.
         - Creates a figure if missing.
         """
+        self._require_open()
         if not hasattr(self, "fig") or self.fig is None:
             self.create_figure()
 
@@ -1919,11 +1928,14 @@ class GraphVisualization(pn.viewable.Viewer):
 
         if not hasattr(self, "_plotly_pane") or self._plotly_pane is None:
             self._plotly_pane = CameraPreservingPlotly(self.fig, config=config)
+            self._plotly_pane._mounts = _Mounts(self)
         else:
             if self._plotly_pane.object is self.fig:
                 self._plotly_pane.param.trigger("object")
             else:
                 self._plotly_pane.object = self.fig
+            if self.closed:
+                return None
             if config:
                 self._plotly_pane.config.update(config)
         return self._plotly_pane if return_pane else None
@@ -1997,10 +2009,46 @@ class GraphVisualization(pn.viewable.Viewer):
         )
     # ----------------------------------------------------------------------
     def __panel__(self):
-        return self.view
+        return self.view()
     # ----------------------------------------------------------------------
     def debug(self):
         print( "LAYOUT ==============================================================")
         print( self.fig.layout)
         print( "DATA =================================================================")
         print( self.fig.data)
+
+    @property
+    def closed(self):
+        """Whether this renderer has been permanently disposed."""
+        return self._closed
+
+    def _require_open(self):
+        if self.closed:
+            raise RuntimeError("GraphVisualization is closed")
+
+    def close(self):
+        """Dispose owned panes/buffers without mutating caller data. Idempotent."""
+        if self.closed:
+            return
+        self._closed = True
+        self._pending_update = None
+        pane = getattr(self, "_plotly_pane", None)
+        if pane is not None:
+            pane.close()
+        self._plotly_pane = None
+        self.fig = None
+        if self._builder is not None:
+            self._builder.viz = None
+        for name in ("_builder", "_data_cache", "_cache_state", "_G", "pos", "signal_values"):
+            setattr(self, name, None)
+        for name in ("_color_inputs", "_color_channels", "_color_scales", "_category_indices",
+                     "_trace_registry", "node_index", "edge_index", "graph_bbox"):
+            setattr(self, name, {})
+        self.node_list, self.edge_list = [], []
+        for name, value in list(vars(self).items()):
+            if isinstance(value, np.ndarray) or name.endswith(("_cache", "_cache_key", "_array")):
+                setattr(self, name, None)
+        with param.parameterized.discard_events(self):
+            for name in ("node_color", "edge_color", "node_size", "edge_width", "node_text",
+                         "node_textfont", "signal_node_color", "signal_edge_color", "arrow_params", "plotly_config"):
+                setattr(self, name, type(self).param[name].default)

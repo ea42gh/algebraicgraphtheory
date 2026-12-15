@@ -17,7 +17,9 @@ The [renderer camera refresh fix](viewer-camera-refresh.md) closes the observed
 container notebook reset. [GUI ownership](viewer-gui-updates.md) now has one
 publication path with nested transactions and counted browser checks. [Stable layer identities
 and subscription ownership](viewer-layers-subscriptions.md) complete the next resource
-ownership boundary. Full lifecycle cleanup, compatibility and browser release gates remain open.
+ownership boundary. [Lifecycle disposal](viewer-lifecycle.md) now implements `close()`, session/view
+teardown and retention checks. Background-job concurrency (when introduced),
+measured operating-envelope budgets, compatibility and browser release gates remain open.
 
 ## Delivery order
 
@@ -25,7 +27,7 @@ ownership boundary. Full lifecycle cleanup, compatibility and browser release ga
 | --- | --- | --- |
 | 2 — Color pipeline and marker rendering, implemented | Separate ordered values, normalization, immutable palettes and Plotly presentation; bounded palette caching; one graph marker trace; independent node/edge/signal scales; explicit categorical colors | [499 tests on Windows/Linux, executed notebooks, and live browser scale/palette checks](viewer-milestone2.md#verification) |
 | 3 — Update transactions and resource ownership | One update owner; coalesced invalidation; batched signal endpoints and stems; stable layer identities; documented subscriptions | Tests for one publish per transaction, preserved unaffected arrays, repeated hide/show/update, and independent viewers |
-| 4 — Lifecycle and concurrency | Idempotent `close()` for GUI/renderer-owned resources; ownership table for watchers, callbacks, tasks, figures and buffers; cancellation/generation tokens for optional background layouts | Repeated mount/update/close tests; no callbacks after close; stale results ignored; no retained viewer after cleanup; notebook and server session teardown checks |
+| 4 — Lifecycle disposal implemented; future concurrency gated | Idempotent `close()` for GUI/renderer-owned resources; ownership table for watchers, callbacks, tasks, figures and buffers; cancellation/generation tokens for optional background layouts | Repeated mount/update/close tests; no callbacks after close; stale results ignored; no retained viewer after cleanup; notebook and server session teardown checks |
 | 5 — Measured operating envelope | Reproducible browser and Python benchmarks; separate layout, mapping, construction, transport and render costs; explicit exact/approximate line modes | Versioned p50/p95 reports with hardware/browser metadata, graph sizes, style cardinalities, trace counts, payload size and retained memory |
 | 6 — API and migration contract | Public entry-point inventory; typed/documented input shapes and units; snapshot-to-current migration guide; settings schema/versioning; dependency support matrix | Compatibility tests, settings round trips, supported-version CI, and documented deprecation policy before removal |
 | 7 — Interaction/accessibility release gate | Keyboard-operable controls, associated labels, readable focus/error states, truthful colorbars, camera preservation, graph identity in hover/selection | Browser tests for every tab and 2D/3D transitions, keyboard checks, accessible labels, and palette/scale changes that preserve camera and geometry |
@@ -34,7 +36,7 @@ Blocks can overlap when independent, but API removal, automatic backend switchin
 or performance claims require their corresponding evidence. Graph mathematics
 and raw values must never change silently to meet a display budget.
 
-## Lifecycle contract to implement
+## Lifecycle contract
 
 - Each viewer owns its pane, widgets, subscriptions and scheduled tasks. Shared
   state must be explicit; immutable palette tables may be shared process-wide.

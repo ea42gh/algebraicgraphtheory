@@ -1351,3 +1351,120 @@ def test_plotly_ids_are_css_safe_and_distinguish_2d_from_3d():
     assert ids_2d.isdisjoint(ids_3d)
     assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", uid) for uid in ids_2d | ids_3d)
     assert all(t.meta["alg_graphs"]["owner"] == gv._layer_owner for t in gv.fig.data)
+
+
+@pytest.mark.parametrize("mounted", [False, True])
+def test_renderer_close_releases_buffers_and_preserves_caller_data(mounted):
+    """Disposal releases graph/position/color/signal ownership without mutating inputs."""
+    from bokeh.document import Document
+    graph = nx.path_graph(3)
+    pos = {i: (float(i), 0., 0.) for i in graph}
+    signal = np.array([1., -2., 3.])
+    gv = GraphVisualization(graph, pos=pos, node_color=signal)
+    figure = gv.create_figure()
+    gv.set_signal(signal)
+    pane = gv.view()
+    if mounted:
+        pane.get_root(Document())
+    external = []
+    gv.param.watch(lambda e: external.append(e.new), "node_opacity")
+    assert gv.close() is None
+    assert gv.close() is None
+    assert gv.closed and gv.fig is None and gv.signal_values is None
+    assert gv._builder is None and gv._data_cache is None and gv._cache_state is None
+    assert not gv._color_channels and not gv._color_inputs and not gv.node_list
+    assert gv.node_x is None and gv.edge_x is None
+    assert not pane._models and not pane._camera_initializers and not pane._mounts.roots
+    assert pane.object is None and pane._figure is None
+    assert list(graph.edges) == [(0, 1), (1, 2)] and len(pos) == 3
+    np.testing.assert_array_equal(signal, [1., -2., 3.])
+    gv.node_opacity = .5
+    assert external == [.5]
+    figure.update_layout(title="Caller still owns this figure")
+    assert figure.layout.title.text == "Caller still owns this figure"
+
+
+@pytest.mark.parametrize("entry", ["update", "create_figure", "set_signal", "modify_pos", "view", "refresh_display", "transaction"])
+def test_renderer_public_rendering_entry_points_reject_use_after_close(entry):
+    """A disposed renderer must never rebuild released graph buffers."""
+    gv = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    gv.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        if entry == "transaction":
+            with gv.transaction(): pass
+        elif entry == "set_signal": gv.set_signal([1., 2.])
+        elif entry == "modify_pos": gv.modify_pos({0: (0., 0.), 1: (1., 0.)})
+        else: getattr(gv, entry)()
+
+
+def test_renderer_close_discards_pending_transaction():
+    """Closing during a transaction, including an exception, must not resurrect work."""
+    gv = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    with pytest.raises(ValueError):
+        with gv.transaction():
+            gv.update(refresh=True)
+            gv.close()
+            raise ValueError("aborted")
+    assert gv.closed and gv._pending_update is None and gv.fig is None
+    assert gv._update_depth == 0
+
+
+def test_renderer_final_mount_cleanup_closes_and_preserves_other_mounts():
+    """Only final view/session teardown closes a renderer with multiple roots."""
+    from bokeh.document import Document
+    import panel as pn
+    gv = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    pane = gv.view()
+    docs = [Document(), Document()]
+    roots = [pane.get_root(doc) for doc in docs]
+    pane._cleanup(roots[0])
+    assert not gv.closed and len(pane._models) == 1
+    assert roots[0].id not in pn.state._views
+    callback = pane._mounts.roots[roots[1].id][2]
+    callback(None)
+    assert gv.closed and not pane._models
+    assert roots[1].id not in pn.state._views
+    assert all(not doc.session_destroyed_callbacks for doc in docs)
+
+
+def test_closed_renderer_and_pane_are_collectible_with_retained_figure():
+    """Panel's monkey-patched figure methods must not retain a closed pane/viewer."""
+    import gc, weakref
+    from bokeh.document import Document
+    gv = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    figure = gv.create_figure()
+    pane = gv.view()
+    root = pane.get_root(Document())
+    references = [weakref.ref(gv), weakref.ref(pane)]
+    gv.close()
+    del gv, pane
+    gc.collect()
+    assert all(reference() is None for reference in references)
+    assert figure.data and not root.children
+
+
+def test_pane_disposal_preserves_a_replaced_application_figure_hook():
+    """Cleanup restores only figure hooks still installed by this pane."""
+    gv = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    figure = gv.create_figure()
+    gv.view()
+    custom = lambda *args, **kwargs: None
+    figure._send_relayout_msg = custom
+    gv.close()
+    assert figure._send_relayout_msg is custom
+
+
+
+def test_renderer_close_empties_retained_plot_models_and_bootstrap_targets():
+    """Closed Bokeh models cannot retain numerical buffers even when callers keep them."""
+    from bokeh.document import Document
+    gv = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    pane = gv.view()
+    root = pane.get_root(Document())
+    model, bootstrap = root.children
+    sources = list(model.data_sources)
+    gv.close()
+    assert not root.children and not model.data and not model.data_sources
+    assert all(not source.data for source in sources)
+    assert bootstrap.data.target is None
+    assert not pane._camera_wrappers

@@ -91,5 +91,5 @@ deprecation warnings remain.
 | Stable control/pane layout | Cached `view()` result |
 
 The following [ownership milestone](viewer-layers-subscriptions.md) now records
-and disconnects imperative subscriptions. Full disposal remains the lifecycle
-block; neither milestone claims an implemented `close()` API.
+and disconnects imperative subscriptions. [Lifecycle disposal](viewer-lifecycle.md)
+now adds a terminal `close()` API using those ownership boundaries.

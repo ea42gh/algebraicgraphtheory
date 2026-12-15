@@ -14,7 +14,7 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const context = vm.createContext({structuredClone,
     requestAnimationFrame: fn => {pending.set(++frame, fn); return frame;},
     cancelAnimationFrame: id => pending.delete(id)});
-  const run = vm.compileFunction(code, ["Bokeh", "plot", "initial_camera", "initial_revision", "plot_view"],
+  const run = vm.compileFunction(code, ["Bokeh", "plot", "initial_camera", "initial_revision", "plot_view", "dispose_camera"],
     {parsingContext: context});
   const listeners = new Map();
   const state = {camera: structuredClone(initial), removed: 0, reads: 0};
@@ -30,7 +30,8 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const install = () => run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined);
   const emit = event => {for (const fn of listeners.get(event) ?? []) fn();};
   const flush = () => {const work = [...pending.values()]; pending.clear(); for (const fn of work) fn();};
-  return {plot, view, state, listeners, pending, Bokeh, install, emit, flush};
+  const dispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true);
+  return {plot, view, state, listeners, pending, Bokeh, install, dispose, emit, flush};
 }
 
 test("first mouse drag survives later layout construction without relayout delivery", () => {
@@ -137,4 +138,32 @@ test("render lifecycle can initialize its child before registration in the globa
   const f = fixture({direct: true}); f.Bokeh.index.find = () => []; f.install();
   f.state.camera = dragged; f.emit("mouseup"); f.flush();
   assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+});
+
+
+for (const threeD of [false, true]) {
+  test(`explicit disposal restores methods and cancels listeners/frames (${threeD ? "3D" : "2D"})`, () => {
+    const f = fixture({threeD});
+    const originalLayout = f.view._layout_data, originalRemove = f.view.remove;
+    f.install(); f.emit("mouseup");
+    assert.equal(f.pending.size, 1);
+    f.dispose(); f.dispose();
+    assert.equal(f.pending.size, 0);
+    assert.equal(f.view._layout_data, originalLayout);
+    assert.equal(f.view.remove, originalRemove);
+    assert.equal(f.view._alg_graphs_dispose, undefined);
+    const reads = f.state.reads;
+    f.emit("mouseup"); f.flush();
+    assert.equal(f.state.reads, reads);
+    for (const callbacks of f.listeners.values()) assert.equal(callbacks.size, 0);
+    assert.equal(f.view.remove(), 1);
+  });
+}
+
+test("explicit disposal affects only the matching view", () => {
+  const a = fixture(), b = fixture();
+  a.install(); b.install(); a.dispose();
+  b.state.camera = dragged; b.emit("mouseup"); b.flush();
+  assert.deepEqual(b.view._layout_data().scene.camera, dragged);
+  assert.equal(a.view._alg_graphs_camera_layout, undefined);
 });

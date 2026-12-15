@@ -40,8 +40,9 @@ overlays across full rebuilds must reapply them after publication.
 `_install_watchers()` is idempotent. `_disconnect_watchers()` removes imperative
 registrations in reverse order, preserves external observers, and can be called
 again. Installation failure releases already installed handles and permits retry.
-Reconnect reuses the same controls and pane. These are private lifecycle building
-blocks, not a public `close()` or a promise to dispose the complete viewer.
+Reconnect reuses the same controls and pane while the viewer is open. These
+helpers remain private; use the [public `close()` API](viewer-lifecycle.md) for
+complete, terminal disposal.
 
 Panel wraps raw Bokeh callbacks when mounting notebook comms. `_OwnedBokeh` adds
 `__wrapped__` identity to these dispatch wrappers and wraps callbacks registered
@@ -67,9 +68,10 @@ cover 2D/3D reorder/rename/hide/show, foreign renderer overlays, arrow annotatio
 repeated watcher installation, external observers, mounted Bokeh dispatch,
 installation failure/retry and successive-instance Param event delivery.
 
-Full disposal, session shutdown, task cancellation, retention/weak-reference tests,
-and measured browser/memory budgets remain the next lifecycle and performance
-blocks. The ledger deliberately retains live objects until disconnected.
+[Lifecycle disposal](viewer-lifecycle.md) now implements full disposal, session
+teardown and retention checks. Imperative callbacks weakly reference their owner
+and become inert after close. The ledger retains their handlers until disconnected.
+Future background tasks require cancellation; measured browser/memory budgets remain open.
 
 
 Live Jupyter verification exercised repeated reconnects before and after mounting,

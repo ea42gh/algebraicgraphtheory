@@ -7,8 +7,8 @@ were substituted.
 
 On Windows ARM64/Python 3.14.2, editable root installation with development and
 notebook extras succeeded. The pre-change library/course baseline was 448 passing
-tests. After stable layer/subscription ownership, all 561 library/course tests pass on
-Windows and Linux, and all seven course notebooks execute successfully on both platforms. A live
+tests. After lifecycle disposal, all 591 library/course tests pass on Windows and
+Linux, and all eight course notebooks execute successfully on both platforms. A live
 Jupyter browser check exercised the numeric scales and GUI palette controls.
 See [milestone 2 evidence](viewer-milestone2.md) for verification details
 and the [quality roadmap](viewer-quality-roadmap.md) for remaining release gates.
@@ -29,7 +29,7 @@ kernel/server and is reported separately from headless notebook execution.
 
 The signal notebook camera reset is fixed, including first drag and deliberate
 reset. See [camera refresh verification](viewer-camera-refresh.md). The shipped
-JavaScript adapter also has 15 passing Node regression tests.
+JavaScript adapter also has 18 passing Node regression tests.
 
 The [GUI ownership notebook](../notebooks/viewer_step4_gui_updates.ipynb) verifies
 counted publications, signal/settings routes and live camera-preserving controls.
@@ -37,3 +37,7 @@ counted publications, signal/settings routes and live camera-preserving controls
 The [layer/subscription notebook](../notebooks/viewer_step5_layers_subscriptions.ipynb)
 checks renamed layers, colliding overlays, reconnects and signed bars. See the
 [ownership contract and browser evidence](viewer-layers-subscriptions.md).
+
+The [lifecycle notebook](../notebooks/viewer_step6_lifecycle.ipynb) verifies
+terminal `close()`, shared-parent isolation and collection with retained caller
+objects. See the [API/cleanup contract](viewer-lifecycle.md).

@@ -8,6 +8,7 @@ import numpy as np
 import networkx as nx
 import panel as pn
 import param
+from bokeh.model import Model as BkModel
 from bokeh.models import Slider as BkSlider, TextInput as BkTextInput
 from matplotlib.colors import to_hex
 try:
@@ -15,6 +16,7 @@ try:
 except Exception:  # pragma: no cover
     go = None
 
+from .lifecycle import _LifecycleRow, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .graphvisualization import GraphVisualization
@@ -177,7 +179,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     )
 
     def __init__(self, G, pos=None, signal=None, signal_bounds=None, **params):
+        self._closed = False
         super().__init__(**params)
+        self._dependency_watchers = parameter_watchers(self)
         try:
             pn.extension(notifications=True)
         except Exception:
@@ -208,8 +212,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._last_render_trigger = None
         self._camera_bridge_cb = None
         self._vis_watchers = []
-        self._subscriptions = _Subscriptions()
-        self._pane_subscriptions = _Subscriptions()
+        self._subscriptions = _Subscriptions(self)
+        self._pane_subscriptions = _Subscriptions(self)
         self._watchers_installed = False
         self._help_message_pane = None
         self._syncing_show_arrows_widgets = False
@@ -269,7 +273,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 height=10,
                 width=10,
             )
-            self._prewarm_pane = pn.pane.Plotly(fig, height=1, width=1, sizing_mode="fixed", visible=False)
+            self._prewarm_pane = pn.pane.Plotly(fig, height=1, width=1, sizing_mode="fixed", visible=False, link_figure=False)
         except Exception:
             self._prewarm_pane = None
 
@@ -781,6 +785,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 pass
 
     def _install_watchers(self):
+        self._require_open()
         if self._watchers_installed:
             return
         try:
@@ -914,6 +919,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.controls.width = 320
 
     def _bump_update(self):
+        if self.closed:
+            return
         self.trigger_update += 1
         self._render()
 
@@ -1958,6 +1965,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return io.BytesIO(json.dumps(payload, indent=2).encode("utf-8"))
 
     def save_settings(self, path=None):
+        self._require_open()
         payload = self._settings_dict()
         if path is None:
             return payload
@@ -1966,6 +1974,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return payload
 
     def load_settings(self, settings_or_path):
+        self._require_open()
         if isinstance(settings_or_path, (str, bytes, os.PathLike)):
             with open(settings_or_path, "r", encoding="utf-8") as f:
                 payload = json.load(f)
@@ -2334,6 +2343,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     pass
 
     def show_signal(self, signal):
+        self._require_open()
         self.signal = None if signal is None else signal
         if self.allow_signal:
             self._render()
@@ -2732,6 +2742,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return True
 
     def _on_relayout(self, event):
+        if self.closed:
+            return
         payload = event.new or {}
         keys = list(payload.keys())
         now = time.monotonic()
@@ -2777,35 +2789,38 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     @contextmanager
     def transaction(self):
         """Coalesce GUI update requests; assignments are immediate, not rolled back."""
+        self._require_open()
         previous = set(self._gui_pending)
         self._gui_update_depth += 1
         try:
             yield self
         except BaseException:
-            self._gui_pending = previous
+            if not self.closed:
+                self._gui_pending = previous
             raise
         finally:
             self._gui_update_depth -= 1
-        if not self._gui_update_depth:
+        if not self.closed and not self._gui_update_depth:
             self._flush_gui_updates()
 
     def update(self, nodes=True, edges=True, arrows=True, signal=True, rebuild=False):
         """Publish renderer edits through the GUI owner, or queue them in a transaction."""
+        self._require_open()
         self._request_gui_update(nodes=nodes, edges=edges, arrows=arrows,
                                  signal=signal, full=rebuild)
-        return self.vis.fig
+        return getattr(self.vis, "fig", None)
 
     def _request_gui_update(self, **flags):
-        if not hasattr(self, "vis") or self.vis is None:
+        if self.closed or not hasattr(self, "vis") or self.vis is None:
             return
         self._gui_pending.update(key for key, enabled in flags.items() if enabled)
         if not self._gui_update_depth and not self._gui_updating:
             self._flush_gui_updates()
 
     def _flush_gui_updates(self):
-        if self._gui_updating or self._gui_update_depth or self._inhibit_render:
+        if self.closed or self._gui_updating or self._gui_update_depth or self._inhibit_render:
             return
-        while self._gui_pending:
+        while not self.closed and self._gui_pending:
             pending, self._gui_pending = self._gui_pending, set()
             self._gui_updating = self._rendering = True
             suppressed = self._suppress_widget_callbacks
@@ -2829,7 +2844,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._publish_figure()
             finally:
                 self._gui_updating = self._rendering = False
-                self._suppress_widget_callbacks = suppressed
+                self._suppress_widget_callbacks = suppressed or self.closed
             if self._pending_render:
                 self._pending_render = False
                 self._apply_camera_to_pane()
@@ -2901,6 +2916,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _publish_figure(self):
         """The single GUI owner of complete figure publication and pane settings."""
+        if self.closed:
+            return
         self._sync_effective_box_select()
         self._sync_display_control_state_from_vis()
         self._ensure_3d_uirevision(self.vis.fig)
@@ -2922,6 +2939,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     self._pane.param.trigger("object")
                 else:
                     self._pane.object = self.vis.fig
+            if self.closed:
+                return
             self._pane.param.update(height=int(self.height), width=int(self.width), sizing_mode="fixed")
             show, color, width = self._effective_border_settings()
             self._pane.styles = ({"border": f"{int(width)}px solid {color}", "padding": "4px",
@@ -2944,9 +2963,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def view(self):
         """Return the stable GUI layout; reading the view performs no updates."""
+        self._require_open()
         if self._view_layout is None:
             prewarm = self._prewarm_pane or pn.Spacer(height=1, width=1, visible=False)
-            self._view_layout = pn.Row(self.controls,
+            self._view_layout = _LifecycleRow(self, self.controls,
                 pn.Column(prewarm, pn.Spacer(height=20), self._help_message_pane, self._pane),
                 sizing_mode="stretch_height")
         return self._view_layout
@@ -3075,3 +3095,57 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             out["traces"].append(trace_info)
 
         return out
+
+    @property
+    def closed(self):
+        """Whether this GUI and its owned renderer have been disposed."""
+        return self._closed
+
+    def _require_open(self):
+        if self.closed:
+            raise RuntimeError("GraphVisualizationGUI is closed")
+
+    def close(self):
+        """Permanently detach this GUI and dispose its renderer. Safe to repeat."""
+        if self.closed:
+            return
+        self._closed = True
+        self._suppress_widget_callbacks = True
+        self._gui_pending.clear()
+        self._pending_render = False
+        self._disconnect_watchers()
+        unwatch_all(self._dependency_watchers)
+        layout = self._view_layout
+        components = {id(c): c for top in (self.controls, self._pane, self._prewarm_pane)
+                      if top is not None for c in top.select()}
+        roots = [entry[0] for entry in layout._mounts.roots.values()] if layout is not None else []
+        for component in components.values():
+            if isinstance(component, pn.Param):
+                detach_param_pane(component)
+            if isinstance(component, pn.widgets.Widget):
+                with param.parameterized.discard_events(component):
+                    component.disabled = True
+        with param.parameterized.discard_events(self._settings_download_widget):
+            self._settings_download_widget.callback = None
+        if layout is not None:
+            # Update live parents before model/comm teardown, removing plot views.
+            layout.objects = []
+        if self._pane is not None:
+            self._pane.close()
+        if self._prewarm_pane is not None:
+            self._prewarm_pane.object = None
+        cleanup_components(components.values(), roots)
+        if layout is not None:
+            layout._mounts.dispose(layout)
+        for component in components.values():
+            if isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
+                component.objects = []
+        if self.vis is not None:
+            self.vis.close()
+        for name, value in list(vars(self).items()):
+            if isinstance(value, (pn.viewable.Viewable, BkModel)) or name.startswith("_cb_"):
+                setattr(self, name, None)
+        self._tabs_all = []
+        self._trace_lines.clear()
+        for name in ("vis", "G", "pos", "custom_pos", "_initial_pos", "signal", "signal_bounds"):
+            setattr(self, name, None)

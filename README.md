@@ -37,6 +37,7 @@ JupyterLab. `make gsp_course` builds and publishes the multiarch Docker Hub imag
 - [Environment and viewer](notebooks/00_environment_and_viewer.ipynb)
 - [Graph signals and smoothness](notebooks/01_graph_signals_and_smoothness.ipynb)
 - [Course plan](docs/course-plan.md) and [notebook conventions](docs/notebook-guide.md)
+- [Viewer lifecycle and `close()` API](docs/viewer-lifecycle.md)
 - [Development guide](CONTRIBUTING.md), [agent instructions](AGENTS.md), and [roadmap](docs/roadmap.md)
 
 Restart the kernel and run all cells in order. Interactive Panel displays need

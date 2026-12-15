@@ -1,0 +1,114 @@
+# Viewer lifecycle disposal
+
+`GraphVisualization.close()` and `GraphVisualizationGUI.close()` permanently
+release owned resources and return `None`. Both are idempotent and expose a
+read-only `closed` property. A GUI closes the renderer it constructed; callers
+cannot inject a shared renderer through the current constructor. Closing one GUI
+never closes another GUI or a caller-owned enclosing layout/document/server.
+
+```python
+gui = GraphVisualizationGUI(G, pos=pos)
+display(gui)
+# Later, on the owning notebook/server thread:
+gui.close()
+assert gui.closed
+gui.close()  # Safe to repeat.
+```
+
+Rendering cannot reopen a closed instance. Renderer `modify_pos`, `set_signal`,
+`create_figure`, `update`, `transaction`, `view`, `refresh_display`, and GUI `view`,
+`update`, `transaction`, `show_signal`, `save_settings`, `load_settings` raise
+`RuntimeError` after closure. Parameter assignments remain possible, but owned
+bindings no longer render or update controls. Construct a new viewer to resume.
+Retained panes/layouts cannot mount a closed view again.
+
+Closing inside a transaction discards pending flags, including exception exits.
+Closing from a publication observer completes synchronously; the update owner
+checks terminal state before resuming pane/control work. Imperative callback
+wrappers weakly reference their handlers/owner, so an already queued owned event
+is inert after close. Transactions and disposal remain synchronous, not thread-safe
+or cancellation APIs for user-created tasks. Invoke them on the owning UI thread.
+There are no background layout jobs, periodic callbacks or delayed refresh tasks
+in the current viewer. A future scheduler must add owned task cancellation and
+stale-result generation checks before introducing asynchronous work.
+
+## Ownership and cleanup
+
+| Resource | Disposal behavior |
+| --- | --- |
+| GUI imperative subscriptions | Remove exact ledger handles; clear handler references |
+| GUI declared Param dependencies | Remove the instance's dependency handles captured immediately after initialization |
+| Owned `pn.Param` controls | Unwatch their recorded binding handles and release model/widget references |
+| Owned controls and file download | Disable controls; remove download callback; release GUI references |
+| Displayed GUI layout | Empty the owned subtree before cleaning models; leave enclosing views/comm intact |
+| Plotly panes and hidden prewarm pane | Clean models, data sources, comms and camera initializers; prewarm uses no figure links |
+| Frontend camera adapter | Remove listeners, cancel animation frame, release snapshot, restore methods on explicit disposal/view removal |
+| Linked returned figures | Restore only hooks still installed by this pane; preserve a caller's replacement hook |
+| Renderer graph/position/color/signal state | Drop graph/position references, numerical arrays, builders, caches, trace registry and pending updates |
+| Shared immutable palette cache | Preserve process-wide cache |
+| Caller-owned graph, positions, signals, returned figures | Never mutate or destroy them; retained figures keep their own numerical data |
+| External Param/Bokeh observers | Preserve registrations; remove only owned handlers/bindings |
+
+Retained Bokeh plot models are emptied of numerical sources and camera bootstrap
+targets, so caller-retained model references do not retain viewer buffers. Bokeh
+slider cleanup preserves application callbacks and unwraps obsolete notebook
+comm wrappers. Holding an application callback that explicitly captures a viewer,
+or a bound viewer method, is a caller-owned reference and can keep it alive.
+
+Panel normally monkey-patches methods on linked Plotly figures. The camera pane
+now records these exact assignments and restores them on figure replacement or
+close. A caller-retained figure therefore cannot retain the pane through our
+installed callbacks. Renderer `__panel__` now returns its owned cached pane
+directly, avoiding an extra unowned `ParamMethod` binding; explicit renderer
+`update`/`refresh_display` remains the publication contract.
+
+## Mount and session lifetime
+
+Each GUI layout and renderer pane records its mounted roots and weak owner.
+Final-root cleanup closes its owner. Removing one of several renderer roots
+leaves the others open. A document session-destroy callback cleans the owned
+component/root and closes its owner after its final mount. Explicit disposal
+unregisters these document callbacks. Notebook output removal uses Panel's view
+cleanup; explicit `close()` is the deterministic release point when an output or
+browser disappears without kernel-side cleanup notification.
+
+Cleanup removes a `pn.state._views` entry only when that entry belongs to the
+owned component itself. A shared parent entry and comm survive. The GUI's raw
+Bokeh sliders retain Panel's existing single-document mounting limitation;
+this API does not introduce simultaneous cross-document GUI mounting.
+
+The compatibility boundary uses Panel's model/comm cleanup, internal callback
+handle lists, root registry, and Bokeh document/model APIs. Repeat mounted tests
+and browser checks when upgrading Panel/Param/Bokeh/Plotly. Weak-reference tests
+establish ownership release in these scenarios, not a process-wide memory bound
+or browser heap/latency budget.
+
+## Verification
+
+The [lifecycle notebook](../notebooks/viewer_step6_lifecycle.ipynb) includes
+restart-and-run-all API/buffer/model checks and live close/collection controls.
+Browser verification closed the first GUI and standalone renderer twice, checked
+collection with retained controls/figure/graph, then edited node size and camera
+radius/save on the remaining GUI in the same parent. The removed controls/plots
+were absent, the survivor remained responsive, and the browser console had no
+errors. A camera drag and node edit also worked before disposal.
+
+Regressions cover unmounted/mounted closure, use-after-close, nested transactions
+and exceptions, publication reentrancy, independent viewers/shared parents,
+retained controls/figures/roots, repeated mount-update-close collection, late
+callbacks, model data source release, final mount cleanup and document session
+teardown. JavaScript cases cover explicit 2D/3D disposal, frame cancellation and
+independent views, alongside the existing camera preservation cases.
+
+
+Final validation: **591 Python tests pass on Windows and Linux** (30 additional
+cases), **18 camera JavaScript tests pass** (three additional disposal cases),
+and all **eight notebooks execute** on both platforms. Source/wheel packaging
+succeeds. The two core close regressions fail on the preceding commit because
+that public API is absent. Source notebooks remain cleared.
+
+Existing Panel widget/Python event-loop deprecation warnings remain. Windows
+notebook execution also emitted the previously observed ZeroMQ shutdown
+`Connection reset by peer [10054]` diagnostic; the checker exited successfully
+and reported every notebook as OK. This is recorded rather than suppressed.
+Local checks do not establish remote CI or full dependency-range compatibility.

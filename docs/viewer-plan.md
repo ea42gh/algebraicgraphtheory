@@ -22,6 +22,6 @@ signal assignments through the update transaction. The
 [renderer camera reset](viewer-camera-refresh.md) is now fixed and checked in the
 browser. [GUI update ownership](viewer-gui-updates.md) now consolidates partial
 updates, signal rebuilds and pane publication. [Stable layer identities and subscription ownership](viewer-layers-subscriptions.md)
-now protect partial updates and imperative callbacks. Next, implement full lifecycle
-cleanup using these ownership boundaries.
-Lifecycle cleanup and measured browser/memory budgets follow under separate gates.
+now protect partial updates and imperative callbacks. [Lifecycle disposal](viewer-lifecycle.md) now adds terminal, idempotent `close()`
+APIs, final-view/session cleanup and collection checks.
+Measured operating-envelope budgets and dependency/API compatibility gates follow.

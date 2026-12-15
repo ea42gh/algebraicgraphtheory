@@ -9,17 +9,30 @@ import panel as pn
 import param
 
 
+from .lifecycle import _Mounts
+
+
 _CAMERA_LAYOUT = files(__package__).joinpath("camera_pane.js").read_text(encoding="utf-8")
 
 
 class CameraInitializer(pn.reactive.ReactiveHTML):
     target = param.ClassSelector(class_=Model)
+    disposed = param.Boolean(default=False)
     _template = '<div id="camera_init"></div>'
     _scripts = {"after_layout": """
 const plot = data.target;
+if (!plot) return;
+const dispose_camera = data.disposed;
 const plot_view = view.parent?._child_views?.get(plot);
 const initial_camera = JSON.stringify(plot.layout.scene?.camera ?? null);
 const initial_revision = plot.layout.scene?.uirevision ?? plot.layout.uirevision ?? null;
+""" + _CAMERA_LAYOUT, "disposed": """
+const plot = data.target;
+if (!plot) return;
+const plot_view = view.parent?._child_views?.get(plot);
+const dispose_camera = data.disposed;
+const initial_camera = "null";
+const initial_revision = null;
 """ + _CAMERA_LAYOUT}
 
 
@@ -41,9 +54,15 @@ class CameraPreservingPlotly(pn.pane.Plotly):
 
     def __init__(self, object=None, **params):
         self._camera_initializers = {}
+        self._camera_wrappers = {}
+        self._disposed = False
+        self._figure_links = []
+        self._mounts = _Mounts()
         super().__init__(object, **params)
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
+        if self._disposed:
+            raise RuntimeError("Plot pane is closed")
         wrapper = Column(spacing=0, margin=0, sizing_mode=self.sizing_mode)
         root = root or wrapper
         model = super()._get_model(doc, root, wrapper, comm)
@@ -51,9 +70,13 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         bootstrap = initializer._get_model(doc, root, wrapper, comm)
         wrapper.children = [model, bootstrap]
         self._camera_initializers[root.ref["id"]] = initializer
+        self._camera_wrappers[root.ref["id"]] = wrapper
+        self._mounts.add(root, doc, self)
         return wrapper
 
     def _send_relayout_msg(self, relayout_data, source_view_id=None):
+        if self._disposed:
+            return
         if self.link_figure:
             return super()._send_relayout_msg(relayout_data, source_view_id)
         for ref, (model, _) in self._models.copy().items():
@@ -62,7 +85,56 @@ class CameraPreservingPlotly(pn.pane.Plotly):
     def _cleanup(self, root=None):
         keys = list(self._camera_initializers) if root is None else [root.ref["id"]]
         for key in keys:
+            model = self._models.get(key, (None,))[0]
+            if model is not None:
+                for source in model.data_sources:
+                    source.data = {}
+                model.update(data_sources=[], data=[], layout={})
+            wrapper = self._camera_wrappers.pop(key, None)
+            if wrapper is not None:
+                for child in wrapper.children[1:]:
+                    child.data.target = None
+                wrapper.children = []
             initializer = self._camera_initializers.pop(key, None)
             if initializer is not None:
                 initializer._cleanup(root)
+                with param.parameterized.discard_events(initializer):
+                    initializer.target = None
         super()._cleanup(root)
+        self._mounts.release(root, self)
+
+    def _restore_figure_links(self):
+        for figure, name, original, installed in self._figure_links:
+            if getattr(figure, name) is installed:
+                setattr(figure, name, original)
+        self._figure_links.clear()
+        self._figure = None
+
+    @param.depends("object", "link_figure", watch=True)
+    def _update_figure(self):
+        if self._disposed:
+            return
+        if self.object is getattr(self, "_figure", None) and self.link_figure:
+            return
+        self._restore_figure_links()
+        figure = self.object
+        names = ("_send_addTraces_msg", "_send_deleteTraces_msg", "_send_moveTraces_msg",
+                 "_send_restyle_msg", "_send_relayout_msg", "_send_update_msg", "_send_animate_msg")
+        before = {name: getattr(figure, name) for name in names} if figure is not None and all(hasattr(figure, name) for name in names) else {}
+        super()._update_figure()
+        self._figure_links = [(figure, name, original, getattr(figure, name))
+                              for name, original in before.items()
+                              if getattr(figure, name) is not original]
+
+    def close(self):
+        """Release all owned models and figure hooks; safe to call repeatedly."""
+        if self._disposed:
+            return
+        self._disposed = True
+        self._restore_figure_links()
+        for initializer in self._camera_initializers.values():
+            initializer.disposed = True
+        with param.parameterized.discard_events(self):
+            self.object = None
+            self.visible = False
+        self._mounts.dispose(self)

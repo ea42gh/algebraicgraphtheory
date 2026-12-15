@@ -30,3 +30,7 @@ When changing the camera adapter, also run
 This tests the shipped JavaScript; Node is a development tool and is not required
 to execute the Python notebooks. Repeat the first-drag and explicit-reset browser
 checks in `notebooks/viewer_step3_signals.ipynb` after dependency changes.
+
+Viewer lifecycle changes also require the close/collection interactions in
+`notebooks/viewer_step6_lifecycle.ipynb`: close a child and standalone renderer
+twice, verify collection, and exercise the surviving GUI in the same parent.

@@ -1,6 +1,7 @@
 """Explicit ownership of imperative Param and Bokeh callbacks."""
 
 from functools import wraps
+from weakref import WeakMethod, ref
 import panel as pn
 
 
@@ -13,10 +14,37 @@ class _OwnedBokeh(pn.pane.Bokeh):
     def _property_callback_wrapper(cls, cb, doc, comm, callbacks):
         return wraps(cb)(super()._property_callback_wrapper(cb, doc, comm, callbacks))
 
+    @classmethod
+    def _event_callback_wrapper(cls, cb, doc, comm, callbacks):
+        return wraps(cb)(super()._event_callback_wrapper(cb, doc, comm, callbacks))
+
     def _get_model(self, doc, root=None, parent=None, comm=None):
         model = super()._get_model(doc, root, parent, comm)
         self._callback_context = (doc, comm)
         return model
+
+    def _cleanup(self, root=None):
+        # Bokeh is caller-observable. Preserve application handlers, unwrapping
+        # dead notebook dispatch contexts after our ledger removed its handlers.
+        callbacks = {}
+        for name, group in self.object._callbacks.items():
+            callbacks[name] = []
+            for callback in group:
+                while hasattr(callback, "__wrapped__"):
+                    callback = callback.__wrapped__
+                callbacks[name].append(callback)
+        events = {}
+        for name, group in self.object._event_callbacks.items():
+            events[name] = []
+            for callback in group:
+                while hasattr(callback, "__wrapped__"):
+                    callback = callback.__wrapped__
+                events[name].append(callback)
+        super()._cleanup(root)
+        self.object._callbacks.update(callbacks)
+        self.object._event_callbacks.update(events)
+        if not self._models:
+            self._callback_context = None
 
     def watch_change(self, attribute, callback):
         model = self.object
@@ -40,24 +68,43 @@ class _OwnedBokeh(pn.pane.Bokeh):
 
 
 class _Subscriptions:
-    def __init__(self):
+    def __init__(self, owner=None):
         self._disconnectors = []
+        self._callbacks = []
+        self._owner = ref(owner) if owner is not None else None
+
+    def _guard(self, callback):
+        self._callbacks.append(callback)
+        weak_callback = WeakMethod(callback) if getattr(callback, "__self__", None) is not None else ref(callback)
+        weak_owner = self._owner
+        def guarded(*args):
+            owner = weak_owner() if weak_owner is not None else None
+            if weak_owner is not None and (owner is None or owner.closed):
+                return
+            function = weak_callback()
+            if function is not None:
+                return function(*args)
+        return guarded
 
     def watch(self, source, callback, parameters):
-        watcher = source.param.watch(callback, parameters)
+        watcher = source.param.watch(self._guard(callback), parameters)
         self._disconnectors.append(lambda: source.param.unwatch(watcher))
         return watcher
 
     def click(self, button, callback):
-        watcher = button.on_click(callback)
+        watcher = button.on_click(self._guard(callback))
         self._disconnectors.append(lambda: button.param.unwatch(watcher))
         return watcher
 
     def change(self, pane, attribute, callback):
-        self._disconnectors.append(pane.watch_change(attribute, callback))
+        guarded = self._guard(callback)
+        def changed(attr, old, new):
+            return guarded(attr, old, new)
+        self._disconnectors.append(pane.watch_change(attribute, changed))
 
     def clear(self):
         # Remove only callbacks registered here, preserving external subscriptions.
         while self._disconnectors:
             self._disconnectors[-1]()
             self._disconnectors.pop()
+        self._callbacks.clear()

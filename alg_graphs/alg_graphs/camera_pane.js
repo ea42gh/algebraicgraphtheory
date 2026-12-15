@@ -22,8 +22,13 @@ if (typeof plot_view !== "undefined" && plot_view) {
   for (const root of Object.values(index)) visit(root);
 }
 for (const view of views) {
+  if (typeof dispose_camera !== "undefined" && dispose_camera) {
+    view._alg_graphs_dispose?.();
+    continue;
+  }
   if (view._alg_graphs_camera_layout || typeof view._layout_data !== "function" || !view.container) continue;
-  const original = view._layout_data.bind(view);
+  const original_layout = view._layout_data;
+  const original = original_layout.bind(view);
   let requested = signature({camera: JSON.parse(initial_camera), revision: initial_revision});
   let live = null;
   let frame = null;
@@ -40,12 +45,21 @@ for (const view of views) {
   };
   const events = ["mouseup", "pointerup", "wheel"];
   for (const event of events) view.container.addEventListener(event, release, true);
-  const remove = view.remove.bind(view);
-  view.remove = function(...args) {
+  const original_remove = view.remove;
+  const dispose = () => {
     for (const event of events) view.container.removeEventListener(event, release, true);
     if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
     live = null;
-    return remove(...args);
+    view._layout_data = original_layout;
+    view.remove = original_remove;
+    delete view._alg_graphs_dispose;
+    delete view._alg_graphs_camera_layout;
+  };
+  view._alg_graphs_dispose = dispose;
+  view.remove = function(...args) {
+    dispose();
+    return original_remove.apply(this, args);
   };
   view._layout_data = function() {
     const layout = original();
