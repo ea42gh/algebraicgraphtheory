@@ -1,0 +1,79 @@
+"""Benchmark correctness and structural budgets; no machine-dependent time gates."""
+
+import json
+import tracemalloc
+import numpy as np
+import pytest
+from alg_graphs.benchmarks import (Workload, benchmark, color_values, make_graph,
+                                  make_positions, memory_probe, summary)
+
+
+@pytest.mark.parametrize("options", [{"nodes": 1}, {"dimension": 4}, {"styles": 0},
+    {"nodes": 4, "edges_per_node": 4}, {"color_mode": "unknown"},
+    {"styles": 257, "color_mode": "categorical"}])
+def test_invalid_benchmark_workloads_fail_before_allocating(options):
+    """Invalid workload dimensions, capacity and category limits are explicit errors."""
+    with pytest.raises(ValueError):
+        Workload(**options)
+
+
+def test_seeded_workload_preserves_order_edges_positions_and_style_cardinality():
+    """The same configuration must describe the same data, independent of timing."""
+    cfg = Workload(nodes=25, styles=4, dimension=3)
+    a, b = make_graph(cfg), make_graph(cfg)
+    assert list(a) == list(range(25)) and list(a.edges) == list(b.edges)
+    assert a.number_of_edges() == 50
+    pa, pb = make_positions(a, cfg), make_positions(b, cfg)
+    np.testing.assert_array_equal(list(pa.values()), list(pb.values()))
+    assert len(set(color_values(25, cfg))) == 4
+
+
+def test_percentiles_keep_raw_samples_and_use_linear_interpolation():
+    """Reports retain reproducible raw observations and define p95 for small samples."""
+    result = summary([1., 2., 3., 4.])
+    assert result["samples_ms"] == [1., 2., 3., 4.]
+    assert result["p50_ms"] == 2.5 and result["p95_ms"] == pytest.approx(3.85)
+    with pytest.raises(ValueError): summary([])
+
+
+@pytest.mark.parametrize("mode, dimension", [("numeric", 2), ("literal", 3), ("categorical", 2)])
+def test_benchmark_structural_budgets_and_serializable_observations(mode, dimension):
+    """Each mode retains one marker layer, reuses geometry and publishes once."""
+    result = benchmark(Workload(nodes=12, styles=3, color_mode=mode, dimension=dimension),
+                       repetitions=2, memory_cycles=0)
+    assert all(result["checks"].values())
+    assert result["layer_traces"]["nodes"] == result["layer_traces"]["signal_nodes"] == 1
+    assert result["layer_traces"]["edges"] <= 3
+    assert result["figure_json_bytes"] > 0 and result["bokeh_document_json_bytes"] > 0
+    assert all(t["count"] == 2 and t["p95_ms"] >= t["p50_ms"] >= 0 for t in result["timings"].values())
+    json.dumps(result, allow_nan=False)
+
+
+def test_separate_memory_pass_releases_objects_and_does_not_leave_tracing_enabled():
+    """Memory probing must measure repeated mounted lifecycle release independently."""
+    result = memory_probe(Workload(nodes=12, styles=2), cycles=2)
+    assert result["surviving_owned_objects"] == [0, 0]
+    assert len(result["traced_retained_bytes"]) == 2
+    assert result["traced_peak_extra_bytes"] >= result["traced_final_delta_bytes"]
+    assert result["palette_cache_entries"] <= 64
+    assert not tracemalloc.is_tracing()
+    tracemalloc.start()
+    try:
+        with pytest.raises(ValueError, match="tracemalloc"):
+            benchmark(Workload(nodes=12), repetitions=1, memory_cycles=0)
+        with pytest.raises(ValueError, match="tracemalloc"):
+            memory_probe(Workload(nodes=12), cycles=1)
+    finally:
+        tracemalloc.stop()
+
+
+
+def test_browser_close_request_preserves_terminal_client_observation():
+    """Export must retain the final client state even if post-close patch echoes stop."""
+    from alg_graphs.benchmarks import BrowserBenchmark
+    bench = BrowserBenchmark(Workload(nodes=12), samples=2)
+    observed = {"closed": True, "instrumentation_attached": False, "operations": {}}
+    bench._request(type("Event", (), {"new": {"operation": "close", "token": 1, "result": observed}})())
+    report = bench.report()
+    assert report["python_closed"] and report["browser"] == observed
+    bench.close()

@@ -24,4 +24,8 @@ browser. [GUI update ownership](viewer-gui-updates.md) now consolidates partial
 updates, signal rebuilds and pane publication. [Stable layer identities and subscription ownership](viewer-layers-subscriptions.md)
 now protect partial updates and imperative callbacks. [Lifecycle disposal](viewer-lifecycle.md) now adds terminal, idempotent `close()`
 APIs, final-view/session cleanup and collection checks.
-Measured operating-envelope budgets and dependency/API compatibility gates follow.
+[Reproducible performance and memory benchmarks](viewer-performance.md) now separate
+Python stages, browser roundtrips and repeated close-cycle retention. The first
+24-workload matrix and live 2D/3D notebook measurements are recorded. Browser p95
+exceeds the provisional 100 ms target; optimization and broader operating-envelope
+validation remain open alongside dependency/API compatibility gates.

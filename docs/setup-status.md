@@ -7,9 +7,11 @@ were substituted.
 
 On Windows ARM64/Python 3.14.2, editable root installation with development and
 notebook extras succeeded. The pre-change library/course baseline was 448 passing
-tests. After lifecycle disposal, all 591 library/course tests pass on Windows and
-Linux, and all eight course notebooks execute successfully on both platforms. A live
-Jupyter browser check exercised the numeric scales and GUI palette controls.
+tests. After performance instrumentation, all 604 library/course tests pass on Windows
+and Linux, and all nine course notebooks execute successfully on both platforms,
+including the performance harness.
+Live Jupyter browser checks exercised numeric scales, GUI palette controls and
+foreground 2D/3D benchmark edits, echoes and disposal.
 See [milestone 2 evidence](viewer-milestone2.md) for verification details
 and the [quality roadmap](viewer-quality-roadmap.md) for remaining release gates.
 
@@ -29,7 +31,8 @@ kernel/server and is reported separately from headless notebook execution.
 
 The signal notebook camera reset is fixed, including first drag and deliberate
 reset. See [camera refresh verification](viewer-camera-refresh.md). The shipped
-JavaScript adapter also has 18 passing Node regression tests.
+JavaScript adapter has 18 passing Node regression tests; the benchmark protocol
+adds five more, for 23 passing JavaScript tests.
 
 The [GUI ownership notebook](../notebooks/viewer_step4_gui_updates.ipynb) verifies
 counted publications, signal/settings routes and live camera-preserving controls.
@@ -41,3 +44,11 @@ checks renamed layers, colliding overlays, reconnects and signed bars. See the
 The [lifecycle notebook](../notebooks/viewer_step6_lifecycle.ipynb) verifies
 terminal `close()`, shared-parent isolation and collection with retained caller
 objects. See the [API/cleanup contract](viewer-lifecycle.md).
+
+The [performance notebook](../notebooks/viewer_step7_performance.ipynb) and
+[benchmark report](viewer-performance.md) cover seeded stage timings, foreground
+browser p50/p95 and repeated mounted close cycles. The 24-workload Windows/Linux
+matrix had zero surviving tracked objects across 96 measured close cycles.
+Browser edit p95 was 270 ms (2D) and 242 ms (3D), above the provisional 100 ms
+target. These measurements do not establish native/GPU memory bounds or a universal
+supported workload. Raw generated reports remain under ignored build output.

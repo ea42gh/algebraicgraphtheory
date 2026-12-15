@@ -18,8 +18,11 @@ container notebook reset. [GUI ownership](viewer-gui-updates.md) now has one
 publication path with nested transactions and counted browser checks. [Stable layer identities
 and subscription ownership](viewer-layers-subscriptions.md) complete the next resource
 ownership boundary. [Lifecycle disposal](viewer-lifecycle.md) now implements `close()`, session/view
-teardown and retention checks. Background-job concurrency (when introduced),
-measured operating-envelope budgets, compatibility and browser release gates remain open.
+teardown and retention checks. [Performance benchmarks](viewer-performance.md) now
+provide seeded Python/browser measurements and repeated-lifecycle memory observations.
+The provisional browser latency target remains unmet. Background-job concurrency
+(when introduced), broader operating-envelope budgets, compatibility and browser
+release gates remain open.
 
 ## Delivery order
 
@@ -28,7 +31,7 @@ measured operating-envelope budgets, compatibility and browser release gates rem
 | 2 — Color pipeline and marker rendering, implemented | Separate ordered values, normalization, immutable palettes and Plotly presentation; bounded palette caching; one graph marker trace; independent node/edge/signal scales; explicit categorical colors | [499 tests on Windows/Linux, executed notebooks, and live browser scale/palette checks](viewer-milestone2.md#verification) |
 | 3 — Update transactions and resource ownership | One update owner; coalesced invalidation; batched signal endpoints and stems; stable layer identities; documented subscriptions | Tests for one publish per transaction, preserved unaffected arrays, repeated hide/show/update, and independent viewers |
 | 4 — Lifecycle disposal implemented; future concurrency gated | Idempotent `close()` for GUI/renderer-owned resources; ownership table for watchers, callbacks, tasks, figures and buffers; cancellation/generation tokens for optional background layouts | Repeated mount/update/close tests; no callbacks after close; stale results ignored; no retained viewer after cleanup; notebook and server session teardown checks |
-| 5 — Measured operating envelope | Reproducible browser and Python benchmarks; separate layout, mapping, construction, transport and render costs; explicit exact/approximate line modes | Versioned p50/p95 reports with hardware/browser metadata, graph sizes, style cardinalities, trace counts, payload size and retained memory |
+| 5 — Measured operating envelope | Reproducible browser and Python benchmarks; separate layout, mapping, construction, transport and render costs; explicit exact/approximate line modes | [24-workload Windows/Linux results, browser p50/p95, metadata, trace/snapshot sizes and 96 close cycles](viewer-performance.md); longer runs, native/GPU accounting and the 100 ms interaction target remain open |
 | 6 — API and migration contract | Public entry-point inventory; typed/documented input shapes and units; snapshot-to-current migration guide; settings schema/versioning; dependency support matrix | Compatibility tests, settings round trips, supported-version CI, and documented deprecation policy before removal |
 | 7 — Interaction/accessibility release gate | Keyboard-operable controls, associated labels, readable focus/error states, truthful colorbars, camera preservation, graph identity in hover/selection | Browser tests for every tab and 2D/3D transitions, keyboard checks, accessible labels, and palette/scale changes that preserve camera and geometry |
 
@@ -67,7 +70,9 @@ CI should enforce structural budgets: one graph marker trace independent of colo
 count; bounded palette entries and table sizes; unchanged topology/position buffers
 on palette edits; no callable reevaluation for a scale-only update; no accumulated
 traces, watchers, tasks or frame history. Track total retained bytes in the benchmark
-report, including Python objects, Plotly arrays and browser resources.
+report, including Python objects, Plotly arrays and browser resources. The current
+harness reports traced allocations, RSS and optional browser heap observations
+separately; it does not yet account for total native/GPU retained bytes.
 
 Exact edge styling may require one trace per distinct line style. Approximation
 must be opt-in, named in the interface, and reflected in the colorbar. Do not hide

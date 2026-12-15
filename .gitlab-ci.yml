@@ -18,4 +18,4 @@ camera-javascript:
   stage: validate
   image: node:22
   script:
-    - node --test alg_graphs/tests/camera_pane.test.cjs
+    - node --test alg_graphs/tests/camera_pane.test.cjs alg_graphs/tests/benchmark_browser.test.cjs

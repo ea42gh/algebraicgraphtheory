@@ -1,0 +1,374 @@
+"""Opt-in, seeded viewer benchmarks. Timings are observations, never CI thresholds."""
+
+import argparse
+from collections import Counter
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+from importlib.metadata import version
+import gc
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+from time import perf_counter
+import tracemalloc
+import weakref
+
+import networkx as nx
+import numpy as np
+import panel as pn
+import param
+from bokeh.document import Document
+from bokeh.model import Model
+
+from .color_scales import ColorScale, palette_cache_info, resolve_channel, resolve_values
+from .graphvisualization import GraphVisualization
+from .graphvisualization_gui import GraphVisualizationGUI
+
+
+@dataclass(frozen=True)
+class Workload:
+    nodes: int = 1000
+    edges_per_node: int = 2
+    dimension: int = 2
+    styles: int = 8
+    color_mode: str = "numeric"
+    labels: bool = False
+    arrows: bool = False
+    seed: int = 42
+    layout: str = "random"
+
+    def __post_init__(self):
+        if self.nodes < 2 or self.dimension not in (2, 3) or self.styles < 1:
+            raise ValueError("Require nodes >= 2, dimension 2/3 and positive styles")
+        if self.edges_per_node < 1 or self.layout not in ("random", "spring"):
+            raise ValueError("Require positive edge density and random/spring layout")
+        if self.color_mode not in ("numeric", "literal", "categorical"):
+            raise ValueError("Unknown color mode")
+        if self.color_mode == "categorical" and self.styles > 256:
+            raise ValueError("Categorical styles must fit the 256-stop palette")
+        maximum = self.nodes * (self.nodes - 1) // (1 if self.arrows else 2)
+        if self.nodes * self.edges_per_node > maximum:
+            raise ValueError("Requested edge count exceeds a simple graph's capacity")
+
+
+def environment():
+    source = Path(__file__)
+    return dict(python=platform.python_version(), platform=platform.platform(),
+                processor=platform.processor(), logical_cpus=os.cpu_count(),
+                versions={name: version(name) for name in
+                          ("numpy", "scipy", "networkx", "plotly", "panel", "param", "bokeh")},
+                source_sha256=sha256(source.read_bytes()).hexdigest(),
+                browser_source_sha256=sha256(source.with_name("benchmark_browser.js").read_bytes()).hexdigest())
+
+
+def summary(samples):
+    values = np.asarray(samples, dtype=float)
+    if values.ndim != 1 or not values.size or not np.isfinite(values).all():
+        raise ValueError("Expected nonempty finite samples")
+    return dict(samples_ms=values.tolist(), p50_ms=float(np.percentile(values, 50)),
+                p95_ms=float(np.percentile(values, 95)), count=len(values))
+
+
+def timed(function):
+    start = perf_counter()
+    result = function()
+    return result, (perf_counter() - start) * 1000
+
+
+def measure(function, repetitions):
+    _, first = timed(function)
+    samples = [timed(function)[1] for _ in range(repetitions)]
+    return dict(first_ms=first, **summary(samples))
+
+
+def make_graph(workload):
+    return nx.gnm_random_graph(workload.nodes, workload.nodes * workload.edges_per_node,
+                               seed=workload.seed, directed=workload.arrows)
+
+
+def make_positions(graph, workload):
+    if workload.layout == "spring":
+        return nx.spring_layout(graph, seed=workload.seed, dim=workload.dimension, iterations=20)
+    return nx.random_layout(graph, seed=workload.seed, dim=workload.dimension)
+
+
+def color_values(count, workload):
+    groups = np.arange(count) % workload.styles
+    if workload.color_mode == "numeric":
+        return groups.astype(float)
+    if workload.color_mode == "categorical":
+        return [f"category-{i}" for i in groups]
+    return [f"rgb({(i * 43) % 256},{(i * 97) % 256},{(i * 151) % 256})" for i in groups]
+
+
+def renderer_settings(graph, workload):
+    return dict(node_color=color_values(len(graph), workload),
+                edge_color=color_values(graph.number_of_edges(), workload),
+                node_color_mode=workload.color_mode, edge_color_mode=workload.color_mode,
+                node_cmap="viridis", edge_cmap="viridis", show_node_labels=workload.labels,
+                show_arrows=workload.arrows)
+
+
+def make_gui(graph, positions, workload):
+    gui = GraphVisualizationGUI(graph, pos=positions, force_3d=workload.dimension == 3,
+                                width=480, height=400)
+    with param.parameterized.discard_events(gui.vis):
+        gui.vis.param.update(**renderer_settings(graph, workload))
+    gui.update(rebuild=True)
+    return gui
+
+
+def rss_bytes():
+    """Current RSS/working set, not a retained-object or allocator-release claim."""
+    if sys.platform.startswith("linux"):
+        return int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+                (name, ctypes.c_size_t) for name in
+                ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                 "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+        counters = Counters(); counters.cb = ctypes.sizeof(counters)
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        api = ctypes.WinDLL("psapi", use_last_error=True).GetProcessMemoryInfo
+        api.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+        if api(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+            return int(counters.WorkingSetSize)
+    return None
+
+
+def memory_probe(workload, cycles=5):
+    if cycles < 1 or tracemalloc.is_tracing():
+        raise ValueError("Require positive cycles and an inactive tracemalloc tracer")
+    graph = make_graph(workload); positions = make_positions(graph, workload)
+    def cycle():
+        gui = make_gui(graph, positions, workload)
+        root = gui.view().get_root(Document())
+        refs = [weakref.ref(item) for item in (gui, gui.vis, gui._pane, gui.vis.node_x)]
+        gui._node_size_widget.value = 23
+        gui.close()
+        assert gui.closed and not gui._gui_pending and not root.children
+        return refs
+    for _ in range(2):
+        cycle(); gc.collect()
+    gc.collect()
+    rss_before = rss_bytes()
+    tracemalloc.start()
+    try:
+        baseline, _ = tracemalloc.get_traced_memory()
+        retained = []; survivors = []
+        for _ in range(cycles):
+            refs = cycle(); gc.collect()
+            survivors.append(sum(item() is not None for item in refs))
+            retained.append(tracemalloc.get_traced_memory()[0] - baseline)
+        current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    rss_after = rss_bytes()
+    return dict(cycles=cycles, traced_retained_bytes=retained, traced_peak_extra_bytes=peak - baseline,
+                traced_final_delta_bytes=current - baseline, surviving_owned_objects=survivors,
+                rss_before_bytes=rss_before, rss_after_bytes=rss_after,
+                rss_growth_bytes=None if rss_before is None or rss_after is None else rss_after - rss_before,
+                palette_cache_entries=palette_cache_info().currsize)
+
+
+def benchmark(workload, repetitions=7, memory_cycles=5):
+    if repetitions < 1:
+        raise ValueError("Require positive repetitions")
+    if tracemalloc.is_tracing():
+        raise ValueError("Timing benchmarks must run without tracemalloc")
+    graph, graph_ms = timed(lambda: make_graph(workload))
+    positions, layout_ms = timed(lambda: make_positions(graph, workload))
+    nodes = tuple(graph.nodes())
+    settings = renderer_settings(graph, workload)
+    source = settings["node_color"]
+    resolve = lambda: resolve_values(source, nodes, default="blue", mode=workload.color_mode)
+    timings = {"resolve_values": measure(resolve, repetitions)}
+    values = resolve()
+    channel = lambda: resolve_channel(values, ColorScale("viridis"))
+    timings["resolve_channel"] = measure(channel, repetitions)
+    # Each fresh channel materializes numeric CSS once; native marker arrays do not need it.
+    css = []
+    for _ in range(repetitions + 1):
+        fresh = channel()
+        css.append(timed(lambda: fresh.colors)[1])
+    timings["css_materialization"] = dict(first_ms=css[0], **summary(css[1:]))
+    viewer, init_ms = timed(lambda: GraphVisualization(graph, pos=positions, **settings))
+    gui = None
+    try:
+        timings["figure_build"] = measure(viewer.create_figure, repetitions)
+        geometry = (viewer.node_x, viewer.node_y, viewer.edge_x, viewer.edge_y)
+        channel_values = viewer._color_channels["node_color"].values
+        def node_update():
+            viewer.node_cmap = "hot" if viewer.node_cmap == "viridis" else "viridis"
+            viewer.update(nodes=True, edges=False, arrows=False, signal=False)
+        timings["node_palette_update"] = measure(node_update, repetitions)
+        unchanged = all(a is b for a, b in zip(geometry,
+                        (viewer.node_x, viewer.node_y, viewer.edge_x, viewer.edge_y)))
+        values_reused = viewer._color_channels["node_color"].values is channel_values
+        def edge_update():
+            viewer.edge_cmap = "hot" if viewer.edge_cmap == "viridis" else "viridis"
+            viewer.update(nodes=False, edges=True, arrows=True, signal=False)
+        timings["edge_palette_update"] = measure(edge_update, repetitions)
+        phase = [0]
+        def signal_update():
+            phase[0] += 1
+            viewer.set_signal(np.sin(np.arange(len(nodes)) * .01 + phase[0] * .1))
+        timings["signal_update"] = measure(signal_update, repetitions)
+        timings["figure_json"] = measure(lambda: viewer.fig.to_json(remove_uids=False), repetitions)
+        json_bytes = len(viewer.fig.to_json(remove_uids=False).encode())
+        layers = Counter(t.meta["alg_graphs"]["layer"] for t in viewer.fig.data)
+        gui, gui_ms = timed(lambda: make_gui(graph, positions, workload))
+        doc = Document(); root = gui.view().get_root(doc); doc.add_root(root)
+        publications = [0]
+        watcher = gui._pane.param.watch(lambda e: publications.__setitem__(0, publications[0] + 1), "object")
+        def gui_update():
+            gui._node_cmap_widget.value = "hot" if gui._node_cmap_widget.value != "hot" else "viridis"
+        timings["gui_python_update_and_model_patch"] = measure(gui_update, repetitions)
+        one_publish = publications[0] == repetitions + 1
+        gui._pane.param.unwatch(watcher)
+        timings["bokeh_document_json"] = measure(lambda: doc.to_json(deferred=False), repetitions)
+        document_bytes = len(json.dumps(doc.to_json(deferred=False)).encode())
+        _, close_ms = timed(gui.close)
+        workload_hash = sha256(repr((list(graph.edges()), [(n, positions[n].tolist()) for n in nodes])).encode()).hexdigest()
+        result = dict(workload=asdict(workload), workload_sha256=workload_hash,
+                      nodes=len(nodes), edges=graph.number_of_edges(), layer_traces=dict(layers),
+                      annotations=len(viewer.fig.layout.annotations), figure_json_bytes=json_bytes,
+                      bokeh_document_json_bytes=document_bytes, graph_generation_ms=graph_ms,
+                      layout_ms=layout_ms, renderer_init_ms=init_ms, gui_init_and_configure_ms=gui_ms,
+                      gui_close_ms=close_ms, timings=timings,
+                      checks=dict(one_node_trace=layers["nodes"] == 1, geometry_reused=unchanged,
+                                  node_values_reused=values_reused, one_gui_publication=one_publish))
+    finally:
+        viewer.close()
+        if gui is not None:
+            gui.close()
+    if memory_cycles:
+        result["memory"] = memory_probe(workload, memory_cycles)
+    return result
+
+
+class BrowserProbe(pn.reactive.ReactiveHTML):
+    target = param.ClassSelector(class_=Model, allow_None=True)
+    request = param.Dict(default={})
+    ack = param.Integer(default=0)
+    python_ms = param.Number(default=0)
+    result = param.Dict(default={})
+    disposed = param.Boolean(default=False)
+    samples = param.Integer(default=12)
+    _template = """<div id="box">
+<button id="edits" onclick="${script('edits')}">Run measured edits</button>
+<button id="echo" onclick="${script('echo')}">Measure transport echoes</button>
+<button id="close" onclick="${script('close')}">Close measured viewer</button>
+<pre id="report" style="white-space:pre-wrap;max-height:190px;overflow:auto">Waiting for plot view.</pre>
+</div>"""
+    _scripts = {name: Path(__file__).with_name("benchmark_browser.js").read_text(encoding="utf-8") +
+                f"\nstate.benchmark?.('{name}');" for name in ("after_layout", "edits", "echo", "close", "ack", "disposed", "remove")}
+
+    def __init__(self, pane, **params):
+        self._pane = pane
+        super().__init__(**params)
+
+    def _get_model(self, doc, root=None, parent=None, comm=None):
+        if root is None:
+            raise RuntimeError("Place the benchmark probe after its GUI in a Panel layout")
+        with param.parameterized.discard_events(self):
+            self.target = self._pane._models[root.ref["id"]][0]
+        return super()._get_model(doc, root, parent, comm)
+
+
+class BrowserBenchmark(pn.viewable.Viewer):
+    """Opt-in live instrumentation; no instrumentation is installed in normal viewers."""
+    def __init__(self, workload=None, samples=12):
+        super().__init__()
+        self.workload = workload or Workload()
+        if samples < 1:
+            raise ValueError("Require positive browser samples")
+        graph = make_graph(self.workload)
+        self.gui = make_gui(graph, make_positions(graph, self.workload), self.workload)
+        self.closed = False
+        self.probe = BrowserProbe(self.gui._pane, samples=samples, height=230)
+        self._watcher = self.probe.param.watch(self._request, "request")
+        self.layout = pn.Column(self.gui.view(), self.probe)
+
+    def _request(self, event):
+        if self.closed:
+            return
+        payload = event.new
+        if payload["operation"] == "close":
+            self.probe.result = payload.get("result", self.probe.result)
+            self.close()
+            return
+        start = perf_counter()
+        if payload["operation"] == "edit":
+            self.gui._node_cmap_widget.value = "hot" if self.gui._node_cmap_widget.value != "hot" else "viridis"
+        self.probe.python_ms = (perf_counter() - start) * 1000
+        self.probe.ack = payload["token"]
+
+    def report(self):
+        return dict(environment=environment(), workload=asdict(self.workload),
+                    python_closed=self.closed, browser=self.probe.result)
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        self.probe.param.unwatch(self._watcher)
+        self.probe.disposed = True
+        self.gui.close()
+        self.probe.target = None
+        self.probe._pane = None
+
+    def __panel__(self):
+        return self.layout
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--worker", help=argparse.SUPPRESS)
+    parser.add_argument("--nodes", nargs="+", type=int, default=[100, 1000, 10000])
+    parser.add_argument("--dimensions", nargs="+", type=int, default=[2, 3])
+    parser.add_argument("--styles", nargs="+", type=int, default=[1, 8])
+    parser.add_argument("--colors", nargs="+", default=["numeric"])
+    parser.add_argument("--edges-per-node", nargs="+", type=int, default=[2])
+    parser.add_argument("--labels", action="store_true")
+    parser.add_argument("--arrows", action="store_true")
+    parser.add_argument("--layout", default="random", choices=["random", "spring"])
+    parser.add_argument("--repetitions", type=int, default=7)
+    parser.add_argument("--memory-cycles", type=int, default=5)
+    parser.add_argument("--revision", default="unspecified")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if args.worker:
+        options = json.loads(args.worker)
+        print(json.dumps(benchmark(Workload(**options["workload"]), options["repetitions"], options["memory_cycles"])))
+        return
+    if args.repetitions < 1 or args.memory_cycles < 0:
+        parser.error("Require positive repetitions and nonnegative memory cycles")
+    from itertools import product
+    cases = [Workload(n, density, dim, styles, mode, args.labels, args.arrows, layout=args.layout)
+             for n, density, dim, styles, mode in product(args.nodes, args.edges_per_node,
+                 args.dimensions, args.styles, args.colors)]
+    measurements = []
+    for i, workload in enumerate(cases):
+        print(f"Benchmark {i+1}/{len(cases)}: {workload}", file=sys.stderr, flush=True)
+        options = dict(workload=asdict(workload), repetitions=args.repetitions, memory_cycles=args.memory_cycles)
+        output = subprocess.check_output([sys.executable, "-m", "alg_graphs.benchmarks", "--worker", json.dumps(options)], text=True)
+        measurements.append(json.loads(output))
+    report = dict(schema_version=1, revision=args.revision, environment=environment(),
+                  isolation="fresh process per case; imports excluded; memory pass after timing", measurements=measurements)
+    output = json.dumps(report, indent=2)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(output + "\n", encoding="utf-8")
+    print(output)
+
+
+if __name__ == "__main__":
+    main()

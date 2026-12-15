@@ -34,3 +34,14 @@ checks in `notebooks/viewer_step3_signals.ipynb` after dependency changes.
 Viewer lifecycle changes also require the close/collection interactions in
 `notebooks/viewer_step6_lifecycle.ipynb`: close a child and standalone renderer
 twice, verify collection, and exercise the surviving GUI in the same parent.
+
+Viewer benchmark changes also require
+`node --test alg_graphs/tests/benchmark_browser.test.cjs` and the live
+`notebooks/viewer_step7_performance.ipynb` checks. Keep the browser window visible
+while sampling edits and echoes, then close each measured viewer and export its
+report. For reproducible CPU/memory profiles, run
+`python scripts/benchmark_viewer.py --revision <commit> --output build/benchmarks/core.json`
+without concurrent heavy work. See [methodology and results](docs/viewer-performance.md).
+Commit curated methodology/results and cleared notebooks; raw reports stay under
+ignored `build/benchmarks/`. CI checks benchmark correctness and structural budgets,
+not machine-dependent latency or byte thresholds.
