@@ -8,39 +8,18 @@ import traceback
 from datetime import datetime
 
 # ===================================================================================================================
-# Structured Logging Setup (Writes to state_machine.log)
+# Library logger; applications configure their own handlers.
 # -------------------------------------------------------------------------------------------------------------------
-import logging
 import sys
 import os
 
 def setup_logging():
-    """Configures structured logging for both pytest and running apps."""
-    logger = logging.getLogger("ParamStateMachine")
-    logger.setLevel(logging.ERROR)
+    """Return the library logger without configuring application output.
 
-    #  Only clear handlers for this logger, not global ones
-    if logger.hasHandlers():
-        logger.handlers.clear()
-
-    #  Console handler (Works in pytest, Jupyter, and CLI)
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_formatter = logging.Formatter("[%(levelname)s] %(message)s")
-    console_handler.setLevel(logging.ERROR)
-    console_handler.setFormatter(console_formatter)
-    logger.addHandler(console_handler)
-
-    #  File logging (disabled in pytest unless explicitly enabled)
-    if not os.getenv("PYTEST_RUNNING", False):
-        file_handler = logging.FileHandler("state_machine.log", mode="w", encoding="utf-8")
-        file_handler.setLevel(logging.DEBUG)
-        file_formatter = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-        file_handler.setFormatter(file_formatter)
-        logger.addHandler(file_handler)
-
-    logger.propaget = False
-
-    return logger
+    Applications may attach handlers explicitly. Importing alg_graphs must never
+    open or truncate a log file, clear existing handlers, or alter root logging.
+    """
+    return logging.getLogger("ParamStateMachine")
 
 #  Initialize the logger
 logger = setup_logging()

@@ -1,7 +1,8 @@
 import math
+from numbers import Real
 import warnings
 import colorcet as cc
-import matplotlib.pyplot as plt
+from matplotlib import colormaps
 from .color_conversions import convert_to_rgb_batch
 # -------------------------------------------------------------------------------------------------
 def all_values_equal(value_dict:dict, tolerance=1e-6):
@@ -15,7 +16,7 @@ def all_values_equal(value_dict:dict, tolerance=1e-6):
     Returns:
         bool: True if all values are approximately equal, False otherwise.
     """
-    values = [v for v in value_dict.values() if isinstance(v, (int, float))]
+    values = [v for v in value_dict.values() if isinstance(v, Real)]
     if not values:
         return True  # Default to True for empty input
     return max(values) - min(values) <= tolerance
@@ -27,7 +28,7 @@ def normalize_values(value_dict: dict, min_value, max_value, scale_factor=1.0, e
         return {}
 
     # Remove None and non-numeric values
-    filtered_values = {k: v for k, v in value_dict.items() if isinstance(v, (int, float))}
+    filtered_values = {k: v for k, v in value_dict.items() if isinstance(v, Real)}
 
     if not filtered_values:
         warnings.warn("All values are None or invalid. Returning an empty dictionary.")
@@ -60,47 +61,35 @@ def compute_edge_width(value_dict:dict, min_width=0.5, max_width=5.0, scale_fact
     return normalize_values(value_dict, min_width, max_width, scale_factor, equalizer)
 # -------------------------------------------------------------------------------------------------
 def assign_colors(value_dict: dict, cmap="viridis", equalizer=None, all_equal_tolerance=1e-6):
-    """Assigns colors to entities (nodes, edges) based on a dict. Use a colormap if all numerical values."""
+    """Map numeric dictionary values through a palette; preserve explicit colors.
 
-    if not value_dict:
-        return {key: "rgb(0,0,0)" for key in value_dict}  # Ensure a valid dictionary is returned
+    None entries are omitted, matching the existing public helper contract.
+    Palette validation is identical for constant and varying numeric fields.
+    """
+    values = {key: value for key, value in value_dict.items() if value is not None}
+    if not values:
+        return {}
+    if not all(isinstance(value, Real) for value in values.values()):
+        return convert_to_rgb_batch(values)
 
-    if not all(isinstance(v, (int, float)) for v in value_dict.values()):
-        return convert_to_rgb_batch(value_dict)
-
-    equal = all_values_equal(value_dict, tolerance=all_equal_tolerance)
-
-    if equal:
-        colormap   = cc.cm.get(cmap, plt.get_cmap(cmap))
-        base_color = convert_to_rgb_batch({k: colormap(0.5) for k in value_dict})
-        return base_color if base_color else {key: "rgb(128,128,128)" for key in value_dict}
-
-    normalized_values = normalize_values(value_dict, 0, 1, equalizer=equalizer)
-
-    # Handle case where all values normalize to the same value
-    if len(set(normalized_values.values())) == 1:
-        colormap = cc.cm.get(cmap, plt.get_cmap(cmap))
-        base_color = convert_to_rgb_batch({k: colormap(0.5) for k in value_dict})
-        return base_color if base_color else {key: "rgb(128,128,128)" for key in value_dict}
-
-    # Generate color mapping
     try:
-        colormap = cc.cm.get(cmap, plt.get_cmap(cmap.lower()))
-    except (KeyError, ValueError):
+        # Do not eagerly evaluate a Matplotlib fallback for a Colorcet name.
+        if cmap in cc.cm:
+            palette = cc.cm[cmap]
+        else:
+            palette = colormaps[cmap.lower()]
+    except (KeyError, ValueError, AttributeError):
         warnings.warn(f"Colormap '{cmap}' not found. Defaulting to gray.", UserWarning)
-        return {key: "rgb(128,128,128)" for key in value_dict}
+        return {key: "rgb(128,128,128)" for key in values}
 
-    # Convert colormap output to valid "rgb(R,G,B)" format using convert_to_rgb_batch()
-    color_mapping = {
-        key: f"rgb({int(r * 255)},{int(g * 255)},{int(b * 255)})"
-        for key, (r, g, b, *_) in (  # Extracts first 3 values, ignoring alpha if present
-            (k, colormap(v)[:3]) for k, v in normalized_values.items()
-        )
+    if all_values_equal(values, tolerance=all_equal_tolerance):
+        normalized = {key: 0.5 for key in values}
+    else:
+        normalized = normalize_values(values, 0, 1, equalizer=equalizer)
+    colors = {
+        key: "rgb({},{},{})".format(*(int(channel * 255) for channel in palette(value)[:3]))
+        for key, value in normalized.items()
     }
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        result = convert_to_rgb_batch(color_mapping)
-
-    return result if result else {key: "rgb(128,128,128)" for key in value_dict}  # Ensure valid return
+    result = convert_to_rgb_batch(colors)
+    return result if result else {key: "rgb(128,128,128)" for key in values}
 # 18-21, 26-54, 57, 60, 65-102

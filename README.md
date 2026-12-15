@@ -1,23 +1,77 @@
-# AlgebraicGraphTheory
+# Graph viewer and graph signal processing course
 
-## Description
-Jupyter Notebooks introducing some ideas from Algebraic Gaph Theory.
-Provide just enough explanations and code to serve as an introduction
-to an application of linear algebra.
+Develop a reusable graph viewer and a Jupyter notebook course for graduate
+engineering students. Existing algebraic graph theory notebooks provide source
+material; the new series connects graph operators, spectral methods, filtering,
+sampling, and engineering applications.
 
-**Work in progress** teaching myself some graph theory,
-and bulding up some library routines...
+The experimental viewer lives in `alg_graphs/alg_graphs/` and uses NetworkX,
+Plotly, Panel, and Param. See the [viewer plan](docs/viewer-plan.md) for known gaps.
 
-The backends are both python as well as julia.
+## Environment
 
-The example graphs displayed in the notebooks are drawn with various tools, including
-* holoviews Graphs
-* plotly
-* matplotlib graphs created by various libraries
-* cytoscape graphs
-* GraphMakie
+Use Python 3.11 or newer; Python 3.12 is the initial CI baseline. From the
+repository root in PowerShell:
 
-The algorithms are drawn from
-* NetworkX
-* GraphBLAS
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,notebooks]"
+.\.venv\Scripts\python.exe -m ipykernel install --sys-prefix --name graph-gsp --display-name "Python (Graph GSP)"
+.\.venv\Scripts\python.exe -m jupyterlab
+```
+
+On macOS/Linux substitute `.venv/bin/python`. Select **Python (Graph GSP)**
+in JupyterLab. Explicit executable paths avoid shell activation requirements.
+The dependency ranges are compatibility bounds, not a frozen environment.
+The notebook exporter is constrained to the 7.16 series because a newer
+transitive HTML parser failed to build on Windows ARM64 during setup.
+Before a teaching release, validate target platforms and archive `pip freeze`
+from a working environment with the release materials.
+
+## Start here
+
+For a container environment, see [Docker setup](docs/docker.md):
+`make l_gsp_course` builds the local image and `make l_gsp_course_run` starts
+JupyterLab. `make gsp_course` builds and publishes the multiarch Docker Hub image.
+
+- [Environment and viewer](notebooks/00_environment_and_viewer.ipynb)
+- [Graph signals and smoothness](notebooks/01_graph_signals_and_smoothness.ipynb)
+- [Course plan](docs/course-plan.md) and [notebook conventions](docs/notebook-guide.md)
+- [Development guide](CONTRIBUTING.md), [agent instructions](AGENTS.md), and [roadmap](docs/roadmap.md)
+
+Restart the kernel and run all cells in order. Interactive Panel displays need
+a live Python kernel. New lessons use small generated graphs without downloads.
+
+## Layout and checks
+
+| Path | Purpose |
+| --- | --- |
+| `alg_graphs/alg_graphs/` | Active viewer and utilities |
+| `alg_graphs/tests/` | Existing library tests |
+| `notebooks/` | New Python course series |
+| `templates/lesson.ipynb` | Lesson template |
+| `docs/` | Course and viewer design |
+| Root numbered notebooks and `Index.ipynb` | Existing Python, Julia, and R material |
+| `alg_graphs_orig/` | Historical implementation |
+
+Install from the root; nested `setup.py` and requirements placeholders are
+historical. The new environment does not install every backend used in legacy
+notebooks, such as Julia, R, GraphBLAS, and PyGSP.
+
+With the project environment's Python:
+
+```text
+python -m pytest tests
+python scripts/check_notebooks.py
+python scripts/check_notebooks.py --execute
+python -m pytest alg_graphs/tests
+```
+
+GitLab CI checks starter integration, new notebook execution, and packaging.
+The existing library suite is separate pending baseline triage; run it when
+changing library code. No project license has been selected yet.
+See [setup validation](docs/setup-status.md) for the local results and limitations.
+
+Configuration references: [Python packaging guide](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/)
+and [Panel installation guide](https://panel.holoviz.org/getting_started/installation.html).
 

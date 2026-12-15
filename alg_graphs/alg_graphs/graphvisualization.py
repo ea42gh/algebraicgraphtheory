@@ -2,15 +2,12 @@ import networkx as nx
 import numpy as np
 import plotly.graph_objects as go
 import warnings
-import types
+from collections.abc import Callable, Mapping
+from numbers import Real
 import panel as pn
 import param
-import matplotlib.pyplot as plt
 from collections import defaultdict
 
-import colorcet as cc
-import colorsys
-from matplotlib.colors import CSS4_COLORS
 
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
@@ -20,12 +17,14 @@ class GraphVisualization(pn.viewable.Viewer):
     """
     Visualizes a graph in 2D or 3D with nodes, edges, and optional arrows.
     """
+    layout_seed = param.Integer(default=42, doc="Seed for the default spring layout.")
+
     # Node properties ================================================================================
     show_nodes        = param.Boolean(default=True,                 doc="Toggle node visibility")
     show_node_labels  = param.Boolean(default=True, doc="Show node labels.")
-    node_size         = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
+    node_size         = param.ClassSelector(class_=(Real, Mapping, Callable, np.ndarray),
                                      default=15, doc="Node size mapping.")
-    node_color        = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
+    node_color        = param.ClassSelector(class_=(str, Mapping, Callable, np.ndarray),
                                      default="rgb(173,216,230)",    doc="Node color mapping.")
     node_cmap         = param.String(default="Plasma", doc="Colormap for node colors (if numeric).")
     node_opacity      = param.Number(default=1.0, bounds=(0, 1),    doc="Node transparency")
@@ -38,9 +37,9 @@ class GraphVisualization(pn.viewable.Viewer):
 
     # Edge properties ================================================================================
 
-    edge_width        = param.ClassSelector(class_=(int, float, dict, types.FunctionType, np.ndarray),
+    edge_width        = param.ClassSelector(class_=(Real, Mapping, Callable, np.ndarray),
                                           default=2.0, doc="Edge width mapping.")
-    edge_color        = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
+    edge_color        = param.ClassSelector(class_=(str, Mapping, Callable, np.ndarray),
                                           default="rgb(169,169,169)", doc="Edge color mapping.")
     edge_cmap         = param.String(default="Viridis", doc="Colormap for edge colors (if numeric).")
 
@@ -54,10 +53,10 @@ class GraphVisualization(pn.viewable.Viewer):
     #                                       doc="Determines which colorbar to display.")
     # Signal scaling ================================================================================
     fixed_signal_node_size    = param.Boolean( default=True, doc="If true, the signal node size is signal_node_scalefactor * 1")
-    signal_node_color         = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
+    signal_node_color         = param.ClassSelector(class_=(str, Mapping, Callable, np.ndarray),
                                              default="rgb(173,216,230)",    doc="Signal node color mapping.")
     fixed_signal_edge_width   = param.Boolean( default=True, doc="If true, the signal edge width is signal_edge_scalefactor * 1")
-    signal_edge_color         = param.ClassSelector(class_=(str, dict, types.FunctionType, np.ndarray),
+    signal_edge_color         = param.ClassSelector(class_=(str, Mapping, Callable, np.ndarray),
                                              default="rgb(169,169,169)", doc="Signal edge color mapping.")
     signal_cmap               = param.String(default="Plasma", doc="Colormap for signal node colors.")
 
@@ -80,47 +79,44 @@ class GraphVisualization(pn.viewable.Viewer):
     }, doc="Camera settings for 3D mode.")
 
     # ======================================================================
-    def __init__(self, G, pos=None, fig_size=(400,400), **params):
+    def __init__(self, G, pos=None, fig_size=(400, 400), **params):
+        """Store a simple graph and resolve styles in its explicit insertion order.
+
+        Positions are finite real vectors of uniform dimension 2 or 3. Layouts are
+        seeded; external graph mutations require constructing a new viewer for now.
         """
-        Initializes the GraphVisualization class.
-
-        Args:
-            G (nx.Graph): The input graph.
-            pos (dict, optional): Node positions as {node: (x, y) or (x, y, z)}.
-            **params: Additional visualization parameters.
-        """
-        with param.parameterized.discard_events(self):
-            super().__init__(**params)
-
-            self.fig_size=fig_size
-
-            self._arrow_spec = {
-                "offset_fraction": 0.52,  # Fractional Position along edge (0=start, 1=end)
-                "style": 3,               # Arrowhead style
-                "head_size": 1.5,         # Arrowhead scale
-                "shaft_length": 0.06,     # Shaft extension beyond arrowhead (2D only)
-                "arrow_width":  1.0       # shaft and arrow thickness
-            }
-            self._process_arrow_spec()
-
-            # Store the graph
-            self._G = G
-            self.node_list = list(self._G.nodes())  # Ensure stable node order
-            self.edge_list = list(self._G.edges())  # Ensure stable edge order
-            self.node_index = {node: i for i, node in enumerate(self.node_list)}
-            self.edge_index = {edge: i for i, edge in enumerate(self.edge_list)}
-
-            if pos is None:
-                pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
-            self.modify_pos(pos)
-
-            #self.edge_width_cmap   = plt.cm.Blues  # Default to identity mapping
-            self._set_node_color()
-            self._set_node_size()
-            self._set_edge_color()
-            self._set_edge_width()
-
-            self.signal_values = None
+        if not isinstance(G, nx.Graph):
+            raise TypeError("G must be a NetworkX graph")
+        if G.is_multigraph():
+            raise ValueError("Multigraph geometry is not supported yet")
+        if nx.number_of_selfloops(G):
+            raise ValueError("Self-loop geometry is not supported yet")
+        super().__init__(**params)
+        self.fig = None
+        self._pane = None
+        self.fig_size = fig_size
+        self._arrow_spec = {
+            "offset_fraction": 0.52, "style": 3, "head_size": 1.5,
+            "shaft_length": 0.06, "arrow_width": 1.0,
+        }
+        self._process_arrow_spec()
+        self._G = G
+        self.node_list = list(G.nodes())
+        self.edge_list = list(G.edges())
+        self.node_index = {node: i for i, node in enumerate(self.node_list)}
+        self.edge_index = {edge: i for i, edge in enumerate(self.edge_list)}
+        self._edge_endpoints = np.array(
+            [(self.node_index[u], self.node_index[v]) for u, v in self.edge_list],
+            dtype=np.intp,
+        ).reshape(-1, 2)
+        self.signal_values = None
+        if pos is None:
+            pos = nx.spring_layout(G, dim=3, seed=self.layout_seed)
+        self.modify_pos(pos)
+        self._set_node_color()
+        self._set_node_size()
+        self._set_edge_color()
+        self._set_edge_width()
     # ----------------------------------------------------------------------
     @property
     def graph(self):
@@ -128,79 +124,51 @@ class GraphVisualization(pn.viewable.Viewer):
         return self._G
     # ----------------------------------------------------------------------
     def modify_pos(self, new_pos):
+        """Validate and copy positions before replacing any current geometry.
+
+        Invalid inputs raise ValueError and leave the last display intact. Updating
+        geometry does not resolve styles or evaluate their callables again.
         """
-        Updates node positions and precomputes coordinate arrays for efficient rendering.
-
-        - Validates input to ensure all nodes have positions.
-        - Detects whether the graph is 2D or 3D.
-        - Caches node and edge positions (`self.node_x`, `self.edge_x`, etc.).
-        - Precomputes edge colors (`_set_edge_color()`) and edge widths (`_set_edge_width()`).
-        - Updates arrow specifications (`_process_arrow_spec()`).
-
-        Args:
-            new_pos (dict): Node positions as `{node: (x, y)}` for 2D or `{node: (x, y, z)}` for 3D.
-
-        Raises:
-            Warning: If `new_pos` is invalid or missing nodes.
-        """
-        if not self._validate_pos(new_pos):
-            warnings.warn("Invalid pos dictionary. Must be {node_id: position} for all nodes.")
-            return
-
-        # Store new positions
-        self.pos       = new_pos
-
-        # Detect 2D vs. 3D layout
-        self._is_3d = any(len(pos) == 3 for pos in new_pos.values())
-
-        # Precompute node positions
-        pos_array = np.array([new_pos[node] + (0,) if len(new_pos[node]) == 2 else new_pos[node]
-                              for node in self.node_list]).astype(np.float64)
-        self.node_x, self.node_y, self.node_z = pos_array[:, 0], pos_array[:, 1], pos_array[:, 2]
-
-        # Precompute edge positions
-        edge_x, edge_y, edge_z = [], [], []
-        for source, target in self.edge_list:
-            x0, y0, *z0 = new_pos[source]
-            x1, y1, *z1 = new_pos[target]
-
-            edge_x.extend([x0, x1, None])
-            edge_y.extend([y0, y1, None])
-            edge_z.extend([z0[0] if z0 else 0, z1[0] if z1 else 0, None])
-
-        self.edge_x = np.array(edge_x).astype(np.float64)
-        self.edge_y = np.array(edge_y).astype(np.float64)
-        self.edge_z = np.array(edge_z).astype(np.float64)
-
+        positions = self._position_array(new_pos)
+        dimension = positions.shape[1]
+        coordinates = np.zeros((len(self.node_list), 3), dtype=float)
+        coordinates[:, :dimension] = positions
+        segments = np.full((len(self.edge_list), 3, 3), np.nan)
+        segments[:, :2, :] = coordinates[self._edge_endpoints]
+        low = coordinates.min(axis=0) if len(coordinates) else np.zeros(3)
+        high = coordinates.max(axis=0) if len(coordinates) else np.zeros(3)
+        lengths = np.linalg.norm(np.diff(segments[:, :2, :], axis=1)[:, 0], axis=1)
+        # Commit only after all validation/geometry calculations have succeeded.
+        self.pos = {node: tuple(positions[i]) for i, node in enumerate(self.node_list)}
+        self._is_3d = dimension == 3
+        self.node_x, self.node_y, self.node_z = coordinates.T
+        self.edge_x, self.edge_y, self.edge_z = segments.reshape(-1, 3).T
         self.graph_bbox = {
-            "min_x": np.min(self.node_x), "max_x": np.max(self.node_x),
-            "min_y": np.min(self.node_y), "max_y": np.max(self.node_y),
-            "min_z": np.min(self.node_z) if self._is_3d else 0,
-            "max_z": np.max(self.node_z) if self._is_3d else 0
+            f"{bound}_{axis}": float(value)
+            for bound, values in (("min", low), ("max", high))
+            for axis, value in zip("xyz", values)
         }
-       # **Cache the average edge length**
-        edge_lengths = [
-            np.linalg.norm([
-                self.edge_x[i] - self.edge_x[i + 1],
-                self.edge_y[i] - self.edge_y[i + 1],
-                self.edge_z[i] - self.edge_z[i + 1]
-            ])
-            for i in range(0, len(self.edge_x) - 2, 3)  # Step by 3 to get valid edges
-        ]
-        self.avg_edge_length = np.mean(edge_lengths) if edge_lengths else np.linalg.norm([
-            self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
-            self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
-            self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
-        ]) * 0.1  # Fallback to 10% of graph extent
+        self.avg_edge_length = float(lengths.mean()) if len(lengths) else float(np.linalg.norm(high - low) * 0.1)
+        if self.fig is not None:
+            self._assemble_figure()
 
-        self._set_edge_color()  # Precompute edge colors (OGV method)
-        self._set_edge_width()  # Precompute edge widths (missing in last version, restoring it)
-        #self._process_arrow_spec()  # Ensure arrows update correctly
-
-        if hasattr(self, "fig") and self.fig is not None and self._is_3d:
-            if "scene" not in self.fig.layout:
-                self.fig.layout["scene"] = {}
-            self.fig.layout["scene"]["camera"] = self.camera_view
+    def _position_array(self, pos):
+        if not isinstance(pos, Mapping) or set(pos) != set(self.node_list):
+            raise ValueError("positions must map every graph node to one position")
+        if not self.node_list:
+            return np.empty((0, 2), dtype=float)
+        try:
+            values = np.asarray([pos[node] for node in self.node_list])
+            if values.ndim != 2 or values.shape[1] not in (2, 3):
+                raise ValueError("shape")
+            if np.iscomplexobj(values):
+                raise ValueError("complex")
+            values = np.array(values, dtype=float, copy=True)
+            if not np.isfinite(values).all():
+                raise ValueError("nonfinite")
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError("positions must be finite real vectors of uniform dimension 2 or 3") from error
+        return values
     # ----------------------------------------------------------------------
     def set_signal(self, signal):
         """
@@ -273,168 +241,104 @@ class GraphVisualization(pn.viewable.Viewer):
                 self._arrow_spec[key] = self.arrow_params[key]
     # ----------------------------------------------------------------------
     def _validate_pos(self, pos):
-        """
-        Validates the pos dictionary.
-
-        Args:
-            pos (dict): Node positions dictionary.
-
-        Returns:
-            bool: True if pos is valid, False otherwise.
-        """
-        if not isinstance(pos, dict):
+        """Return whether positions satisfy the constructor/modify_pos contract."""
+        try:
+            self._position_array(pos)
+        except ValueError:
             return False
-
-        if set(pos.keys()) != set(self.node_list):
-            return False
-
-        if not all(isinstance(p, (tuple, list, np.ndarray)) and len(p) in (2, 3) for p in pos.values()):
-            return False
-
         return True
     # ----------------------------------------------------------------------
     def _cache_array_attribute(self, attribute_name):
-        """
-        Cache color attributes if they are NumPy arrays.
-        Stores them in _{attribute_name}_array, indexed by self.node_list or self.edge_list.
-        """
-        attribute_value = getattr(self, attribute_name)
-
-        if isinstance(attribute_value, np.ndarray):
-            entity_list = self.node_list if "node" in attribute_name else self.edge_list
-            if len(attribute_value) != len(entity_list):
-                warnings.warn(f"Array length for `{attribute_name}` does not match number of entities.")
-                return
-            setattr(self, f"_{attribute_name}_array", attribute_value)
+        """Compatibility array cache using the same domain/shape validation."""
+        if isinstance(getattr(self, attribute_name), np.ndarray):
+            values = self._resolve_attribute_values(attribute_name, None)
+            setattr(self, f"_{attribute_name}_array", np.array(values, copy=True))
     # ----------------------------------------------------------------------
     def _set_attribute_cache(self, attribute_name, default_value, cmap=None):
-        """Efficiently set attribute cache for nodes or edges."""
-
-        # Retrieve the actual attribute value from self
-        attribute_value = getattr(self, attribute_name)
-
-        # Determine if we are dealing with nodes or edges
-        entity_list = self.node_list if "node" in attribute_name else self.edge_list
-
-        # If attribute is a dictionary, extract values in bulk
-        if isinstance(attribute_value, dict):
-            cache = {entity: attribute_value.get(entity, default_value) for entity in entity_list}
-
-        # If attribute is a function, apply function to all entities in bulk
-        elif callable(attribute_value):
-            cache = {entity: attribute_value(entity) for entity in entity_list}
-
-        # Otherwise, apply default to all
+        """Resolve one channel once into an array aligned to its entity domain."""
+        values = self._resolve_attribute_values(attribute_name, default_value)
+        if attribute_name.endswith("color"):
+            # Public helpers retain dictionary contracts; only adapt at this boundary.
+            keyed = dict(enumerate(values))
+            numeric = bool(values) and all(isinstance(value, Real) for value in values)
+            if numeric:
+                if not np.isfinite(values).all():
+                    raise ValueError(f"{attribute_name} values must be finite")
+                keyed = assign_colors({i: float(value) for i, value in keyed.items()}, cmap=cmap)
+            else:
+                keyed = convert_to_rgb_batch(keyed)
+            resolved = np.array([keyed[i] for i in range(len(values))], dtype=object)
         else:
-            cache = {entity: self._get_attribute_value(attribute_name, entity, default_value, cmap=cmap)
-                     for entity in entity_list}
+            resolved = np.asarray(values, dtype=float)
+            if not np.isfinite(resolved).all() or np.any(resolved < 0):
+                raise ValueError(f"{attribute_name} must be finite and nonnegative")
+        setattr(self, f"_{attribute_name}_cache", resolved)
 
-        # Store the computed cache
-        setattr(self, f"_{attribute_name}_cache", cache)
+    # Explicit domains also disambiguate tuple node labels from edge pairs.
+    _ATTRIBUTE_DOMAINS = {
+        "node_color": "node", "node_size": "node", "node_text": "node",
+        "edge_color": "edge", "edge_width": "edge",
+        "signal_node_color": "node", "signal_edge_color": "node",
+        "signal_node_size": "node", "signal_edge_width": "node",
+    }
+
+    def _resolve_attribute_values(self, attribute_name, default):
+        domain = self._ATTRIBUTE_DOMAINS[attribute_name]
+        entities = self.node_list if domain == "node" else self.edge_list
+        value = getattr(self, attribute_name, default)
+        if value is None:
+            value = default
+        if isinstance(value, np.ndarray):
+            if value.shape != (len(entities),):
+                raise ValueError(f"{attribute_name} must have shape ({len(entities)},)")
+            return value.tolist()
+        if isinstance(value, Mapping):
+            def lookup(entity):
+                if entity in value:
+                    return value[entity]
+                if domain == "edge" and not self.graph.is_directed():
+                    return value.get((entity[1], entity[0]), default)
+                return default
+            return [lookup(entity) for entity in entities]
+        if callable(value):
+            results = []
+            for entity in entities:
+                try:
+                    results.append(value(entity))
+                except Exception as error:
+                    warnings.warn(f"Function {attribute_name} failed for {entity}: {error}. Using default.")
+                    results.append(default)
+            return results
+        return [value] * len(entities)
 
     # ----------------------------------------------------------------------
-    def _get_cached_attribute(self, attribute, entity, default_value):
-        """
-        Retrieves cached attribute values, ensuring efficiency.
-        """
-        cache_name = f"_{attribute}_cache"
-        if not hasattr(self, cache_name):
-            self._set_attribute_cache(attribute, default_value)  # Regenerate cache if missing
-        cache = getattr(self, cache_name)
-        return cache.get(entity, default_value) if cache is not None else default_value
+    def _get_cached_attribute(self, attr, entity, default=None):
+        cache = getattr(self, f"_{attr}_cache", None)
+        if cache is None:
+            return default
+        index = self._get_entity_index(entity, attr)
+        return cache[index] if index is not None else default
+
     # ----------------------------------------------------------------------
     def _get_attribute_value(self, attribute, entity, default, cmap=None):
-        """
-        Generalized function to retrieve attribute values for nodes and edges.
-    
-        Supports:
-        - Scalars (int, float, str)
-        - Dictionaries with optional colormap mapping
-        - Numpy arrays (1D values or Nx3 colors)
-        - Callables (dynamic values)
-        - Automatic handling of node vs edge indexing
-    
-        Args:
-            attribute (str): Name of the attribute ('node_size', 'edge_color', etc.).
-            entity: The node or edge being queried.
-            default: Default value if lookup fails.
-            cmap (str, optional): Colormap to apply for numeric dicts.
-    
-        Returns:
-            Any: Computed value for the entity.
-        """
-        param_value = getattr(self, attribute, default)
-    
-        if param_value is None:
+        """Compatibility lookup; rendering resolves whole channels in one pass."""
+        index = self._get_entity_index(entity, attribute)
+        if index is None:
             return default
-    
-        # ✅ Scalar (int, float, str)
-        if isinstance(param_value, (int, float, str)):
-            return param_value
-    
-        # ✅ Numpy array: use correct index
-        if isinstance(param_value, np.ndarray):
-            try:
-                index = self.node_index[entity] if "signal" in attribute or "node" in attribute else self.edge_index[entity]
-                return param_value[index]
-            except Exception as e:
-                warnings.warn(f"⚠️ `{attribute}` is a NumPy array, but index failed for {entity}: {e}")
-                return default
-    
-        # ✅ Dictionary
-        if isinstance(param_value, dict):
-            is_numeric = all(isinstance(v, (int, float)) for v in param_value.values())
-            if isinstance(entity, tuple):
-                # Attempt both (u,v) and (v,u) for undirected edge lookup
-                value = param_value.get(entity, param_value.get((entity[1], entity[0]), default))
-            else:
-                value = param_value.get(entity, default)
-    
-            # Apply colormap if numeric dict + cmap
-            if cmap and is_numeric:
-                cache_key = f"_{attribute}_map"
-                if not hasattr(self, cache_key):
-                    setattr(self, cache_key, assign_colors(param_value, cmap=cmap))
-                colormap_dict = getattr(self, cache_key)
-                return colormap_dict.get(entity, default)
-    
-            return value
-    
-        # ✅ Function or lambda
-        if callable(param_value):
-            try:
-                return param_value(entity)
-            except Exception as e:
-                warnings.warn(f"Function `{attribute}` failed for {entity}: {e}. Using default.")
-                return default
-    
-        # ❌ Unknown
-        warnings.warn(f"Invalid format for `{attribute}` ({type(param_value)}). Using default.")
-        return default
+        values = self._resolve_attribute_values(attribute, default)
+        if cmap and values and all(isinstance(value, Real) for value in values):
+            return assign_colors(dict(enumerate(values)), cmap=cmap)[index]
+        return values[index]
 
     # ----------------------------------------------------------------------
     def _get_entity_index(self, entity, attribute_name):
-        """
-        Retrieve the index of a node or edge based on the attribute name.
-        For signal-related attributes, always use node_index.
-        """
-        if attribute_name.startswith("signal_"):
-            index_map = getattr(self, "node_index", {})
-            index_type = "node (signal)"
-        elif "node" in attribute_name:
-            index_map = getattr(self, "node_index", {})
-            index_type = "node"
-        elif "edge" in attribute_name:
-            index_map = getattr(self, "edge_index", {})
-            index_type = "edge"
-        else:
-            warnings.warn(f"🧩 Could not determine entity type from attribute `{attribute_name}`.")
-            return None
-
-        index = index_map.get(entity)
-        if index is None:
-            warnings.warn(f"⚠️ `{attribute_name}`: {index_type} index not found for entity {entity}")
-        return index
+        domain = self._ATTRIBUTE_DOMAINS[attribute_name]
+        indices = self.node_index if domain == "node" else self.edge_index
+        if entity in indices:
+            return indices[entity]
+        if domain == "edge" and not self.graph.is_directed():
+            return indices.get((entity[1], entity[0]))
+        return None
 
     # ----------------------------------------------------------------------
     def _get_node_color(self, node):
@@ -466,37 +370,13 @@ class GraphVisualization(pn.viewable.Viewer):
 
         return edge_style
     # ----------------------------------------------------------------------
-    @pn.depends("signal_node_color")
     def _set_signal_node_color(self):
-        """
-        Updates cached node colors based on `node_color` parameter.
-        """
-        if not hasattr(self, "signal_values") or self.signal_values.size == 0:
-            warnings.warn("Signal array not set or is empty; skipping signal node color update.")
-            return
-        if hasattr(self, "_signal_node_color_cache"):
-            delattr(self, "_signal_node_color_cache")
-
-        colors = {
-            node: self._get_attribute_value("signal_node_color", node, "rgb(173,216,230)", cmap=self.signal_cmap)
-            for node in self.node_list
-        }
-
-        self._signal_node_color_cache = convert_to_rgb_batch(colors)  # FIX: np.array?
+        self._set_attribute_cache("signal_node_color", "red", cmap=self.signal_cmap)
 
     # ----------------------------------------------------------------------
-    @pn.depends("signal_edge_color")
     def _set_signal_edge_color(self):
-        """
-        Updates cached edge colors based on `edge_color` parameter.
-        """
-        if not hasattr(self, "signal_values") or self.signal_values.size == 0:
-            return
-        if hasattr(self, "_signal_edge_color_cache"):
-            delattr(self, "_signal_edge_color_cache")
-        colors = {node: self._get_attribute_value("signal_edge_color", node, "rgb(10,10,10)", cmap=self.signal_cmap)
-                  for node in self.node_list}
-        self._signal_edge_color_cache = convert_to_rgb_batch(colors)
+        self._set_attribute_cache("signal_edge_color", "blue", cmap=self.signal_cmap)
+
     # ----------------------------------------------------------------------
     @pn.depends("signal_node_color")
     def _get_signal_node_color(self, node):
@@ -506,48 +386,19 @@ class GraphVisualization(pn.viewable.Viewer):
     def _get_signal_edge_color(self, node):
         return self._get_cached_attribute("signal_edge_color", node, "rgb(10,10,10)")
     # ----------------------------------------------------------------------
-    @pn.depends("node_color")
     def _set_node_color(self):
-        """
-        Updates cached node colors based on `node_color` parameter.
-        """
-        if hasattr(self, "_node_color_map"):
-            delattr(self, "_node_color_map")
+        self._set_attribute_cache("node_color", "rgb(173,216,230)", cmap=self.node_cmap)
 
-        colors = {node: self._get_attribute_value("node_color", node, "rgb(173,216,230)", cmap=self.node_cmap)
-                  for node in self.node_list}
-        self._node_color_cache = convert_to_rgb_batch(colors)
     # ----------------------------------------------------------------------
-    @pn.depends("node_size")
     def _set_node_size(self):
-        """
-        Updates cached node sizes based on `node_size` parameter.
-        """
-        if hasattr(self, "_node_size_map"):
-            delattr(self, "_node_size_map")
-        sizes = {node: self._get_attribute_value("node_size", node, 15) for node in self.node_list}
-        self._node_size_cache = sizes
+        self._set_attribute_cache("node_size", 15)
     # ----------------------------------------------------------------------
-    @pn.depends("edge_color")
     def _set_edge_color(self):
-        """
-        Updates cached edge colors based on `edge_color` parameter.
-        """
-        if hasattr(self, "_edge_color_map"):
-            delattr(self, "_edge_color_map")
-        colors = {edge: self._get_attribute_value("edge_color", edge, "rgb(10,10,10)", cmap=self.edge_cmap)
-                  for edge in self.edge_list}
-        self._edge_color_cache = convert_to_rgb_batch(colors)
+        self._set_attribute_cache("edge_color", "rgb(10,10,10)", cmap=self.edge_cmap)
+
     # ----------------------------------------------------------------------
-    @pn.depends("edge_width")
     def _set_edge_width(self):
-        """
-        Updates cached edge widths based on `edge_width` parameter.
-        """
-        if hasattr(self, "_edge_width_map"):
-            delattr(self, "_edge_width_map")
-        sizes = {edge: self._get_attribute_value("edge_width", edge, 2.0) for edge in self.edge_list}
-        self._edge_width_cache = sizes
+        self._set_attribute_cache("edge_width", 2.0)
     # ----------------------------------------------------------------------
     def _create_node_traces(self):
         """
@@ -722,14 +573,6 @@ class GraphVisualization(pn.viewable.Viewer):
 
             edge_traces.append(trace)
 
-        # Create arrows if enabled
-        if self.show_arrows:
-            if self._is_3d:
-                arrow_traces = self._create_3d_arrows()
-                self.fig.add_traces(arrow_traces)
-            else:
-                self.fig.update_layout(annotations=self._create_2d_arrows())
-
         return edge_traces
 
     # ----------------------------------------------------------------------
@@ -750,12 +593,12 @@ class GraphVisualization(pn.viewable.Viewer):
         if not hasattr(self, "_signal_edge_color_cache"):
             self._set_signal_edge_color()
 
-        if self.fixed_signal_node_size:   
+        if self.fixed_signal_node_size:
             signal_node_sizes  = [self.signal_node_scalefactor ] * len(self.signal_values)
         else:
             signal_node_sizes  = signal_nodesize_scalefactor * signal_values_array
 
-        if self.fixed_signal_edge_width:   
+        if self.fixed_signal_edge_width:
             signal_edge_widths = [self.signal_edge_scalefactor ] * len(self.signal_values)
         else:
             signal_edge_widths = signal_edgewidth_scalefactor * signal_values_array
@@ -842,131 +685,6 @@ class GraphVisualization(pn.viewable.Viewer):
 
         return signal_edge_traces + signal_node_traces
 
-    def _old_create_signal_traces(self):
-        """
-        Creates signal node and signal edge traces for visualization.
-        - Ensures edges are drawn correctly.
-        - Uses `_get_signal_x` functions for sizes, colors, and widths.
-        - Keeps hover text for edges.
-
-        Returns:
-            list: A list of Plotly traces for signal nodes and signal edges.
-        """
-        if not self.show_signal or not hasattr(self, "signal_values"):
-            return []  # No signal data to display
-
-        is_3d = self._is_3d
-
-        # Compute signal heights
-        signal_values_array = self.signal_values
-
-        # Avoid division by zero
-        max_signal_value = np.max(signal_values_array) if np.max(signal_values_array) > 0 else 1
-
-        # Normalize signal heights so the maximum value is `self.signal_height_scalefactor`
-        signal_heights = signal_values_array / max_signal_value
-
-        # Compute scaled signal node sizes
-        signal_node_sizes = np.array([
-            self._get_signal_node_size(node) for node in self.node_list  # ✅ Use _get_signal_size
-        ], dtype=np.float64)
-
-        # Compute signal node colors
-        signal_node_colors = [
-            self._get_signal_node_color(node) for node in self.node_list  # ✅ Use _get_signal_color
-        ]
-
-        # Compute signal edge widths
-        signal_edge_widths = np.array([
-            self._get_signal_edge_width(node) for node in self.node_list  # ✅ Use _get_signal_width
-        ], dtype=np.float64)
-
-        # Compute signal edge colors
-        signal_edge_colors = [
-            self._get_signal_edge_color(node) for node in self.node_list  # ✅ Use _get_signal_color
-        ]
-
-        # Compute signal node positions
-        signal_node_x = self.node_x.copy()
-        signal_node_y = self.node_y.copy()
-        signal_node_z = self.node_z.copy() if is_3d else None
-
-        if is_3d:
-            signal_node_z += signal_heights
-        else:
-            signal_node_y += signal_heights  # In 2D, extend along Y-axis
-
-        # === Create Signal Node Traces ===
-        signal_node_traces = []
-        if self.signal_node_scalefactor > 0.:
-            for i, node in enumerate(self.node_list):
-                signal_value = self.signal_values[i]
-                formatted_signal = f"{signal_value:.3g}"  # ✅ Format as "g" with 3 significant digits
-                hover_text = f"Node: {node}<br>Signal: {formatted_signal}"
-
-                trace = go.Scatter3d(
-                    x=[self.node_x[i]],
-                    y=[self.node_y[i]],
-                    z=[signal_node_z[i]] if is_3d else None,
-                    mode="markers",
-                    marker=dict(
-                        size    = signal_values_array[i],  # ✅ Scaled signal node size
-                        color   = signal_node_colors[i],  # ✅ Use computed color
-                        opacity = self.node_opacity
-                    ),
-                    hoverinfo = "text",
-                    text      = hover_text,
-                    name      = f"Signal Node {node}"
-                ) if is_3d else go.Scatter(
-                    x=[self.node_x[i]],
-                    y=[signal_node_y[i]],
-                    mode="markers",
-                    marker=dict(
-                        size    = signal_values_array[i],  # ✅ Scaled signal node size
-                        color   = signal_node_colors[i],  # ✅ Use computed color
-                        opacity = self.node_opacity
-                    ),
-                    hoverinfo = "text",
-                    text      = hover_text,
-                    name      = f"Signal Node {node}"
-                )
-                signal_node_traces.append(trace)
-
-        # === Create Signal Edge Traces ===
-        signal_edge_traces = []
-        for i, node in enumerate(self.node_list):
-            #signal_value     = signal_values_array[i]
-            #formatted_signal = f"{signal_value:.3g}"  # ✅ Format as "g" with 3 significant digits
-            #hover_text       = f"Node: {node}<br>Signal: {formatted_signal}"
-
-            trace = go.Scatter3d(
-                x=[self.node_x[i], signal_node_x[i], None],  # ✅ Connect original to signal position
-                y=[self.node_y[i], signal_node_y[i], None],  # ✅ Connect original to signal position
-                z=[self.node_z[i], signal_node_z[i], None] if is_3d else None,  # ✅ 3D or 2D
-                mode="lines",
-                line=dict(
-                    width=signal_edge_widths[i],  # ✅ Use _get_signal_width
-                    color=signal_edge_colors[i]  # ✅ Use _get_signal_color
-                ),
-                hoverinfo="skip",
-                #hoverinfo="text",
-                #text=hover_text,
-                name=f"Signal Edge {node}"
-            ) if is_3d else go.Scatter(
-                x=[self.node_x[i], signal_node_x[i], None],  # ✅ Correctly connects start → signal position
-                y=[self.node_y[i], signal_node_y[i], None],  # ✅ Correctly connects start → signal position
-                mode="lines",
-                line=dict(
-                    width=signal_edge_widths[i],  # ✅ Use _get_signal_width
-                    color=signal_edge_colors[i]  # ✅ Use _get_signal_color
-                ),
-                hoverinfo = "text",
-                text      = hover_text,
-                name      = f"Signal Edge {node}"
-            )
-            signal_edge_traces.append(trace)
-
-        return signal_edge_traces+signal_node_traces
     # ----------------------------------------------------------------------
     @pn.depends("signal_height_scalefactor")
     def _rescale_signal_positions(self):
@@ -1230,71 +948,46 @@ class GraphVisualization(pn.viewable.Viewer):
         return arrow_traces
     # ----------------------------------------------------------------------
     def create_figure(self, fig_size=None, **params):
-        """
-        Creates a Plotly figure with nodes, edges, and arrows.
-        - integrates param settings
-        - Uses precomputed edge and node coordinates for efficiency.
-        - Skips traces if they are disabled (e.g., hiding nodes, edges or arrows).
-        - Allows users to customize layout and 3D camera settings.
+        """Resolve current topology styles and create a figure, updating an open pane.
 
-        Args:
-            layout_options (dict, optional): Custom layout settings for the figure.
-            camera_options (dict, optional): Custom camera settings for 3D visualization.
-
-        Returns:
-            go.Figure: A Plotly figure containing the graph visualization.
+        Milestone 1 uses explicit rebuilds. Automatic reactive style invalidation and
+        the complete signal lifecycle are separate rewrite milestones.
         """
         with param.parameterized.discard_events(self):
-            for key, value in params.items():
-                if hasattr(self, key):
-                    object.__setattr__(self, key, value)
-
+            self.param.update(**params)
         if fig_size is not None:
-            self.fig_size=fig_size
+            self.fig_size = fig_size
+        self._process_arrow_spec()
+        self._set_node_color()
+        self._set_node_size()
+        self._set_edge_color()
+        self._set_edge_width()
+        return self._assemble_figure()
 
-        self.fig = go.Figure()
-
-        edges = self._create_edge_traces()
-        if edges:
-            self.fig.add_traces( edges )
-        nodes = self._create_node_traces()
-        if nodes:
-            self.fig.add_traces( nodes )
-
-        if self.show_arrows:
+    def _assemble_figure(self):
+        traces = self._create_edge_traces() + self._create_node_traces()
+        figure = go.Figure(traces)
+        if self.show_edges and self.show_arrows:
             if self._is_3d:
-                arrows = self._create_3d_arrows()
-                if arrows:
-                    self.fig.add_traces(arrows)
+                figure.add_traces(self._create_3d_arrows())
             else:
-                arrows = self._create_2d_arrows()
-                if arrows:
-                    self.fig.update_layout(annotations=arrows)
-
-        layout_settings = dict(
-            showlegend    = False,
-            hovermode     = "closest",
-            margin        = dict(l = 0, r = 0, t = 0, b = 0),
-            plot_bgcolor  = "rgba(0,0,0,0)",
-            paper_bgcolor = "rgba(0,0,0,0)",
-            height        = self.fig_size[0],
-            width         = self.fig_size[1],
+                figure.update_layout(annotations=self._create_2d_arrows())
+        axis = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
+        layout = dict(
+            showlegend=False, hovermode="closest", margin=dict(l=0, r=0, t=0, b=0),
+            plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+            height=self.fig_size[0], width=self.fig_size[1],
         )
-
         if self._is_3d:
-            layout_settings["scene"] = dict(
-                xaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
-                yaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
-                zaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
-                bgcolor="rgba(0,0,0,0)",
-                camera=self.camera_view if hasattr(self, "camera_view") else default_camera  #  Apply camera settings
-            )
+            layout["scene"] = dict(xaxis=axis, yaxis=axis, zaxis=axis,
+                                   bgcolor="rgba(0,0,0,0)", camera=self.camera_view)
         else:
-            layout_settings["xaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
-            layout_settings["yaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
-
-        self.fig.update_layout(**layout_settings)
-        return self.fig
+            layout.update(xaxis=axis, yaxis=axis)
+        figure.update_layout(**layout)
+        self.fig = figure
+        if self._pane is not None:
+            self._pane.object = figure
+        return figure
     # ----------------------------------------------------------------------
     @pn.depends(
         "node_size", "node_color", "node_text", "show_nodes", "arrow_params",
@@ -1314,7 +1007,8 @@ class GraphVisualization(pn.viewable.Viewer):
         - Old node traces are removed before adding updated ones.
         - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
         """
-        print("DBG _update nodes fired")
+        self._set_node_color()
+        self._set_node_size()
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
 
@@ -1341,7 +1035,8 @@ class GraphVisualization(pn.viewable.Viewer):
         - If `show_edges` is False, edges AND arrows are fully hidden.
         - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
         """
-        print("DBG _update_edges_only fired")
+        self._set_edge_color()
+        self._set_edge_width()
 
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
@@ -1393,7 +1088,7 @@ class GraphVisualization(pn.viewable.Viewer):
         - Old arrow traces are removed before adding updated ones.
         - Properly handles both 2D and 3D arrow updates.
         """
-        print("DBG _update arrows fired")
+        self._process_arrow_spec()
 
         if not hasattr(self, "fig") or self.fig is None:
             return  # No figure to update
@@ -1466,7 +1161,6 @@ class GraphVisualization(pn.viewable.Viewer):
         - Nodes, edges, and arrows are updated in the correct order.
         - The entire figure is refreshed exactly **once** per change.
         """
-        print("DBG _update all fired")
 
         if not hasattr(self, "fig") or self.fig is None:
             return
@@ -1476,25 +1170,16 @@ class GraphVisualization(pn.viewable.Viewer):
         self._update_signal_only()
         self.view()
     # ----------------------------------------------------------------------
-    @pn.depends(
-        "node_size", "node_color", "edge_width", "edge_color",
-        "arrow_params" #, "colorbar_source"
-    )
     def view(self):
-        """
-        Ensures `update_figure()` is executed before rendering the figure.
-
-        - No longer directly depends on `node_size`, `node_color`, etc.
-        - Instead, it waits for `update_figure()` to complete.
-        - This guarantees a fully updated figure before display.
-        """
-        if not hasattr(self, "fig") or self.fig is None:
-            self._create_figure()
-        print("DBG view fired")
-        return pn.pane.Plotly(self.fig)  # Use `self.fig`, already updated
+        """Return a stable pane, creating the first figure on demand."""
+        if self.fig is None:
+            self.create_figure()
+        if self._pane is None:
+            self._pane = pn.pane.Plotly(self.fig)
+        return self._pane
     # ----------------------------------------------------------------------
     def __panel__(self):
-        return self.view
+        return self.view()
     # ----------------------------------------------------------------------
     def debug(self):
         print( "LAYOUT ==============================================================")

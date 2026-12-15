@@ -41,8 +41,7 @@ def graph_2d():
     """Fixture to initialize a 2D GraphVisualization object."""
     G = nx.Graph()
     G.add_edges_from([(0, 1), (1, 2), (2, 3)])
-    graph = GraphVisualization(G)
-    graph._is_3d=False
+    graph = GraphVisualization(G, pos={node: (float(node), 0.0) for node in G})
     return graph
 
 @pytest.fixture
@@ -50,8 +49,7 @@ def graph_3d():
     """Fixture to initialize a 3D GraphVisualization object."""
     G = nx.Graph()
     G.add_edges_from([(0, 1), (1, 2), (2, 3)])
-    graph = GraphVisualization(G)
-    graph._is_3d=True
+    graph = GraphVisualization(G, pos={node: (float(node), 0.0, 0.0) for node in G})
     return graph
 
 def get_trace_by_name(graph, name):
@@ -61,8 +59,8 @@ def get_trace_by_name(graph, name):
 
 def get_annotation_by_name(graph, name):
     """Retrieve all annotations labeled as `name` (e.g., `"2D Arrow"`)."""
-    return [annotation for annotation in graph.fig.layout.annotations 
-            if isinstance(annotation, dict) and annotation.get("name") == name]
+    return [annotation for annotation in graph.fig.layout.annotations
+            if annotation.name == name]
 ################################################################################################
 @pytest.mark.parametrize("attribute, values, entity_type, default", [
     ("node_color", [
@@ -671,13 +669,15 @@ def test_signal_values_dict_vs_array(graph_2d, graph_3d):
         fig = graph.create_figure()
         graph.set_signal(signal_dict)
         graph._set_signal_node_color()
-        dict_node_colors = list(graph._signal_node_color_cache.values())
+        # Caches now follow node_list order; compare aligned values rather than
+        # requiring a dictionary as the internal storage representation.
+        dict_node_colors = graph._signal_node_color_cache.copy()
         dict_signal_array = graph.signal_values.copy()
 
         # --- Assign signal from array
         graph.set_signal(signal_array)
         graph._set_signal_node_color()
-        array_node_colors = list(graph._signal_node_color_cache.values())
+        array_node_colors = graph._signal_node_color_cache.copy()
         array_signal_array = graph.signal_values.copy()
 
         print(f"📊 Dict colors:  {dict_node_colors}")
@@ -686,8 +686,7 @@ def test_signal_values_dict_vs_array(graph_2d, graph_3d):
         assert np.allclose(dict_signal_array, array_signal_array), \
             f"❌ signal_values mismatch: {dict_signal_array} vs {array_signal_array}"
 
-        assert dict_node_colors == array_node_colors, \
-            f"❌ signal_node_color cache mismatch from dict vs array"
+        np.testing.assert_array_equal(dict_node_colors, array_node_colors)
 
 # ---------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("fixed, scalefactor", [
