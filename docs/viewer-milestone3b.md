@@ -49,12 +49,10 @@ the five notebooks execute on both platforms. Existing Panel deprecation warning
 remain. Python tests preserve the figure's camera state during signal-only edits.
 
 The live Jupyter check verified signed 2D/3D displays, the numeric scale, reversal,
-endpoint suppression, and signal hide/show. It also exposed a release blocker:
-a dragged 3D view resets during signal refresh. In this environment the pane's
-`relayout_data` remains `None` after a drag, so Python lacks the live camera.
-A proposed Python handoff did not fix the visible behavior and was removed.
-Do not treat passing camera-state unit tests as browser camera preservation.
-Camera-event synchronization and GUI publication ownership are the next priority.
+endpoint suppression, and signal hide/show. It also exposed a dragged-camera reset.
+That issue is now fixed and verified on a fresh notebook run; see the
+[camera refresh implementation and regression coverage](viewer-camera-refresh.md).
+Camera-event synchronization and GUI publication ownership remain distinct topics.
 
 ## Measured construction probe
 

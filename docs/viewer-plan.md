@@ -18,7 +18,7 @@ for results and measured construction/payload tradeoffs.
 
 Milestone 3a now provides [explicit nested update transactions](viewer-milestone3.md).
 [Milestone 3b](viewer-milestone3b.md) now batches signal endpoints/stems and routes
-signal assignments through the update transaction. Next, resolve the browser's
-missing camera-event synchronization and consolidate GUI publication ownership.
-The visible camera reset remains a release blocker despite passing numerical tests.
+signal assignments through the update transaction. The
+[renderer camera reset](viewer-camera-refresh.md) is now fixed and checked in the
+browser. Next, consolidate GUI publication ownership and layer identities.
 Lifecycle cleanup and measured browser/memory budgets follow under separate gates.

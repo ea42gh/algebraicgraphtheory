@@ -24,3 +24,9 @@ Keep Panel state local to each viewer instance/session.
 
 Document sources, units, licenses, and preprocessing for future external data.
 The project license remains an author decision.
+
+When changing the camera adapter, also run
+`node --test alg_graphs/tests/camera_pane.test.cjs` with Node 22 or newer.
+This tests the shipped JavaScript; Node is a development tool and is not required
+to execute the Python notebooks. Repeat the first-drag and explicit-reset browser
+checks in `notebooks/viewer_step3_signals.ipynb` after dependency changes.

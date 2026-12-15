@@ -13,3 +13,9 @@ setup-and-course:
     - python scripts/check_notebooks.py
     - python scripts/check_notebooks.py --execute
     - python -m build
+
+camera-javascript:
+  stage: validate
+  image: node:22
+  script:
+    - node --test alg_graphs/tests/camera_pane.test.cjs

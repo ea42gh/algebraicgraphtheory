@@ -19,6 +19,7 @@ import colorcet as cc
 import colorsys
 from matplotlib.colors import CSS4_COLORS
 
+from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
 from .color_scales import ColorMapping, ColorScale, resolve_channel, resolve_values
@@ -1914,9 +1915,12 @@ class GraphVisualization(pn.viewable.Viewer):
         config = self._plotly_config()
 
         if not hasattr(self, "_plotly_pane") or self._plotly_pane is None:
-            self._plotly_pane = pn.pane.Plotly(self.fig, config=config)
+            self._plotly_pane = CameraPreservingPlotly(self.fig, config=config)
         else:
-            self._plotly_pane.object = self.fig
+            if self._plotly_pane.object is self.fig:
+                self._plotly_pane.param.trigger("object")
+            else:
+                self._plotly_pane.object = self.fig
             if config:
                 self._plotly_pane.config.update(config)
         return self._plotly_pane if return_pane else None

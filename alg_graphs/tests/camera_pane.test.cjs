@@ -1,0 +1,140 @@
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const {readFileSync} = require("node:fs");
+const {join} = require("node:path");
+const vm = require("node:vm");
+const code = readFileSync(join(__dirname, "../alg_graphs/camera_pane.js"), "utf8");
+const initial = {up: {x: 0, y: 0, z: 1}, center: {x: 0, y: 0, z: 0},
+  eye: {x: 1, y: 1, z: 0.8}, projection: {type: "orthographic"}};
+const dragged = {...initial, eye: {x: -2, y: 0.5, z: 1.7}};
+
+function fixture({legacy = false, threeD = true, available = true, direct = false} = {}) {
+  const pending = new Map();
+  let frame = 0;
+  const context = vm.createContext({structuredClone,
+    requestAnimationFrame: fn => {pending.set(++frame, fn); return frame;},
+    cancelAnimationFrame: id => pending.delete(id)});
+  const run = vm.compileFunction(code, ["Bokeh", "plot", "initial_camera", "initial_revision", "plot_view"],
+    {parsingContext: context});
+  const listeners = new Map();
+  const state = {camera: structuredClone(initial), removed: 0, reads: 0};
+  const container = {
+    _fullLayout: available ? {scene: {_scene: {getCamera() {state.reads++; return state.camera;}}}} : {},
+    addEventListener(event, fn) {if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event).add(fn);},
+    removeEventListener(event, fn) {listeners.get(event)?.delete(fn);},
+  };
+  const plot = {layout: {uirevision: "lock", ...(threeD ? {scene: {camera: structuredClone(initial)}} : {})}};
+  const view = {model: plot, container, _layout_data: () => structuredClone(plot.layout),
+    remove: () => ++state.removed};
+  const Bokeh = {index: legacy ? {root: {children: () => [view]}} : {find: () => [view]}};
+  const install = () => run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined);
+  const emit = event => {for (const fn of listeners.get(event) ?? []) fn();};
+  const flush = () => {const work = [...pending.values()]; pending.clear(); for (const fn of work) fn();};
+  return {plot, view, state, listeners, pending, Bokeh, install, emit, flush};
+}
+
+test("first mouse drag survives later layout construction without relayout delivery", () => {
+  const f = fixture(); f.install(); f.state.camera = dragged; f.emit("mouseup");
+  f.state.camera = initial; // A programmatic redraw can already have reset the WebGL scene.
+  const layout = f.view._layout_data();
+  assert.deepEqual(layout.scene.camera, dragged);
+  assert.deepEqual(f.plot.layout.scene.camera, initial); // Backend request is not mutated.
+  layout.scene.camera.eye.x = 99;
+  assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+});
+
+test("repeated visibility and signal changes retain the captured camera", () => {
+  const f = fixture(); f.install(); f.state.camera = dragged; f.emit("pointerup"); f.flush();
+  for (const visible of [false, true, false, true]) {
+    f.plot.layout.scene.zaxis = {range: visible ? [-3, 3] : [-1, 1]};
+    f.state.camera = initial;
+    assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+  }
+});
+
+test("explicit camera requests take precedence and clear a stale drag snapshot", () => {
+  const f = fixture(); f.install(); f.state.camera = dragged; f.emit("mouseup"); f.flush();
+  const explicit = {...initial, eye: {x: 3, y: -2, z: 1}};
+  f.plot.layout.scene.camera = explicit;
+  assert.deepEqual(f.view._layout_data().scene.camera, explicit);
+  assert.deepEqual(f.view._layout_data().scene.camera, explicit);
+});
+
+test("changing scene revision deliberately resets to the unchanged requested camera", () => {
+  const f = fixture(); f.install(); f.state.camera = dragged; f.emit("mouseup"); f.flush();
+  f.plot.layout.scene.uirevision = "reset-1";
+  assert.deepEqual(f.view._layout_data().scene.camera, initial);
+});
+
+test("camera dictionary key ordering is not an explicit camera change", () => {
+  const f = fixture(); f.install(); f.state.camera = dragged; f.emit("mouseup"); f.flush();
+  f.plot.layout.scene.camera = Object.fromEntries(Object.entries(initial).reverse());
+  assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+});
+
+test("separate views cannot inherit another view's drag", () => {
+  const a = fixture(), b = fixture(); a.install(); b.install();
+  a.state.camera = dragged; a.emit("mouseup"); a.flush();
+  assert.deepEqual(a.view._layout_data().scene.camera, dragged);
+  assert.deepEqual(b.view._layout_data().scene.camera, initial);
+});
+
+test("installation is idempotent and removes listeners and scheduled frames with the view", () => {
+  const f = fixture(); f.install(); const layout = f.view._layout_data, remove = f.view.remove;
+  f.install(); assert.equal(f.view._layout_data, layout); assert.equal(f.view.remove, remove);
+  for (const callbacks of f.listeners.values()) assert.equal(callbacks.size, 1);
+  f.state.camera = dragged; f.emit("mouseup"); assert.equal(f.pending.size, 1);
+  assert.equal(f.view.remove(), 1); assert.equal(f.pending.size, 0);
+  for (const callbacks of f.listeners.values()) assert.equal(callbacks.size, 0);
+  const reads = f.state.reads; f.emit("mouseup"); assert.equal(f.state.reads, reads);
+});
+
+test("wheel captures the final camera on the next animation frame", () => {
+  const f = fixture(); f.install(); f.emit("wheel");
+  f.state.camera = dragged; f.flush();
+  assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+});
+
+test("legacy root-view traversal installs on the matching child", () => {
+  const f = fixture({legacy: true}); f.install(); f.state.camera = dragged; f.emit("mouseup"); f.flush();
+  assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+});
+
+test("a 2D view remains 2D", () => {
+  const f = fixture({threeD: false}); f.install(); f.emit("mouseup"); f.flush();
+  assert.equal(f.view._layout_data().scene, undefined);
+});
+
+test("absence of a live WebGL scene leaves the requested camera intact", () => {
+  const f = fixture({available: false}); f.install(); f.emit("mouseup"); f.flush();
+  assert.deepEqual(f.view._layout_data().scene.camera, initial);
+});
+
+test("a callback before view creation can retry after the view is available", () => {
+  const f = fixture(); f.Bokeh.index.find = () => []; f.install();
+  assert.equal(f.view._alg_graphs_camera_layout, undefined);
+  f.Bokeh.index.find = () => [f.view]; f.install();
+  assert.equal(f.view._alg_graphs_camera_layout, true);
+});
+
+
+test("lazy installation snapshots a drag made before the first backend refresh", () => {
+  const f = fixture(); f.state.camera = dragged; f.install();
+  f.state.camera = initial;
+  assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+});
+
+test("legacy child maps and cycles are traversed without sharing camera state", () => {
+  const f = fixture({legacy: true});
+  const root = {_child_views: new Map([["plot", f.view]])};
+  root._child_views.set("cycle", root);
+  f.Bokeh.index = {root}; f.install(); f.state.camera = dragged; f.emit("mouseup"); f.flush();
+  assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+});
+
+
+test("render lifecycle can initialize its child before registration in the global view index", () => {
+  const f = fixture({direct: true}); f.Bokeh.index.find = () => []; f.install();
+  f.state.camera = dragged; f.emit("mouseup"); f.flush();
+  assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+});

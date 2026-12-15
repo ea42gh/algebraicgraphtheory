@@ -13,8 +13,9 @@ The star rating was an engineering assessment, not a certification.
 
 Milestone 3a now adds [explicit nested update transactions](viewer-milestone3.md);
 [Milestone 3b](viewer-milestone3b.md) batches signal endpoints and exact stem styles.
-GUI ownership consolidation and browser camera-event synchronization remain open;
-the container notebook camera reset is a release blocker.
+The [renderer camera refresh fix](viewer-camera-refresh.md) closes the observed
+container notebook reset. GUI ownership consolidation and broader compatibility
+and browser release gates remain open.
 
 ## Delivery order
 

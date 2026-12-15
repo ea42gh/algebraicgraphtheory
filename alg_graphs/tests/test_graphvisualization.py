@@ -1181,3 +1181,75 @@ def test_locked_scene_includes_signed_signal_endpoints():
     viewer.set_signal([-1., 1.])
     low, high = viewer.fig.layout.scene.zaxis.range
     assert low < -3 and high > 3
+
+
+def test_renderer_camera_pane_installs_view_owned_callbacks():
+    """A rendered lifecycle component installs the adapter before any interaction."""
+    from bokeh.document import Document
+    from alg_graphs.camera_pane import CameraPreservingPlotly
+
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0., 0.), 1: (1., 0., 0.)})
+    viewer.create_figure()
+    pane = viewer.view()
+    assert isinstance(pane, CameraPreservingPlotly)
+    document = Document()
+    root = pane.get_root(document)
+    document.add_root(root)
+    model, bootstrap = root.children
+    definitions = document.to_json(deferred=False)["defs"]
+    assert type(bootstrap.data).__name__ in {definition.get("name") for definition in definitions}
+    assert bootstrap.data.target is model
+    assert bootstrap.height == 0 and bootstrap.width == 0
+    assert bootstrap.scripts["after_layout"]
+    assert pane._models[root.ref["id"]][0] is model
+    pane._cleanup(root)
+    assert not pane._camera_initializers
+
+
+def test_camera_callback_ownership_is_separate_for_each_pane():
+    """Independent roots own distinct initializers pointing at their own plot models."""
+    from bokeh.document import Document
+    from alg_graphs.camera_pane import CameraPreservingPlotly
+
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0., 0.), 1: (1., 0., 0.)})
+    figure = viewer.create_figure()
+    panes = [CameraPreservingPlotly(figure) for _ in range(2)]
+    roots = [pane.get_root(Document()) for pane in panes]
+    models = [root.children[0] for root in roots]
+    bootstrap = [root.children[1] for root in roots]
+    assert bootstrap[0] is not bootstrap[1]
+    assert all(child.data.target is model for child, model in zip(bootstrap, models))
+
+
+def test_explicit_refresh_publishes_current_camera_even_for_the_same_figure():
+    """An explicit refresh must sync the complete model layout after linked relayouts."""
+    from bokeh.document import Document
+
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0., 0.), 1: (1., 0., 0.)})
+    figure = viewer.create_figure()
+    pane = viewer.view()
+    model = pane.get_root(Document()).children[0]
+    events = []
+    pane.param.watch(lambda event: events.append(event), "object")
+    camera = dict(eye=dict(x=-2., y=1., z=2.))
+    figure.update_layout(scene_camera=camera, scene_uirevision="explicit-reset")
+    viewer.update(nodes=False, edges=False, arrows=False, signal=False, refresh=True)
+    assert pane.object is figure
+    assert len(events) == 1
+    assert model.layout["scene"]["camera"]["eye"] == camera["eye"]
+    assert model.layout["scene"]["uirevision"] == "explicit-reset"
+
+
+def test_published_camera_snapshot_does_not_alias_the_mutable_figure():
+    """Nested layout aliasing must not hide an explicit camera request from Panel."""
+    from bokeh.document import Document
+
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0., 0.), 1: (1., 0., 0.)})
+    figure = viewer.create_figure()
+    pane = viewer.view()
+    model = pane.get_root(Document()).children[0]
+    before = dict(model.layout["scene"]["camera"]["eye"])
+    figure.update_layout(scene_camera_eye=dict(x=-3., y=2., z=1.))
+    assert model.layout["scene"]["camera"]["eye"] == before
+    viewer.refresh_display()
+    assert model.layout["scene"]["camera"]["eye"] == dict(x=-3., y=2., z=1.)
