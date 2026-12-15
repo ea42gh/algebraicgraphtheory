@@ -244,7 +244,11 @@ def benchmark(workload, repetitions=7, memory_cycles=5):
                       layout_ms=layout_ms, renderer_init_ms=init_ms, gui_init_and_configure_ms=gui_ms,
                       gui_close_ms=close_ms, timings=timings,
                       checks=dict(one_node_trace=layers["nodes"] == 1, geometry_reused=unchanged,
-                                  node_values_reused=values_reused, one_gui_publication=one_publish))
+                                  node_values_reused=values_reused, one_gui_publication=one_publish,
+                                  node_size_array=all(isinstance(t.marker.size, np.ndarray) for t in viewer.fig.data if viewer._owns_trace(t, "nodes")),
+                                  edge_coordinate_arrays=all(isinstance(getattr(t, axis), np.ndarray) and getattr(t, axis).dtype == np.dtype("float64")
+                                      for t in viewer.fig.data if viewer._owns_trace(t, "edges") and t.mode == "lines"
+                                      for axis in "xyz"[:workload.dimension])))
     finally:
         viewer.close()
         if gui is not None:

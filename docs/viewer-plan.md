@@ -29,3 +29,9 @@ Python stages, browser roundtrips and repeated close-cycle retention. The first
 24-workload matrix and live 2D/3D notebook measurements are recorded. Browser p95
 exceeds the provisional 100 ms target; optimization and broader operating-envelope
 validation remain open alongside dependency/API compatibility gates.
+
+The first [benchmark-driven update optimization](viewer-performance.md#update-optimization-array-payloads)
+now removes repeated list validation with array payloads. Matched 10,000-node
+edge-update p95 falls 54% in 2D and 59% in 3D; mounted GUI node-update p95 falls
+76% and 81%. Browser gains are smaller and 3D p95 is mixed. CSS/grouping,
+publication, frontend scheduling and the interaction target remain open.

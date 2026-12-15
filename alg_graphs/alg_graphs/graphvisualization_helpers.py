@@ -59,7 +59,7 @@ class _PlotlyBuilder:
             else:
                 label = str(viz.node_text)
             labels.append(label)
-        marker.update(size=sizes, symbol=symbol, opacity=viz.node_opacity if viz.show_nodes else 0,
+        marker.update(size=np.asarray(sizes), symbol=symbol, opacity=viz.node_opacity if viz.show_nodes else 0,
                       line=dict(width=viz.node_line_width if viz.show_nodes else 0, color="black"))
         marker["colorbar"] = dict(title=dict(text=viz.node_colorbar_title), x=1.02)
         hovertext = [str(node) for node in viz.node_list]
@@ -72,7 +72,7 @@ class _PlotlyBuilder:
                     marker=marker, text=labels if show_labels else None,
                     textposition=viz.node_textposition if show_labels else None,
                     textfont=viz.node_textfont if show_labels else None,
-                    hovertext=hovertext, hovertemplate=hovertemplate,
+                    hovertext=np.asarray(hovertext), hovertemplate=hovertemplate,
                     customdata=np.arange(len(viz.node_list)), name="Nodes")
         if viz._is_3d:
             return [go.Scatter3d(z=viz.node_z, **args)]
@@ -168,8 +168,10 @@ class _PlotlyBuilder:
         edge_traces = []
         for (color, width), batch in edge_groups.items():
             trace_kwargs = {
-                "x": batch["x"],
-                "y": batch["y"],
+                # Float arrays avoid Plotly's recursive scalar/list validation and
+                # let Panel send numeric buffers. NaN keeps each polyline gap.
+                "x": np.asarray(batch["x"], dtype=np.float64),
+                "y": np.asarray(batch["y"], dtype=np.float64),
                 "mode": "lines",
                 "line": dict(color=color, width=width),
                 "opacity": viz.edge_opacity,
@@ -177,7 +179,7 @@ class _PlotlyBuilder:
                 "name": "Edges",
             }
             if viz._is_3d:
-                trace_kwargs["z"] = batch["z"]
+                trace_kwargs["z"] = np.asarray(batch["z"], dtype=np.float64)
                 trace = go.Scatter3d(**trace_kwargs)
             else:
                 trace = go.Scatter(**trace_kwargs)

@@ -146,16 +146,16 @@ numeric styles), warm p50 value resolution was 0.335 ms and channel resolution
 0.040 ms; eager CSS materialization cost 11.0 ms. At 10,000 nodes those values
 were 5.82 ms, 0.053 ms and 160.8 ms. Keeping numeric markers native avoids that
 per-point CSS work. Exact edge styling still incurs CSS/grouping and trace work;
-its p95 reached 882 ms in that 10,000-node case. The next optimization work should
-profile the measured construction/model-update paths rather than assume palette
-lookup itself dominates.
+its p95 reached 882 ms in that 10,000-node case. These initial observations motivated profiling the construction/model-update
+paths rather than assuming palette lookup itself dominates; the array-payload
+optimization below records that investigation.
 
 ### Live browser observations
 
 The notebook kernel ran Linux/WSL2 aarch64, Python 3.13.15, with the same listed
 library versions. The browser reported Chrome 159 on Windows, Plotly.js 3.1.0,
 Qualcomm Adreno X1-85 via ANGLE/D3D11, 12 logical processors, device-memory value
-32 GiB, viewport 1280×720 and pixel ratio 1.68. Both final batches used the shown browser with a controlled 1280×720 viewport;
+32 GiB, viewport 1280×720 and reported pixel ratio approximately 1.0. Both final batches used the shown browser with a controlled 1280×720 viewport;
 the temporary viewport override was reset afterward. Each used 1,000 nodes, 2,000 edges and eight numeric styles, no arrows or
 labels, 12 measured samples after two warmups:
 
@@ -239,3 +239,104 @@ verified both 2D/3D edit and echo batches, one Plotly call per edit, zero per ec
 terminal cleanup and JSON export. Existing Panel widget and Windows event-loop
 deprecation warnings remain compatibility work. Package build includes the
 opt-in Python harness and its JavaScript probe.
+
+## Update optimization: array payloads
+
+The next investigation profiles the exact mounted update path from benchmark
+revision `62511d0`, using the same 10,000-node/eight-style sparse graph. Under
+cProfile, the node control made about 1.01 million calls and the edge control
+4.48 million calls. In the edge edit, Plotly's `to_scalar_or_list` made about
+240,000 recursive calls and took 1.71 s cumulatively of a 2.80 s profiled update.
+Trace construction and figure insertion both validate the same Python lists.
+Profiling overhead inflates these durations; the unprofiled benchmark below is
+the speed comparison. This identifies repeated payload validation as the main
+measured edge-update cost, rather than palette lookup.
+
+The builder now supplies node size/hover arrays and float64 edge coordinate
+arrays. Plotly validates arrays without recursively visiting every Python list
+item; Panel can transport numeric edge coordinates through its existing data
+sources. Polyline separators become NaN rather than `None`, which Plotly treats
+as gaps with `connectgaps` disabled. Curves, loops, exact style groups, node order
+and UID ownership remain the same. Code inspecting trace coordinates should use
+`np.isfinite` to distinguish points from gaps. Plotly JSON may use its typed-array
+encoding; snapshot sizes remain proxies rather than measured network traffic.
+No sampling approximation or automatic backend change is involved.
+
+The harness now checks numeric edge coordinate arrays and node size arrays as
+structural budgets. Regression tests also inspect mounted Panel source buffers,
+repeated palette edits, mixed node identities and line-gap masks in 2D and 3D.
+Raw before/after reports remain under ignored `build/benchmarks/`.
+
+### Matched CPU and memory rerun
+
+Windows hardware/dependencies and workload generation are unchanged from the
+recorded environment above. Each case uses 11 warm samples and three separate
+memory cycles. Baseline is `62511d0`; the optimized run is that commit plus this
+array-payload change. Graph/position hashes match in all four cases. Runs are
+sequential; these short workstation tails remain observations, not CI gates.
+
+| Nodes | Dimension | Node palette p95 before/after ms | Edge palette p95 before/after ms | Mounted GUI node palette p95 before/after ms |
+| ---: | --- | ---: | ---: | ---: |
+| 1,000 | 2D | 69.7/50.2 | 99.9/50.0 | 80.9/43.3 |
+| 1,000 | 3D | 48.9/29.7 | 179.0/61.4 | 62.5/43.2 |
+| 10,000 | 2D | 171.1/146.7 | 988.4/454.1 | 435.7/102.9 |
+| 10,000 | 3D | 167.2/104.5 | 1209.7/491.1 | 672.7/128.8 |
+
+At 10,000 nodes, edge p95 drops by 54% in 2D and 59% in 3D; mounted GUI
+node-palette p95 drops by 76% and 81%. The after-profile confirms recursive
+`to_scalar_or_list` calls fall from about 240,000 to nine on the 2D edge edit;
+the profiled edit falls from 2.80 to 0.89 s. The profiled node edit falls from
+0.61 to 0.17 s. This supports the diagnosis rather than relying only on a noisy
+end-to-end timing difference.
+
+All structural checks passed. Both runs had zero tracked survivors across 12
+measured close cycles each. Traced peak extra allocation at 10,000 nodes fell
+from 31.7 to 27.0 MiB (2D) and 34.0 to 27.2 MiB (3D). Full figure JSON snapshots
+with signed signals fell from 3.90 to 3.66 MiB and 5.38 to 5.03 MiB. These are
+format/allocation observations, not total browser/native/GPU memory accounting.
+
+Reproduce the focused matrix with:
+
+```text
+python scripts/benchmark_viewer.py --nodes 1000 10000 --styles 8 --repetitions 11 --memory-cycles 3 --revision <commit> --output build/benchmarks/update.json
+```
+
+### Fresh browser comparison
+
+A fresh baseline and optimized run use the unchanged node-edit/echo probe:
+1,000 nodes, 2,000 edges, eight numeric styles, 12 samples after two warmups.
+Both use the same shown Chrome/WSL2 notebook environment, 1280x720 viewport and
+reported pixel ratio approximately 1.0. Temporary viewport override is reset
+after verification. The probe still waits for the ack, Plotly promise and two
+frames. No tests or CPU benchmark run during browser sampling.
+
+| Dimension | Edit RTT p50 before/after ms | Edit RTT p95 before/after ms | Python p50 before/after ms | Echo p95 before/after ms | Frame gap p95 before/after ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2D | 224.8/209.6 | 262.5/249.6 | 53.4/40.8 | 73.1/101.0 | 83.3/83.2 |
+| 3D | 183.7/177.1 | 218.9/231.0 | 79.9/59.9 | 117.9/65.1 | 16.8/16.7 |
+
+Python p50 improves in both browser batches, but browser effects are smaller:
+2D RTT p95 improves about 5%, while 3D RTT p95 is about 6% worse despite a lower
+p50. This short run does not establish a 3D tail-latency improvement. Echo and
+frame cadence vary; the provisional 100 ms target is still unmet. Further
+work should separate Python CSS/grouping, complete snapshot publication, frontend
+rendering and scheduling costs. The largest verified improvement is the Python
+update path, especially on the larger graphs.
+
+Every measured edit invoked Plotly once; echoes invoked it zero times. Both
+viewers closed with detached client hooks and matching Python closure reports.
+The live notebook passed its array/ownership budgets. Manual 2D/3D edge palette
+changes to hot and back to viridis recolored the graph successfully; 2D edges
+also hid and reappeared correctly. No browser
+console errors were reported. The tested browser edit protocol remains a node
+palette edit; the edge timing comparison above is explicitly Python-side.
+
+### Optimization validation
+
+All 610 Python tests pass on Windows and Linux, including six new regression
+cases for ordered node arrays and exact edge buffers/gaps. The new cases failed
+on the baseline representation before implementation. Existing curve tests now
+exclude non-finite gap separators when checking finite geometry. All 23 Node
+tests pass, all nine course notebooks execute on both platforms, and sdist/wheel
+packaging succeeds. Existing Panel/Windows event-loop deprecation warnings remain.
+Source notebooks are cleared; generated measurements/profiles stay ignored.

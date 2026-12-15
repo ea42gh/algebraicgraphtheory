@@ -42,6 +42,7 @@ def test_benchmark_structural_budgets_and_serializable_observations(mode, dimens
     result = benchmark(Workload(nodes=12, styles=3, color_mode=mode, dimension=dimension),
                        repetitions=2, memory_cycles=0)
     assert all(result["checks"].values())
+    assert result["checks"]["node_size_array"] and result["checks"]["edge_coordinate_arrays"]
     assert result["layer_traces"]["nodes"] == result["layer_traces"]["signal_nodes"] == 1
     assert result["layer_traces"]["edges"] <= 3
     assert result["figure_json_bytes"] > 0 and result["bokeh_document_json_bytes"] > 0

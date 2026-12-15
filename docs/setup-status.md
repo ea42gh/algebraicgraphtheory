@@ -7,7 +7,7 @@ were substituted.
 
 On Windows ARM64/Python 3.14.2, editable root installation with development and
 notebook extras succeeded. The pre-change library/course baseline was 448 passing
-tests. After performance instrumentation, all 604 library/course tests pass on Windows
+tests. After array-payload optimization, all 610 library/course tests pass on Windows
 and Linux, and all nine course notebooks execute successfully on both platforms,
 including the performance harness.
 Live Jupyter browser checks exercised numeric scales, GUI palette controls and
@@ -52,3 +52,12 @@ matrix had zero surviving tracked objects across 96 measured close cycles.
 Browser edit p95 was 270 ms (2D) and 242 ms (3D), above the provisional 100 ms
 target. These measurements do not establish native/GPU memory bounds or a universal
 supported workload. Raw generated reports remain under ignored build output.
+
+The first [benchmark-driven update optimization](viewer-performance.md#update-optimization-array-payloads)
+removes repeated Plotly list validation using NumPy payloads. Six regression cases
+cover ordered node identity and mounted edge buffers for exact curves/loops in
+2D/3D. At 10,000 nodes, edge-update p95 improves 54%/59%, with lower traced peak
+allocation. Fresh browser node-edit p95 is 250 ms/231 ms; the 3D p95 comparison is
+mixed and the 100 ms target remains open. All 610 Python tests pass on Windows and
+Linux, all 23 JavaScript tests pass, nine notebooks execute on both platforms,
+and the sdist/wheel build succeeds. Source notebook outputs remain cleared.

@@ -20,7 +20,9 @@ and subscription ownership](viewer-layers-subscriptions.md) complete the next re
 ownership boundary. [Lifecycle disposal](viewer-lifecycle.md) now implements `close()`, session/view
 teardown and retention checks. [Performance benchmarks](viewer-performance.md) now
 provide seeded Python/browser measurements and repeated-lifecycle memory observations.
-The provisional browser latency target remains unmet. Background-job concurrency
+The first measured optimization uses numeric array payloads to remove repeated
+Plotly list validation; matched large-graph Python updates improve, while browser
+tail gains remain mixed. The provisional browser latency target remains unmet. Background-job concurrency
 (when introduced), broader operating-envelope budgets, compatibility and browser
 release gates remain open.
 

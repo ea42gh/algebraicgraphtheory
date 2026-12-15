@@ -591,9 +591,9 @@ def test_3d_bidirectional_edges_and_arrows_are_separated():
 
     edge_traces = viz._create_edge_traces()
     assert edge_traces
-    x_all = [float(v) for tr in edge_traces for v in tr.x if v is not None]
-    y_all = [float(v) for tr in edge_traces for v in tr.y if v is not None]
-    z_all = [float(v) for tr in edge_traces for v in tr.z if v is not None]
+    x_all = [float(v) for tr in edge_traces for v in tr.x if v is not None and np.isfinite(v)]
+    y_all = [float(v) for tr in edge_traces for v in tr.y if v is not None and np.isfinite(v)]
+    z_all = [float(v) for tr in edge_traces for v in tr.z if v is not None and np.isfinite(v)]
     assert x_all and y_all and z_all
     # Curves must still start/end on nodes.
     assert any(abs(x - 0.0) < 1e-8 for x in x_all)
@@ -747,8 +747,8 @@ def test_2d_self_loop_edge_and_arrow_are_rendered():
 
     edge_traces = viz._create_edge_traces()
     assert edge_traces
-    xs = [float(v) for v in edge_traces[0].x if v is not None]
-    ys = [float(v) for v in edge_traces[0].y if v is not None]
+    xs = [float(v) for v in edge_traces[0].x if v is not None and np.isfinite(v)]
+    ys = [float(v) for v in edge_traces[0].y if v is not None and np.isfinite(v)]
     assert xs and ys
     assert (max(xs) - min(xs)) > 0.0
     assert (max(ys) - min(ys)) > 0.0
@@ -772,7 +772,7 @@ def test_3d_self_loop_arrow_is_on_loop_curve():
     loop_points = [
         (float(x), float(y), float(z))
         for t in edge_traces for x, y, z in zip(t.x, t.y, t.z)
-        if x is not None
+        if x is not None and np.isfinite(x)
     ]
 
     arrows = viz._create_3d_arrows()
@@ -792,7 +792,7 @@ def test_3d_self_loop_stays_on_node_plane():
 
     edges = viz._create_edge_traces()
     assert edges
-    zs = [float(z) for t in edges for z in t.z if z is not None]
+    zs = [float(z) for t in edges for z in t.z if z is not None and np.isfinite(z)]
     assert zs and max(abs(z) for z in zs) < 1e-9
 
 
@@ -805,9 +805,9 @@ def test_self_loop_3d_has_visible_extent_for_single_node_graph():
 
     edges = viz._create_edge_traces()
     assert edges
-    xs = [float(x) for t in edges for x in t.x if x is not None]
-    ys = [float(y) for t in edges for y in t.y if y is not None]
-    zs = [float(z) for t in edges for z in t.z if z is not None]
+    xs = [float(x) for t in edges for x in t.x if x is not None and np.isfinite(x)]
+    ys = [float(y) for t in edges for y in t.y if y is not None and np.isfinite(y)]
+    zs = [float(z) for t in edges for z in t.z if z is not None and np.isfinite(z)]
     assert (max(xs) - min(xs)) > 0.05
     assert (max(ys) - min(ys)) > 0.05 or (max(zs) - min(zs)) > 0.05
 

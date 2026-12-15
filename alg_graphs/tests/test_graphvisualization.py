@@ -1468,3 +1468,66 @@ def test_renderer_close_empties_retained_plot_models_and_bootstrap_targets():
     assert all(not source.data for source in sources)
     assert bootstrap.data.target is None
     assert not pane._camera_wrappers
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_node_updates_keep_array_payloads_and_ordered_selection_identity(dimension):
+    """Avoid recursive list validation without losing hover/selection ordering."""
+    nodes = ["last", ("tuple", 2), 17]
+    graph = nx.path_graph(nodes)
+    pos = {node: tuple(float(i + j) for j in range(dimension)) for i, node in enumerate(nodes)}
+    viewer = GraphVisualization(graph, pos=pos, node_color=[0., 1., 2.],
+                                node_size={node: 9 + i for i, node in enumerate(nodes)})
+    try:
+        viewer.create_figure()
+        for cmap in ["hot", "viridis"]:
+            viewer.node_cmap = cmap
+            viewer.update(nodes=True, edges=False, arrows=False, signal=False)
+            trace = next(t for t in viewer.fig.data if viewer._owns_trace(t, "nodes"))
+            assert isinstance(trace.marker.size, np.ndarray)
+            assert isinstance(trace.hovertext, np.ndarray)
+            np.testing.assert_array_equal(trace.marker.size, [9, 10, 11])
+            np.testing.assert_array_equal(trace.hovertext, [str(node) for node in nodes])
+            np.testing.assert_array_equal(trace.customdata, [0, 1, 2])
+            np.testing.assert_array_equal(trace.marker.color, [0., 1., 2.])
+    finally:
+        viewer.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("styles", [1, 4])
+def test_edge_array_updates_preserve_curve_loop_gaps_and_panel_buffers(dimension, styles):
+    """Numeric transport buffers preserve exact reciprocal curves and self-loop gaps."""
+    from bokeh.document import Document
+    graph = nx.DiGraph([("v", "v"), ("v", "u"), ("u", "v"), ("u", "u")])
+    pos = {"v": (0.,) * dimension, "u": (1.,) * dimension}
+    viewer = GraphVisualization(graph, pos=pos, edge_color=np.arange(4) % styles,
+                                separate_reciprocal_edges=True, show_arrows=False)
+    try:
+        viewer.create_figure()
+        before = [t for t in viewer.fig.data if viewer._owns_trace(t, "edges")]
+        expected = [[np.asarray(getattr(t, axis), dtype=float) for axis in "xyz"[:dimension]] for t in before]
+        viewer.edge_cmap = "hot"
+        viewer.update(nodes=False, edges=True, arrows=False, signal=False)
+        after = [t for t in viewer.fig.data if viewer._owns_trace(t, "edges")]
+        assert len(after) == len(before)
+        for trace, coordinates in zip(after, expected):
+            for axis, original in zip("xyz"[:dimension], coordinates):
+                values = getattr(trace, axis)
+                assert isinstance(values, np.ndarray) and values.dtype == np.dtype("float64")
+                np.testing.assert_array_equal(values, original)
+                assert np.isnan(values[-1])
+                assert np.isnan(values).sum() == (4 if styles == 1 else 1)
+                assert np.isfinite(values[~np.isnan(values)]).all()
+            assert not trace.connectgaps
+        from alg_graphs.camera_pane import CameraPreservingPlotly
+        pane = CameraPreservingPlotly(viewer.fig, link_figure=False)
+        root = pane.get_root(Document())
+        model = pane._models[root.ref["id"]][0]
+        for index, trace in enumerate(viewer.fig.data):
+            if viewer._owns_trace(trace, "edges"):
+                for axis in "xyz"[:dimension]:
+                    np.testing.assert_array_equal(model.data_sources[index].data[axis][0], getattr(trace, axis))
+        pane.close()
+    finally:
+        viewer.close()
