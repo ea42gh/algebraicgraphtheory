@@ -43,7 +43,8 @@ semantics remain in place.
 Ownership does not imply a single transport packet or browser frame: one complete
 publication can update several Bokeh properties. Signal preparation still uses a
 full rebuild, and the historical GUI signal-bar helper remains separate from the
-renderer signal batches. Layer-identity cleanup, full lifecycle teardown and
+renderer signal batches. [Stable layer identities and imperative subscription ownership](viewer-layers-subscriptions.md)
+now follow this milestone. Full lifecycle teardown and
 measured browser/memory budgets remain on the roadmap.
 
 The [verification notebook](../notebooks/viewer_step4_gui_updates.ipynb) includes
@@ -89,5 +90,6 @@ deprecation warnings remain.
 | Frontend drag snapshot and event listener cleanup | Camera-preserving plot view |
 | Stable control/pane layout | Cached `view()` result |
 
-GUI-wide subscription teardown remains the later lifecycle block; this change
-consolidates update ownership without claiming an implemented `close()` API.
+The following [ownership milestone](viewer-layers-subscriptions.md) now records
+and disconnects imperative subscriptions. Full disposal remains the lifecycle
+block; neither milestone claims an implemented `close()` API.

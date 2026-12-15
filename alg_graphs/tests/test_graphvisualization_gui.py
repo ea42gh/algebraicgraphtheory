@@ -1482,3 +1482,124 @@ def test_gui_camera_request_during_publication_is_delivered_after_commit(monkeyp
     assert not calls["build"] and not gui._pending_render
     eye = pushed[0]["eye"]
     assert sum(value ** 2 for value in eye.values()) ** 0.5 == pytest.approx(3.5)
+
+
+
+def test_gui_subscription_installation_is_idempotent(monkeypatch):
+    """Repeated setup must not multiply widget or renderer publications."""
+    gui = _owned_gui()
+    gui._install_watchers()
+    gui._install_watchers()
+    calls = _observe_gui_updates(gui, monkeypatch)
+    gui._node_size_widget.value = 29
+    assert len(calls["publish"]) == 1
+    gui.vis.param.trigger("plotly_config")
+    assert len(calls["publish"]) == 2
+
+
+def test_disconnect_and_reconnect_preserves_external_subscriptions(monkeypatch):
+    """Only GUI-owned widget, renderer, pane and Bokeh handlers are detached."""
+    gui = _owned_gui()
+    external = []
+    gui._node_size_widget.param.watch(lambda e: external.append("widget"), "value")
+    gui.vis.param.watch(lambda e: external.append("renderer"), "plotly_config")
+    gui._pane.param.watch(lambda e: external.append("pane"), "relayout_data")
+    def height(attr, old, new):
+        external.append("bokeh")
+    gui._height_widget.on_change("value_throttled", height)
+    calls = _observe_gui_updates(gui, monkeypatch)
+    gui._disconnect_watchers()
+    gui._disconnect_watchers()
+    gui._node_size_widget.value = 29
+    gui.vis.param.trigger("plotly_config")
+    gui._pane.relayout_data = {"xaxis.range[0]": 0}
+    gui._height_widget.trigger("value_throttled", 400, 450)
+    assert external == ["widget", "renderer", "pane", "bokeh"]
+    assert not calls["publish"]
+    gui._install_watchers()
+    gui._install_watchers()
+    gui._node_size_widget.value = 31
+    assert len(calls["publish"]) == 1
+    assert external.count("widget") == 2
+
+
+def test_partial_subscription_install_failure_can_retry(monkeypatch):
+    """A failed installation releases earlier handles rather than leaking callbacks."""
+    gui = _owned_gui()
+    gui._disconnect_watchers()
+    original = gui._subscriptions.click
+    def fail(*args):
+        raise RuntimeError("installation failed")
+    monkeypatch.setattr(gui._subscriptions, "click", fail)
+    with pytest.raises(RuntimeError, match="installation failed"):
+        gui._install_watchers()
+    assert not gui._watchers_installed
+    assert not gui._subscriptions._disconnectors
+    monkeypatch.setattr(gui._subscriptions, "click", original)
+    gui._install_watchers()
+    calls = _observe_gui_updates(gui, monkeypatch)
+    gui.node_signal_colorize = not gui.node_signal_colorize
+    assert len(calls["publish"]) == 1
+
+
+
+def test_mounted_bokeh_subscriptions_reconnect_without_duplicate_callbacks(monkeypatch):
+    """Notebook dispatch wrappers must be removed by ownership, then restored once."""
+    from bokeh.document import Document
+    from pyviz_comms import Comm
+    gui = _owned_gui()
+    gui.view().get_root(Document(), comm=Comm())
+    for _ in range(3):
+        gui._disconnect_watchers()
+        assert not gui._height_widget._callbacks.get("value_throttled")
+        assert not gui._width_widget._callbacks.get("value_throttled")
+        gui._install_watchers()
+        gui._install_watchers()
+        assert len(gui._height_widget._callbacks["value_throttled"]) == 1
+    calls = _observe_gui_updates(gui, monkeypatch)
+    gui._height_widget.trigger("value_throttled", gui.height, gui.height + 1)
+    assert len(calls["publish"]) == 1
+
+
+def test_renderer_subscriptions_deliver_on_successive_gui_instances():
+    """Initialization must not leak batching flags to later renderers."""
+    for _ in range(3):
+        gui = _owned_gui()
+        events = []
+        gui.vis.param.watch(lambda e: events.append(e), "plotly_config")
+        gui.vis.plotly_config = {"displaylogo": True}
+        assert len(events) == 1
+        assert not gui.vis.param._BATCH_WATCH
+
+
+
+def test_disconnect_is_local_and_preserves_mounted_external_bokeh_callback():
+    """Removing owned dispatch wrappers cannot disconnect another GUI or application."""
+    from bokeh.document import Document
+    from pyviz_comms import Comm
+    a, b = _owned_gui(), _owned_gui()
+    external = []
+    a._height_widget.on_change("value_throttled", lambda attr, old, new: external.append(new))
+    a.view().get_root(Document(), comm=Comm())
+    a._disconnect_watchers()
+    a._height_widget.trigger("value_throttled", 400, 450)
+    assert external == [450]
+    assert len(a._height_widget._callbacks["value_throttled"]) == 1
+    b._node_size_widget.value = 25
+    assert list(next(t for t in b.vis.fig.data if b.vis._owns_trace(t, "nodes")).marker.size) == [25] * 3
+
+
+def test_gui_signal_bar_identity_survives_partial_node_refresh():
+    """The GUI's historical bars have their own layer, separate from graph markers."""
+    gui = _owned_gui()
+    gui.signal = {node: float(node + 1) for node in gui.G}
+    gui.allow_signal = True
+    gui.node_signal_vertical_bars = True
+    bars = [t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "gui_signal")]
+    assert len(bars) == 1
+    identity = bars[0].uid
+    bars[0].name = "Nodes"
+    gui._node_size_widget.value = 24
+    assert any(t is bars[0] and t.uid == identity for t in gui.vis.fig.data)
+    gui.update(rebuild=True)
+    assert [t.uid for t in gui.vis.fig.data if gui.vis._owns_trace(t, "gui_signal")] == [identity]

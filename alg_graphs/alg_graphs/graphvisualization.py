@@ -5,6 +5,7 @@ try:
     _plotly_import_error = None
 except Exception as _plotly_import_error:  # pragma: no cover - environment specific
     go = None
+from uuid import uuid4
 import warnings
 import types
 from contextlib import contextmanager
@@ -210,9 +211,8 @@ class GraphVisualization(pn.viewable.Viewer):
             pos (dict, optional): Node positions as {node: (x, y) or (x, y, z)}.
             **params: Additional visualization parameters.
         """
+        super().__init__(**params)
         with param.parameterized.discard_events(self):
-            super().__init__(**params)
-
             self.fig_size=fig_size
 
             self._arrow_spec = {
@@ -239,6 +239,7 @@ class GraphVisualization(pn.viewable.Viewer):
             self._edge_traces_cache_key = None
             self._data_cache = _GraphDataCache(self.node_list, self.edge_list, self.node_index)
             self._cache_state = _CacheState()
+            self._layer_owner = uuid4().hex
             self._builder = _PlotlyBuilder(self)
             self._color_inputs = {}
             self._color_channels = {}
@@ -740,7 +741,7 @@ class GraphVisualization(pn.viewable.Viewer):
         self._cache_state.invalidate_edges()
     # ----------------------------------------------------------------------
     def _create_node_traces(self):
-        return self._builder.create_node_traces()
+        return self._tag_traces("nodes", self._builder.create_node_traces())
 
     # ----------------------------------------------------------------------
     def _create_edge_traces(self):
@@ -769,7 +770,7 @@ class GraphVisualization(pn.viewable.Viewer):
             if cache_key == self._edge_traces_cache_key and self._edge_traces_cache is not None:
                 return self._edge_traces_cache
 
-        edge_traces = self._builder.create_edge_traces()
+        edge_traces = self._tag_traces("edges", self._builder.create_edge_traces())
 
         if self.cache_edge_traces:
             self._edge_traces_cache = edge_traces
@@ -1353,7 +1354,10 @@ class GraphVisualization(pn.viewable.Viewer):
             )
 
         # Convert batches into a single list of annotations
-        return sum(arrow_batches.values(), [])
+        annotations = sum(arrow_batches.values(), [])
+        for slot, annotation in enumerate(annotations):
+            annotation.update(templateitemname=f"alg_graphs:{self._layer_owner}:arrows_2d:{slot}", visible=True)
+        return annotations
     # ----------------------------------------------------------------------
     def _create_3d_arrows(self ):
         """
@@ -1368,7 +1372,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             list: A list of Plotly cone traces for 3D arrows.
         """
-        return self._builder.create_3d_arrows()
+        return self._tag_traces("arrows_3d", self._builder.create_3d_arrows())
 
     def _arrow_scene_normalization_factor_3d(self):
         if not bool(getattr(self, "normalize_3d_arrow_screen_size", True)):
@@ -1510,37 +1514,38 @@ class GraphVisualization(pn.viewable.Viewer):
         self._rebuild_trace_registry()
         return self.fig
     # ----------------------------------------------------------------------
+    def _tag_traces(self, layer, traces):
+        """Assign stable layer-slot IDs without consuming per-point customdata."""
+        for slot, trace in enumerate(traces or []):
+            trace.meta = {**(trace.meta or {}), "alg_graphs": {
+                "owner": self._layer_owner, "layer": layer, "slot": slot}}
+            trace.uid = f"alg_graphs-{self._layer_owner}-{layer}-{trace.type}-{slot}"
+        return traces
+
+    def _owns_trace(self, trace, layer):
+        meta = trace.meta if isinstance(trace.meta, dict) else {}
+        identity = meta.get("alg_graphs", {})
+        return (isinstance(identity, dict) and identity.get("owner") == self._layer_owner
+                and identity.get("layer") == layer)
+
+    def _owns_arrow_annotation(self, annotation):
+        return (annotation.templateitemname or "").startswith(
+            f"alg_graphs:{self._layer_owner}:arrows_2d:")
+
     def _rebuild_trace_registry(self):
-        if not hasattr(self, "fig") or self.fig is None:
-            self._trace_registry = {}
-            return
         self._trace_registry = {
-            "nodes": [i for i, t in enumerate(self.fig.data) if t.name == "Nodes"],
-            "edges": [i for i, t in enumerate(self.fig.data) if isinstance(t.name, str) and t.name.startswith("Edges")],
-            "signal_nodes": [i for i, t in enumerate(self.fig.data) if isinstance(t.name, str) and t.name.startswith("Signal Node ")],
-            "signal_edges": [i for i, t in enumerate(self.fig.data) if isinstance(t.name, str) and t.name.startswith("Signal Edge ")],
-            "arrows_3d": [i for i, t in enumerate(self.fig.data) if t.name == "3D Arrow"],
-        }
-    # ----------------------------------------------------------------------
-    def _replace_traces_by_key(self, key, name_predicate, new_traces):
-        if not hasattr(self, "fig") or self.fig is None:
+            key: [i for i, trace in enumerate(self.fig.data) if self._owns_trace(trace, key)]
+            for key in ("nodes", "edges", "signal_nodes", "signal_edges", "arrows_3d", "gui_signal")
+        } if getattr(self, "fig", None) is not None else {}
+
+    def _replace_traces_by_key(self, key, new_traces):
+        if getattr(self, "fig", None) is None:
             return
-        indices = self._trace_registry.get(key, []) if hasattr(self, "_trace_registry") else []
-        if indices:
-            remove_set = set(indices)
-            self.fig.data = [t for i, t in enumerate(self.fig.data) if i not in remove_set]
-        else:
-            self.fig.data = [t for t in self.fig.data if not name_predicate(t)]
+        # Inspect current metadata: callers can reorder traces between updates.
+        self.fig.data = [t for t in self.fig.data if not self._owns_trace(t, key)]
         if new_traces:
             self.fig.add_traces(new_traces)
-    # ----------------------------------------------------------------------
-    def _replace_traces(self, name_predicate, new_traces):
-        if not hasattr(self, "fig") or self.fig is None:
-            return
-        self.fig.data = [t for t in self.fig.data if not name_predicate(t)]
-        if new_traces:
-            self.fig.add_traces(new_traces)
-    # ----------------------------------------------------------------------
+
     @pn.depends(
         "node_size", "node_color", "node_text", "show_nodes", "arrow_params",
         "show_node_labels", "node_opacity", "node_symbol"
@@ -1589,7 +1594,7 @@ class GraphVisualization(pn.viewable.Viewer):
         node_traces = self._create_node_traces()
 
         #  Replace old node traces in-place when possible
-        self._replace_traces_by_key("nodes", lambda t: t.name == "Nodes", node_traces)
+        self._replace_traces_by_key("nodes", node_traces)
         self._cache_state.node_trace_cache_key = cache_key
         self._rebuild_trace_registry()
     # ----------------------------------------------------------------------
@@ -1627,7 +1632,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 round(float(self.self_loop_scale), 6),
             )
             if cache_key == self._edge_traces_cache_key and any(
-                t.name.startswith("Edges") for t in self.fig.data
+                self._owns_trace(t, "edges") for t in self.fig.data
             ):
                 return
 
@@ -1652,7 +1657,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 # Remove only annotations that represent arrows (safely checking `None`)
                 self.fig.layout.annotations = [
                     annotation for annotation in self.fig.layout.annotations
-                    if not (hasattr(annotation, "name") and isinstance(annotation.name, str) and annotation.name.startswith("2D Arrow"))
+                    if not self._owns_arrow_annotation(annotation)
                 ]
 
                 # If annotations list is now empty, remove it
@@ -1661,13 +1666,14 @@ class GraphVisualization(pn.viewable.Viewer):
 
         else:
             # Remove 3D cones (arrows)
-            self.fig.data = [trace for trace in self.fig.data if trace.name != "3D Arrow"]
+            self.fig.data = [trace for trace in self.fig.data if not self._owns_trace(trace, "arrows_3d")]
 
         # Remove old edge traces
-        self._replace_traces_by_key("edges", lambda t: t.name.startswith("Edges"), [])
+        self._replace_traces_by_key("edges", [])
 
         # If edges are disabled, return early (prevents re-adding edges)
         if not self.show_edges:
+            self._rebuild_trace_registry()
             return
 
         # Add updated edge traces to the figure
@@ -1709,18 +1715,19 @@ class GraphVisualization(pn.viewable.Viewer):
             arrow_traces      = None
             arrow_annotations = None
 
-        self.fig.data = [trace for trace in self.fig.data if trace.name != "3D Arrow"]
+        self.fig.data = [trace for trace in self.fig.data if not self._owns_trace(trace, "arrows_3d")]
 
         if hasattr(self.fig.layout, "annotations") and self.fig.layout.annotations:
             self.fig.layout.annotations = [
                 annotation for annotation in self.fig.layout.annotations
-                if not (hasattr(annotation, "name") and annotation.name == "2D Arrow")  # Correct check
+                if not self._owns_arrow_annotation(annotation)
             ]
             if not self.fig.layout.annotations:
                 self.fig.layout.annotations = None  # Remove annotations if empty
 
         #  If arrows are disabled, return early
         if not self.show_arrows:
+            self._rebuild_trace_registry()
             return
 
         if self._is_3d:
@@ -1728,7 +1735,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 self.fig.add_traces(arrow_traces)
         else:
             if arrow_annotations:
-                self.fig.update_layout(annotations=arrow_annotations)
+                self.fig.layout.annotations = list(self.fig.layout.annotations or []) + arrow_annotations
         self._lock_3d_scene()
         self._rebuild_trace_registry()
     # ----------------------------------------------------------------------
@@ -1750,12 +1757,10 @@ class GraphVisualization(pn.viewable.Viewer):
             # Remove any existing signal traces and exit
             self._replace_traces_by_key(
                 "signal_nodes",
-                lambda t: t.name.startswith("Signal Node "),
                 []
             )
             self._replace_traces_by_key(
                 "signal_edges",
-                lambda t: t.name.startswith("Signal Edge "),
                 []
             )
             self._rebuild_trace_registry()
@@ -1787,12 +1792,10 @@ class GraphVisualization(pn.viewable.Viewer):
         # Remove old signal traces
         self._replace_traces_by_key(
             "signal_nodes",
-            lambda t: t.name.startswith("Signal Node "),
             []
         )
         self._replace_traces_by_key(
             "signal_edges",
-            lambda t: t.name.startswith("Signal Edge "),
             []
         )
 

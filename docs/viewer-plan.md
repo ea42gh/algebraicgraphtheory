@@ -21,6 +21,7 @@ Milestone 3a now provides [explicit nested update transactions](viewer-milestone
 signal assignments through the update transaction. The
 [renderer camera reset](viewer-camera-refresh.md) is now fixed and checked in the
 browser. [GUI update ownership](viewer-gui-updates.md) now consolidates partial
-updates, signal rebuilds and pane publication. Next, define stable layer identities
-and subscription ownership before the full lifecycle cleanup block.
+updates, signal rebuilds and pane publication. [Stable layer identities and subscription ownership](viewer-layers-subscriptions.md)
+now protect partial updates and imperative callbacks. Next, implement full lifecycle
+cleanup using these ownership boundaries.
 Lifecycle cleanup and measured browser/memory budgets follow under separate gates.

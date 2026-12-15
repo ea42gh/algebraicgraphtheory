@@ -1253,3 +1253,101 @@ def test_published_camera_snapshot_does_not_alias_the_mutable_figure():
     assert model.layout["scene"]["camera"]["eye"] == before
     viewer.refresh_display()
     assert model.layout["scene"]["camera"]["eye"] == dict(x=-3., y=2., z=1.)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_owned_layers_survive_renaming_reordering_and_name_collisions(dimension):
+    """Layer refresh must preserve foreign traces, even when names collide."""
+    import plotly.graph_objects as go
+    graph = nx.DiGraph([(0, 1), (1, 0), (1, 2)])
+    pos = {i: (float(i), float(i % 2)) + ((0.,) if dimension == 3 else ()) for i in graph}
+    gv = GraphVisualization(graph, pos=pos, show_arrows=True)
+    gv.create_figure()
+    gv.set_signal([1., -2., 3.])
+    ids = {t.uid for t in gv.fig.data}
+    assert None not in ids and len(ids) == len(gv.fig.data)
+    owned = list(gv.fig.data)
+    for trace in owned:
+        trace.name = "renamed by application"
+    scatter = go.Scatter3d if dimension == 3 else go.Scatter
+    for name in (None, "Nodes", "Edges", "Signal Node markers", "Signal Edge batch 0", "3D Arrow"):
+        gv.fig.add_trace(scatter(x=[0], y=[0], name=name, meta={"application": True}))
+    foreign = [t for t in gv.fig.data if t.meta == {"application": True}]
+    gv.fig.data = tuple(reversed(gv.fig.data))
+    gv.node_size = 27
+    gv.edge_width = 4
+    gv.update(refresh=False)
+    assert all(any(t is other for other in gv.fig.data) for t in foreign)
+    assert not any(t.name == "renamed by application" for t in gv.fig.data)
+    assert {t.uid for t in gv.fig.data if t not in foreign} == ids
+    gv.show_nodes = False
+    gv.show_node_labels = False
+    gv.show_edges = False
+    gv.show_signal = False
+    gv.update(refresh=False)
+    assert len(gv.fig.data) == len(foreign)
+    gv.show_nodes = gv.show_node_labels = gv.show_edges = gv.show_signal = True
+    gv.update(refresh=False)
+    assert {t.uid for t in gv.fig.data if t not in foreign} == ids
+    assert list(next(t for t in gv.fig.data if gv._owns_trace(t, "nodes")).customdata) == [0, 1, 2]
+
+
+def test_arrow_annotation_ownership_preserves_foreign_annotations():
+    """Renamed owned arrows are replaced while colliding user annotations survive."""
+    gv = GraphVisualization(nx.DiGraph([(0, 1)]), pos={0: (0., 0.), 1: (1., 1.)}, show_arrows=True)
+    gv.create_figure()
+    arrow_id = gv.fig.layout.annotations[0].templateitemname
+    gv.fig.layout.annotations[0].name = "renamed"
+    gv.fig.add_annotation(x=0, y=0, text="keep me", name="2D Arrow")
+    gv.update(nodes=False, edges=False, arrows=True, signal=False, refresh=False)
+    assert len(gv.fig.layout.annotations) == 2
+    assert any(a.text == "keep me" for a in gv.fig.layout.annotations)
+    assert any(a.templateitemname == arrow_id and a.visible for a in gv.fig.layout.annotations)
+    gv.show_arrows = False
+    gv.update(nodes=False, edges=False, arrows=True, signal=False, refresh=False)
+    assert [a.text for a in gv.fig.layout.annotations] == ["keep me"]
+
+
+def test_layer_ownership_is_local_to_renderer():
+    """A trace from another renderer is an external overlay, not an owned layer."""
+    a = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    b = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    a.create_figure(); b.create_figure()
+    a.fig.add_trace(next(t for t in b.fig.data if b._owns_trace(t, "nodes")))
+    foreign = a.fig.data[-1]
+    a.node_size = 23
+    a.update(nodes=True, edges=False, arrows=False, signal=False, refresh=False)
+    assert any(t is foreign for t in a.fig.data)
+
+
+
+def test_layer_ids_survive_figure_rebuild_and_json_serialization():
+    """Logical layer slots retain identity across new figures in one renderer."""
+    import json
+    gv = GraphVisualization(nx.DiGraph([(0, 1)]), pos={0: (0., 0.), 1: (1., 1.)}, show_arrows=True)
+    first = gv.create_figure()
+    ids = [t.uid for t in first.data]
+    annotations = [a.templateitemname for a in first.layout.annotations]
+    second = gv.create_figure()
+    assert first is not second
+    assert [t.uid for t in second.data] == ids
+    assert [a.templateitemname for a in second.layout.annotations] == annotations
+    saved = json.loads(second.to_json(remove_uids=False))
+    assert [t["uid"] for t in saved["data"]] == ids
+    assert all(t["meta"]["alg_graphs"]["owner"] == gv._layer_owner for t in saved["data"])
+
+
+
+def test_plotly_ids_are_css_safe_and_distinguish_2d_from_3d():
+    """Plotly embeds UIDs in colorbar selectors and reuses matching trace modules."""
+    import re
+    gv = GraphVisualization(nx.DiGraph([(0, 1)]), pos={0: (0., 0.), 1: (1., 1.)}, show_arrows=True)
+    gv.create_figure()
+    ids_2d = {t.uid for t in gv.fig.data}
+    gv.modify_pos({0: (0., 0., 0.), 1: (1., 1., 0.)})
+    gv.create_figure()
+    gv.set_signal([1., -1.])
+    ids_3d = {t.uid for t in gv.fig.data}
+    assert ids_2d.isdisjoint(ids_3d)
+    assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", uid) for uid in ids_2d | ids_3d)
+    assert all(t.meta["alg_graphs"]["owner"] == gv._layer_owner for t in gv.fig.data)

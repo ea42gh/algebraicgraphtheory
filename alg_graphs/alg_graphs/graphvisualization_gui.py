@@ -15,6 +15,7 @@ try:
 except Exception:  # pragma: no cover
     go = None
 
+from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .graphvisualization import GraphVisualization
 from .assign_colors_and_sizes import compute_edge_width
@@ -207,6 +208,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._last_render_trigger = None
         self._camera_bridge_cb = None
         self._vis_watchers = []
+        self._subscriptions = _Subscriptions()
+        self._pane_subscriptions = _Subscriptions()
+        self._watchers_installed = False
         self._help_message_pane = None
         self._syncing_show_arrows_widgets = False
         self._syncing_node_symbol_widget = False
@@ -341,8 +345,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._camera_az_widget = pn.widgets.FloatSlider(name='Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0, bar_color=self._slider_bar_color)
         self._camera_el_widget = pn.widgets.FloatSlider(name='Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0, bar_color=self._slider_bar_color)
         self._camera_bridge = pn.widgets.TextInput(name="camera_bridge", value="", visible=False)
-        self._height_pane = pn.pane.Bokeh(self._height_widget)
-        self._width_pane = pn.pane.Bokeh(self._width_widget)
+        self._height_pane = _OwnedBokeh(self._height_widget)
+        self._width_pane = _OwnedBokeh(self._width_widget)
         self._camera_r_pane = self._camera_r_widget
         self._camera_az_pane = self._camera_az_widget
         self._camera_el_pane = self._camera_el_widget
@@ -777,8 +781,18 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 pass
 
     def _install_watchers(self):
+        if self._watchers_installed:
+            return
+        try:
+            self._install_owned_watchers()
+        except BaseException:
+            self._disconnect_watchers()
+            raise
+        self._watchers_installed = True
+
+    def _install_owned_watchers(self):
         # Signal controls have one request route; layout, size and camera use dependencies.
-        self.param.watch(lambda *_: self._bump_update(), [
+        self._subscriptions.watch(self, lambda *_: self._bump_update(), [
             'allow_signal', 'signal_display_option', 'signal_cmap',
             'signal_marker_size', 'signal_bar_width',
             'signal_target',
@@ -793,81 +807,91 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._cb_camera_az = lambda attr, old, new: self._on_camera_az_change_bk(attr, old, new)
             self._cb_camera_el = lambda attr, old, new: self._on_camera_el_change_bk(attr, old, new)
         if hasattr(self, '_force3d_button'):
-            self._force3d_button.on_click(self._on_force3d_button)
+            self._subscriptions.click(self._force3d_button, self._on_force3d_button)
         if hasattr(self, '_camera_force3d_button'):
-            self._camera_force3d_button.on_click(self._on_force3d_button)
+            self._subscriptions.click(self._camera_force3d_button, self._on_force3d_button)
         if hasattr(self, '_height_widget'):
-            self._height_widget.on_change('value_throttled', self._cb_height)
-            self._width_widget.on_change('value_throttled', self._cb_width)
+            self._subscriptions.change(self._height_pane, 'value_throttled', self._cb_height)
+            self._subscriptions.change(self._width_pane, 'value_throttled', self._cb_width)
         if hasattr(self, '_camera_r_widget'):
-            self._camera_r_widget.param.watch(self._on_camera_r_change, 'value')
-            self._camera_az_widget.param.watch(self._on_camera_az_change, 'value')
-            self._camera_el_widget.param.watch(self._on_camera_el_change, 'value')
-            self._camera_r_widget.param.watch(self._on_camera_r_drag, 'value')
-            self._camera_az_widget.param.watch(self._on_camera_az_drag, 'value')
-            self._camera_el_widget.param.watch(self._on_camera_el_drag, 'value')
+            self._subscriptions.watch(self._camera_r_widget, self._on_camera_r_change, 'value')
+            self._subscriptions.watch(self._camera_az_widget, self._on_camera_az_change, 'value')
+            self._subscriptions.watch(self._camera_el_widget, self._on_camera_el_change, 'value')
+            self._subscriptions.watch(self._camera_r_widget, self._on_camera_r_drag, 'value')
+            self._subscriptions.watch(self._camera_az_widget, self._on_camera_az_drag, 'value')
+            self._subscriptions.watch(self._camera_el_widget, self._on_camera_el_drag, 'value')
         if hasattr(self, '_save_btn'):
-            self._save_btn.on_click(self._on_save_button)
+            self._subscriptions.click(self._save_btn, self._on_save_button)
         if hasattr(self, '_restore_btn'):
-            self._restore_btn.on_click(self._on_restore_button)
+            self._subscriptions.click(self._restore_btn, self._on_restore_button)
         if hasattr(self, '_camera_bridge'):
-            self._camera_bridge.param.watch(self._on_camera_bridge_change, 'value')
+            self._subscriptions.watch(self._camera_bridge, self._on_camera_bridge_change, 'value')
         if hasattr(self, '_settings_load_widget'):
-            self._settings_load_widget.param.watch(self._on_settings_upload_change, 'value')
+            self._subscriptions.watch(self._settings_load_widget, self._on_settings_upload_change, 'value')
         if hasattr(self, '_reciprocal_edge_curve_strength_widget'):
-            self._reciprocal_edge_curve_strength_widget.param.watch(self._on_reciprocal_edge_curve_strength_change, 'value')
+            self._subscriptions.watch(self._reciprocal_edge_curve_strength_widget, self._on_reciprocal_edge_curve_strength_change, 'value')
         if hasattr(self, '_self_loop_scale_widget'):
-            self._self_loop_scale_widget.param.watch(self._on_self_loop_scale_change, 'value')
+            self._subscriptions.watch(self._self_loop_scale_widget, self._on_self_loop_scale_change, 'value')
         if hasattr(self, '_node_color_widget'):
-            self._node_color_widget.param.watch(self._on_node_color_change, 'value')
+            self._subscriptions.watch(self._node_color_widget, self._on_node_color_change, 'value')
         if hasattr(self, '_node_cmap_widget'):
-            self._node_cmap_widget.param.watch(self._on_node_cmap_change, 'value')
+            self._subscriptions.watch(self._node_cmap_widget, self._on_node_cmap_change, 'value')
         if hasattr(self, '_node_show_widget'):
-            self._node_show_widget.param.watch(self._on_show_nodes_change, 'value')
+            self._subscriptions.watch(self._node_show_widget, self._on_show_nodes_change, 'value')
         if hasattr(self, '_node_show_labels_widget'):
-            self._node_show_labels_widget.param.watch(self._on_show_node_labels_change, 'value')
+            self._subscriptions.watch(self._node_show_labels_widget, self._on_show_node_labels_change, 'value')
         if hasattr(self, '_node_size_widget'):
-            self._node_size_widget.param.watch(self._on_node_size_change, 'value')
+            self._subscriptions.watch(self._node_size_widget, self._on_node_size_change, 'value')
         if hasattr(self, '_node_opacity_widget'):
-            self._node_opacity_widget.param.watch(self._on_node_opacity_change, 'value')
+            self._subscriptions.watch(self._node_opacity_widget, self._on_node_opacity_change, 'value')
         if hasattr(self, '_node_line_width_widget'):
-            self._node_line_width_widget.param.watch(self._on_node_line_width_change, 'value')
+            self._subscriptions.watch(self._node_line_width_widget, self._on_node_line_width_change, 'value')
         if hasattr(self, '_node_symbol_widget'):
-            self._node_symbol_widget.param.watch(self._on_node_symbol_change, 'value')
+            self._subscriptions.watch(self._node_symbol_widget, self._on_node_symbol_change, 'value')
         if hasattr(self, '_node_textposition_widget'):
-            self._node_textposition_widget.param.watch(self._on_node_textposition_change, 'value')
+            self._subscriptions.watch(self._node_textposition_widget, self._on_node_textposition_change, 'value')
         if hasattr(self, '_node_textfont_color_widget'):
-            self._node_textfont_color_widget.param.watch(self._on_node_textfont_color_change, 'value')
+            self._subscriptions.watch(self._node_textfont_color_widget, self._on_node_textfont_color_change, 'value')
         if hasattr(self, '_node_textfont_size_widget'):
-            self._node_textfont_size_widget.param.watch(self._on_node_textfont_size_change, 'value')
+            self._subscriptions.watch(self._node_textfont_size_widget, self._on_node_textfont_size_change, 'value')
         if hasattr(self, '_node_textfont_family_select_widget'):
-            self._node_textfont_family_select_widget.param.watch(self._on_node_textfont_family_select_change, 'value')
+            self._subscriptions.watch(self._node_textfont_family_select_widget, self._on_node_textfont_family_select_change, 'value')
         if hasattr(self, '_edge_show_widget'):
-            self._edge_show_widget.param.watch(self._on_show_edges_change, 'value')
+            self._subscriptions.watch(self._edge_show_widget, self._on_show_edges_change, 'value')
         if hasattr(self, '_edge_show_arrows_widget'):
-            self._edge_show_arrows_widget.param.watch(self._on_show_arrows_change, 'value')
+            self._subscriptions.watch(self._edge_show_arrows_widget, self._on_show_arrows_change, 'value')
         if hasattr(self, '_edge_color_widget'):
-            self._edge_color_widget.param.watch(self._on_edge_color_change, 'value')
+            self._subscriptions.watch(self._edge_color_widget, self._on_edge_color_change, 'value')
         if hasattr(self, '_edge_cmap_widget'):
-            self._edge_cmap_widget.param.watch(self._on_edge_cmap_change, 'value')
+            self._subscriptions.watch(self._edge_cmap_widget, self._on_edge_cmap_change, 'value')
         if hasattr(self, '_edge_width_widget'):
-            self._edge_width_widget.param.watch(self._on_edge_width_change, 'value')
+            self._subscriptions.watch(self._edge_width_widget, self._on_edge_width_change, 'value')
         if hasattr(self, '_edge_opacity_widget'):
-            self._edge_opacity_widget.param.watch(self._on_edge_opacity_change, 'value')
+            self._subscriptions.watch(self._edge_opacity_widget, self._on_edge_opacity_change, 'value')
         if hasattr(self, '_arrow_opacity_widget'):
-            self._arrow_opacity_widget.param.watch(self._on_arrow_opacity_change, 'value')
+            self._subscriptions.watch(self._arrow_opacity_widget, self._on_arrow_opacity_change, 'value')
         if hasattr(self, '_arrow_scale_widget'):
-            self._arrow_scale_widget.param.watch(self._on_arrow_scale_change, 'value')
+            self._subscriptions.watch(self._arrow_scale_widget, self._on_arrow_scale_change, 'value')
         # Watch GraphVisualization params for targeted UI parity updates only.
         # Broad vis-param -> trigger_update wiring caused spurious renders.
         if hasattr(self, 'vis') and self.vis is not None:
-            self._vis_watchers.append(self.vis.param.watch(self._on_vis_edge_arrow_change, [
+            self._vis_watchers.append(self._subscriptions.watch(self.vis, self._on_vis_edge_arrow_change, [
                 "show_arrows", "arrow_params", "arrow_scale_factor",
                 "separate_reciprocal_edges", "reciprocal_edge_curve_strength", "self_loop_scale"
             ]))
-            self._vis_watchers.append(self.vis.param.watch(self._on_vis_plotly_config_change, [
+            self._vis_watchers.append(self._subscriptions.watch(self.vis, self._on_vis_plotly_config_change, [
                 "enable_lasso_select", "plotly_config", "cache_edge_traces", "lock_scene_on_update"
             ]))
+
+        if self._pane is not None:
+            self._pane_subscriptions.watch(self._pane, self._on_relayout, "relayout_data")
+
+    def _disconnect_watchers(self):
+        """Detach imperative callbacks only; this is not full viewer disposal."""
+        self._subscriptions.clear()
+        self._pane_subscriptions.clear()
+        self._vis_watchers.clear()
+        self._watchers_installed = False
 
     def _is_3d_pos(self, pos):
         if pos is None:
@@ -1050,17 +1074,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 pass
 
     def _with_bokeh_slider_suppressed(self, slider, callback, value):
-        try:
-            slider.remove_on_change('value_throttled', callback)
-        except Exception:
-            pass
-        try:
-            slider.value = float(value)
-        finally:
-            try:
-                slider.on_change('value_throttled', callback)
-            except Exception:
-                pass
+        # Writing value cannot fire the read-only value_throttled property.
+        # Removing/re-adding a raw callback here duplicates Panel's mounted wrapper.
+        slider.value = float(value)
 
     def _node_color_to_hex(self, value):
         if isinstance(value, str):
@@ -2881,7 +2897,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.vis.create_figure()
         self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
         if signal_traces:
-            self.vis.fig.add_traces(signal_traces)
+            self.vis.fig.add_traces(self.vis._tag_traces("gui_signal", signal_traces))
 
     def _publish_figure(self):
         """The single GUI owner of complete figure publication and pane settings."""
@@ -2898,7 +2914,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         try:
             if self._pane is None:
                 self._pane = CameraPreservingPlotly(self.vis.fig, config=config, link_figure=False)
-                self._pane.param.watch(self._on_relayout, "relayout_data")
+                self._pane_subscriptions.watch(self._pane, self._on_relayout, "relayout_data")
             else:
                 if self._pane.config != config:
                     self._pane.config = config

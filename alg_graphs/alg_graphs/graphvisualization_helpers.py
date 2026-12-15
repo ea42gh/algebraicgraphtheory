@@ -256,7 +256,8 @@ class _PlotlyBuilder:
             if viz._is_3d:
                 args["z"] = [None, None]
             stems.append(scatter(**args))
-        return stems + endpoints
+        return (viz._tag_traces("signal_edges", stems)
+                + viz._tag_traces("signal_nodes", endpoints))
 
     def create_3d_arrows(self):
         viz = self.viz

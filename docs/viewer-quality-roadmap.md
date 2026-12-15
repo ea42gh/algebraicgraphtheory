@@ -15,8 +15,9 @@ Milestone 3a now adds [explicit nested update transactions](viewer-milestone3.md
 [Milestone 3b](viewer-milestone3b.md) batches signal endpoints and exact stem styles.
 The [renderer camera refresh fix](viewer-camera-refresh.md) closes the observed
 container notebook reset. [GUI ownership](viewer-gui-updates.md) now has one
-publication path with nested transactions and counted browser checks. Stable layer
-identities, full lifecycle cleanup, compatibility and browser release gates remain open.
+publication path with nested transactions and counted browser checks. [Stable layer identities
+and subscription ownership](viewer-layers-subscriptions.md) complete the next resource
+ownership boundary. Full lifecycle cleanup, compatibility and browser release gates remain open.
 
 ## Delivery order
 
