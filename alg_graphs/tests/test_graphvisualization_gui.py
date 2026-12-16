@@ -3878,3 +3878,194 @@ def test_invalid_deferred_arrow_save_preserves_existing_file_and_effective_state
         assert path.read_text(encoding="utf-8") == "existing settings"
         assert gui.vis.arrow_spec == spec and gui.vis.fig.to_json() == figure
     finally: gui.close()
+
+
+
+def _domain_signal_gui(dimension, directed=False, **options):
+    graph = nx.DiGraph() if directed else nx.Graph()
+    graph.add_nodes_from([0, 1, (0, 1)])
+    graph.add_edge(0, 1)
+    pos = {0: (0., 0., 0.)[:dimension], 1: (1., .2, .3)[:dimension],
+           (0, 1): (.3, .7, .1)[:dimension]}
+    return GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3, allow_signal=True,
+                                 edge_signal_enable=True, **options)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("domain", ["node", "edge", "auto"])
+def test_signal_explicit_domains_and_auto_resolve_colliding_tuple_labels(dimension, domain, monkeypatch):
+    """Explicit domains control colliding keys; automatic inference requires a complete node or edge payload."""
+    gui = _domain_signal_gui(dimension, signal_target=domain)
+    try:
+        calls = _observe_gui_updates(gui, monkeypatch)
+        payload = {0: 1., 1: -2., (0, 1): 0.} if domain == "node" else {(0, 1): 3.}
+        gui.show_signal(payload)
+        prefix = "node" if domain == "node" else "edge"
+        channel = gui.vis._color_channels[prefix + "_color"]
+        np.testing.assert_array_equal(channel.values.numeric, [1., -2., 0.] if prefix == "node" else [3.])
+        other = "edge" if prefix == "node" else "node"
+        assert gui.vis._color_channels[other + "_color"].values.kind == "literal"
+        assert len(calls["publish"]) == 1
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("domain", ["edge", "auto"])
+def test_undirected_reversed_signal_keys_use_canonical_graph_order(dimension, domain):
+    """Reversed edge keys, including tuple node labels and loops, map to graph edge order without sorting labels."""
+    graph = nx.Graph()
+    graph.add_nodes_from(["left", ("tuple", 17), 9])
+    graph.add_edges_from([("left", ("tuple", 17)), (("tuple", 17), 9), (9, 9)])
+    pos = {node: (float(i), .2 * i, .1 * i)[:dimension] for i, node in enumerate(graph)}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3, allow_signal=True,
+                                signal_target=domain, edge_signal_enable=True, edge_signal_width=True)
+    try:
+        edges = list(graph.edges())
+        gui.show_signal({(v, u): value for (u, v), value in zip(edges, [3., -2., 0.])})
+        np.testing.assert_array_equal(gui.vis._color_channels["edge_color"].values.numeric, [3., -2., 0.])
+        assert all(np.isfinite(trace.line.width) for trace in gui.vis.fig.data if gui.vis._owns_trace(trace, "edges"))
+        assert gui.vis.edge_list == edges
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_directed_signal_reciprocal_values_keep_distinct_orientation(dimension):
+    """Directed reciprocal edge samples remain distinct and may not substitute a reverse key for a missing edge."""
+    graph = nx.DiGraph([(0, 1), (1, 0)])
+    pos = {0: (0., 0., 0.)[:dimension], 1: (1., .3, .2)[:dimension]}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3, allow_signal=True,
+                                signal_target="edge", edge_signal_enable=True)
+    try:
+        gui.show_signal({(1, 0): -2., (0, 1): 5.})
+        np.testing.assert_array_equal(gui.vis._color_channels["edge_color"].values.numeric, [5., -2.])
+        signal, before = gui.signal, gui.vis.fig.to_json()
+        with pytest.raises(ValueError, match="signal"):
+            gui.show_signal({(1, 0): 3.})
+        assert gui.signal is signal and gui.vis.fig.to_json() == before
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("gate", ["enabled", "node_disabled", "edge_disabled", "global_hidden", "dense_hidden", "styles_disabled"])
+@pytest.mark.parametrize("bad", ["missing", "extra", "duplicate", "nan", "complex", "vector", "container"])
+def test_signal_domain_validation_is_complete_before_assignment_even_when_hidden(gate, bad):
+    """Invalid candidate payloads never replace runtime signal data, including disabled or hidden presentations."""
+    gui = _domain_signal_gui(2, signal_target="edge")
+    try:
+        good = {(1, 0): 2.}
+        gui.show_signal(good)
+        if gate == "node_disabled": gui.node_signal_enable = False
+        elif gate == "edge_disabled": gui.edge_signal_enable = False
+        elif gate == "global_hidden": gui.vis.show_signal = False
+        elif gate == "dense_hidden": gui.vis.dense_graph_mode = True
+        elif gate == "styles_disabled": gui.edge_signal_colorize = False
+        before, signal = gui.vis.fig.to_json(), gui.signal
+        invalid = {"missing": {}, "extra": {(0, 1): 2., (0, 99): 1.},
+                   "duplicate": {(0, 1): 2., (1, 0): 2.}, "nan": {(1, 0): float("nan")},
+                   "complex": {(1, 0): 1 + 2j}, "vector": {(1, 0): [1., 2.]},
+                   "container": [1.]}[bad]
+        with pytest.raises(ValueError, match="signal"):
+            gui.show_signal(invalid)
+        assert gui.signal is signal and gui.vis.fig.to_json() == before
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_domain_selector_widgets_and_channel_enables_have_independent_effects(dimension, monkeypatch):
+    """The displayed selector routes payloads while separate node/edge enable controls gate only their own channel."""
+    gui = _domain_signal_gui(dimension)
+    try:
+        pane = gui._tab_signal[0]
+        assert "signal_target" in pane.parameters
+        selector = pane._widgets["signal_target"]
+        assert selector.value == "auto"
+        calls = _observe_gui_updates(gui, monkeypatch)
+        with gui.transaction():
+            selector.value = "edge"
+            gui.show_signal({(1, 0): 2.})
+        assert len(calls["publish"]) == 1
+        gui._tab_signal_node._widgets["node_signal_enable"].value = False
+        assert gui.vis._color_channels["edge_color"].values.kind == "numeric"
+        gui._tab_signal_edge._widgets["edge_signal_enable"].value = False
+        assert gui.vis._color_channels["edge_color"].values.kind == "literal"
+        gui._tab_signal_edge._widgets["edge_signal_enable"].value = True
+        assert gui.vis._color_channels["edge_color"].values.kind == "numeric"
+        with gui.transaction():
+            gui.show_signal(None)
+            selector.value = "node"
+            gui.show_signal({0: 1., 1: -2., (0, 1): 0.})
+            gui._tab_signal_node._widgets["node_signal_enable"].value = True
+        assert gui.vis._color_channels["node_color"].values.kind == "numeric"
+        assert gui.vis._color_channels["edge_color"].values.kind == "literal"
+        clone = _domain_signal_gui(dimension)
+        try:
+            clone.load_settings(json.loads(json.dumps(gui.save_settings())))
+            assert clone.signal_target == clone._tab_signal[0]._widgets["signal_target"].value == "node"
+            assert clone.signal is None
+        finally: clone.close()
+    finally: gui.close()
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_explicit_node_domain_rejects_edge_shaped_partial_node_payload_and_recovers(dimension):
+    """Selecting nodes cannot silently reinterpret an edge-shaped tuple label as an edge-domain payload."""
+    gui = _domain_signal_gui(dimension, signal_target="node")
+    try:
+        good = {0: 1., 1: -2., (0, 1): 0.}
+        gui.show_signal(good)
+        before = gui.vis.fig.to_json()
+        with pytest.raises(ValueError, match="node signal"):
+            gui.show_signal({(0, 1): 3.})
+        assert gui.signal is good and gui.vis.fig.to_json() == before
+        with gui.transaction():
+            gui.signal_target = "edge"
+            gui.show_signal({(0, 1): 3.})
+        np.testing.assert_array_equal(gui.vis._color_channels["edge_color"].values.numeric, [3.])
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("domain", ["auto", "node", "edge"])
+@pytest.mark.parametrize("empty_graph", [False, True])
+def test_signal_domains_empty_payloads_match_exact_selected_entity_sets(domain, empty_graph):
+    """Empty mappings are complete only for an empty selected domain, including edgeless graphs with isolates."""
+    graph = nx.Graph() if empty_graph else nx.empty_graph(["isolate"])
+    pos = {} if empty_graph else {"isolate": (0., 0.)}
+    gui = GraphVisualizationGUI(graph, pos=pos, allow_signal=True, signal_target=domain, edge_signal_enable=True)
+    try:
+        if domain == "node" and not empty_graph:
+            with pytest.raises(ValueError, match="signal"): gui.show_signal({})
+            assert gui.signal is None
+        else:
+            gui.show_signal({})
+            assert gui.signal == {}
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("bad", [float("inf"), None, True, "1.5", np.datetime64("2026-01-01")])
+def test_signal_domains_reject_nonreal_scalar_types_while_controls_are_disabled(bad):
+    """Signal acceptance does not depend on visibility and matches the renderer's finite real numeric policy."""
+    gui = _domain_signal_gui(2, signal_target="node", node_signal_enable=False)
+    try:
+        with pytest.raises(ValueError, match="signal"):
+            gui.show_signal({0: bad, 1: 0., (0, 1): 1.})
+        assert gui.signal is None
+    finally: gui.close()
+
+
+def test_signal_constructor_and_manual_refresh_apply_same_domain_validation():
+    """Constructor data and legacy direct signal assignment use the same domain and completeness rules as show_signal."""
+    graph = nx.Graph([(0, 1)])
+    with pytest.raises(ValueError, match="node signal"):
+        GraphVisualizationGUI(graph, pos={0: (0., 0.), 1: (1., 0.)}, signal={0: 1.}, signal_target="node")
+    gui = _domain_signal_gui(2, signal_target="edge")
+    try:
+        gui.show_signal({(1, 0): 2.})
+        gui.vis.show_signal = False
+        before = gui.vis.fig.to_json()
+        gui.signal = {(1, 0): float("nan")}
+        with pytest.raises(ValueError, match="signal"): gui.update(rebuild=True)
+        assert gui.vis.fig.to_json() == before
+        gui.show_signal({(1, 0): 3.})
+        gui.vis.show_signal = True
+        np.testing.assert_array_equal(gui.vis._color_channels["edge_color"].values.numeric, [3.])
+    finally: gui.close()

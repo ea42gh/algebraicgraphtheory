@@ -19,6 +19,7 @@ these exposed controls still use explicit `gui.update(...)`.
 | Fixed signal edge width / edge scalefactor | Same, signal | Renderer stems: uniform width or magnitude-proportional width | Step 1 verified |
 | Signal node color / edge color | Same, signal | Renderer endpoint/stem colors; independent base graph styles | Step 1 verified |
 | Signal height scalefactor | Same, signal | Renderer endpoint/stem displacement and locked bounds | Step 1 verified |
+| Signal domain (`auto` / `node` / `edge`) | Existing GUI signal watcher -> GUI owner | Explicit domain, complete automatic inference, undirected canonical keys; runtime data excluded from settings | Step 5 verified; [contract](viewer-signal-domains.md) |
 | Node/edge signal enable, colorize, height/width, bars, specific palettes | Existing GUI signal watcher -> GUI owner, full build | GUI show_signal payload; base/derived presentation and separate GUI bar helper | Existing tests; visibility verified in step 1 |
 | GUI signal marker size / bar width | Existing GUI signal watcher -> GUI owner, full build | GUI bar endpoints and stems | Existing tests |
 | Generic signal display option / palette | One guarded signal normalizer -> existing GUI owner | Node-only presets; explicit specifics win one notification batch, sequential edits apply in order; ineffective specific state skips rendering | Step 2 verified; [contract](viewer-signal-presets.md) |
@@ -35,8 +36,9 @@ renderer signal data inside `gui.transaction()` and publish using
 `gui.update(nodes=False, edges=False, arrows=False, signal=True)`. GUI bar controls
 apply to GUI payloads. This step does not merge or deprecate those APIs.
 
-Every first-step route must be tested through its actual `pn.Param.widget(...)`
-binding in both dimensions, including nested batching, visibility restoration,
+Every first-step route must be tested through its displayed Param widget
+binding (Panel `Param.widget()` creates another linked widget) in both dimensions,
+including nested batching, visibility restoration,
 camera/geometry preservation, unrelated layer identity, independent viewers,
 failed input/retry and disconnection at close. Later automated browser and
 accessibility work follows the [quality plan](viewer-review-followup-plan.md).

@@ -159,6 +159,10 @@ independently of receiver history. An absent arrow field retains receiver state;
 an explicit empty dictionary resets to defaults on load. Runtime patches remain
 cumulative. See the [arrow contract](viewer-settings.md#cumulative-arrow-settings).
 
+`signal_target` now includes the `auto` selector value and defaults to it.
+Existing `node` and `edge` values are honored explicitly; see the
+[domain compatibility policy](viewer-signal-domains.md#compatibility-and-persistence).
+
 ## Explicit exclusions
 
 | Owner | Field | Reason |

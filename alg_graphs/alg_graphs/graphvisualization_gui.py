@@ -17,6 +17,7 @@ except Exception:  # pragma: no cover
     go = None
 
 from .lifecycle import _LifecycleRow, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
+from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .viewer_settings import (export_color_settings, validate_color_settings, export_settings_fields,
@@ -158,8 +159,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                              doc='Force 3D view by adding z=0 to node positions; disable for true 2D.')
 
     allow_signal = param.Boolean(False, doc='Enable signal visualization controls.')
-    signal_target = param.Selector(objects=['node', 'edge'], default='node',
-                                   doc='Attach signal values to nodes or edges.')
+    signal_target = param.Selector(objects=['auto', 'node', 'edge'], default='auto', label='Signal domain',
+                                   doc='Select a complete node or edge mapping explicitly, or infer its domain automatically.')
     node_signal_enable = param.Boolean(True, doc='Enable node-signal rendering.')
     node_signal_colorize = param.Boolean(True, doc='Colorize nodes by node signal.')
     node_signal_vertical_bars = param.Boolean(False, doc='Show vertical bars for node signals.')
@@ -230,6 +231,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._initial_pos = self._coerce_pos_dimension(pos) if pos is not None else None
         if pos is None:
             self._change_layout()
+        resolve_signal_payload(self.G, signal, self.signal_target)
         self.signal = signal
         self.signal_bounds = signal_bounds
         self._pane = None
@@ -432,7 +434,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             margin=(4, 8, 0, 8),
         )
         self._tab_signal = pn.Column(
-            pn.Param(self, parameters=['allow_signal', 'signal_display_option', 'signal_cmap',
+            pn.Param(self, parameters=['allow_signal', 'signal_target', 'signal_display_option', 'signal_cmap',
                                   'signal_marker_size', 'signal_bar_width'],
                     show_name=False, widgets=slider_widgets)
         )
@@ -2328,8 +2330,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     pass
 
     def show_signal(self, signal):
+        """Validate complete signal_target data before storing it; None clears GUI data."""
         self._require_open()
-        self.signal = None if signal is None else signal
+        resolve_signal_payload(self.G, signal, self.signal_target)
+        self.signal = signal
         if self.allow_signal:
             self._render()
 
@@ -2847,17 +2851,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _signal_presentation(self):
         """Prepare reversible overrides; public renderer Params remain base styles."""
         overrides, traces, positions = {}, None, self.pos
+        resolved = resolve_signal_payload(self.G, self.signal, self.signal_target)
+        if resolved is None:
+            return overrides, traces, positions
+        prefix, entities, values = resolved
         if not self.vis.show_signal or (self.vis.dense_graph_mode and self.vis.dense_graph_hide_signal):
             return overrides, traces, positions
-        if self.signal is None or not isinstance(self.signal, dict):
-            return overrides, traces, positions
-        keys = set(self.signal)
-        if keys <= set(self.G.nodes()):
-            prefix, entities = "node", list(self.G.nodes())
-        elif keys <= set(self.G.edges()):
-            prefix, entities = "edge", list(self.G.edges())
-        else:
-            raise ValueError("signal keys must identify graph nodes or edges")
         if not getattr(self, f"{prefix}_signal_enable"):
             return overrides, traces, positions
         colorize = getattr(self, f"{prefix}_signal_colorize")
@@ -2866,15 +2865,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         height = prefix == "node" and self.node_signal_height
         if not (colorize or bars or widths or height):
             return overrides, traces, positions
-        try:
-            raw_values = np.asarray([self.signal[entity] for entity in entities])
-            if np.iscomplexobj(raw_values):
-                raise ValueError("complex samples are not real displacements")
-            values = raw_values.astype(float)
-        except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(f"{prefix} signal requires one real numeric value per {prefix}") from error
-        if values.shape != (len(entities),) or not np.isfinite(values).all():
-            raise ValueError(f"{prefix} signal requires one finite scalar per {prefix}")
         signal = dict(zip(entities, values))
         if colorize:
             overrides.update({f"{prefix}_color": signal,

@@ -220,3 +220,16 @@ legacy partial patches against defaults independently of receiver history.
 An absent arrow field retains receiver choices. Runtime patch semantics remain
 cumulative. See the [arrow settings contract](viewer-settings.md#cumulative-arrow-settings)
 and [arrow notebook](../notebooks/viewer_review_step4_arrow_settings.ipynb).
+
+
+## Explicit GUI signal domains
+
+The existing signal watcher now honors `signal_target` (`auto`, `node`, `edge`)
+and exposes it as Signal domain. A shared pure resolver validates complete
+payloads and canonicalizes reversed undirected keys before presentation gates.
+`show_signal` rejects bad candidates before assignment; direct runtime mutations
+are checked again at refresh. Directed reciprocals and tuple node identities
+remain distinct. Domain and payload changes can share one GUI transaction;
+channel enables and the renderer endpoint/stem API remain independent. See the
+[domain contract](viewer-signal-domains.md) and
+[verification notebook](../notebooks/viewer_review_step5_signal_domains.ipynb).

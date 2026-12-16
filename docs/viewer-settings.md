@@ -72,6 +72,15 @@ and dimension settings retain their existing policies. `close()` clears the
 renderer-owned registries; no shared registry or per-update serialization cache
 was added.
 
+## Signal domain selection
+
+`gui.signal_target` now accepts `auto` (the new default), `node` or `edge`.
+Previously the field was ignored. Existing stored `node`/`edge` values now mean
+explicit domains; select `auto` to request complete-payload inference. Runtime
+signal data remains excluded and cleared on load. See the
+[domain and key contract](viewer-signal-domains.md), including sharing settings
+with older software that does not recognize `auto`.
+
 ## Cumulative arrow settings
 
 Schema 2 now writes all six effective arrow fields into `vis.arrow_params`,

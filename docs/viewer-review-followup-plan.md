@@ -21,7 +21,7 @@ packet. No additional unscoped render watcher is permitted.
 | 2 | R2: generic signal mode/palette controls are no-ops | Decide and document compatibility-alias semantics, normalize intent once into node/edge presentation, preserve public Params and provide migration guidance for any deprecation. | Actual dropdown actions change bars/colorization/palette as specified; mixed generic/specific edits have deterministic precedence; one publication and no unnecessary palette resolution. | Complete; evidence below |
 | 3 | R3: settings omit visible options | Establish a complete non-data persistence inventory with explicit exclusions and shared save/load conversion definitions. Include portable literal signal styles and Dense controls. | Table-driven round-trips into differently configured receivers preserve Params, widgets and rendered state after data supply; legacy/schema-2 compatibility and file/upload checks. | Complete; evidence below |
 | 4 | R4: arrow patches lose effective settings | Persist a complete effective arrow specification, or a normalized cumulative representation, with deterministic loading independent of receiver history. | Successive patches survive JSON into fresh and previously edited receivers; actual 2D annotations and 3D cone sizing match; schema migration tested. | Complete; evidence below |
-| 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Planned |
+| 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Complete; evidence below |
 | 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Planned |
 | 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Planned |
 | 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Planned |
@@ -310,3 +310,70 @@ Step 5 is next: explicit signal domains and canonical undirected keys. General
 figure-construction rollback, compatibility/accessibility and measured
 performance gates remain open. The overall rating remains **3/5** until a
 reassessment against those gates.
+
+
+### Step 5 — completed 2026-12-16
+
+The GUI now honors explicit `signal_target="node"` and `"edge"` selections and
+exposes the selector as Signal domain. New viewers default to `auto`, preserving
+ordinary historical inference while requiring a complete matching domain:
+complete node keys first, otherwise complete graph edge keys. Tuple shape alone
+never decides a domain. Existing stored `node`/`edge` choices are now explicit;
+users who intend inference can select `auto`. Older software does not recognize
+the new selector value; this sharing limitation is documented.
+
+One pure resolver validates constructor data, show_signal candidates and legacy
+direct signal assignments at presentation refresh. Undirected reverse keys map
+to the stored graph edge orientation without sorting heterogeneous labels.
+Loops remain stable; duplicate orientations are rejected even with equal sample
+values. Directed reciprocal samples remain distinct. All selected entities must
+have exactly one finite real numeric scalar; missing/extra keys, non-mappings,
+complex/nonscalar values, booleans, numeric strings and nonfinite samples fail.
+Empty payload behavior follows the exact selected entity set.
+
+Candidate show_signal validation precedes runtime assignment, so invalid input
+retains both the previous accepted data and figure. Refresh validation precedes
+channel enables, style flags and global/Dense visibility gates. Disabling a
+channel cannot turn malformed data into valid data. Accepted input mappings and
+graph order are preserved; private presentation mappings use canonical keys.
+Independent node/edge enable flags and the separate node-indexed renderer
+endpoint/stem API retain their contracts. No render watcher, subscription or
+per-update JSON conversion was added. Explicit edge resolution avoids a node
+scan; broader performance profiling remains step 12.
+
+Verification:
+
+- **70 new regression cases** cover explicit/automatic domains with colliding
+  tuple node/edge keys in both dimensions; reversed undirected keys with mixed
+  node labels and loops; directed reciprocal orientation; complete validation
+  under six visibility/enable/style conditions; constructor/manual refresh;
+  empty and edgeless graphs; rejected sample types; recovery and prior runtime/
+  figure preservation; actual displayed selector/channel-enable widgets; grouped
+  single publication and settings round-trip. The first 56 cases reproduced
+  **54 failures** before implementation.
+- Final **1,116 Python tests pass on Windows and Linux**. Both JavaScript suites
+  pass (**26 tests**). Existing Panel deprecation warnings remain.
+- All **23 source notebooks execute on Windows** with no notebook error outputs
+  or Python traceback. Windows emitted one native ZeroMQ connection-reset
+  diagnostic (`signaler.cpp:345`) during the environment notebook despite the
+  successful execution result. Targeted reruns of the environment and new domain
+  notebooks both pass without that diagnostic; it is recorded rather than hidden.
+  The new [signal-domain notebook](../notebooks/viewer_review_step5_signal_domains.ipynb)
+  also executes in the container project kernel. Source outputs are cleared and
+  kernel metadata remains portable.
+- Live browser checks in 2D and 3D select explicit edge/auto domains using the
+  actual dropdown, render reversed undirected edge data despite a colliding
+  tuple node label, and independently toggle node/edge enable checkboxes. Node
+  disable leaves edge signal active; edge disable restores literal base styles.
+  A complete node payload colors the tuple-labelled isolate correctly and
+  restores base edge color. Duplicate aliases fail while the edge channel is
+  disabled; NaN node input fails while globally hidden. Both retain accepted
+  data/figure and recover. The independent 2D view remains unchanged during 3D
+  edits. Notebook assertions also verify directed reciprocal values separately.
+
+The [domain contract](viewer-signal-domains.md) records migration, validation,
+empty-domain behavior, duplicate-key policy and the existing direct-Param
+assignment-versus-display policy. General rollback remains step 7. Step 6 is
+next: finite real position validation and empty-graph dimensional policy.
+Compatibility/accessibility/performance gates remain open, and the overall
+rating stays **3/5** pending reassessment.
