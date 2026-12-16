@@ -28,6 +28,7 @@ from bokeh.model import Model
 from .color_scales import ColorScale, palette_cache_info, resolve_channel, resolve_values
 from .graphvisualization import GraphVisualization
 from .graphvisualization_gui import GraphVisualizationGUI
+from .lifecycle import parameter_watchers
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,8 @@ def environment():
                 browser_source_sha256=sha256(source.with_name("benchmark_browser.js").read_bytes()).hexdigest(),
                 viewer_source_sha256={name: sha256(source.with_name(name).read_bytes()).hexdigest()
                     for name in ("camera_pane.py", "camera_pane.js", "graphvisualization.py",
-                                 "graphvisualization_gui.py", "graphvisualization_helpers.py")})
+                                 "graphvisualization_gui.py", "graphvisualization_helpers.py", "render_commit.py",
+                                 "accessibility.py", "accessibility.js", "lifecycle.py")})
 
 
 def summary(samples):
@@ -200,18 +202,51 @@ def rss_bytes():
     return None
 
 
-def memory_probe(workload, cycles=5):
-    if cycles < 1 or tracemalloc.is_tracing():
-        raise ValueError("Require positive cycles and an inactive tracemalloc tracer")
+def memory_probe(workload, cycles=5, updates_per_cycle=8):
+    """Separate retained allocations/RSS from timing; stress mounted edits and close.
+
+    Reports include their own small observation containers, not just viewer state.
+    RSS includes native allocators and does not imply live-object or GPU retention.
+    """
+    if cycles < 1 or updates_per_cycle < 1 or tracemalloc.is_tracing():
+        raise ValueError("Require positive cycles/updates and an inactive tracemalloc tracer")
     graph = make_graph(workload); positions = make_positions(graph, workload)
     def cycle():
         gui = make_gui(graph, positions, workload)
-        root = gui.view().get_root(Document())
-        refs = [weakref.ref(item) for item in (gui, gui.vis, gui._pane, gui.vis.node_x)]
-        gui._node_size_widget.value = 23
+        doc = Document()
+        layout = gui.view()
+        root = layout.get_root(doc)
+        doc.add_root(root)
+        widgets = gui.controls.select(pn.widgets.Widget)
+        owned = {id(item): item for item in (gui, gui.vis, gui._pane, *widgets)}
+        def counts():
+            return dict(traces=len(gui.vis.fig.data), models=len(doc.models),
+                        watchers=sum(len(parameter_watchers(item)) for item in owned.values()),
+                        categories=sum(len(v) for v in gui.vis._category_indices.values()),
+                        session_callbacks=len(doc.session_destroyed_callbacks),
+                        pending=len(gui._gui_pending), render_depth=gui.vis._render_depth)
+        before = counts()
+        for index in range(updates_per_cycle):
+            gui._node_cmap_widget.value = "hot" if index % 2 == 0 else "viridis"
+            if index % 4 == 0:
+                gui._node_size_widget.value = 20 + index % 7
+            if index % 8 == 0:
+                gui.update(rebuild=True)
+        after = counts()
+        initializers = [*layout._accessibility_initializers.values(),
+                        *gui._pane._camera_initializers.values()]
+        refs = [weakref.ref(item) for item in (gui, gui.vis, gui._pane, gui.vis.node_x,
+                gui.vis.fig, gui.vis.fig.data[0], root, *initializers, *widgets)]
         gui.close()
         assert gui.closed and not gui._gui_pending and not root.children
-        return refs
+        closed = dict(root_children=len(root.children), models=len(doc.models),
+                      session_callbacks=len(doc.session_destroyed_callbacks),
+                      accessibility_initializers=len(layout._accessibility_initializers))
+        # The harness owns its Document. A viewer must not destroy a caller's
+        # shared document; detach this root explicitly when the harness ends.
+        doc.remove_root(root)
+        closed["models_after_document_detach"] = len(doc.models)
+        return refs, dict(before=before, after=after, closed=closed)
     for _ in range(2):
         cycle(); gc.collect()
     gc.collect()
@@ -219,21 +254,65 @@ def memory_probe(workload, cycles=5):
     tracemalloc.start()
     try:
         baseline, _ = tracemalloc.get_traced_memory()
-        retained = []; survivors = []
+        retained = []; survivors = []; survivor_types = []; ownership = []; rss_samples = []
+        start_snapshot = tracemalloc.take_snapshot()
         for _ in range(cycles):
-            refs = cycle(); gc.collect()
+            refs, counts = cycle(); gc.collect()
             survivors.append(sum(item() is not None for item in refs))
+            survivor_types.append([type(item()).__name__ for item in refs if item() is not None])
+            ownership.append(counts)
             retained.append(tracemalloc.get_traced_memory()[0] - baseline)
+            rss_samples.append(rss_bytes())
         current, peak = tracemalloc.get_traced_memory()
+        allocations = [dict(location=str(row.traceback), bytes=row.size_diff, count=row.count_diff)
+                       for row in tracemalloc.take_snapshot().compare_to(start_snapshot, "lineno")[:10]]
     finally:
         tracemalloc.stop()
     rss_after = rss_bytes()
-    return dict(cycles=cycles, traced_retained_bytes=retained, traced_peak_extra_bytes=peak - baseline,
+    return dict(cycles=cycles, updates_per_cycle=updates_per_cycle, ownership=ownership,
+                surviving_owned_types=survivor_types,
+                rss_samples_bytes=rss_samples, allocation_deltas=allocations,
+                traced_retained_bytes=retained, traced_peak_extra_bytes=peak - baseline,
                 traced_final_delta_bytes=current - baseline, surviving_owned_objects=survivors,
                 rss_before_bytes=rss_before, rss_after_bytes=rss_after,
                 rss_growth_bytes=None if rss_before is None or rss_after is None else rss_after - rss_before,
                 palette_cache_entries=palette_cache_info().currsize)
 
+
+
+def update_memory_probe(workload, updates=30):
+    """Measure warm palette-edit allocations independently of timing and creation."""
+    if updates < 1 or tracemalloc.is_tracing():
+        raise ValueError("Require positive updates and an inactive tracemalloc tracer")
+    graph = make_graph(workload)
+    gui = make_gui(graph, make_positions(graph, workload), workload)
+    doc = Document()
+    root = gui.view().get_root(doc)
+    doc.add_root(root)
+    def edit():
+        gui._node_cmap_widget.value = "hot" if gui._node_cmap_widget.value != "hot" else "viridis"
+    try:
+        for _ in range(3): edit()
+        arrays = gui.vis.node_x, gui.vis.edge_x
+        gc.collect()
+        rss_before = rss_bytes()
+        tracemalloc.start()
+        try:
+            baseline, _ = tracemalloc.get_traced_memory()
+            for _ in range(updates): edit()
+            end_before_gc, _ = tracemalloc.get_traced_memory()
+            gc.collect()
+            retained, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        return dict(updates=updates, traced_end_before_gc_bytes=end_before_gc-baseline,
+                    traced_retained_bytes=retained-baseline,
+                    traced_peak_extra_bytes=peak-baseline, rss_before_bytes=rss_before,
+                    rss_after_bytes=rss_bytes(), traces=len(gui.vis.fig.data),
+                    geometry_reused=gui.vis.node_x is arrays[0] and gui.vis.edge_x is arrays[1])
+    finally:
+        gui.close()
+        doc.remove_root(root)
 
 def benchmark(workload, repetitions=7, memory_cycles=5):
     if repetitions < 1:

@@ -2333,3 +2333,78 @@ def test_owned_pane_serialization_detaches_nested_containers_without_copying_buf
         np.testing.assert_array_equal(viewer.fig.data[index].marker.color, [-2., 0., 3.])
     finally:
         viewer.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_unchanged_layout_patches_retain_layout_and_template_identity(dimension):
+    """No-op commitment must not reconstruct unrelated layout/template trees or buffers."""
+    view = _atomic_viewer(dimension)
+    try:
+        layout, template = view.fig.layout, view.fig.layout.template
+        arrays = view.node_x, view.edge_x
+        with view._atomic_render():
+            view._update_render_layout(height=layout.height)
+            if dimension == 3:
+                view._update_render_layout(scene={"camera": layout.scene.camera.to_plotly_json()})
+                view._lock_3d_scene()
+        assert view.fig.layout is layout
+        assert view.fig.layout.template is template
+        assert (view.node_x is arrays[0]) and (view.edge_x is arrays[1])
+    finally:
+        view.close()
+
+
+@pytest.mark.parametrize("patch", [{"unknown_property": None}, {"height": True},
+    {"scene": {"camera": {"eye": {"unknown_axis": None}}}}])
+def test_noop_layout_gate_never_skips_invalid_properties_or_boolean_numbers(patch):
+    """Equivalent-looking invalid patches must still validate before any live changes."""
+    view = _atomic_viewer(3)
+    try:
+        original = view.fig.to_json()
+        with pytest.raises(ValueError):
+            with view._atomic_render():
+                view._update_render_layout(**patch)
+        assert view.fig.to_json() == original
+    finally:
+        view.close()
+
+
+def test_layout_patch_order_and_clear_values_remain_atomic():
+    """A later patch matching the original must override an earlier change, and None clears."""
+    view = _atomic_viewer(3)
+    try:
+        height = view.fig.layout.height
+        with view._atomic_render():
+            view._update_render_layout(height=height + 20)
+            view._update_render_layout(height=height)
+            view._update_render_layout(scene={"camera": {"eye": {"x": 4.}}})
+        assert view.fig.layout.height == height and view.fig.layout.scene.camera.eye.x == 4.
+        with view._atomic_render():
+            view._update_render_layout(height=None)
+        assert view.fig.layout.height is None
+    finally:
+        view.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_noop_layout_gate_matches_full_commit_exports_and_linked_models(dimension, monkeypatch):
+    """Eliding layout reconstruction must preserve figure/export/pane semantics exactly."""
+    import json
+    import alg_graphs.render_commit as commit
+    from bokeh.document import Document
+    view = _atomic_viewer(dimension)
+    try:
+        pane = view.refresh_display(return_pane=True)
+        pane.get_root(Document())
+        matching = commit._layout_patch_matches
+        monkeypatch.setattr(commit, "_layout_patch_matches", lambda *args: False)
+        view.update()
+        full = json.loads(view.fig.to_json(remove_uids=False))
+        monkeypatch.setattr(commit, "_layout_patch_matches", matching)
+        view.update()
+        assert json.loads(view.fig.to_json(remove_uids=False)) == full
+        assert pane.object is view.fig
+        wire = pane._plotly_json_wrapper(view.fig)
+        assert len(wire["data"]) == len(full["data"])
+    finally:
+        view.close()

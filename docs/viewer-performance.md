@@ -657,3 +657,220 @@ Both measured viewers closed with `instrumentation_attached=false` and
 `python_closed=true`; the saved export is `build/benchmarks/step9-browser.json`.
 This confirms functioning updates/acknowledgements and cleanup, while the
 end-to-end p95 target remains unmet on these workloads.
+
+
+## Review step 12: atomic layout cost and extended memory accounting (2026-12-16)
+
+### Profile and implementation
+
+Baseline `4eeb5b7` includes the correctness, accessibility and lifecycle changes.
+A cProfile run of ten linked 3D GUI palette edits attributed 1.61 of 1.94 profiled
+seconds to `FigureEdits.commit`. Rebuilding and assigning the full Plotly layout
+revalidated its template twice per commit despite an unchanged camera patch.
+The final equivalent profile records 0.44 of 0.77 seconds in commitment,
+with about 0.85 million total calls versus 1.97 million before. These are
+profiler-attributed costs, not uninstrumented latency measurements.
+Full rebuilds separately remain dominated by geometry, exact edge CSS/style
+preparation and Plotly construction; this change does not bypass those costs.
+
+Commitment now compares only the supplied layout branches. A matching patch
+still constructs a small `go.Layout(patch)` for validation before skipping the
+full existing layout/template reconstruction. Integer/float camera normalization
+is recognized; booleans cannot masquerade as real coordinates. Once any patch
+changes state, a complete candidate layout validates all following patches in
+order, including later restoration of the original value and explicit `None`
+clearing. Annotations retain the complete validation path. Trace/array, palette,
+linked-pane notification, camera and export ownership remain unchanged.
+
+The first identity gate was too strict about integer/float coordinate types:
+its GUI timings showed no improvement. That run remains in
+`step12-after.json`; it was corrected rather than reported as a successful
+optimization. Tests now exercise the real GUI normalization as well as direct
+renderer updates. No approximation, palette cache expansion, new render watcher,
+wire-only restyle path or public performance switch was added.
+
+### Matched Python workload
+
+```text
+python scripts/benchmark_viewer.py --nodes 1000 --dimensions 2 3 --styles 8 --repetitions 21 --memory-cycles 0 --revision <commit> --output build/benchmarks/core.json
+```
+
+Windows ARM64, Python 3.14.2, Plotly 6.9.0, Panel 1.11.2, Param 2.5.0,
+Bokeh 3.10.2, NumPy 2.5.5 and NetworkX 3.7. Each dimension runs in a fresh
+process, with imports and graph/layout generation excluded. One first call is
+separate from 21 warm samples; no tracing or concurrent heavy checks run during
+timing. Seed-42 inputs are 1,000 nodes, 2,000 edges and eight exact styles, numeric
+colors, random positions, no arrows/labels. Input hashes match before/after;
+all structural/source-publication checks pass. No unchanged numeric buffers are
+published on palette edits. Raw reports are `step12-before.json` and
+`step12-after-final.json` under ignored `build/benchmarks/`.
+
+| Dimension | GUI palette Python p50/p95 before ms | After ms | Renderer signal p50/p95 before ms | After ms |
+| --- | ---: | ---: | ---: | ---: |
+| 2D | 25.78 / 30.49 | 16.21 / 18.28 | 35.90 / 45.31 | 21.25 / 24.88 |
+| 3D | 51.63 / 61.23 | 18.92 / 32.12 | 68.31 / 100.98 | 44.60 / 50.73 |
+
+These sequential workstation observations have limited tail precision. The
+ordinary 2D GUI palette path has no scene-camera patch, so its faster observation
+is a control showing run-to-run variation, not evidence that the scene change
+caused a 2D GUI speedup. The structural reduction and independent allocation
+probe support the 3D optimization; these rows do not establish universal
+percentage improvements or transport/GPU speedups.
+
+### Actual Jupyter and hardware browser observations
+
+The existing performance notebook was restarted against each implementation in
+the project Linux kernel, using the same visible Chrome 159 tab, 668 x 648 CSS
+viewport, reported pixel ratio 1.68 and Adreno X1-85 via ANGLE/D3D11. Plotly.js
+reports 3.1.0. This viewport differs from step 9; do not compare absolute timings
+across those sections. Both runs use 30 samples after two excluded warmups per
+operation, 2D then 3D, no concurrent heavy work. Each request waits for kernel
+acknowledgement, Plotly completion and two animation frames. Echo excludes the
+render/frame waits. Source/kernel and browser clocks are not subtracted.
+
+| Dimension | Browser edit RTT p50/p95 before ms | After ms | Python p50 before/after ms | Echo p50/p95 before ms | After ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2D | 187.95 / 217.02 | 174.50 / 195.82 | 22.19 / 21.38 | 50.30 / 58.39 | 58.55 / 76.44 |
+| 3D | 162.15 / 194.80 | 146.15 / 237.05 | 54.23 / 38.32 | 47.35 / 64.95 | 53.70 / 66.56 |
+
+The 3D median falls about 10%, while its p95 worsens about 22%. The slower tail
+is retained as a result, not omitted. Scheduling, Plotly/GPU work and transport
+remain material; the **100 ms p95 target is not met**. Both viewers closed with
+`python_closed=true`, browser `closed=true`, and `instrumentation_attached=false`.
+Raw results are `step12-browser-before.json` and `step12-browser-after.json`.
+
+### Allocation and lifecycle memory domains
+
+`update_memory_probe` excludes graph/GUI creation, links a Bokeh document,
+warms three edits, then traces 30 palette edits. It reports end-of-batch bytes
+before GC, retained traced bytes after GC, peak traced bytes and process RSS.
+The reference loads only baseline `FigureEdits.commit` from `4eeb5b7`; the same
+installed viewer/harness then measures the candidate, restoring the method in
+`finally`. This isolates the commitment change, not the entire historical app.
+No timings are taken under tracing. Repeat in an isolated process; never install
+this temporary reference instrumentation in a live teaching viewer.
+
+| Dimension | Peak traced before/after MiB | Post-GC retained before/after KiB |
+| --- | ---: | ---: |
+| 2D | 2.15 / 2.15 | 64.24 / 64.14 |
+| 3D | 11.50 / 2.51 | 175.55 / 67.50 |
+
+The 3D peak drops about 78%; geometry remains shared and nine exact traces remain.
+This is reduced transient allocation, not proof of an owned-object leak in the
+baseline. Its larger pre-GC end value includes uncollected temporary layout
+cycles. Raw post-GC results are `step12-update-memory.json`; the earlier probe
+without final GC is retained in `step12-memory.json` for provenance.
+
+The expanded `memory_probe` uses two excluded warm cycles, then **20 cycles per
+dimension**, each mounting a fresh 100-node/200-edge/eight-style GUI, applying
+32 palette edits, size edits every fourth step and full rebuilds every eighth
+step, then closing and collecting. It records allocation deltas, per-cycle RSS,
+all tracked owned weak references and before/after ownership counts. The
+harness explicitly detaches its Document root: a viewer must preserve a caller's
+shared document. Six root/stylesheet models remain while that root is deliberately
+attached; zero remain after the harness removes it.
+
+Both dimensions keep nine traces, 194 live models, 495 Param watcher handles,
+two session callbacks, zero category-history entries and zero pending render work
+across every cycle. After close, children, owned session callbacks and initializer
+registries are empty; all tracked viewers, renderers, panes, geometry, figures,
+traces, widgets, roots and initializers collect. Palette-cache cardinality stays
+at two, within its existing 64-entry bound.
+
+| Dimension | Traced retained first/last cycle KiB | Native RSS before/after MiB |
+| --- | ---: | ---: |
+| 2D | 21.32 / 242.49 | 224.29 / 232.10 |
+| 3D | 67.24 / 339.86 | 224.72 / 237.21 |
+
+Retained totals include accumulating report rows and framework caches; bytes do
+not reach zero even when every tracked owned object is gone. RSS includes native
+allocators, loaded libraries and allocator residency. It grows in this run and
+is not presented as an OS-memory-release improvement or proof of a universal
+plateau. Twenty cycles establish observed ownership budgets, not unlimited-run
+or every-environment guarantees. Raw vectors and allocation sites are retained
+under ignored `build/benchmarks/step12-memory.json`.
+
+### Separate Chromium driver
+
+Install the optional browser tooling as described in
+[browser coverage](viewer-browser-accessibility.md), then run from the root:
+
+```text
+python scripts/benchmark_viewer_browser.py --nodes 1000 --styles 8 --samples 30 --memory-cycles 10 --revision <commit> --output build/benchmarks/browser-memory.json
+```
+
+The driver starts an independent loopback Panel server, records seeded 2D/3D
+edit/echo timings, then runs a separate memory pass in the same Chromium page and
+context. Each dimension excludes two warm cycles and records ten measured
+mount/edit/close cycles. Each cycle navigates a fresh app in that same page;
+DOM/heap observations therefore include browser navigation/cache behavior.
+Forced renderer GC occurs only in that memory pass.
+CDP `Runtime.getHeapUsage` and `Memory.getDOMCounters` expose renderer JS heap,
+backing storage when supported, documents, nodes and listeners; Linux additionally
+records server-process RSS. The driver requires actual browser close state,
+detached hooks and no visible canvases. It closes the browser and server on
+failure. A required browser regression executes a small real version of this
+protocol; normal Python/course tests require no browser download.
+
+This driver uses 1280 x 900 Chromium with SwiftShader, so its latency observations
+are separate from the hardware notebook comparison above. **GPU allocation bytes
+and native renderer RSS are unavailable** and explicitly recorded as null.
+Removing canvases and releasing hooks do not prove GPU-driver memory release.
+A dedicated native/GPU profiler on supported hardware remains a release-audit
+limitation, not a zero-byte measurement.
+
+The current Linux ARM64 image's Chromium 160.0.8195.19 / SwiftShader run reports
+edit RTT p50/p95 of 123.15/195.66 ms in 2D and 164.95/224.77 ms in 3D; echo is
+48.20/53.56 and 45.00/56.21 ms respectively. These 30-sample observations still
+miss the 100 ms p95 target and are not compared as hardware before/after results.
+
+| Dimension | Post-close forced-GC JS heap first/last MiB | Post-close DOM nodes range | Listener range | Server RSS first/last MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 2D | 20.78 / 20.83 | 878–1,088 | 204–266 | 225.62 / 232.87 |
+| 3D | 21.05 / 21.03 | 878 | 204 | 234.24 / 239.12 |
+
+All 20 measured closes report detached instrumentation and zero visible canvases;
+CDP documents remain four. 2D's extra DOM/listener observations are transient,
+not monotonic growth; the last cycle returns to 878/204. The single server is
+shared across dimensions, so its RSS includes earlier sessions/framework caches.
+Browser backing storage remains approximately 12.56 MiB in 2D and 19.22 MiB in
+3D after close; this is global renderer storage, not a viewer-specific GPU byte
+measurement. No browser script errors occur. Raw data and the server log are
+`build/benchmarks/step12-chromium.json` and its `.server.log` sibling.
+
+### Regression and verification evidence
+
+Six direct renderer cases cover layout/template identity, unknown/invalid numeric
+patches, ordered restoration and explicit clearing; two further cases compare
+full-reference and optimized figure JSON and linked-pane snapshots. Six benchmark
+cases cover normalized GUI camera no-ops, mounted edit/close ownership and the
+separate update-allocation probe. The two original layout-identity cases fail
+against the old commit path. The new browser case executes the actual driver
+and checks both dimensions' heap/DOM observations, canvas removal and hook
+cleanup. It runs in both required UI jobs, not as a timing assertion.
+
+Both pinned endpoints pass **1,323 Python tests**, **41 browser cases** (including
+all axe scans), all **28 source-notebook executions**, fresh source/wheel builds
+and isolated core-only import/model/settings/cleanup smoke. All **33 shipped
+JavaScript tests** pass. The updated performance notebook retains cleared source
+outputs and checks mounted ownership/RSS alongside existing array/publication
+budgets. The live hardware notebook exercises actual palette updates, echoes,
+close and export. The final source also executes in the running course's project
+kernel. Existing dependency/kernel warnings remain visible; no thresholds or
+skips were changed to obtain these results.
+
+### Supported performance envelope and remaining limits
+
+The exact-style 1,000-node/2,000-edge workload is functionally supported, with an
+explicit interactive-latency exception to the 100 ms p95 target on these systems.
+No node-count cutoff or hidden decimation is imposed: larger graphs, labels,
+arrows, many exact edge styles and complete geometry rebuilds can cost more.
+Dense/stride approximations remain explicit opt-ins. Use small teaching graphs
+when low latency matters and measure the actual target browser/hardware before
+making a classroom responsiveness guarantee. Styling, exports, raw numeric data,
+camera and fallback rebuild behavior remain exact.
+
+The overall recorded rating remains 3/5 pending hosted gates and step 13's release
+review. This step reduces a measured CPU/allocation cost and extends ownership
+and memory-domain evidence; it does not claim that all performance, native or
+GPU memory targets have been achieved.

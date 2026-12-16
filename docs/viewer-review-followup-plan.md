@@ -28,7 +28,7 @@ packet. No additional unscoped render watcher is permitted.
 | 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Complete; evidence below |
 | 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Implemented; local checks pass; hosted quota blocked |
 | 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Implemented; local checks pass; hosted quota blocked |
-| 12 | Performance and memory score | Reprofile after correctness; optimize only measured costs. Keep exact style semantics, browser/source/export consistency and explicit opt-in approximation. Extend native/browser/GPU and long-run lifecycle accounting. | Reproducible warm p50/p95, defined teaching workload and hardware; target p95 <100 ms or documented supported exceptions; bounded traces/watchers/tasks/history and retained-memory trends. | Planned |
+| 12 | Performance and memory score | Reprofile after correctness; optimize only measured costs. Keep exact style semantics, browser/source/export consistency and explicit opt-in approximation. Extend native/browser/GPU and long-run lifecycle accounting. | Reproducible warm p50/p95, defined teaching workload and hardware; target p95 <100 ms or documented supported exceptions; bounded traces/watchers/tasks/history and retained-memory trends. | Implemented; local checks pass; latency/GPU limits documented |
 | 13 | Maintainability and release audit | Extract cohesive helpers when they remove repeated state/conversion logic; audit legacy signal code and exception fallbacks; finish public API/migration and entry-point/settings matrices. | No API removals without migration; unchanged semantic/ownership tests; named compatibility fallbacks; clean package/docs/notebook checks and explicit remaining limitations. | Planned |
 
 Dependencies: steps 1/2 establish control semantics for step 3. Step 4 extends
@@ -699,3 +699,47 @@ Implementation commit `a4d891e` is pushed. GitLab accepted its configuration
 Every job failed before a runner started with `ci_quota_exceeded`. No hosted
 browser/package/test checks ran or produced artifacts. Local evidence remains
 as recorded; restore quota or an eligible runner and retry this external gate.
+
+
+## Step 12 implemented: profiled commitment and memory costs (2026-12-16)
+
+The dominant measured linked 3D palette cost was full layout/template
+reconstruction during atomic commitment, even for an unchanged camera patch.
+The commit path now validates matching supplied branches without rebuilding the
+whole existing layout. Changed/invalid patches retain full candidate validation,
+ordered override/clear semantics and rollback. Templates/layout identity and
+unaffected geometry remain stable; figure exports and linked pane results agree
+with the full validation reference. GUI int/float camera normalization is covered.
+
+The measured 1,000-node/eight-style Windows GUI Python p50 changes from
+51.63 to 18.92 ms in 3D, with p95 61.23 to 32.12 ms. A separate 30-edit tracing
+pass reduces the 3D transient peak from 11.50 to 2.51 MiB. The unchanged 2D GUI
+control and sequential-run variance prevent a universal speedup claim. The first
+strict-type gate produced no improvement and remains in the raw evidence.
+The hardware notebook/browser median improves (3D 162.15 to 146.15 ms), but p95
+worsens (194.80 to 237.05 ms). This is an explicit exception to the 100 ms p95
+target, not a passed latency gate.
+
+Python memory coverage now includes 20 mounted cycles per dimension, each with
+32 edits, size changes and rebuilds. Trace/model/watcher/category/callback counts
+stay stable, pending work remains empty, and all tracked owned objects collect
+after close plus harness-owned Document detachment. Native RSS grows and is
+reported separately from traced allocations and weak-reference collection.
+The optional Chromium driver separates timing from forced-GC memory sampling,
+records heap/DOM/server-RSS observations and close/hook/canvas state, and explicitly
+reports GPU allocation bytes/native renderer RSS as unavailable. The browser
+regression runs this real protocol at a small size in both required UI jobs.
+
+Both compatibility endpoints pass 1,323 Python tests, all 28 notebook executions,
+41 actual-browser cases and fresh source/wheel import/model/settings/cleanup
+smoke checks. All 33 shipped JavaScript tests pass. No numeric/time threshold
+was relaxed and no compatibility/accessibility skip was introduced. The updated
+performance notebook includes mounted ownership/RSS checks and reproducible
+long-run commands; source outputs remain cleared.
+
+See [step 12 methodology and complete results](viewer-performance.md#review-step-12-atomic-layout-cost-and-extended-memory-accounting-2026-12-16)
+for raw-report locations, exact workloads/hardware, unsuccessful intermediate
+results, browser tails, memory domains and supported exceptions. **One
+implementation step remains: step 13, maintainability/release audit.** Hosted
+runner quota, the unmet end-to-end tail target and direct native/GPU profiling
+remain explicit release limitations; the overall recorded rating stays 3/5.

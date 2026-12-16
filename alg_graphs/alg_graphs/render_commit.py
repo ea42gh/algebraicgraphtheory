@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from copy import copy
+from numbers import Real
 
 
 # Derived state only. Public Params and accepted runtime input assignments remain
@@ -16,6 +17,35 @@ _edge_width_cache _node_size_map _edge_width_map _edge_traces_cache
 _edge_traces_cache_key _trace_registry
 """.split()
 _MISSING = object()
+
+
+def _same_layout_value(current, value):
+    # Plotly stores sequence-valued properties as tuples; camera normalization
+    # also turns integer coordinates into floats. A matching patch is still
+    # validated before it can bypass full-layout reconstruction.
+    if isinstance(current, (list, tuple)) and isinstance(value, (list, tuple)):
+        return len(current) == len(value) and all(
+            _same_layout_value(a, b) for a, b in zip(current, value))
+    if (isinstance(current, Real) and not isinstance(current, bool)
+            and isinstance(value, Real) and not isinstance(value, bool)):
+        return current == value
+    return type(current) is type(value) and isinstance(
+        current, (str, int, float, bool, type(None))) and current == value
+
+
+def _layout_patch_matches(current, patch):
+    from plotly.basedatatypes import BasePlotlyType
+
+    for key, value in patch.items():
+        if key not in current:
+            return False
+        present = current[key]
+        if isinstance(value, dict) and isinstance(present, BasePlotlyType):
+            if not _layout_patch_matches(present, value):
+                return False
+        elif not _same_layout_value(present, value):
+            return False
+    return True
 
 
 class FigureEdits:
@@ -41,12 +71,21 @@ class FigureEdits:
                 new.append(trace)
         # Validate layout/annotations before any live trace or layout mutation.
         layout = None
-        if self.layout or self.annotations is not None:
-            layout = go.Layout(self.figure.layout.to_plotly_json())
-            for patch in self.layout:
-                layout.update(patch)
-            if self.annotations is not None:
-                layout.annotations = self.annotations
+        for patch in self.layout:
+            if layout is None:
+                if _layout_patch_matches(self.figure.layout, patch):
+                    # Validate only the supplied branch, never the full existing
+                    # template. Equality alone cannot validate int/float coercion.
+                    go.Layout(patch)
+                    continue
+                layout = go.Layout(self.figure.layout.to_plotly_json())
+            # Once changed, preserve all subsequent patches in their order,
+            # including a later patch that restores the original value.
+            layout.update(patch)
+        if self.annotations is not None:
+            if layout is None:
+                layout = go.Layout(self.figure.layout.to_plotly_json())
+            layout.annotations = self.annotations
         for trace, stops in self.palettes:
             go.scatter.Marker(colorscale=stops)
         retained = [trace for trace in self.figure.data

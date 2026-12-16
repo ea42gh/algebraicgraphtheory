@@ -159,3 +159,51 @@ def test_full_gui_benchmark_counts_one_width_snapshot_per_publication(dimension)
     assert result["timings"]["count"] == 2
     assert result["layer_traces"]["nodes"] == 1
     json.dumps(result)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_memory_stress_covers_updates_rebuilds_and_all_owned_objects(dimension):
+    """Live edits and remounts retain bounded ownership and release widgets/figures/initializers."""
+    report = memory_probe(Workload(nodes=12, styles=2, dimension=dimension),
+                          cycles=3, updates_per_cycle=9)
+    assert report["surviving_owned_objects"] == [0, 0, 0]
+    for cycle in report["ownership"]:
+        assert cycle["before"] == cycle["after"]
+        assert cycle["closed"]["root_children"] == 0
+        assert cycle["closed"]["session_callbacks"] == 0
+        assert cycle["closed"]["accessibility_initializers"] == 0
+        assert 1 <= cycle["closed"]["models"] < cycle["before"]["models"]
+        assert cycle["closed"]["models_after_document_detach"] == 0
+        assert cycle["after"]["pending"] == cycle["after"]["render_depth"] == 0
+    assert len(report["rss_samples_bytes"]) == 3
+    assert report["allocation_deltas"] and report["updates_per_cycle"] == 9
+    json.dumps(report, allow_nan=False)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_palette_noop_layout_preserves_template_after_camera_normalization(dimension):
+    """Real GUI palette commits must skip template rebuilding despite int/float camera normalization."""
+    from alg_graphs.benchmarks import make_gui
+    cfg = Workload(nodes=12, dimension=dimension)
+    graph = make_graph(cfg)
+    gui = make_gui(graph, make_positions(graph, cfg), cfg)
+    try:
+        layout, template = gui.vis.fig.layout, gui.vis.fig.layout.template
+        for cmap in ["hot", "viridis", "hot"]:
+            gui._node_cmap_widget.value = cmap
+            assert gui.vis.fig.layout is layout
+            assert gui.vis.fig.layout.template is template
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_update_allocation_probe_is_separate_and_retains_geometry(dimension):
+    """Allocation profiling excludes construction and releases its tracer and document."""
+    from alg_graphs.benchmarks import update_memory_probe
+    report = update_memory_probe(Workload(nodes=12, styles=2, dimension=dimension), updates=3)
+    assert report["geometry_reused"] and report["updates"] == 3
+    assert report["traced_peak_extra_bytes"] >= report["traced_retained_bytes"]
+    assert not tracemalloc.is_tracing()
+    with pytest.raises(ValueError):
+        update_memory_probe(Workload(nodes=12), updates=0)

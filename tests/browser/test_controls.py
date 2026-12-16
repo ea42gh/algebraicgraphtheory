@@ -331,3 +331,28 @@ def test_plotly_modebar_download_is_keyboard_operable(viewer, tmp_path):
     destination = tmp_path / 'graph.png'
     downloaded.value.save_as(destination)
     assert destination.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+
+
+
+def test_browser_benchmark_memory_pass_closes_hooks_and_records_separate_domains(tmp_path):
+    """The shipped driver must collect real browser heap/DOM data and dispose each measured view."""
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[2]
+    output = root / "build/browser/memory-smoke.json"
+    subprocess.run([sys.executable, str(root / "scripts/benchmark_viewer_browser.py"),
+        "--nodes", "12", "--styles", "2", "--samples", "2", "--memory-cycles", "2",
+        "--output", str(output)], cwd=root, check=True, timeout=180)
+    report = json.loads(output.read_text())
+    assert report["browser_errors"] == []
+    assert len(report["timings"]) == len(report["memory"]) == 2
+    for run in report["timings"]:
+        assert len(run["browser"]["operations"]["edit"]["samples"]) == 2
+    for run in report["memory"]:
+        assert len(run["cycles"]) == 2
+        for row in run["cycles"]:
+            assert row["closed"] and not row["instrumentation_attached"]
+            assert row["visible_canvases"] == 0
+            assert row["after"]["heap"]["usedSize"] > 0
+            assert row["after"]["dom"]["documents"] > 0
+            assert row["after"]["gpu_memory_bytes"] is None

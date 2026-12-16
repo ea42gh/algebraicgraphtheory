@@ -79,3 +79,12 @@ endpoints have required browser jobs; normal course tests do not require browser
 binaries. See [coverage, reproduction and limits](docs/viewer-browser-accessibility.md).
 Retain actual-control, keyboard/focus, camera and settings checks when changing
 frontend adapters; repeat the step 11 notebook in a live Jupyter kernel.
+
+
+For browser memory and reproducible headless timing observations, run
+`python scripts/benchmark_viewer_browser.py --output build/benchmarks/browser-memory.json`
+with the optional browser tooling installed. Keep timing free of concurrent heavy
+work; forced GC belongs only in the separate memory pass. Report unavailable GPU
+and native renderer bytes as unavailable. `memory_probe` now includes repeated
+mounted edits/rebuilds and ownership counters; `update_memory_probe` isolates warm
+edit allocation peaks from construction. See the dated step 12 methodology.
