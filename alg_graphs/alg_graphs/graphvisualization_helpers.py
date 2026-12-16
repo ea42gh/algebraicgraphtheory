@@ -295,7 +295,7 @@ class _PlotlyBuilder:
         # baseline around 0.03.
         effective_scale = 0.03 * max(0.0, float(scale_factor))
         vector_scale = 0.03 * base_len
-        cone_sizeref = 0.8 * base_len * effective_scale
+        cone_sizeref = 0.8 * base_len * effective_scale * (viz._arrow_spec["head_size"] / 1.5)
         try:
             viz._last_3d_arrow_sizing = {
                 "enabled": True,

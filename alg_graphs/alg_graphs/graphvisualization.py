@@ -276,7 +276,7 @@ class GraphVisualization(pn.viewable.Viewer):
         - Detects whether the graph is 2D or 3D.
         - Caches node and edge positions (`self.node_x`, `self.edge_x`, etc.).
         - Precomputes edge colors (`_set_edge_color()`) and edge widths (`_set_edge_width()`).
-        - Updates arrow specifications (`_process_arrow_spec()`).
+        - Arrow specifications are resolved by explicit figure construction/update.
 
         Args:
             new_pos (dict): Node positions as `{node: (x, y)}` for 2D or `{node: (x, y, z)}` for 3D.
@@ -336,7 +336,6 @@ class GraphVisualization(pn.viewable.Viewer):
 
         self._set_edge_color()  # Precompute edge colors (OGV method)
         self._set_edge_width()  # Precompute edge widths (missing in last version, restoring it)
-        #self._process_arrow_spec()  # Ensure arrows update correctly
 
         if hasattr(self, "fig") and self.fig is not None and self._is_3d:
             if "scene" not in self.fig.layout:
@@ -426,26 +425,28 @@ class GraphVisualization(pn.viewable.Viewer):
         """Read-only access to the internal `_arrow_spec` dictionary."""
         return self._arrow_spec.copy()
     # ----------------------------------------------------------------------
-    @pn.depends("arrow_params")
     def _process_arrow_spec(self):
-        """
-        Ensures `_arrow_spec` is updated based on `arrow_params`,
-        while preserving valid keys and preventing invalid modifications.
-        """
-        if not isinstance(self.arrow_params, dict):
-            warnings.warn("Invalid arrow_params format. Expected a dictionary.")
-            return
-
-        valid_keys = {"offset_fraction", "style", "head_size", "shaft_length", "arrow_width", "arrow_opacity"}
-        invalid_keys = set(self.arrow_params.keys()) - valid_keys
-
+        """Validate a patch atomically; the explicit update owner calls this."""
+        limits = {"offset_fraction": (0.0, 1.0), "head_size": (0.3, None),
+                  "shaft_length": (0.0, None), "arrow_width": (0.1, None),
+                  "arrow_opacity": (0.0, 1.0)}
+        candidate = dict(self._arrow_spec)
+        for key, value in self.arrow_params.items():
+            if key == "style":
+                if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or not 0 <= value <= 8:
+                    raise ValueError("arrow_params style must be an integer from 0 to 8")
+                candidate[key] = int(value)
+            elif key in limits:
+                lower, upper = limits[key]
+                if (isinstance(value, (bool, np.bool_)) or not isinstance(value, Real)
+                        or not np.isfinite(value) or value < lower or (upper is not None and value > upper)):
+                    domain = f"[{lower}, {upper}]" if upper is not None else f">= {lower}"
+                    raise ValueError(f"arrow_params {key} must be a finite number in {domain}")
+                candidate[key] = float(value)
+        invalid_keys = set(self.arrow_params) - (set(limits) | {"style"})
         if invalid_keys:
             warnings.warn(f"Ignoring invalid arrow parameters: {invalid_keys}")
-
-        # Update `_arrow_spec` without overwriting missing values
-        for key in valid_keys:
-            if key in self.arrow_params:
-                self._arrow_spec[key] = self.arrow_params[key]
+        self._arrow_spec = candidate
     # ----------------------------------------------------------------------
     def _validate_pos(self, pos):
         """
@@ -1242,7 +1243,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Creates 2D arrow annotations using `_arrow_spec`.
 
         Uses:
-        - `enabled`: Toggles arrows on/off.
+        - `show_arrows`: Toggles arrows on/off.
         - `offset_fraction`: Determines arrow placement along the edge.
         - `style`: Controls arrowhead style (Plotly enum).
         - `head_size`: Sets the arrowhead size.
@@ -1267,9 +1268,9 @@ class GraphVisualization(pn.viewable.Viewer):
         raw_scale = max(0.0, float(self.arrow_scale_factor))
         effective_scale = 0.5 + 0.5 * raw_scale
         scale_factor = effective_scale * float(getattr(self, "_arrow_scale_norm_2d", 1.0))
-        head_size *= scale_factor
+        head_size = max(0.3, head_size * scale_factor)
         shaft_length *= scale_factor
-        arrow_width *= scale_factor
+        arrow_width = max(0.1, arrow_width * scale_factor)
 
         #  Batch fetch all edge colors (arrowhead matches edge color)
         edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}
@@ -1375,10 +1376,11 @@ class GraphVisualization(pn.viewable.Viewer):
         Creates 3D arrow traces using `_arrow_spec`, batching by color.
 
         Uses:
-        - `enabled`: Toggles arrows on/off.
+        - `show_arrows`: Toggles arrows on/off.
         - `offset_fraction`: Determines arrow placement along the edge.
         - `head_size`: Controls arrowhead (cone) size.
-        - `arrow_width`: Controls arrow shaft thickness.
+        - `arrow_opacity`: Controls cone opacity.
+        Style, shaft length and arrow width apply only to 2D annotations.
 
         Returns:
             list: A list of Plotly cone traces for 3D arrows.
@@ -1475,6 +1477,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if fig_size is not None:
             self.fig_size=fig_size
 
+        self._process_arrow_spec()
         self._set_node_color()
         self._set_edge_color()
         self.fig = go.Figure()
@@ -1918,6 +1921,8 @@ class GraphVisualization(pn.viewable.Viewer):
         return self._apply_update(**requested)
 
     def _apply_update(self, nodes=True, edges=True, arrows=True, signal=True, refresh=False):
+        if arrows:
+            self._process_arrow_spec()
         # Resolve all selected colors/sizes before mutating any figure layer.
         if edges:
             self._set_edge_color()

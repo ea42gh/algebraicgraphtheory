@@ -2115,3 +2115,94 @@ def test_edge_base_edits_during_signal_and_close_release_overrides():
     finally:
         gui.close()
     assert vis._presentation_overrides == {}
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_arrow_opacity_changes_rendered_arrows_once(dimension, monkeypatch):
+    """Arrow controls publish one effective opacity update without replacing graph layers."""
+    graph = nx.DiGraph([("left", "right")])
+    pos = {"left": (0., 0., 0.)[:dimension], "right": (1., 0., 0.)[:dimension]}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3)
+    try:
+        gui._edge_show_arrows_widget.value = True
+        nodes = next(t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))
+        edges = next(t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "edges"))
+        camera = gui.vis.fig.layout.scene.camera.to_plotly_json()
+        calls = []
+        publish = gui._publish_figure
+        monkeypatch.setattr(gui, "_publish_figure", lambda: (calls.append(True), publish())[-1])
+        gui._arrow_opacity_widget.value = 0.2
+        assert len(calls) == 1
+        arrows = ([t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "arrows_3d")] if dimension == 3
+                  else [a for a in gui.vis.fig.layout.annotations if gui.vis._owns_arrow_annotation(a)])
+        assert arrows and all(a.opacity == 0.2 for a in arrows)
+        assert any(t is nodes for t in gui.vis.fig.data) and any(t is edges for t in gui.vis.fig.data)
+        assert gui.vis.fig.layout.scene.camera.to_plotly_json() == camera
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_arrow_settings_roundtrip_preserves_rendered_specification(dimension):
+    """Settings and controls resolve the same current arrow opacity and placement."""
+    graph = nx.DiGraph([(0, 1)])
+    pos = {0: (0., 0., 0.)[:dimension], 1: (1., 0., 0.)[:dimension]}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3)
+    clone = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3)
+    try:
+        gui.vis.arrow_params = {"offset_fraction": 0.7, "head_size": 2.0, "arrow_opacity": 0.3}
+        gui._edge_show_arrows_widget.value = True
+        clone.load_settings(json.loads(json.dumps(gui.save_settings())))
+        if dimension == 2:
+            arrow, = [a for a in clone.vis.fig.layout.annotations if clone.vis._owns_arrow_annotation(a)]
+            assert arrow.x == pytest.approx(0.7)
+            assert arrow.arrowsize == pytest.approx(2.0)
+        else:
+            arrow, = [t for t in clone.vis.fig.data if clone.vis._owns_trace(t, "arrows_3d")]
+            assert list(arrow.x) == pytest.approx([0.7])
+        assert arrow.opacity == 0.3
+    finally:
+        gui.close()
+        clone.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_arrow_batch_notifications_publish_one_resolved_update(dimension, monkeypatch):
+    """Param batches deliver multiple events to the shared arrow-control synchronizer."""
+    graph = nx.DiGraph([(0, 1)])
+    gui = GraphVisualizationGUI(graph, pos={0: (0., 0., 0.)[:dimension],
+                                           1: (1., 0., 0.)[:dimension]}, force_3d=dimension == 3)
+    try:
+        calls = []
+        publish = gui._publish_figure
+        monkeypatch.setattr(gui, "_publish_figure", lambda: (calls.append(True), publish())[-1])
+        with gui.transaction():
+            gui.vis.param.update(show_arrows=True, arrow_scale_factor=2.0,
+                                 arrow_params={"arrow_opacity": 0.2, "offset_fraction": 0.7})
+            gui.update(nodes=False, edges=False, arrows=True, signal=False)
+        assert len(calls) == 1
+        arrows = ([t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "arrows_3d")] if dimension == 3
+                  else [a for a in gui.vis.fig.layout.annotations if gui.vis._owns_arrow_annotation(a)])
+        assert arrows and all(a.opacity == 0.2 for a in arrows)
+        assert gui._arrow_opacity_widget.value == 0.2
+    finally:
+        gui.close()
+
+
+
+def test_gui_arrow_feedback_does_not_replace_invalid_or_unrounded_python_input():
+    """Widget feedback cannot sanitize invalid input or round a caller's valid arrow spec."""
+    gui = GraphVisualizationGUI(nx.DiGraph([(0, 1)]), pos={0: (0., 0.), 1: (1., 0.)})
+    try:
+        gui._edge_show_arrows_widget.value = True
+        before = gui.vis.fig.to_json()
+        gui.vis.arrow_params = {"arrow_opacity": float("nan")}
+        with pytest.raises(ValueError, match="arrow_opacity"):
+            gui.update(nodes=False, edges=False, arrows=True, signal=False)
+        assert gui.vis.fig.to_json() == before
+        gui.vis.arrow_params = {"arrow_opacity": 0.333}
+        gui.update(nodes=False, edges=False, arrows=True, signal=False)
+        assert gui.vis.arrow_params["arrow_opacity"] == 0.333
+        assert all(a.opacity == 0.333 for a in gui.vis.fig.layout.annotations)
+    finally:
+        gui.close()

@@ -1232,7 +1232,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         else:
             self._refresh_edges_only()
 
-    def _on_vis_edge_arrow_change(self, event):
+    def _on_vis_edge_arrow_change(self, *events):
         if not hasattr(self, "vis") or self.vis is None:
             return
         try:
@@ -1247,28 +1247,28 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             current = float(self._as_float(arrow_params.get("arrow_opacity", getattr(self.vis, "arrow_spec", {}).get("arrow_opacity", 1.0)), 1.0))
             current = min(1.0, max(0.0, round(current, 2)))
             if hasattr(self, "_arrow_opacity_widget") and self._arrow_opacity_widget is not None:
-                self._arrow_opacity_widget.value = current
+                self._set_control_value(self._arrow_opacity_widget, current)
         except Exception:
             pass
         try:
             scale = float(self._as_float(getattr(self.vis, "arrow_scale_factor", 1.0), 1.0))
             scale = max(0.0, round(scale, 2))
             if hasattr(self, "_arrow_scale_widget") and self._arrow_scale_widget is not None:
-                self._arrow_scale_widget.value = scale
+                self._set_control_value(self._arrow_scale_widget, scale)
         except Exception:
             pass
         try:
             curve = float(self._as_float(getattr(self.vis, "reciprocal_edge_curve_strength", 0.12), 0.12))
             curve = max(0.0, round(curve, 2))
             if hasattr(self, "_reciprocal_edge_curve_strength_widget") and self._reciprocal_edge_curve_strength_widget is not None:
-                self._reciprocal_edge_curve_strength_widget.value = curve
+                self._set_control_value(self._reciprocal_edge_curve_strength_widget, curve)
         except Exception:
             pass
         try:
             loop_scale = float(self._as_float(getattr(self.vis, "self_loop_scale", 1.0), 1.0))
             loop_scale = max(0.0, round(loop_scale, 2))
             if hasattr(self, "_self_loop_scale_widget") and self._self_loop_scale_widget is not None:
-                self._self_loop_scale_widget.value = loop_scale
+                self._set_control_value(self._self_loop_scale_widget, loop_scale)
         except Exception:
             pass
 

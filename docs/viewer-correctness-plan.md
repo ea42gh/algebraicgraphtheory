@@ -11,7 +11,7 @@ these acceptance checks before further browser-latency optimization.
 | --- | --- | --- | --- | --- |
 | 1 | GUI signal bars connect unrelated nodes and misalign hover | Insert explicit gaps between stems in both dimensions; align hover with every coordinate; retain one owned GUI signal trace and existing signed, maximum-absolute normalization. Handle empty input. | Assert each finite segment belongs to one node, raw values/labels match both endpoints, signed/zero/single/empty cases, and repeated GUI updates/hide/show preserve ownership. Execute a verification notebook and inspect 2D/3D bars and hover in the browser. | Complete; evidence below |
 | 2 | Disabling signals leaves derived styles installed | Separate base node/edge presentation from signal-derived color/width overrides. Compute effective styles per update without overwriting base inputs; define style edits while a signal is active. | Enable/disable/colorization/width/removal transitions restore base colors, palettes and widths; settings and ordinary style controls agree; failed signal input preserves last valid display. | Complete; evidence below |
-| 3 | Arrow controls leave stale resolved specifications | Resolve arrow parameters in the explicit renderer update owner before arrow construction; avoid a second render watcher. Validate options consistently for construction and updates. | Inspect actual 2D annotation/3D cone opacity and geometry after control and Python changes; one GUI publication; camera and unrelated layers preserved. | Pending |
+| 3 | Arrow controls leave stale resolved specifications | Resolve arrow parameters in the explicit renderer update owner before arrow construction; avoid a second render watcher. Validate options consistently for construction and updates. | Inspect actual 2D annotation/3D cone opacity and geometry after control and Python changes; one GUI publication; camera and unrelated layers preserved. | Complete; evidence below |
 | 4 | Edge-only refresh removes an excluded arrow layer | Respect selected-layer flags when replacing edges. If geometry changes require arrow invalidation, request that dependency explicitly in the update owner. | Width/color edge-only refresh retains arrow identity/data; requested edge+arrow changes update both; test hide/show and reciprocal/self-loop cases in 2D/3D. | Pending |
 | 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Pending |
 | 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and public constructor/create_figure aliases. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Pending |
@@ -83,7 +83,7 @@ specified in the follow-up signal work.
   The 3D example uses compact positions and an angled camera. Individual
   control interactions were checked after rendering settled.
 
-Steps 3–9 and the broader compatibility/accessibility/performance release gates
+Steps 4–9 and the broader compatibility/accessibility/performance release gates
 remain pending. This change does not restore base signal styles or implement
 node elevation.
 
@@ -140,3 +140,58 @@ Verification:
   kernel resolved it. Portable source notebook metadata remains `python3`.
 
 The next implementation step is arrow-specification refresh (step 3).
+
+
+### Step 3 — completed 2026-12-15
+
+`create_figure` and arrow-selected `update` now resolve `arrow_params` before
+mutating figure layers. The resolver is explicit, without a render watcher.
+Known options are validated into a candidate specification before committing
+it, so invalid input leaves the last valid spec and figure intact. Unknown
+keys retain the warning-and-ignore behavior. Options remain patches: omitted
+keys retain their previously resolved values.
+
+| Option | Accepted values | Rendering |
+| --- | --- | --- |
+| `arrow_opacity` | finite number in [0, 1] | 2D annotation and 3D cone opacity |
+| `offset_fraction` | finite number in [0, 1] | Straight-edge placement; existing reciprocal/self-loop policies remain |
+| `head_size` | finite number >= 0.3 | 2D head scale; 3D cone size relative to default 1.5 |
+| `shaft_length` | finite number >= 0 | 2D shaft length in layout units |
+| `arrow_width` | finite number >= 0.1 | 2D annotation width |
+| `style` | integer 0–8 | 2D Plotly arrowhead style |
+
+Low 2D scale factors clamp the resulting annotation head/width at Plotly's
+minimum sizes. Default 3D cone sizing is unchanged; the previously unused,
+documented `head_size` now multiplies cone sizing by `head_size / 1.5`.
+Boolean and string values are not accepted as numeric arrow options.
+
+Notebook execution additionally exposed two arrow-control feedback defects:
+Param batches deliver multiple events, and programmatic widget synchronization
+could write rounded/sanitized values back into Python parameters. The existing
+synchronizer now accepts event batches and uses the existing callback-suppressed
+control setter. Direct Python input therefore reaches validation unchanged;
+GUI transactions still publish once.
+
+Verification:
+
+- **49 new regression cases** cover fresh opacity/placement through creation
+  and update, actual 2D head/style/shaft/width, 3D head scaling, invalid domains
+  at all entry points, atomic spec/figure preservation and retry, patch/minimum
+  size behavior, settings round trips, graph-layer/camera preservation, one
+  publication, batched events and feedback precision. The stale-spec,
+  batch-notification and feedback failures were reproduced before their fixes.
+- **722 Python tests** and **26 JavaScript tests** pass on Windows. The Linux
+  renderer/GUI suites pass **439 cases**. Existing Panel deprecation warnings
+  remain. All **12 source notebooks** execute on Windows; the new notebook
+  also executes in the container's project kernel.
+- [Arrow verification notebook](../notebooks/viewer_correctness_arrows.ipynb):
+  model checks run before display; interactive 2D/3D views provide the ordinary
+  opacity/scale controls plus direct-edit placement/head-size buttons. Source
+  outputs remain cleared; executed artifacts stay under ignored `build/`.
+- Live Jupyter/browser checks using **Python (GSP colors)** confirm 2D/3D
+  opacity 1 -> 0.2 -> 1, fresh 2D placement, the 3D scale control and head-size
+  growth. A dragged 3D camera and graph geometry remain stable through arrow
+  edits. The notebook uses a smaller initial 3D scale for readable cones.
+
+The next implementation step is respecting excluded arrow layers during
+edge-only refresh (step 4); that separate defect remains pending.

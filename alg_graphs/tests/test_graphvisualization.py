@@ -1612,3 +1612,104 @@ def test_pane_source_equality_removes_stale_nested_columns():
         assert marker == {"color": "red"}
     finally:
         pane.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("entry", ["update", "create"])
+def test_arrow_parameters_reach_rendered_opacity_and_position(dimension, entry):
+    """Explicit updates and create kwargs resolve fresh arrow specs before drawing."""
+    graph = nx.DiGraph([("left", "right")])
+    pos = {"left": (0., 0., 0.)[:dimension], "right": (2., 0., 0.)[:dimension]}
+    viz = GraphVisualization(graph, pos=pos, show_arrows=True)
+    try:
+        viz.create_figure()
+        base = {key: next(t for t in viz.fig.data if viz._owns_trace(t, key)) for key in ("nodes", "edges")}
+        settings = {"arrow_opacity": 0.25, "offset_fraction": 0.3,
+                    "head_size": 2.0, "shaft_length": 0.15, "arrow_width": 2.0, "style": 2}
+        if entry == "create":
+            viz.create_figure(arrow_params=settings)
+        else:
+            viz.arrow_params = settings
+            viz.update(nodes=False, edges=False, arrows=True, signal=False)
+            assert all(any(t is trace for t in viz.fig.data) for trace in base.values())
+        if dimension == 2:
+            arrow, = [a for a in viz.fig.layout.annotations if viz._owns_arrow_annotation(a)]
+            assert arrow.opacity == 0.25
+            assert arrow.x == pytest.approx(0.6)
+            assert arrow.ax == pytest.approx(0.45)
+            assert arrow.arrowsize == 2.0
+            assert arrow.arrowwidth == 2.0
+            assert arrow.arrowhead == 2
+        else:
+            arrow, = [t for t in viz.fig.data if viz._owns_trace(t, "arrows_3d")]
+            assert arrow.opacity == 0.25
+            assert list(arrow.x) == pytest.approx([0.6])
+    finally:
+        viz.close()
+
+
+def test_3d_arrow_head_size_scales_rendered_cones():
+    """The documented head-size parameter scales cones relative to its default 1.5."""
+    viz = GraphVisualization(nx.DiGraph([(0, 1)]), pos={0: (0., 0., 0.), 1: (1., 0., 0.)}, show_arrows=True)
+    try:
+        viz.create_figure()
+        original = next(t.sizeref for t in viz.fig.data if t.type == "cone")
+        viz.arrow_params = {"head_size": 3.0}
+        viz.update(nodes=False, edges=False, arrows=True, signal=False)
+        assert next(t.sizeref for t in viz.fig.data if t.type == "cone") == pytest.approx(2 * original)
+    finally:
+        viz.close()
+
+
+@pytest.mark.parametrize("option,value", [
+    ("arrow_opacity", -0.1), ("arrow_opacity", 1.1), ("arrow_opacity", float("nan")),
+    ("offset_fraction", 1.1), ("offset_fraction", float("inf")),
+    ("head_size", 0.2), ("shaft_length", -0.1), ("arrow_width", 0.0),
+    ("style", 1.5), ("style", 9), ("style", True), ("arrow_opacity", "0.5"),
+])
+@pytest.mark.parametrize("entry", ["construct", "update", "create"])
+def test_invalid_arrow_options_fail_before_figure_changes(option, value, entry):
+    """Known options have the same finite/domain validation at every public entry point."""
+    graph = nx.DiGraph([(0, 1)])
+    pos = {0: (0., 0., 0.), 1: (1., 0., 0.)}
+    invalid = {"offset_fraction": 0.7, option: value}
+    if entry == "construct":
+        with pytest.raises(ValueError, match=option):
+            GraphVisualization(graph, pos=pos, arrow_params=invalid)
+        return
+    viz = GraphVisualization(graph, pos=pos, show_arrows=True)
+    try:
+        viz.create_figure()
+        figure, snapshot, spec = viz.fig, viz.fig.to_json(), viz.arrow_spec
+        with pytest.raises(ValueError, match=option):
+            if entry == "create":
+                viz.create_figure(arrow_params=invalid)
+            else:
+                viz.arrow_params = invalid
+                viz.update()
+        assert viz.fig is figure and figure.to_json() == snapshot
+        assert viz.arrow_spec == spec
+        viz.arrow_params = {"arrow_opacity": 0.5}
+        viz.update(nodes=False, edges=False, arrows=True, signal=False)
+        assert next(t.opacity for t in viz.fig.data if t.type == "cone") == 0.5
+    finally:
+        viz.close()
+
+
+
+def test_arrow_patch_retains_omitted_options_and_respects_plotly_minimums():
+    """Patches keep prior options; low scales produce valid annotation sizes."""
+    viz = GraphVisualization(nx.DiGraph([(0, 1)]), pos={0: (0., 0.), 1: (1., 0.)},
+                             show_arrows=True, arrow_scale_factor=0.1,
+                             arrow_params={"head_size": 0.3, "arrow_width": 0.1,
+                                           "offset_fraction": 0.7})
+    try:
+        viz.create_figure()
+        viz.arrow_params = {"arrow_opacity": 0.4}
+        viz.update(nodes=False, edges=False, arrows=True, signal=False)
+        arrow, = viz.fig.layout.annotations
+        assert arrow.opacity == 0.4
+        assert arrow.x == pytest.approx(0.7)
+        assert arrow.arrowsize == 0.3 and arrow.arrowwidth == 0.1
+    finally:
+        viz.close()
