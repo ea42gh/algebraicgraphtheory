@@ -803,3 +803,12 @@ pass all 43 real-browser cases and fresh source/wheel/core-only import smoke.
 All 33 shipped JavaScript cases pass. New helper imports, both public exports,
 settings/controls, failure recovery and lifecycle checks remain intact. Relative
 links in the updated active documentation resolve; source notebooks remain clear.
+
+
+Implementation commit `5b14450` is pushed. GitLab accepted the configuration
+(`yaml_errors=null`) and expanded both compatibility jobs, both browser jobs and
+the JavaScript job in [pipeline 3209940013](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3209940013).
+All five failed before a runner started with `ci_quota_exceeded`; no hosted tests
+or artifacts were produced. Local results remain the recorded evidence. Restore
+quota or an eligible runner and retry the required jobs. No skips, allowed
+failures or pipeline suppression were introduced to conceal this external gate.

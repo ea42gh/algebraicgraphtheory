@@ -141,3 +141,12 @@ interaction/performance release gates are reassessed. Completion of a numbered
 implementation queue is not evidence that every quality target is met. There
 are no further steps in that queue; the table above is the explicit release
 backlog rather than an implicit claim of production readiness.
+
+
+Implementation commit `5b14450` is pushed. GitLab accepted the configuration
+(`yaml_errors=null`) and expanded both compatibility jobs, both browser jobs and
+the JavaScript job in [pipeline 3209940013](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3209940013).
+All five failed before a runner started with `ci_quota_exceeded`; no hosted tests
+or artifacts were produced. Local results remain the recorded evidence. Restore
+quota or an eligible runner and retry the required jobs. No skips, allowed
+failures or pipeline suppression were introduced to conceal this external gate.
