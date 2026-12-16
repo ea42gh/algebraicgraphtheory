@@ -15,7 +15,7 @@ these acceptance checks before further browser-latency optimization.
 | 4 | Edge-only refresh removes an excluded arrow layer | Respect selected-layer flags when replacing edges. If geometry changes require arrow invalidation, request that dependency explicitly in the update owner. | Width/color edge-only refresh retains arrow identity/data; requested edge+arrow changes update both; test hide/show and reciprocal/self-loop cases in 2D/3D. | Complete; evidence below |
 | 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Complete; evidence below |
 | 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and the public constructor/create_figure entry points. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Complete; evidence below |
-| 7 | Node signal height controls do nothing | Define elevation as a derived presentation offset with documented scale/normalization and 2D behavior. Apply it through the signal preparation owner without changing caller positions; restore on disable/removal. | Signed/zero signals and height scale affect rendered positions as documented; graph arrays stay aligned; dimensional transitions, bars and settings agree. | Pending |
+| 7 | Node signal height controls do nothing | Define elevation as a derived presentation offset with documented scale/normalization and 2D behavior. Apply it through the signal preparation owner without changing caller positions; restore on disable/removal. | Signed/zero signals and height scale affect rendered positions as documented; graph arrays stay aligned; dimensional transitions, bars and settings agree. | Complete; evidence below |
 | 8 | Python force_3d differs from GUI transition | Route Param, button and settings changes through one dimension-transition owner inside the existing transaction boundary. Preserve dimension-specific defaults and camera semantics. | Direct assignment, button and settings produce matching positions, scatter/scatter3d types and control state; one publication per transition; repeated toggles preserve signal identity and camera policy. | Pending |
 | 9 | Settings round-trip reassigns category colors | Persist ordered category-to-slot assignments per channel in versioned settings. Validate registry/palette compatibility before applying; explicitly migrate older settings without history. | JSON round-trip after category additions/removals retains exact colors, including node/edge channels; malformed/future schemas fail clearly; legacy settings have deterministic migration tests. | Pending |
 
@@ -83,9 +83,9 @@ specified in the follow-up signal work.
   The 3D example uses compact positions and an angled camera. Individual
   control interactions were checked after rendering settled.
 
-Steps 7–9 and the broader compatibility/accessibility/performance release gates
-remain pending. This change does not restore base signal styles or implement
-node elevation.
+Steps 8–9 and the broader compatibility/accessibility/performance release gates
+remain pending. Step 1 itself only corrected signal bars; the later steps below
+restore base signal styles and implement node elevation.
 
 
 ### Step 2 — completed 2026-12-15
@@ -347,3 +347,59 @@ Verification:
 
 The next implementation step is implementing node signal elevation controls
 (step 7).
+
+
+### Step 7 — completed 2026-12-15
+
+Node signal elevation is now derived geometry: offset each node along y in 2D
+or z in 3D by `height_scale * signal / max(abs(signal))`. An all-zero signal
+has zero displacement. Scale is finite and nonnegative, with zero valid; active
+signals require one finite real scalar per node. Height works independently of
+colorization and bars. Edge signals do not change node positions.
+
+The GUI retains its base positions and passes derived positions to the renderer.
+Edges and arrows follow those positions. Rebuilds do not accumulate offsets;
+disabling height or node signals, or removing data, restores the latest base
+layout. Caller position mappings and independent viewers remain unchanged.
+When height and bars are both enabled, stems start at the base layout and end at
+the displaced nodes, retaining raw-value hover text. With height disabled, bars
+retain their existing independent unit-normalized displacement. No implicit
+dimension switch is introduced. Settings save height/scale flags, while runtime
+signal data remains excluded under the existing settings policy.
+
+Preparation shares one base/tip array pair for elevation and bars. Six cached
+bar-bound values let locked 3D ranges include the full stems after partial style
+updates without rescanning their coordinates. The existing private presentation
+snapshot owns these values and clears them on close. No additional render
+watcher, publication owner or per-node palette resolution was introduced. This
+is not a measured latency improvement claim.
+
+Verification:
+
+- **24 new regression cases** cover signed/zero signals, zero/nonzero scale,
+  explicit mixed-label node order, actual node/edge/arrow/bar geometry, repeated
+  builds, disable/removal restoration, dimensional button transitions, settings
+  flags, one publication per scale change, locked bounds after partial updates,
+  invalid input/display preservation, latest base layouts and viewer isolation.
+  The initial 18 cases reproduced 14 failures before implementation; four
+  zero-displacement cases already passed. An additional NumPy complex-scalar
+  probe reproduced silent imaginary-part loss before explicit real validation.
+- **823 Python tests** and **26 JavaScript tests** pass on Windows. The affected
+  renderer/GUI suites pass **540 cases** in the Linux project environment.
+  Existing Panel deprecation warnings remain. All **16 source notebooks**
+  execute on Windows; ordered diagnostics report no assertion or traceback.
+- The [elevation notebook](../notebooks/viewer_correctness_elevation.ipynb)
+  executes in the container project kernel and provides numerical checks plus
+  exact-scale, toggle, removal and restoration controls. Committed outputs are
+  cleared and the source kernel metadata remains portable Python.
+- Live Jupyter/browser checks confirm 2D y coordinates change from
+  `[0.3, -0.25, 0]` to `[0.6, -0.85, 0]`, and 3D z coordinates from
+  `[0.3, -0.6, 0]` to `[0.6, -1.2, 0]` when scale doubles. Signal removal
+  restores the base coordinates. Ordinary Signal-tab height and enable
+  checkboxes restore/reapply geometry; dimension buttons project and rederive
+  the graph. Edges/arrows and independent stems remain displayed after updates.
+  These checks do not establish direct `force_3d` Param parity (step 8).
+
+Two corrective steps remain: a shared dimension-transition owner (step 8) and
+categorical-history settings persistence (step 9). Broader release gates remain
+open as listed above.

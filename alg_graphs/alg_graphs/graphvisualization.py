@@ -2028,6 +2028,10 @@ class GraphVisualization(pn.viewable.Viewer):
         xs = [float(bbox["min_x"]), float(bbox["max_x"])]
         ys = [float(bbox["min_y"]), float(bbox["max_y"])]
         zs = [float(bbox["min_z"]), float(bbox["max_z"])]
+        # GUI signal bars cache their base/tip bounds during geometry preparation.
+        signal_bounds = self._presentation_overrides.get("_signal_bounds", {})
+        for axis, coordinates in zip("xyz", (xs, ys, zs)):
+            coordinates.extend(signal_bounds.get(axis, ()))
         if (self.show_signal and self.signal_values is not None
                 and not (self.dense_graph_mode and self.dense_graph_hide_signal)):
             heights = self.signal_height_scalefactor * (self.signal_values / self.signal_max_value)

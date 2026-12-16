@@ -60,37 +60,50 @@ def _graph_signal(s, x, y, z=None, line_color='red', marker_color='red',
     ]
 
 
-def graph_signal(G, pos, signal, line_color='darkred', marker_color='darkred',
-                 colorscale='Viridis', colorbar=dict(title='Signal'),
-                 width=2, size=8):
-    """Draw independent signed stems, normalized by maximum absolute signal.
+def _signal_geometry(nodes, pos, values, scale=1.0):
+    """Return base/tip arrays for signed displacement in layout units."""
+    if not math.isfinite(scale) or scale < 0:
+        raise ValueError("node signal height scale must be finite and nonnegative")
+    base = np.asarray([pos[node] for node in nodes], dtype=float)
+    maximum = np.max(np.abs(values)) if len(values) else 0.0
+    offsets = float(scale) * (values / (maximum or 1.0))
+    tips = base.copy()
+    with np.errstate(over="ignore", invalid="ignore"):
+        tips[:, -1] += offsets
+    if not np.isfinite(base).all() or not np.isfinite(tips).all():
+        raise ValueError("node signal height requires finite positions and displacements")
+    return base, tips
 
-    Node order follows the graph. Gaps separate samples in the single trace;
-    hover reports the original value at both endpoints, not its displacement.
-    """
-    nodes = list(G.nodes())
-    if not nodes:
-        return []
-    s = np.array([signal[n] for n in nodes], dtype=float)
-    s_max = np.max(np.abs(s))
-    s_norm = s / (s_max if s_max != 0 else 1.0)
-    dimension = len(pos[nodes[0]])
+
+def _signal_bar_traces(nodes, base, tips, values, **style):
+    """Build independent stems from already prepared node-ordered geometry."""
+    dimension = base.shape[1]
     coordinates = [[] for _ in range(dimension)]
     hover_text = []
-    for node, value, height in zip(nodes, s, s_norm):
-        base = pos[node]
-        for axis, values in enumerate(coordinates):
-            tip = base[axis] + height if axis == dimension - 1 else base[axis]
-            values.extend((base[axis], tip, None))
+    for i, (node, value) in enumerate(zip(nodes, values)):
+        for axis, points in enumerate(coordinates):
+            points.extend((base[i, axis], tips[i, axis], None))
         text = f"Node: {node}<br>Signal: {value:.3g}"
         hover_text.extend((text, text, ""))
     return _graph_signal(
-        s, coordinates[0], coordinates[1],
+        values, coordinates[0], coordinates[1],
         z=coordinates[2] if dimension == 3 else None,
-        line_color=line_color, marker_color=marker_color,
-        colorscale=colorscale, colorbar=colorbar, width=width, size=size,
-        hover_text=hover_text,
+        hover_text=hover_text, **style,
     )
+
+
+def graph_signal(G, pos, signal, line_color='darkred', marker_color='darkred',
+                 colorscale='Viridis', colorbar=dict(title='Signal'),
+                 width=2, size=8):
+    """Draw independent unit-normalized signed stems in explicit graph order."""
+    nodes = list(G.nodes())
+    if not nodes:
+        return []
+    values = np.asarray([signal[node] for node in nodes], dtype=float)
+    base, tips = _signal_geometry(nodes, pos, values)
+    return _signal_bar_traces(nodes, base, tips, values, line_color=line_color,
+                              marker_color=marker_color, colorscale=colorscale,
+                              colorbar=colorbar, width=width, size=size)
 
 
 def _canonical_cmap_name(name):
@@ -129,7 +142,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     node_signal_enable = param.Boolean(True, doc='Enable node-signal rendering.')
     node_signal_colorize = param.Boolean(True, doc='Colorize nodes by node signal.')
     node_signal_vertical_bars = param.Boolean(False, doc='Show vertical bars for node signals.')
-    node_signal_height = param.Boolean(False, doc='Set node height proportional to node signal.')
+    node_signal_height = param.Boolean(False, doc='Offset nodes by normalized signal along y (2D) or z (3D).')
     edge_signal_enable = param.Boolean(False, doc='Enable edge-signal rendering.')
     edge_signal_colorize = param.Boolean(True, doc='Colorize edges by edge signal.')
     edge_signal_width = param.Boolean(False, doc='Set edge width proportional to edge signal.')
@@ -142,7 +155,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                                                'greens_r', 'earth'], default='viridis',
                                       doc='Colormap for edge-signal visualization.')
     node_signal_height_scale = param.Number(1.0, bounds=(0, None), softbounds=(0, 20),
-                                            doc='Height scale for node-signal elevation.')
+                                            doc='Maximum absolute node-signal displacement in layout units.')
     signal_display_option = param.Selector(objects=['colorize_node', 'show_vertical_bars'],
                                            default='colorize_node',
                                            doc='Signal display mode.')
@@ -2865,9 +2878,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _signal_presentation(self):
         """Prepare reversible overrides; public renderer Params remain base styles."""
-        overrides, traces = {}, None
+        overrides, traces, positions = {}, None, self.pos
         if self.signal is None or not isinstance(self.signal, dict):
-            return overrides, traces
+            return overrides, traces, positions
         keys = set(self.signal)
         if keys <= set(self.G.nodes()):
             prefix, entities = "node", list(self.G.nodes())
@@ -2876,16 +2889,20 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         else:
             raise ValueError("signal keys must identify graph nodes or edges")
         if not getattr(self, f"{prefix}_signal_enable"):
-            return overrides, traces
+            return overrides, traces, positions
         colorize = getattr(self, f"{prefix}_signal_colorize")
         bars = prefix == "node" and self.node_signal_vertical_bars
         widths = prefix == "edge" and self.edge_signal_width
-        if not (colorize or bars or widths):
-            return overrides, traces
+        height = prefix == "node" and self.node_signal_height
+        if not (colorize or bars or widths or height):
+            return overrides, traces, positions
         try:
-            values = np.asarray([self.signal[entity] for entity in entities], dtype=float)
+            raw_values = np.asarray([self.signal[entity] for entity in entities])
+            if np.iscomplexobj(raw_values):
+                raise ValueError("complex samples are not real displacements")
+            values = raw_values.astype(float)
         except (KeyError, TypeError, ValueError) as error:
-            raise ValueError(f"{prefix} signal requires one numeric value per {prefix}") from error
+            raise ValueError(f"{prefix} signal requires one real numeric value per {prefix}") from error
         if values.shape != (len(entities),) or not np.isfinite(values).all():
             raise ValueError(f"{prefix} signal requires one finite scalar per {prefix}")
         signal = dict(zip(entities, values))
@@ -2893,16 +2910,29 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             overrides.update({f"{prefix}_color": signal,
                               f"{prefix}_color_mode": "numeric",
                               f"{prefix}_cmap": _canonical_cmap_name(getattr(self, f"{prefix}_signal_cmap"))})
-        if bars:
-            traces = graph_signal(self.G, self.pos, signal, colorscale=self.node_signal_cmap,
-                                  width=self.signal_bar_width, size=self.signal_marker_size)
+        if (height or bars) and entities:
+            base, tips = _signal_geometry(entities, self.pos, values,
+                                          self.node_signal_height_scale if height else 1.0)
+            if height:
+                positions = {node: tuple(float(value) for value in point)
+                             for node, point in zip(entities, tips)}
+            if bars:
+                traces = _signal_bar_traces(entities, base, tips, values,
+                                           line_color="darkred", marker_color="darkred",
+                                           colorscale=self.node_signal_cmap,
+                                           width=self.signal_bar_width, size=self.signal_marker_size)
+                if base.shape[1] == 3:
+                    low = np.minimum(base.min(axis=0), tips.min(axis=0))
+                    high = np.maximum(base.max(axis=0), tips.max(axis=0))
+                    overrides["_signal_bounds"] = {axis: (float(a), float(b))
+                                                    for axis, a, b in zip("xyz", low, high)}
         if widths:
             maximum = max(0.5, 6.0 * float(self.edge_signal_width_scale))
             overrides["edge_width"] = compute_edge_width(signal, min_width=0.5, max_width=maximum)
-        return overrides, traces
+        return overrides, traces, positions
 
     def _build_figure(self):
-        overrides, signal_traces = self._signal_presentation()
+        overrides, signal_traces, positions = self._signal_presentation()
         self.vis._presentation_overrides = overrides
         self._sync_effective_box_select()
         self._sync_display_control_state_from_vis()
@@ -2910,8 +2940,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         with param.parameterized.discard_events(self.vis):
             self.vis.fig_size = size_now
             self.vis.camera_view = self.camera_params
-            if self.pos is not None:
-                self.vis.modify_pos(self.pos)
+            if positions is not None:
+                self.vis.modify_pos(positions)
 
         self.vis.create_figure()
         self._ensure_3d_uirevision(getattr(self.vis, "fig", None))

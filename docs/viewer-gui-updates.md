@@ -111,3 +111,26 @@ Renderer construction now owns full color/size/width/arrow preparation; GUI full
 builds no longer call private size/width setters as a workaround. See
 [correctness step 6](viewer-correctness-plan.md#step-6--completed-2026-12-15)
 and the [basic-renderer verification notebook](../notebooks/viewer_correctness_construction.ipynb).
+
+
+## Derived node signal geometry
+
+`node_signal_height` displaces nodes along y in 2D and z in 3D, without an
+implicit dimension switch. Displacement is
+`node_signal_height_scale * signal / max(abs(signal))`; all-zero signals produce
+zero displacement. Height is independent of colorization and bar visibility.
+The scale is the maximum absolute displacement in layout units.
+
+The GUI's `pos` remains the base layout. Signal preparation derives renderer
+positions once, so nodes, edges and arrows use the same geometry. Disabling
+height or node signals, or removing signal data, restores the latest base
+positions. When height and bars are enabled together, bars connect the base
+layout to the elevated nodes. With height off, bars keep their existing
+unit-normalized independent height. Raw signal values remain in hover text.
+
+The existing full-update owner handles height/scale changes and publishes once.
+Base/tip arrays are shared during preparation; six cached bar bounds keep locked
+3D scenes inclusive during partial style updates. The presentation snapshot
+owns these bounds and disposes them through the existing close path. See
+[correctness step 7](viewer-correctness-plan.md#step-7--completed-2026-12-15)
+and the [elevation verification notebook](../notebooks/viewer_correctness_elevation.ipynb).

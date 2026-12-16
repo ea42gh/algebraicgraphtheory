@@ -1,4 +1,5 @@
 import networkx as nx
+import numpy as np
 import pytest
 import panel as pn
 import json
@@ -2481,5 +2482,190 @@ def test_gui_full_build_uses_renderer_dimension_preparation_once(dimension, monk
         marker = next(t.marker for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))
         assert list(marker.size) == [30.] * len(graph)
         assert {t.line.width for t in gui.vis.fig.data if gui.vis._owns_trace(t, "edges") and t.mode == "lines"} == {7.}
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("values", [(1., -2., 0.), (0., 0., 0.)], ids=["signed", "zero"])
+@pytest.mark.parametrize("scale", [0., 2.])
+def test_signal_elevation_uses_derived_positions_and_aligned_bars(dimension, values, scale):
+    """Elevation, edges/arrows and bar tips share signed geometry without mutating base positions."""
+    import numpy as np
+    nodes = ["right", 17, "left"]
+    graph = nx.DiGraph(zip(nodes[:-1], nodes[1:]))
+    pos = {node: (float(i), 0.25, 0.5)[:dimension] for i, node in enumerate(nodes)}
+    original = dict(pos)
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3, allow_signal=True,
+                                node_signal_colorize=False, node_signal_height=True,
+                                node_signal_height_scale=scale, node_signal_vertical_bars=True)
+    try:
+        gui._edge_show_arrows_widget.value = True
+        signal = dict(reversed(list(zip(nodes, values))))
+        gui.show_signal(signal)
+        offsets = scale * np.asarray(values) / (max(map(abs, values)) or 1.)
+        expected = {node: tuple(value + (offsets[i] if axis == dimension - 1 else 0.)
+                                for axis, value in enumerate(pos[node])) for i, node in enumerate(nodes)}
+        assert gui.pos == original and pos == original
+        assert gui.vis.pos == expected
+        node_trace = next(t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))
+        field = "z" if dimension == 3 else "y"
+        assert list(getattr(node_trace, field)) == pytest.approx([expected[node][-1] for node in nodes])
+        bars, = [t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "gui_signal")]
+        for i, node in enumerate(nodes):
+            assert list(getattr(bars, field)[3*i:3*i+3]) == [pos[node][-1], expected[node][-1], None]
+        for i, (start, end) in enumerate(graph.edges()):
+            edge_field = gui.vis.edge_z if dimension == 3 else gui.vis.edge_y
+            assert list(edge_field[3*i:3*i+2]) == pytest.approx([expected[start][-1], expected[end][-1]])
+        arrows = ([t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "arrows_3d")] if dimension == 3
+                  else [a for a in gui.vis.fig.layout.annotations if gui.vis._owns_arrow_annotation(a)])
+        assert arrows
+        if dimension == 3:
+            assert list(arrows[0].z) == pytest.approx([
+                expected[start][2] + gui.vis.arrow_spec["offset_fraction"] * (expected[end][2] - expected[start][2])
+                for start, end in graph.edges()])
+        else:
+            assert [a.y for a in arrows] == pytest.approx([
+                expected[start][1] + gui.vis.arrow_spec["offset_fraction"] * (expected[end][1] - expected[start][1])
+                for start, end in graph.edges()])
+        gui.update(rebuild=True)
+        assert gui.vis.pos == expected and gui.pos == original
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("exit_mode", ["height", "enable", "remove"])
+def test_signal_elevation_restores_base_geometry(dimension, exit_mode):
+    """Disabling height/node signal or removing data restores the latest base positions."""
+    graph = nx.path_graph(["right", 17])
+    pos = {"right": (0., 0., 0.)[:dimension], 17: (1., 0., 0.)[:dimension]}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3, allow_signal=True,
+                                node_signal_colorize=False, node_signal_height=True)
+    try:
+        gui.show_signal({"right": 1., 17: -2.})
+        assert gui.vis.pos != gui.pos
+        if exit_mode == "remove": gui.show_signal(None)
+        else: setattr(gui, "node_signal_" + exit_mode, False)
+        assert gui.vis.pos == pos and gui.pos == pos
+    finally:
+        gui.close()
+
+
+def test_signal_elevation_scale_dimension_transitions_and_settings(monkeypatch):
+    """Height edits publish once, remain derived across dimensions, and survive settings flags."""
+    graph = nx.path_graph(["right", 17])
+    pos = {"right": (0., 0., 0.25), 17: (1., 0.5, 0.5)}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=True, allow_signal=True,
+                                node_signal_colorize=False, node_signal_height=True)
+    clone = GraphVisualizationGUI(graph, pos=pos, force_3d=True, allow_signal=True)
+    try:
+        gui.show_signal({"right": 1., 17: -2.})
+        calls = []
+        publish = gui._publish_figure
+        monkeypatch.setattr(gui, "_publish_figure", lambda: (calls.append(True), publish())[-1])
+        gui.node_signal_height_scale = 3.
+        assert len(calls) == 1
+        assert list(gui.vis.node_z) == pytest.approx([1.75, -2.5])
+        gui._on_force3d_button()
+        assert not gui.vis._is_3d and all(len(point) == 2 for point in gui.pos.values())
+        assert list(gui.vis.node_y) == pytest.approx([1.5, -2.5])
+        gui._on_force3d_button()
+        assert gui.vis._is_3d
+        assert list(gui.vis.node_z) == pytest.approx([1.5, -3.])
+        clone.load_settings(json.loads(json.dumps(gui.save_settings())))
+        assert clone.node_signal_height and clone.node_signal_height_scale == 3.
+        assert clone.signal is None
+        assert clone.vis.pos == clone.pos
+        clone.show_signal({"right": 1., 17: -2.})
+        assert list(clone.vis.node_z) == pytest.approx([1.75, -2.5])
+    finally:
+        gui.close()
+        clone.close()
+
+
+def test_elevated_signal_bars_expand_locked_bounds_after_partial_updates():
+    """Locked 3D axes include base-to-tip bars even when every elevated node is above its base."""
+    graph = nx.path_graph(2)
+    gui = GraphVisualizationGUI(graph, pos={0: (0., 0., 0.), 1: (1., 0., 0.)}, force_3d=True,
+                                allow_signal=True, node_signal_colorize=False, node_signal_height=True,
+                                node_signal_height_scale=4., node_signal_vertical_bars=True)
+    try:
+        gui.show_signal({0: 1., 1: 2.})
+        assert list(gui.vis.node_z) == [2., 4.]
+        for _ in range(2):
+            low, high = gui.vis.fig.layout.scene.zaxis.range
+            assert low < 0 and high > 4.
+            gui._node_size_widget.value = 25. if gui.vis.node_size != 25. else 15.
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("invalid", [float("inf"), float("nan")])
+def test_invalid_elevation_scale_preserves_last_valid_geometry(invalid):
+    """Invalid active elevation is rejected before changing rendered positions or the figure."""
+    gui = GraphVisualizationGUI(nx.path_graph(2), pos={0: (0., 0., 0.), 1: (1., 0., 0.)},
+                                force_3d=True, allow_signal=True, node_signal_colorize=False,
+                                node_signal_height=True)
+    try:
+        gui.show_signal({0: 1., 1: -2.})
+        figure, snapshot, positions = gui.vis.fig, gui.vis.fig.to_json(), dict(gui.vis.pos)
+        with pytest.raises(ValueError):
+            gui.node_signal_height_scale = invalid
+        assert gui.vis.fig is figure and figure.to_json() == snapshot and gui.vis.pos == positions
+        gui.node_signal_height_scale = 2.
+        assert list(gui.vis.node_z) == [1., -2.]
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("value", [complex(1., 1.), np.complex128(1.+1.j), float("nan"), [1.]])
+def test_height_only_signal_rejects_nonreal_or_nonscalar_samples(value):
+    """Height-only rendering must not silently discard imaginary or malformed samples."""
+    gui = GraphVisualizationGUI(nx.path_graph(2), pos={0: (0., 0., 0.), 1: (1., 0., 0.)},
+                                force_3d=True, allow_signal=True, node_signal_colorize=False,
+                                node_signal_height=True)
+    try:
+        gui.show_signal({0: 1., 1: -2.})
+        previous, snapshot = gui.vis.fig, gui.vis.fig.to_json()
+        with pytest.raises(ValueError, match="signal"):
+            gui.show_signal({0: value, 1: 2.})
+        assert gui.vis.fig is previous and previous.to_json() == snapshot
+    finally:
+        gui.close()
+
+
+def test_elevation_uses_latest_base_layout_without_affecting_another_viewer():
+    """Rebuilds derive offsets from current base positions and keep viewer geometry independent."""
+    graph = nx.path_graph(2)
+    pos = {0: (0., 0., 0.), 1: (1., 0., 0.)}
+    first = GraphVisualizationGUI(graph, pos=pos, force_3d=True, allow_signal=True,
+                                  node_signal_colorize=False, node_signal_height=True)
+    second = GraphVisualizationGUI(graph, pos=pos, force_3d=True)
+    try:
+        first.show_signal({0: 1., 1: -2.})
+        first.pos = {0: (0., 0., 2.), 1: (1., 0., 3.)}
+        first.update(rebuild=True)
+        assert list(first.vis.node_z) == [2.5, 2.]
+        assert second.pos == pos and second.vis.pos == pos
+        first.show_signal(None)
+        assert first.vis.pos == first.pos
+        first.close()
+        second._node_size_widget.value = 25.
+        assert second.vis.pos == pos
+    finally:
+        first.close()
+        second.close()
+
+
+def test_edge_signal_does_not_apply_node_elevation():
+    """Node height controls leave edge-domain signal geometry unchanged."""
+    graph = nx.path_graph(2)
+    pos = {0: (0., 0., 0.), 1: (1., 0., 0.)}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=True, allow_signal=True,
+                                node_signal_height=True, edge_signal_enable=True)
+    try:
+        gui.show_signal({(0, 1): 2.})
+        assert gui.vis.pos == pos
     finally:
         gui.close()
