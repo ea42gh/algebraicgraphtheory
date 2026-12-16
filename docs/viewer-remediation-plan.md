@@ -1,0 +1,30 @@
+# Viewer review remediation plan (R14–R17)
+
+Created 2026-12-16 after the [completed-rewrite review](viewer-completed-rewrite-review.md).
+Work proceeds in the following order. Each implementation step gets failing
+regressions first, targeted Python/JavaScript checks, an executed cleared-source
+verification notebook, real Chromium interaction checks in 2D and 3D, a results
+entry here, and a separate commit and push. Raw outputs stay under `build/`.
+Public APIs, explicit ordering, exact rendering semantics and supported dependency
+bounds remain unchanged. The review's historical evidence is not overwritten.
+
+| Order | Scope and intended contract | Acceptance | Status |
+| --- | --- | --- | --- |
+| 1 | R14: `allow_signal` gates GUI-owned signal overrides and bars at preparation time. Disabled signals remain stored; renderer `set_signal()` retains its separately documented `show_signal` gate. | Constructor/show/rebuild/toggle/settings histories agree; node/edge payloads and 2D/3D controls restore base styles and reapply retained payloads. | Pending |
+| 2 | R15: normalize finite numeric colors without overflowing subtraction/span arithmetic; reject unrepresentable automatic domains before commitment. | Opposite finite extremes map to endpoints/midpoint; explicit limits clip correctly; centered/constant domains are finite or fail clearly; node/edge/signal/export agree and recovery works. | Pending |
+| 3 | R16: remove constructor mutation of Panel global throttling; select widget event semantics explicitly. | Both initial global settings survive multiple viewer lifetimes and failures; unrelated widgets remain usable; viewer controls still publish once and recover. | Pending |
+| 4 | R17: replace visible-label inference with explicit owned field-to-widget IDs; retain typed field provenance for color/scale errors. | Aliased labels and font subfields receive the correct error state/description; unrelated inputs do not; correction clears state; actual browser controls and notebook alerts verified. | Pending |
+| 5 | Release evidence: rerun supported endpoint checks, browser/notebook verification and available memory/performance probes; inspect hosted CI status. | Report exact workloads, environments and results; retain latency/GPU/platform exceptions. Quota/runner/billing changes require external action and are not represented as implemented fixes. | Pending |
+| 6 | Maintenance: centralize Panel widget label compatibility and repeated synchronization where justified; retain narrowly scoped private adapters and failure policies. | Minimum/current label compatibility, stable identity, ownership/publication and disposal regressions pass; warning reduction is measured without blanket suppression; notebook/browser controls remain functional. | Pending |
+
+Step 5 can complete its investigation and evidence deliverable while a hosted or
+hardware gate remains blocked. Record that distinction explicitly before moving
+to the independent maintenance step; do not claim the external gate passed.
+No subscription/billing changes, new release, license selection or major-version
+support expansion is part of this plan. No star increase is automatic: reassess
+only after the new behavior and relevant release gates have evidence.
+
+## Results
+
+Planning baseline: code `7fb75fb`; review baseline 1,338 Python and 33 JavaScript
+tests passed. New regressions must expose the reviewed defects before fixes.
