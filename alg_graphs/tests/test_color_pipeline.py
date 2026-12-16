@@ -337,3 +337,16 @@ def test_extreme_numeric_markers_preserve_raw_export_and_recovery(dimension):
         assert not gui.vis._color_channels['node_color'].uses_normalized_markers
     finally:
         gui.close()
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_extreme_edge_colorbar_uses_same_bounded_render_domain(dimension):
+    """Hidden numeric scale carriers use bounded coordinates with truthful raw-domain ticks."""
+    graph=nx.path_graph(3)
+    viewer=GraphVisualization(graph,pos={i:(float(i),0.,0.)[:dimension] for i in graph},
+        edge_color=np.array([-1e308,1e308]),edge_showscale=True)
+    try:
+        viewer.create_figure()
+        scale=next(t for t in viewer.fig.data if t.name=='Edges color scale')
+        assert tuple(scale.marker.color)==(0.,1.)
+        assert tuple(scale.marker.colorbar.ticktext)==('-1e+308','0','1e+308')
+    finally: viewer.close()

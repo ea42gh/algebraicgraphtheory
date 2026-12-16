@@ -1,5 +1,7 @@
 # Graph viewer and graph signal processing course
 
+Current corrective work and remaining release gates are tracked in the [review remediation plan](docs/viewer-remediation-plan.md).
+
 Develop a reusable graph viewer and a Jupyter notebook course for graduate
 engineering students. Existing algebraic graph theory notebooks provide source
 material; the new series connects graph operators, spectral methods, filtering,

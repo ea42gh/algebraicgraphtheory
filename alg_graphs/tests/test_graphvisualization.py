@@ -1018,7 +1018,7 @@ def test_selected_color_validation_precedes_all_trace_mutation():
     viewer.edge_color = "red"
     viewer.node_clim = (1, 1)
     viewer.node_color = [1, 2, 3]
-    with pytest.raises(ValueError, match="node_color"):
+    with pytest.raises(ValueError, match="node_clim"):
         with viewer.transaction(refresh=True):
             viewer.update(nodes=False, edges=True, arrows=False, signal=False)
             viewer.update(nodes=True, edges=False, arrows=False, signal=False)
@@ -2470,3 +2470,12 @@ def test_legacy_signal_rescale_uses_atomic_update_and_one_linked_publication(dim
     finally:
         pane.param.unwatch(watcher)
         view.close()
+
+
+def test_3d_initial_scene_has_explicit_orbit_interaction():
+    """Initial 3D interaction must not depend on version-specific Plotly drag defaults."""
+    viewer=GraphVisualization(nx.path_graph(2),pos={0:(0.,0.,0.),1:(1.,0.,0.)})
+    try:
+        viewer.create_figure()
+        assert viewer.fig.layout.scene.dragmode == 'orbit'
+    finally: viewer.close()

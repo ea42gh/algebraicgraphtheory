@@ -207,3 +207,26 @@ def test_update_allocation_probe_is_separate_and_retains_geometry(dimension):
     assert not tracemalloc.is_tracing()
     with pytest.raises(ValueError):
         update_memory_probe(Workload(nodes=12), updates=0)
+
+
+def test_native_browser_memory_tracks_only_owned_cdp_processes(tmp_path):
+    """Renderer and GPU-process RSS are distinct observations, never claimed as GPU allocation."""
+    from alg_graphs.benchmarks import native_browser_memory
+    for pid,pages in [(71,4),(72,9),(73,100)]:
+        path=tmp_path/str(pid);path.mkdir();(path/'statm').write_text(f'99 {pages} 0')
+    result=native_browser_memory([{'id':71,'type':'renderer'},{'id':72,'type':'GPU'},
+        {'id':73,'type':'browser'},{'id':71,'type':'renderer'}],proc_root=tmp_path,page_size=4096)
+    assert result['native_renderer_rss_bytes']==4*4096
+    assert result['native_gpu_process_rss_bytes']==9*4096
+    assert len(result['native_processes'])==2
+    assert result['gpu_memory_bytes'] is None
+
+
+@pytest.mark.parametrize('processes',[[],[{'id':71,'type':'renderer'}]])
+def test_native_browser_memory_unavailable_is_not_zero(tmp_path,processes):
+    """An absent/exited process cannot falsely prove native or driver-memory reclamation."""
+    from alg_graphs.benchmarks import native_browser_memory
+    result=native_browser_memory(processes,proc_root=tmp_path,page_size=4096)
+    assert result['native_renderer_rss_bytes'] is None
+    assert result['native_gpu_process_rss_bytes'] is None
+    assert result['gpu_memory_bytes'] is None

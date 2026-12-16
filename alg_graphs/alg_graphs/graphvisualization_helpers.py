@@ -193,7 +193,7 @@ class _PlotlyBuilder:
         channel = viz._color_channels.get("edge_color")
         if viz.edge_showscale and channel is not None and channel.values.kind == "numeric":
             marker = channel.marker(showscale=True, title=viz.edge_colorbar_title)
-            marker["color"] = list(channel.limits)
+            marker["color"] = [marker["cmin"], marker["cmax"]]
             marker["size"] = 0
             marker["colorbar"]["x"] = 1.18
             args = dict(x=[None, None], y=[None, None], mode="markers", marker=marker,

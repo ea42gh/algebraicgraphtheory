@@ -533,6 +533,43 @@ class BrowserBenchmark(pn.viewable.Viewer):
         return self.layout
 
 
+def native_browser_memory(processes, *, proc_root=Path("/proc"), page_size=None):
+    """Read RSS for this browser's CDP-reported processes; this is not GPU VRAM.
+
+    This is opt-in observation outside timing samples. Exited/unreadable processes
+    stay unknown; missing coverage must never be reported as zero retained memory.
+    RSS includes shared pages and is not an allocation or leak attribution metric.
+    """
+    if page_size is None and hasattr(os, "sysconf"):
+        page_size = os.sysconf("SC_PAGE_SIZE")
+    rows, seen = [], set()
+    for process in processes:
+        kind = str(process["type"]).lower()
+        if kind not in {"renderer", "gpu"}:
+            continue
+        pid = int(process["id"])
+        if pid <= 0:
+            raise ValueError("CDP process IDs must be positive")
+        if pid in seen:
+            continue
+        seen.add(pid)
+        rss = None
+        if page_size is not None:
+            try:
+                pages = int((Path(proc_root) / str(pid) / "statm").read_text().split()[1])
+                if pages >= 0:
+                    rss = pages * page_size
+            except (OSError, ValueError, IndexError):
+                pass  # A process can exit between CDP enumeration and /proc observation.
+        rows.append(dict(pid=pid, kind=kind, rss_bytes=rss,
+                         status="observed" if rss is not None else "unavailable"))
+    def total(kind):
+        selected = [row["rss_bytes"] for row in rows if row["kind"] == kind]
+        return sum(selected) if selected and all(value is not None for value in selected) else None
+    return dict(native_processes=rows, native_renderer_rss_bytes=total("renderer"),
+                native_gpu_process_rss_bytes=total("gpu"), gpu_memory_bytes=None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", help=argparse.SUPPRESS)

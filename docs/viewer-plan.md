@@ -1,5 +1,7 @@
 # Active viewer plan
 
+Current corrective work and remaining release gates are tracked in the [review remediation plan](viewer-remediation-plan.md).
+
 The thirteen-step review implementation queue is complete locally; the
 [release audit](viewer-release-audit.md) is the current readiness record, with
 [API/migration](viewer-api.md), [controls](viewer-control-matrix.md), and

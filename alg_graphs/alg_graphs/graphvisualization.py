@@ -1363,6 +1363,7 @@ class GraphVisualization(pn.viewable.Viewer):
 
             if self._is_3d:
                 layout_settings["scene"] = dict(
+                    dragmode="orbit",
                     xaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
                     yaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
                     zaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),

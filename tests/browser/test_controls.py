@@ -253,8 +253,18 @@ def test_first_drag_survives_style_edit_and_keyboard_camera_restore(viewer):
         viewer.get_by_role('button', name='Switch to 3D', exact=True).click()
         wait_state(viewer, 'dimension', 3)
     wait_plot(viewer, "p => !!p._fullLayout.scene?._scene?.getCamera")
+    wait_plot(viewer, "p => {const a=p._fullLayout.scene._scene.getCamera(), b=p.layout.scene.camera;return ['eye','center'].every(k=>['x','y','z'].every(j=>Math.abs(a[k][j]-b[k][j])<1e-6));}")
     initial = camera(viewer)
-    bounds = plot(viewer).locator('canvas').first.bounding_box()
+    bounds = plot(viewer).locator('canvas').first.evaluate("""canvas => new Promise((resolve, reject) => {
+      let previous=null, stable=0; const deadline=performance.now()+5000;
+      const sample=()=>{const r=canvas.getBoundingClientRect();
+        const box={x:r.x,y:r.y,width:r.width,height:r.height};const signature=JSON.stringify(box);
+        stable=r.width>0 && r.height>0 && signature===previous ? stable+1 : 0;previous=signature;
+        if(stable>=3)resolve(box);
+        else if(performance.now()>deadline)reject(Error('Interaction canvas did not settle'));
+        else requestAnimationFrame(sample);
+      };requestAnimationFrame(sample);
+    })""")
     x, y = bounds['x'] + bounds['width'] * .45, bounds['y'] + bounds['height'] * .5
     viewer.mouse.move(x, y); viewer.mouse.down()
     viewer.mouse.move(x + 70, y - 45, steps=8); viewer.mouse.up()

@@ -1,103 +1,103 @@
-# Viewer API, ownership and migration
-
-Release audit, 2026-12-16. Install from root `pyproject.toml`; use installed
-`alg_graphs` imports. Both classes support direct and wildcard package imports.
-`__all__` is explicit and unique; no dynamic `eval` lookup is needed. Other
-existing root algorithm/color/state-machine exports remain available and are
-covered by their existing tests; this audit focuses on the viewer.
-
-## Public entry-point matrix
-
-| Entry point | Ownership / commitment | Data, persistence and compatibility |
-| --- | --- | --- |
-| `GraphVisualization(...)` | Basic renderer; creates ordered graph/geometry state, lazy about displayed signal layers. | Keep graph topology/entity order stable for its lifetime; create a new viewer for a different topology. Finite real uniform 2D/3D positions; `position_dimension` supplies empty-graph intent. |
-| `GraphVisualization.graph` | Read-only graph reference. | The graph is caller-owned; mutating its topology behind cached indices is unsupported. |
-| `GraphVisualization.modify_pos` | Validates and stages geometry; one ordered edge-style preparation. | Optional `dimension`; failure retains committed geometry. Not a graph archive or topology replacement API. |
-| `GraphVisualization.create_figure` | Builds/validates a candidate figure before commitment. | Existing panes need `refresh_display`; recognized style kwargs remain accepted. Params/input assignments remain immediate on rendering failure. |
-| `GraphVisualization.set_signal` | Node-ordered finite real samples, copied/normalized by renderer; endpoints/stems use its signal styles. | Runtime data; separate from GUI graph node/edge payloads. In a GUI use its transaction and explicit update as below. |
-| `GraphVisualization.arrow_spec` | Detached effective cumulative arrow settings. | Runtime patches accumulate; GUI settings save complete effective values independently of receiver history. |
-| `GraphVisualization.refresh_color_values` | Explicitly refreshes source snapshots; optional category reset. | Needed after in-place source/callable changes; palette/limit edits otherwise reuse immutable inputs. Category history is bounded by palette capacity. |
-| `GraphVisualization.transaction` | Nested preparation coalesces dirty layers; optional refresh. | Derived state/display roll back on failure, not public assignments or callable external effects. |
-| `GraphVisualization.update` | Selected node/edge/arrow/signal layers commit atomically. | Explicit `refresh=True` refreshes once. Retains unrelated trace/array identities when applicable. |
-| `GraphVisualization.view`, `GraphVisualization.refresh_display`, `GraphVisualization.__panel__` | Owned stable camera-preserving pane; refresh required after standalone edits. | Use the owned pane for serialization/camera compatibility. Arbitrary external Plotly panes keep upstream behavior. |
-| `GraphVisualization.closed`, `GraphVisualization.close` | Terminal idempotent disposal; closed mutating public entry points reject use. | Release owned buffers/hooks/models; preserve caller graph and shared parent views/documents. |
-| `GraphVisualization.debug` | Diagnostic print helper. | Output formatting is not a stable serialization API. |
-| `GraphVisualizationGUI(...)` | GUI owns its basic renderer, controls and figure publication. | Explicit graph order, 2D/3D positions; no background graph downloads/layout randomness in course examples. |
-| `GraphVisualizationGUI.view`, `GraphVisualizationGUI.__panel__` | Stable row; reading the view does no rendering. | Multiple mounts remain separately owned; cleanup does not destroy a caller's enclosing view. |
-| `GraphVisualizationGUI.update` | Sole GUI dirty-work/commit/publication owner. | Use selected flags for custom renderer edits; `rebuild=True` reconstructs all layers. |
-| `GraphVisualizationGUI.transaction` | Nested edits union requests and publish after outer commitment. | Keep runtime/data assignments immediate; same synchronous rollback limits as renderer. |
-| `GraphVisualizationGUI.show_signal` | GUI graph-domain payload with `signal_target=auto/node/edge`. | Canonical undirected edges; preserves directed reciprocal identities. Color/width/height/bars are reversible overrides, not renderer base Params. |
-| `GraphVisualizationGUI.save_settings`, `GraphVisualizationGUI.load_settings` | Shared dictionary/path/download/upload conversion and one load publication. | Schema 2 plus versionless/schema-1 migration; both signal stores cleared on load. See the complete inventory below. |
-| `GraphVisualizationGUI.custom_layout` | Uses current registered layout selector to produce owned positions. | Selection/load alone is not a serialized position archive. Registered callables only; settings do not import/eval a function name. |
-| `GraphVisualizationGUI.spherical_to_cartesian`, `GraphVisualizationGUI.set_view_point_from_params` | Coordinate helper and explicit camera intent. | Finite camera inputs expected; drag adoption, explicit revision, SAVE/RESTORE remain separate intents. |
-| `GraphVisualizationGUI.closed`, `GraphVisualizationGUI.close` | Terminal idempotent disposal of GUI-owned resources and child renderer. | Existing callers retain signatures; explicit close is recommended before discarding a long-lived notebook display. |
-| `GraphVisualizationGUI.clear_debug_log`, `GraphVisualizationGUI.debug_state_snapshot`, `GraphVisualizationGUI.debug_camera_report`, `GraphVisualizationGUI.debug_loop_traces` | Optional diagnostics, not update owners. | File/UI diagnostic failures are best effort; debug schema/text is not settings or a stable public storage format. |
-
-Declared Param fields are enumerated by the
-[settings inventory](viewer-settings-inventory.md), including exact conversions
-and exclusions; [controls](viewer-control-matrix.md) records GUI routes. A
-regression requires every directly declared project Param to be classified and
-every directly defined public viewer method/property to appear here. Inherited
-Panel framework machinery is not a new project API promise.
-
-For GUI renderer signals/custom styles, use:
-
-```python
-with gui.transaction():
-    gui.vis.set_signal(samples_in_node_order)
-    gui.update(nodes=False, edges=False, arrows=False, signal=True)
-```
-
-Direct edits of `gui.vis` outside exposed control routes require an explicit
-GUI update. No extra unscoped render watcher is introduced to guess intent.
-
-## Signal migration and compatibility names
-
-- `alg_graphs.graphvisualization_gui.graph_signal` remains the same callable
-  re-exported from `alg_graphs.gui_signals.graph_signal`. Its argument signature,
-  graph order, unit-normalized signed stems, hover, 2D/3D and literal/numeric
-  marker policy are preserved. Private `_graph_signal`, `_signal_geometry` and
-  `_signal_bar_traces` imports are also retained in the GUI module.
-- GUI bars and renderer endpoints/stems deliberately remain separate APIs.
-  Generic GUI display/palette fields are node-only presets; explicit specifics
-  win a shared batch. See [presets](viewer-signal-presets.md) and
-  [domains](viewer-signal-domains.md). No deprecation/removal is introduced.
-- Private `_old_create_signal_traces` now delegates to the active owned/batched
-  builder; its obsolete per-node trace count, negative marker sizes and old
-  normalization are not preserved. `_rescale_signal_positions` delegates through
-  the atomic selected signal update instead of stale synthetic caches. Method
-  names remain for private callers; new code uses public `set_signal`/`update`.
-- Base node/edge control assignment shares one helper. Param validation errors
-  identify the field, retain display and do not retry or render old state;
-  unexpected failures propagate once. Existing numeric widget rounding/clamping,
-  layer selection, palette gate and GUI publication ownership remain unchanged.
-- Required Plotly import failures retain their original cause. Other import
-  failures propagate; they are not mislabeled as a missing dependency. Public
-  packages/dependency bounds are unchanged.
-
-## Settings and migration routes
-
-| Route / input | Behavior | Evidence |
-| --- | --- | --- |
-| Dictionary save/load | Detached finite JSON-native fields, shared typed conversions. | Table-driven all-field tests, mixed graph identities and receiver histories. |
-| Filesystem path | Same schema/conversion, preflight before write; file I/O errors propagate. | Path/upload/download regressions and package smoke. |
-| General download/upload | Same save/load implementation, keyboard file download, real JSON upload. | Both-dimension browser workflows; malformed upload gives persistent named alert. |
-| Versionless/schema 1 | Existing legacy migration, defaults and absent-field policies. | Legacy and history-independent arrow/category regressions. |
-| Schema 2 | Validated category order/fingerprint and complete effective arrows. | Receiver-history matrices, palette/capacity/type failure checks. |
-| Unknown/excluded GUI/renderer keys | Ignored as documented; no transient action replay. | Declared-Param inventory and settings tests. |
-| Runtime data | Graph/order/positions/labels, both signal payloads, caches, handles and transient selection are excluded. | Load explicitly clears both signal stores; resupply data after restoring styles. |
-| Rendering failure | Last committed figure/derived state remains usable; accepted input assignments can remain changed. | Atomic commit and GUI recovery tests, including nested settings loads. |
-
-An invalid settings upload is handled as user input; direct Python API errors
-remain exceptions. This is validation atomicity, not a thread-safe transaction,
-rollback of arbitrary user callables, transport delivery guarantee or recovery
-from process/memory failure. Do not mutate/reenter the viewer from preparation
-callbacks. Numerical/color/position limits and the remaining compatibility,
-accessibility/performance release gates are in the [release audit](viewer-release-audit.md).
-
-For finite numeric color domains whose endpoint difference overflows, native
-Plotly markers use bounded normalized coordinates. Raw values remain in hover
-and `trace.meta.raw_color_values`; colorbar ticks show the raw domain and
-selection indices remain unchanged. Other domains keep raw `marker.color`.
-Unrepresentable automatic centered/constant domains raise before commitment;
-explicit finite increasing limits can be supplied instead.
+# Viewer API, ownership and migration
+
+Release audit, 2026-12-16. Install from root `pyproject.toml`; use installed
+`alg_graphs` imports. Both classes support direct and wildcard package imports.
+`__all__` is explicit and unique; no dynamic `eval` lookup is needed. Other
+existing root algorithm/color/state-machine exports remain available and are
+covered by their existing tests; this audit focuses on the viewer.
+
+## Public entry-point matrix
+
+| Entry point | Ownership / commitment | Data, persistence and compatibility |
+| --- | --- | --- |
+| `GraphVisualization(...)` | Basic renderer; creates ordered graph/geometry state, lazy about displayed signal layers. | Keep graph topology/entity order stable for its lifetime; create a new viewer for a different topology. Finite real uniform 2D/3D positions; `position_dimension` supplies empty-graph intent. |
+| `GraphVisualization.graph` | Read-only graph reference. | The graph is caller-owned; mutating its topology behind cached indices is unsupported. |
+| `GraphVisualization.modify_pos` | Validates and stages geometry; one ordered edge-style preparation. | Optional `dimension`; failure retains committed geometry. Not a graph archive or topology replacement API. |
+| `GraphVisualization.create_figure` | Builds/validates a candidate figure before commitment. | Existing panes need `refresh_display`; recognized style kwargs remain accepted. Params/input assignments remain immediate on rendering failure. |
+| `GraphVisualization.set_signal` | Node-ordered finite real samples, copied/normalized by renderer; endpoints/stems use its signal styles. | Runtime data; separate from GUI graph node/edge payloads. In a GUI use its transaction and explicit update as below. |
+| `GraphVisualization.arrow_spec` | Detached effective cumulative arrow settings. | Runtime patches accumulate; GUI settings save complete effective values independently of receiver history. |
+| `GraphVisualization.refresh_color_values` | Explicitly refreshes source snapshots; optional category reset. | Needed after in-place source/callable changes; palette/limit edits otherwise reuse immutable inputs. Category history is bounded by palette capacity. |
+| `GraphVisualization.transaction` | Nested preparation coalesces dirty layers; optional refresh. | Derived state/display roll back on failure, not public assignments or callable external effects. |
+| `GraphVisualization.update` | Selected node/edge/arrow/signal layers commit atomically. | Explicit `refresh=True` refreshes once. Retains unrelated trace/array identities when applicable. |
+| `GraphVisualization.view`, `GraphVisualization.refresh_display`, `GraphVisualization.__panel__` | Owned stable camera-preserving pane; refresh required after standalone edits. | Use the owned pane for serialization/camera compatibility. Arbitrary external Plotly panes keep upstream behavior. |
+| `GraphVisualization.closed`, `GraphVisualization.close` | Terminal idempotent disposal; closed mutating public entry points reject use. | Release owned buffers/hooks/models; preserve caller graph and shared parent views/documents. |
+| `GraphVisualization.debug` | Diagnostic print helper. | Output formatting is not a stable serialization API. |
+| `GraphVisualizationGUI(...)` | GUI owns its basic renderer, controls and figure publication. | Explicit graph order, 2D/3D positions; no background graph downloads/layout randomness in course examples. |
+| `GraphVisualizationGUI.view`, `GraphVisualizationGUI.__panel__` | Stable row; reading the view does no rendering. | Multiple mounts remain separately owned; cleanup does not destroy a caller's enclosing view. |
+| `GraphVisualizationGUI.update` | Sole GUI dirty-work/commit/publication owner. | Use selected flags for custom renderer edits; `rebuild=True` reconstructs all layers. |
+| `GraphVisualizationGUI.transaction` | Nested edits union requests and publish after outer commitment. | Keep runtime/data assignments immediate; same synchronous rollback limits as renderer. |
+| `GraphVisualizationGUI.show_signal` | GUI graph-domain payload with `signal_target=auto/node/edge`. | Canonical undirected edges; preserves directed reciprocal identities. Color/width/height/bars are reversible overrides, not renderer base Params. |
+| `GraphVisualizationGUI.save_settings`, `GraphVisualizationGUI.load_settings` | Shared dictionary/path/download/upload conversion and one load publication. | Schema 2 plus versionless/schema-1 migration; both signal stores cleared on load. See the complete inventory below. |
+| `GraphVisualizationGUI.custom_layout` | Uses current registered layout selector to produce owned positions. | Selection/load alone is not a serialized position archive. Registered callables only; settings do not import/eval a function name. |
+| `GraphVisualizationGUI.spherical_to_cartesian`, `GraphVisualizationGUI.set_view_point_from_params` | Coordinate helper and explicit camera intent. | Finite camera inputs expected; drag adoption, explicit revision, SAVE/RESTORE remain separate intents. |
+| `GraphVisualizationGUI.closed`, `GraphVisualizationGUI.close` | Terminal idempotent disposal of GUI-owned resources and child renderer. | Existing callers retain signatures; explicit close is recommended before discarding a long-lived notebook display. |
+| `GraphVisualizationGUI.clear_debug_log`, `GraphVisualizationGUI.debug_state_snapshot`, `GraphVisualizationGUI.debug_camera_report`, `GraphVisualizationGUI.debug_loop_traces` | Optional diagnostics, not update owners. | File/UI diagnostic failures are best effort; debug schema/text is not settings or a stable public storage format. |
+
+Declared Param fields are enumerated by the
+[settings inventory](viewer-settings-inventory.md), including exact conversions
+and exclusions; [controls](viewer-control-matrix.md) records GUI routes. A
+regression requires every directly declared project Param to be classified and
+every directly defined public viewer method/property to appear here. Inherited
+Panel framework machinery is not a new project API promise.
+
+For GUI renderer signals/custom styles, use:
+
+```python
+with gui.transaction():
+    gui.vis.set_signal(samples_in_node_order)
+    gui.update(nodes=False, edges=False, arrows=False, signal=True)
+```
+
+Direct edits of `gui.vis` outside exposed control routes require an explicit
+GUI update. No extra unscoped render watcher is introduced to guess intent.
+
+## Signal migration and compatibility names
+
+- `alg_graphs.graphvisualization_gui.graph_signal` remains the same callable
+  re-exported from `alg_graphs.gui_signals.graph_signal`. Its argument signature,
+  graph order, unit-normalized signed stems, hover, 2D/3D and literal/numeric
+  marker policy are preserved. Private `_graph_signal`, `_signal_geometry` and
+  `_signal_bar_traces` imports are also retained in the GUI module.
+- GUI bars and renderer endpoints/stems deliberately remain separate APIs.
+  Generic GUI display/palette fields are node-only presets; explicit specifics
+  win a shared batch. See [presets](viewer-signal-presets.md) and
+  [domains](viewer-signal-domains.md). No deprecation/removal is introduced.
+- Private `_old_create_signal_traces` now delegates to the active owned/batched
+  builder; its obsolete per-node trace count, negative marker sizes and old
+  normalization are not preserved. `_rescale_signal_positions` delegates through
+  the atomic selected signal update instead of stale synthetic caches. Method
+  names remain for private callers; new code uses public `set_signal`/`update`.
+- Base node/edge control assignment shares one helper. Param validation errors
+  identify the field, retain display and do not retry or render old state;
+  unexpected failures propagate once. Existing numeric widget rounding/clamping,
+  layer selection, palette gate and GUI publication ownership remain unchanged.
+- Required Plotly import failures retain their original cause. Other import
+  failures propagate; they are not mislabeled as a missing dependency. Public
+  packages/dependency bounds are unchanged.
+
+## Settings and migration routes
+
+| Route / input | Behavior | Evidence |
+| --- | --- | --- |
+| Dictionary save/load | Detached finite JSON-native fields, shared typed conversions. | Table-driven all-field tests, mixed graph identities and receiver histories. |
+| Filesystem path | Same schema/conversion, preflight before write; file I/O errors propagate. | Path/upload/download regressions and package smoke. |
+| General download/upload | Same save/load implementation, keyboard file download, real JSON upload. | Both-dimension browser workflows; malformed upload gives persistent named alert. |
+| Versionless/schema 1 | Existing legacy migration, defaults and absent-field policies. | Legacy and history-independent arrow/category regressions. |
+| Schema 2 | Validated category order/fingerprint and complete effective arrows. | Receiver-history matrices, palette/capacity/type failure checks. |
+| Unknown/excluded GUI/renderer keys | Ignored as documented; no transient action replay. | Declared-Param inventory and settings tests. |
+| Runtime data | Graph/order/positions/labels, both signal payloads, caches, handles and transient selection are excluded. | Load explicitly clears both signal stores; resupply data after restoring styles. |
+| Rendering failure | Last committed figure/derived state remains usable; accepted input assignments can remain changed. | Atomic commit and GUI recovery tests, including nested settings loads. |
+
+An invalid settings upload is handled as user input; direct Python API errors
+remain exceptions. This is validation atomicity, not a thread-safe transaction,
+rollback of arbitrary user callables, transport delivery guarantee or recovery
+from process/memory failure. Do not mutate/reenter the viewer from preparation
+callbacks. Numerical/color/position limits and the remaining compatibility,
+accessibility/performance release gates are in the [release audit](viewer-release-audit.md).
+
+For finite numeric color domains whose endpoint difference overflows, native
+Plotly markers use bounded normalized coordinates. Raw values remain in hover
+and `trace.meta.raw_color_values`; colorbar ticks show the raw domain and
+selection indices remain unchanged. Other domains keep raw `marker.color`.
+Unrepresentable automatic centered/constant domains raise before commitment;
+explicit finite increasing limits can be supplied instead.
