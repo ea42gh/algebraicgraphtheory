@@ -3,7 +3,9 @@
 `GraphVisualizationGUI.save_settings()` returns schema 2; passing a path writes
 JSON. `load_settings()` accepts a dictionary or path. The General-tab download
 and upload controls use the same schema and preparation. The existing public
-method signatures are unchanged.
+method signatures are unchanged. See the [complete field inventory and shared
+conversion contract](viewer-settings-inventory.md) for Dense, signal-style,
+interaction, layout-choice, derived-state and exclusion policies.
 
 ## Schema 2
 
@@ -36,8 +38,11 @@ Categorical inputs are saved as ordered value snapshots in the corresponding
 `vis` fields. This makes NumPy arrays, mappings with tuple/non-string entity keys
 and categorical callable results portable. The function itself is not serialized.
 Snapshots are for the same graph and explicit node/edge order; settings do not
-serialize a graph, its labels or its layout. Noncategorical callable/mapping/array
-serialization retains its previous limitations. GUI numeric signal overrides do
+serialize a graph, its labels or its positions. The registered GUI layout choice
+is saved separately without recomputing positions on load. Noncategorical arrays
+and custom palette stops are portable JSON lists. Noncategorical callables and
+non-string mapping keys fail clearly on save; legacy in-memory color mapping
+loads retain graph-key identities. GUI numeric signal overrides do
 not overwrite the categorical base-style snapshot.
 
 Load validates history against the candidate palette and categorical inputs,

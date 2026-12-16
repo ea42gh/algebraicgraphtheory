@@ -19,7 +19,7 @@ packet. No additional unscoped render watcher is permitted.
 | --- | --- | --- | --- | --- |
 | 1 | R1: renderer-bound controls lack an update owner | Map every exposed Dense and renderer-signal Param to explicit dirty layers in the existing GUI owner. Define global signal visibility across GUI-derived presentation and renderer endpoint/stem layers. Keep runtime data while hidden. | Actual pn.Param widget actions in 2D/3D change actual traces and publish once; grouped edits coalesce; dense stride/labels/arrows/sizing and hide/show work; camera, independent viewers, unaffected layers and close remain correct. Notebook and live browser checks. | Complete; evidence below |
 | 2 | R2: generic signal mode/palette controls are no-ops | Decide and document compatibility-alias semantics, normalize intent once into node/edge presentation, preserve public Params and provide migration guidance for any deprecation. | Actual dropdown actions change bars/colorization/palette as specified; mixed generic/specific edits have deterministic precedence; one publication and no unnecessary palette resolution. | Complete; evidence below |
-| 3 | R3: settings omit visible options | Establish a complete non-data persistence inventory with explicit exclusions and shared save/load conversion definitions. Include portable literal signal styles and Dense controls. | Table-driven round-trips into differently configured receivers preserve Params, widgets and rendered state after data supply; legacy/schema-2 compatibility and file/upload checks. | Planned |
+| 3 | R3: settings omit visible options | Establish a complete non-data persistence inventory with explicit exclusions and shared save/load conversion definitions. Include portable literal signal styles and Dense controls. | Table-driven round-trips into differently configured receivers preserve Params, widgets and rendered state after data supply; legacy/schema-2 compatibility and file/upload checks. | Complete; evidence below |
 | 4 | R4: arrow patches lose effective settings | Persist a complete effective arrow specification, or a normalized cumulative representation, with deterministic loading independent of receiver history. | Successive patches survive JSON into fresh and previously edited receivers; actual 2D annotations and 3D cone sizing match; schema migration tested. | Planned |
 | 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Planned |
 | 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Planned |
@@ -195,3 +195,66 @@ Verification:
 Steps 3–13 remain planned. Next is the complete non-data settings inventory and
 shared save/load conversions (R3). The overall rating remains the review baseline
 3/5 pending wider acceptance evidence and reassessment.
+
+
+### Step 3 — completed 2026-12-16
+
+A complete explicit non-data field registry and exclusion inventory now drive
+both export and import. The shared conversions replace separate GUI/renderer
+save and load lists. They cover all seven Dense options, renderer signal
+visibility, fixed/proportional endpoint and stem styles/scales, automatic and
+screen-normalized arrow sizing flags, lasso/Plotly configuration and registered
+layout choices. Portable arrays, tuple limits, palettes and nested dictionaries
+are copied consistently. Existing category-history semantics and preset-specific
+precedence remain intact. See the [complete inventory](viewer-settings-inventory.md)
+for every field, exclusion and conversion boundary.
+
+Loading restores the registered layout choice without running its algorithm or
+changing positions. It clears both runtime signal stores, synchronizes existing
+displayed controls and publishes once. An explicit reciprocal-edge separation
+choice survives curvature-widget synchronization; older files missing that flag
+retain the curvature-derived fallback. Null legacy renderer border aliases
+remove receiver overrides so GUI fallbacks take effect.
+
+Browser checks exposed an incomplete Python assertion: `pn.Param.widget()`
+constructs another linked widget instead of returning the displayed instance.
+Synchronization now uses Panel's existing widget map, and regressions assert
+those actual instances, stable identities and callback counts over repeated
+loads. This private compatibility boundary is documented for step 10. Legacy
+Python dictionary loads also retain entity-keyed colors, including numeric and
+tuple keys; portable save rejects unsupported non-string keys rather than
+silently changing graph identities. No JSON or palette fingerprint work enters
+the ordinary update path.
+
+Verification:
+
+- **62 new regression cases** cover the inventory, both dimensions, actual
+  displayed widget values, rendered Dense reduction and signal styles after
+  fresh data, single publication, stable pane/layout/positions, legacy/schema-2
+  partial settings, file/download/upload, malformed-field preflight, copy
+  isolation, nullable border resets, reciprocal flags and subscription growth.
+  The initial 54-case run reproduced **51 failures** before implementation.
+  Browser verification then exposed the displayed-widget issue described above;
+  the final tests use the mounted instances rather than fresh linked widgets.
+- Final **1,011 Python tests pass on Windows and Linux**. Both JavaScript suites
+  pass (**26 tests**). Existing Panel deprecation warnings remain.
+- All **21 source notebooks execute on Windows**; ordered diagnostics contain
+  no assertion or traceback. The new
+  [settings notebook](../notebooks/viewer_review_step3_settings.ipynb) also
+  executes in the container project kernel. Source outputs are cleared and
+  kernel metadata remains portable.
+- Live browser checks with a fresh project kernel cover 2D and 3D Dense stride
+  and node sizing, actual numeric edits, restored Dense checkboxes, fixed-size
+  flags, orange endpoints/blue stems, proportional scales and height, global
+  signal visibility, runtime clearing and data resupply. General shows the
+  restored `circular_layout` selector while original path positions remain.
+  The 2D lasso mode is present under restored interaction configuration.
+  General download -> disturb -> upload restores the 3D settings and clears
+  runtime signal; supplying data restores the saved rendered styles. Independent
+  2D state remains unchanged. Jupyter required a fresh kernel connection after
+  restart; the final live checks used that fresh connection and passed.
+
+Step 4 remains next: persist effective cumulative arrow settings independently
+of receiver patch history. Nested Plotly construction rollback and broader
+compatibility/accessibility gates also remain open. The overall rating remains
+**3/5** pending reassessment against the plan's quality gates.

@@ -2,6 +2,7 @@ import networkx as nx
 import numpy as np
 import pytest
 import panel as pn
+import param
 import json
 
 from alg_graphs.graphvisualization_gui import GraphVisualizationGUI
@@ -3429,3 +3430,260 @@ def test_preset_failure_retry_hidden_state_and_close_are_owned(dimension, monkey
         gui.signal_cmap = "hot"
         assert not calls["publish"]
     finally: gui.close(); other.close()
+
+
+
+_SETTINGS_MISSING_FIELDS = [
+    ("vis", "dense_graph_mode", True), ("vis", "dense_graph_edge_stride", 2),
+    ("vis", "dense_graph_hide_node_labels", False), ("vis", "dense_graph_hide_arrows", False),
+    ("vis", "dense_graph_hide_signal", False), ("vis", "dense_graph_reduce_node_size", False),
+    ("vis", "dense_graph_node_size", 11.), ("vis", "show_signal", False),
+    ("vis", "fixed_signal_node_size", False), ("vis", "fixed_signal_edge_width", False),
+    ("vis", "signal_node_color", "red"), ("vis", "signal_edge_color", "green"),
+    ("vis", "signal_node_scalefactor", 12.), ("vis", "signal_edge_scalefactor", 4.),
+    ("vis", "signal_height_scalefactor", 2.), ("vis", "auto_scale_arrows", True),
+    ("vis", "normalize_3d_arrow_screen_size", False), ("vis", "enable_lasso_select", True),
+    ("vis", "plotly_config", {"displaylogo": False, "scrollZoom": True}),
+    ("gui", "layout", nx.circular_layout),
+]
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("section,name,value", _SETTINGS_MISSING_FIELDS, ids=[name for _, name, _ in _SETTINGS_MISSING_FIELDS])
+def test_settings_inventory_roundtrips_missing_nondata_fields(dimension, section, name, value, monkeypatch):
+    """Every previously omitted non-data option survives JSON into a differently configured receiver and its widgets."""
+    source = _review_controls_gui(dimension, graph_signal=False, renderer_signal=False)
+    target = _review_controls_gui(dimension, graph_signal=False, renderer_signal=False)
+    try:
+        owner = source if section == "gui" else source.vis
+        with source.transaction():
+            with param.parameterized.discard_events(owner):
+                setattr(owner, name, value)
+            source.update(rebuild=True)
+        payload = json.loads(json.dumps(source.save_settings(), allow_nan=False))
+        assert name in payload[section]
+        if name == "layout": assert payload[section][name] == "circular_layout"
+        pane, layout, positions = target._pane, target.view(), dict(target.pos)
+        calls = _observe_gui_updates(target, monkeypatch)
+        target.load_settings(payload)
+        loaded_owner = target if section == "gui" else target.vis
+        assert getattr(loaded_owner, name) == value
+        assert len(calls["publish"]) == len(calls["object"]) == 1
+        assert target._pane is pane and target.view() is layout and target.pos == positions
+        for param_pane in target.controls.select(pn.Param):
+            if param_pane.object is loaded_owner and name in param_pane.parameters:
+                assert param_pane._widgets[name].value == value
+    finally: source.close(); target.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_loaded_dense_and_signal_settings_match_rendered_layers_after_data_supply(dimension, monkeypatch):
+    """Restored controls reproduce graph reduction, arrow selection and endpoint/stem styling after runtime data is supplied."""
+    source = _review_controls_gui(dimension, graph_signal=False, renderer_signal=False)
+    target = _review_controls_gui(dimension)
+    try:
+        with source.transaction():
+            source.vis.param.update(dense_graph_mode=True, dense_graph_edge_stride=2,
+                dense_graph_hide_node_labels=False, dense_graph_hide_arrows=False,
+                dense_graph_hide_signal=False, dense_graph_reduce_node_size=True,
+                dense_graph_node_size=9., fixed_signal_node_size=False, fixed_signal_edge_width=False,
+                signal_node_scalefactor=12., signal_edge_scalefactor=4., signal_height_scalefactor=.6,
+                signal_node_color="orange", signal_edge_color="blue", enable_lasso_select=True,
+                plotly_config={"displaylogo": False, "scrollZoom": True})
+        calls = _observe_gui_updates(target, monkeypatch)
+        target.load_settings(json.loads(json.dumps(source.save_settings())))
+        assert len(calls["publish"]) == 1
+        assert target.signal is None and target.vis.signal_values is None
+        assert not _review_owned_layers(target, "signal_nodes")
+        with target.transaction():
+            target.vis.set_signal([1., -2., 0.])
+            target.update(nodes=False, edges=False, arrows=False, signal=True)
+        node, = _review_owned_layers(target, "nodes")
+        assert node.mode == "markers+text" and list(node.marker.size) == [9.] * 3
+        assert _review_arrow_count(target) == 1
+        assert sum(np.isfinite(np.asarray(t.x, dtype=float)).sum() // 2 for t in _review_owned_layers(target, "edges") if t.mode == "lines") == 1
+        endpoint, = _review_owned_layers(target, "signal_nodes")
+        assert list(endpoint.marker.size) == [6., 12., 0.] and endpoint.marker.color == "rgb(255,165,0)"
+        field = "z" if dimension == 3 else "y"
+        expected = np.asarray([target.pos[n][-1] for n in target.vis.node_list]) + np.array([.3, -.6, 0.])
+        np.testing.assert_allclose(getattr(endpoint, field), expected)
+        assert {t.line.width for t in _review_owned_layers(target, "signal_edges")} == {0., 2., 4.}
+        assert {t.line.color for t in _review_owned_layers(target, "signal_edges")} == {"rgb(0,0,255)"}
+        assert target._pane.config["displaylogo"] is False and target._pane.config["scrollZoom"] is True
+    finally: source.close(); target.close()
+
+
+def test_settings_field_inventory_accounts_for_all_project_parameters():
+    """New project Params must receive a persistence field or an explicit exclusion reason."""
+    import param
+    from alg_graphs.graphvisualization import GraphVisualization
+    from alg_graphs.viewer_settings import GUI_SETTINGS_FIELDS, VIS_SETTINGS_FIELDS, GUI_SETTINGS_EXCLUDED, VIS_SETTINGS_EXCLUDED
+    for cls, fields, excluded in [(GraphVisualizationGUI, GUI_SETTINGS_FIELDS, GUI_SETTINGS_EXCLUDED),
+                                  (GraphVisualization, VIS_SETTINGS_FIELDS, VIS_SETTINGS_EXCLUDED)]:
+        declared = {name for name, value in vars(cls).items() if isinstance(value, param.Parameter)}
+        assert declared <= set(fields) | set(excluded)
+        assert not set(fields) & set(excluded)
+        assert all(isinstance(reason, str) and reason for reason in excluded.values())
+
+
+@pytest.mark.parametrize("section,name,value", [
+    ("vis", "dense_graph_mode", "false"), ("vis", "dense_graph_edge_stride", 1.5),
+    ("vis", "signal_height_scalefactor", float("inf")), ("vis", "plotly_config", []),
+    ("gui", "layout", "unregistered_layout"),
+])
+def test_settings_conversion_rejects_malformed_fields_before_state_changes(section, name, value):
+    """Shared conversions reject invalid portable values before clearing data, changing flags or publishing."""
+    gui = _review_controls_gui(3)
+    try:
+        payload = json.loads(json.dumps(gui.save_settings()))
+        payload[section][name] = value
+        figure, snapshot, signal, values = gui.vis.fig, gui.vis.fig.to_json(), gui.signal, gui.vis.signal_values
+        before = gui.save_settings()
+        with pytest.raises(ValueError, match=name): gui.load_settings(payload)
+        assert gui.vis.fig is figure and figure.to_json() == snapshot
+        assert gui.signal is signal and gui.vis.signal_values is values
+        assert gui.save_settings() == before
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("version", [None, 1, 2])
+def test_partial_legacy_settings_retain_absent_options_and_ignore_runtime_fields(version):
+    """Partial older files retain receiver-only options; runtime/derived fields never enter persisted state."""
+    gui = _review_controls_gui(2)
+    try:
+        gui.vis.dense_graph_mode = True
+        payload = {"gui": {"width": 550}, "vis": {"node_opacity": .4, "enable_box_select": False, "signal_values": [9., 9., 9.]}}
+        if version is not None: payload["schema_version"] = version
+        if version == 2: payload["category_history"] = {}
+        gui.load_settings(payload)
+        assert gui.width == 550 and gui.vis.node_opacity == .4 and gui.vis.dense_graph_mode
+        assert gui.signal is None and gui.vis.signal_values is None
+        assert gui.vis.enable_box_select
+        saved = gui.save_settings()
+        assert "enable_box_select" not in saved["vis"] and "signal_values" not in saved["vis"]
+        assert "node_text" not in saved["vis"]
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_shared_settings_conversions_preserve_custom_palettes_dimensions_and_deep_copy(dimension):
+    """Portable arrays, tuple limits, palettes and nested dictionaries round-trip without aliasing source state."""
+    source = _review_controls_gui(dimension, graph_signal=False, renderer_signal=False)
+    target = _review_controls_gui(dimension, graph_signal=False, renderer_signal=False)
+    try:
+        with source.transaction():
+            source.vis.param.update(node_size=np.array([5., 10., 15.]), node_color=np.array([-2., 0., 2.]),
+                node_clim=(-3., 3.), node_cmap=[[0., "red"], [1., "blue"]],
+                plotly_config={"toImageButtonOptions": {"filename": "saved-view"}})
+            source.update(rebuild=True)
+        payload = source.save_settings()
+        payload["vis"]["plotly_config"]["toImageButtonOptions"]["filename"] = "copy"
+        assert source.vis.plotly_config["toImageButtonOptions"]["filename"] == "saved-view"
+        target.load_settings(json.loads(json.dumps(source.save_settings(), allow_nan=False)))
+        np.testing.assert_array_equal(target.vis.node_size, [5., 10., 15.])
+        assert target.vis.node_clim == (-3., 3.)
+        node, = _review_owned_layers(target, "nodes")
+        assert list(node.marker.size) == [5., 10., 15.]
+        np.testing.assert_array_equal(node.marker.color, [-2., 0., 2.])
+        assert target.vis.node_cmap == source.vis.node_cmap
+    finally: source.close(); target.close()
+
+
+def test_settings_new_fields_file_download_and_upload_roundtrip(tmp_path):
+    """Filesystem and FileInput routes use the same complete settings fields and typed conversions."""
+    source, target = _review_controls_gui(2, graph_signal=False, renderer_signal=False), _review_controls_gui(2)
+    try:
+        source.tab_dense._widgets["dense_graph_node_size"].value = 13.
+        source.tab_signal_vis._widgets["signal_node_color"].value = "orange"
+        source.tab_signal_vis._widgets["signal_height_scalefactor"].value = 2.
+        path = tmp_path / "complete-settings.json"
+        source.save_settings(path)
+        target.load_settings(path)
+        assert target.vis.dense_graph_node_size == 13. and target.vis.signal_height_scalefactor == 2.
+        assert target.tab_signal_vis._widgets["signal_node_color"].value == "orange"
+        target.vis.signal_height_scalefactor = 5.
+        target._settings_load_widget.filename = "complete-settings.json"
+        target._settings_load_widget.value = source._settings_download_callback().getvalue()
+        assert target.vis.signal_height_scalefactor == 2. and not target._help_message_pane.visible
+    finally: source.close(); target.close()
+
+
+
+def test_settings_null_legacy_border_overrides_restore_gui_fallbacks():
+    """Explicit null legacy overrides reset receiver overrides instead of retaining hidden receiver-specific styles."""
+    source, target = _preset_gui(), _preset_gui()
+    try:
+        target.vis.display_border, target.vis.display_border_color, target.vis.display_border_width = False, "#000000", 5.
+        target.load_settings(json.loads(json.dumps(source.save_settings())))
+        assert target._effective_border_settings() == source._effective_border_settings()
+        assert not any(hasattr(target.vis, name) for name in ("display_border", "display_border_color", "display_border_width"))
+        source.vis.display_border = False
+        source.vis.display_border_color = "#123456"
+        source.vis.display_border_width = 4.
+        target.load_settings(json.loads(json.dumps(source.save_settings())))
+        assert target._effective_border_settings() == (False, "#123456", 4.)
+    finally: source.close(); target.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_settings_preserve_explicit_reciprocal_separation_flag(dimension):
+    """An explicit saved separation flag overrides curvature-derived fallback when loading into another viewer."""
+    graph = nx.DiGraph([(10, 20), (20, 10)])
+    pos = {10: (0., 0., 0.)[:dimension], 20: (1., 0., 0.)[:dimension]}
+    source = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3)
+    target = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3)
+    try:
+        source.vis.separate_reciprocal_edges = False
+        target.load_settings(json.loads(json.dumps(source.save_settings())))
+        assert target.vis.separate_reciprocal_edges is False
+        assert target.vis.reciprocal_edge_curve_strength == source.vis.reciprocal_edge_curve_strength
+        assert sum(len(t.x) for t in _review_owned_layers(target, "edges") if t.mode == "lines") == 6
+    finally: source.close(); target.close()
+
+
+def test_nonportable_settings_fail_before_overwriting_files_or_evaluating_callbacks(tmp_path):
+    """Unsupported style callables are rejected clearly before writes; runtime label callables are excluded entirely."""
+    gui = _preset_gui()
+    try:
+        calls = []
+        gui.vis.node_text = lambda node: calls.append(node) or "label"
+        assert "node_text" not in gui.save_settings()["vis"] and not calls
+        gui.vis.node_size = lambda node: calls.append(node) or 15.
+        path = tmp_path / "settings.json"
+        path.write_text("existing settings", encoding="utf-8")
+        with pytest.raises(ValueError, match="node_size"): gui.save_settings(path)
+        assert path.read_text(encoding="utf-8") == "existing settings" and not calls
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_legacy_in_memory_color_mappings_copy_values_without_changing_entity_keys(dimension):
+    """Python mapping loads retain graph identities and copy nested colors; nonportable saves fail clearly."""
+    gui = _review_controls_gui(dimension, graph_signal=False, renderer_signal=False)
+    try:
+        colors = {node: [255, 0, 0] for node in gui.vis.node_list}
+        gui.load_settings({"vis": {"node_color": colors}})
+        assert gui.vis.node_color == colors
+        colors[gui.vis.node_list[0]][0] = 0
+        assert gui.vis.node_color[gui.vis.node_list[0]] == [255, 0, 0]
+        with pytest.raises(ValueError, match="node_color"):
+            gui.save_settings()
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_settings_sync_reuses_displayed_widgets_and_subscriptions(dimension):
+    """Repeated loads synchronize displayed controls without manufacturing linked widgets or growing callbacks."""
+    gui = _review_controls_gui(dimension, graph_signal=False, renderer_signal=False)
+    try:
+        panes = gui.controls.select(pn.Param)
+        widgets = [dict(pane._widgets) for pane in panes]
+        callbacks = [len(pane._internal_callbacks) for pane in panes]
+        payload = json.loads(json.dumps(gui.save_settings()))
+        payload["vis"]["dense_graph_node_size"] = 19.
+        for _ in range(3):
+            gui.load_settings(payload)
+            assert gui.tab_dense._widgets["dense_graph_node_size"].value == 19.
+            assert [dict(pane._widgets) for pane in panes] == widgets
+            assert [len(pane._internal_callbacks) for pane in panes] == callbacks
+    finally: gui.close()

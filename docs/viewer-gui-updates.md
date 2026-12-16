@@ -201,3 +201,17 @@ palette resolution. The subscription's changed-only override is local to this
 signal watcher; lifecycle disposal remains owned. See the
 [preset contract](viewer-signal-presets.md) and
 [verification notebook](../notebooks/viewer_review_step2_signal_presets.ipynb).
+
+
+## Settings ownership and conversions
+
+An explicit [field inventory](viewer-settings-inventory.md) now drives save and
+load together, including Dense controls, renderer signal styles and visibility,
+interaction configuration and the registered layout choice. Typed conversions
+and category history validate before runtime signal clearing. Loading updates
+existing displayed Param widgets under the GUI load guard, preserves positions
+when restoring a layout name, and publishes once. It does not construct extra
+linked widgets or grow their callback ledger. Effective cumulative arrow history
+remains review step 4. See the
+[settings notebook](../notebooks/viewer_review_step3_settings.ipynb) and
+[step 3 evidence](viewer-review-followup-plan.md#step-3--completed-2026-12-16).

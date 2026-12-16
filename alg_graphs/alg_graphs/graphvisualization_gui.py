@@ -19,7 +19,8 @@ except Exception:  # pragma: no cover
 from .lifecycle import _LifecycleRow, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
-from .viewer_settings import export_color_settings, validate_color_settings
+from .viewer_settings import (export_color_settings, validate_color_settings, export_settings_fields,
+                              decode_settings_fields, GUI_SETTINGS_FIELDS, VIS_SETTINGS_FIELDS)
 from .graphvisualization import GraphVisualization
 from .assign_colors_and_sizes import compute_edge_width
 
@@ -986,16 +987,24 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if normalized or effective:
                 self._bump_update()
 
-    def _sync_signal_preset_widgets(self):
-        """Refresh loaded preset/specific widgets without reapplying generic intent."""
+    def _sync_settings_param_widgets(self):
+        """Update all inventory-backed Param widgets without reapplying generic presets."""
         self._normalizing_signal_controls = True
         try:
-            for name in ("signal_display_option", "signal_cmap", "node_signal_colorize",
-                         "node_signal_vertical_bars", "node_signal_cmap"):
-                pane = self._tab_signal[0] if name in {"signal_display_option", "signal_cmap"} else self._tab_signal_node
-                widget = pane.widget(name)
-                if widget.value != getattr(self, name):
-                    widget.value = getattr(self, name)
+            for pane in self.controls.select(pn.Param):
+                if pane.object is self:
+                    fields = GUI_SETTINGS_FIELDS
+                elif pane.object is self.vis:
+                    fields = VIS_SETTINGS_FIELDS
+                else:
+                    continue
+                for name in pane.parameters:
+                    if name in fields and name in pane.object.param:
+                        # Panel.widget() constructs a new linked widget; synchronize the
+                        # displayed instances instead (localized Panel compatibility boundary).
+                        widget = pane._widgets.get(name)
+                        if widget is not None:
+                            widget.value = getattr(pane.object, name)
         finally:
             self._normalizing_signal_controls = False
 
@@ -1356,7 +1365,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         layers = {layer for event in events for layer in self._RENDERER_CONTROL_LAYERS[event.name]}
         self._request_gui_update(**dict.fromkeys(layers, True))
 
-    def _on_vis_plotly_config_change(self, event):
+    def _on_vis_plotly_config_change(self, *events):
         self._request_gui_update(config=True)
 
     def _sync_effective_box_select(self):
@@ -1461,6 +1470,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._set_node_vis_attr("show_node_labels", bool(new_val))
 
     def _on_reciprocal_edge_curve_strength_change(self, event):
+        if self._suppress_widget_callbacks:
+            return
         resolved = self._resolve_numeric_change(
             event=event,
             widget_value=self._reciprocal_edge_curve_strength_widget.value,
@@ -1981,77 +1992,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._set_widget_value_silent(widget, value)
 
     def _settings_dict(self):
-        vis = getattr(self, "vis", None)
-        payload = {
-            "schema_version": 2,
-            "gui": {
-                "height": int(self.height),
-                "width": int(self.width),
-                "force_3d": bool(self.force_3d),
-                "camera_r": float(self.camera_r),
-                "camera_azimuth": float(self.camera_azimuth),
-                "camera_elevation": float(self.camera_elevation),
-                "camera_params": dict(self.camera_params),
-                "display_border": bool(self.display_border),
-                "display_border_color": str(self.display_border_color),
-                "display_border_width": float(self.display_border_width),
-                "hide_problematic_camera_modebar_buttons": bool(self.hide_problematic_camera_modebar_buttons),
-                "allow_signal": bool(self.allow_signal),
-                "signal_target": str(self.signal_target),
-                "signal_display_option": str(self.signal_display_option),
-                "signal_cmap": str(self.signal_cmap),
-                "node_signal_enable": bool(self.node_signal_enable),
-                "node_signal_colorize": bool(self.node_signal_colorize),
-                "node_signal_vertical_bars": bool(self.node_signal_vertical_bars),
-                "node_signal_height": bool(self.node_signal_height),
-                "edge_signal_enable": bool(self.edge_signal_enable),
-                "edge_signal_colorize": bool(self.edge_signal_colorize),
-                "edge_signal_width": bool(self.edge_signal_width),
-                "edge_signal_width_scale": float(self.edge_signal_width_scale),
-                "node_signal_cmap": str(self.node_signal_cmap),
-                "edge_signal_cmap": str(self.edge_signal_cmap),
-                "node_signal_height_scale": float(self.node_signal_height_scale),
-                "signal_marker_size": float(self.signal_marker_size),
-                "signal_bar_width": float(self.signal_bar_width),
-            },
-            "vis": {
-                "node_color": getattr(vis, "node_color", None),
-                "node_cmap": getattr(vis, "node_cmap", None),
-                **{f"{prefix}_{suffix}": getattr(vis, f"{prefix}_{suffix}", None)
-                   for prefix in ("node", "edge", "signal")
-                   for suffix in ("clim", "color_center", "color_mode", "colorbar_title", "showscale")},
-                "signal_cmap": getattr(vis, "signal_cmap", None),
-                "node_size": getattr(vis, "node_size", None),
-                "node_opacity": getattr(vis, "node_opacity", None),
-                "node_line_width": getattr(vis, "node_line_width", None),
-                "show_nodes": getattr(vis, "show_nodes", None),
-                "show_node_labels": getattr(vis, "show_node_labels", None),
-                "node_symbol": getattr(vis, "node_symbol", None),
-                "node_textposition": getattr(vis, "node_textposition", None),
-                "node_textfont": dict(getattr(vis, "node_textfont", {})) if isinstance(getattr(vis, "node_textfont", {}), dict) else getattr(vis, "node_textfont", None),
-                "edge_color": getattr(vis, "edge_color", None),
-                "edge_cmap": getattr(vis, "edge_cmap", None),
-                "edge_width": getattr(vis, "edge_width", None),
-                "edge_opacity": getattr(vis, "edge_opacity", None),
-                "show_edges": getattr(vis, "show_edges", None),
-                "show_arrows": getattr(vis, "show_arrows", None),
-                "arrow_scale_factor": getattr(vis, "arrow_scale_factor", None),
-                "arrow_params": dict(getattr(vis, "arrow_params", {})) if isinstance(getattr(vis, "arrow_params", {}), dict) else getattr(vis, "arrow_params", None),
-                "separate_reciprocal_edges": getattr(vis, "separate_reciprocal_edges", None),
-                "reciprocal_edge_curve_strength": getattr(vis, "reciprocal_edge_curve_strength", None),
-                "self_loop_scale": getattr(vis, "self_loop_scale", None),
-                "cache_edge_traces": getattr(vis, "cache_edge_traces", None),
-                "lock_scene_on_update": getattr(vis, "lock_scene_on_update", None),
-                "display_border": getattr(vis, "display_border", None),
-                "display_border_color": getattr(vis, "display_border_color", None),
-                "display_border_width": getattr(vis, "display_border_width", None),
-            },
-        }
-
-        inputs, history = export_color_settings(vis)
-        payload["vis"].update(inputs)
-        payload["category_history"] = history
-        return payload
+        inputs, history = export_color_settings(self.vis)
+        return {"schema_version": 2,
+                "gui": export_settings_fields(self, GUI_SETTINGS_FIELDS, "gui"),
+                "vis": export_settings_fields(self.vis, VIS_SETTINGS_FIELDS, "vis", inputs),
+                "category_history": history}
 
     def _settings_download_callback(self):
         payload = self._settings_dict()
@@ -2076,13 +2021,15 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         else:
             raise TypeError("settings_or_path must be a dict or a filesystem path.")
 
+        if not isinstance(payload, dict):
+            raise ValueError("Settings must be a mapping")
         version = payload.get("schema_version", 1)
         if type(version) is not int or version not in (1, 2):
             raise ValueError("Unsupported settings schema_version; expected 1 or 2")
         if not isinstance(payload.get("gui", {}), dict) or not isinstance(payload.get("vis", {}), dict):
             raise ValueError("Settings gui and vis must be mappings")
-        gui = dict(payload.get("gui", {}))
-        vis = dict(payload.get("vis", {}))
+        gui = decode_settings_fields(self, payload.get("gui", {}), GUI_SETTINGS_FIELDS, "gui")
+        vis = decode_settings_fields(self.vis, payload.get("vis", {}), VIS_SETTINGS_FIELDS, "vis")
         # Legacy files intentionally migrate from current entity order, not receiver history.
         history = payload.get("category_history") if version == 2 else {}
         registries = validate_color_settings(self.vis, vis, history)
@@ -2107,41 +2054,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if "force_3d" in gui and bool(gui["force_3d"]) != bool(self.force_3d):
                 self._toggle_dimension(value=bool(gui["force_3d"]), render=False)
 
-            for key in ("height", "width"):
-                if key in gui:
-                    with param.parameterized.discard_events(self):
-                        setattr(self, key, int(gui[key]))
+            with param.parameterized.discard_events(self):
+                for name, value in gui.items():
+                    if name not in {"force_3d", "camera_params"}:
+                        setattr(self, name, value)
             self._set_widget_value_silent(getattr(self, "_height_widget", None), int(self.height))
             self._set_widget_value_silent(getattr(self, "_width_widget", None), int(self.width))
-
-            for key in ("display_border", "hide_problematic_camera_modebar_buttons", "allow_signal"):
-                if key in gui:
-                    with param.parameterized.discard_events(self):
-                        setattr(self, key, bool(gui[key]))
-            for key in ("display_border_color", "signal_target", "signal_display_option", "signal_cmap"):
-                if key in gui:
-                    with param.parameterized.discard_events(self):
-                        setattr(self, key, str(gui[key]))
-            for key in ("display_border_width",):
-                if key in gui:
-                    with param.parameterized.discard_events(self):
-                        setattr(self, key, float(gui[key]))
-
-            for key in (
-                "node_signal_enable", "node_signal_colorize", "node_signal_vertical_bars", "node_signal_height",
-                "edge_signal_enable", "edge_signal_colorize", "edge_signal_width",
-            ):
-                if key in gui:
-                    with param.parameterized.discard_events(self):
-                        setattr(self, key, bool(gui[key]))
-            for key in ("edge_signal_width_scale", "node_signal_height_scale", "signal_marker_size", "signal_bar_width"):
-                if key in gui:
-                    with param.parameterized.discard_events(self):
-                        setattr(self, key, float(gui[key]))
-            for key in ("node_signal_cmap", "edge_signal_cmap"):
-                if key in gui:
-                    with param.parameterized.discard_events(self):
-                        setattr(self, key, str(gui[key]))
 
             cam = None
             if "camera_params" in gui:
@@ -2175,57 +2093,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._set_widget_value_silent(getattr(self, "_camera_az_widget", None), float(self.camera_azimuth))
             self._set_widget_value_silent(getattr(self, "_camera_el_widget", None), float(self.camera_elevation))
 
-            vis_bool_keys = [
-                "show_nodes", "show_node_labels", "show_edges", "show_arrows",
-                "separate_reciprocal_edges", "cache_edge_traces", "lock_scene_on_update",
-                "display_border",
-            ]
-            vis_float_keys = [
-                "node_size", "node_opacity", "node_line_width", "edge_width", "edge_opacity",
-                "arrow_scale_factor", "reciprocal_edge_curve_strength", "self_loop_scale", "display_border_width",
-            ]
-            vis_str_keys = ["node_symbol", "node_textposition", "display_border_color"]
-            if hasattr(self, "vis") and self.vis is not None:
-                with param.parameterized.discard_events(self.vis):
-                    for prefix in ("node", "edge", "signal"):
-                        for suffix in ("clim", "color_center", "color_mode", "colorbar_title", "showscale", "cmap"):
-                            key = f"{prefix}_{suffix}"
-                            if key in vis:
-                                value = vis[key]
-                                if suffix == "clim" and value is not None:
-                                    value = tuple(value)
-                                setattr(self.vis, key, value)
-                    for key in vis_bool_keys:
-                        if key in vis and vis[key] is not None:
-                            setattr(self.vis, key, bool(vis[key]))
-                    for key in vis_float_keys:
-                        if key in vis and vis[key] is not None:
-                            setattr(self.vis, key, float(vis[key]))
-                    for key in vis_str_keys:
-                        if key in vis and vis[key] is not None:
-                            setattr(self.vis, key, str(vis[key]))
-                    if "node_color" in vis and vis["node_color"] is not None:
-                        self.vis.node_color = vis["node_color"]
-                    if "edge_color" in vis and vis["edge_color"] is not None:
-                        self.vis.edge_color = vis["edge_color"]
-                    for attribute in ("signal_node_color", "signal_edge_color"):
-                        if attribute in vis:
-                            setattr(self.vis, attribute, vis[attribute])
-                    if "arrow_params" in vis and isinstance(vis["arrow_params"], dict):
-                        self.vis.arrow_params = dict(vis["arrow_params"])
-                    if "node_textfont" in vis and isinstance(vis["node_textfont"], dict):
-                        self.vis.node_textfont = dict(vis["node_textfont"])
-                # When settings are applied under discard_events, param watchers do
-                # not fire. Recompute color caches explicitly so rendered traces use
-                # loaded colors immediately.
-                try:
-                    self.vis._set_node_color()
-                except Exception:
-                    pass
-                try:
-                    self.vis._set_edge_color()
-                except Exception:
-                    pass
+            with param.parameterized.discard_events(self.vis):
+                for name, value in vis.items():
+                    if value is None and VIS_SETTINGS_FIELDS[name].startswith("optional_"):
+                        if name in vars(self.vis):
+                            delattr(self.vis, name)
+                    else:
+                        setattr(self.vis, name, value)
+
             self._trace(
                 f"load_settings vis_applied node_color={getattr(self.vis, 'node_color', None)} "
                 f"edge_color={getattr(self.vis, 'edge_color', None)} "
@@ -2307,15 +2182,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 f"text_widget={getattr(getattr(self, '_node_textfont_color_widget', None), 'value', None)}"
             )
 
-            # Enforce new reciprocal behavior: separation is on iff strength > 0.
+            # Derive legacy separation only when the payload omits an explicit choice.
             try:
                 curve_now = float(self._as_float(getattr(self.vis, "reciprocal_edge_curve_strength", 0.0), 0.0))
                 has_recip = self._has_reciprocal_edges_in_graph()
-                self.vis.separate_reciprocal_edges = bool(has_recip and curve_now > 0.0)
+                if "separate_reciprocal_edges" not in vis:
+                    self.vis.separate_reciprocal_edges = bool(has_recip and curve_now > 0.0)
             except Exception:
                 pass
             self._normalize_signal_controls(set(gui))
-            self._sync_signal_preset_widgets()
+            self._sync_settings_param_widgets()
         finally:
             self._loading_settings = False
             self._inhibit_render = False
@@ -2401,6 +2277,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     @param.depends('layout', watch=True)
     def _change_layout(self):
+        if getattr(self, "_loading_settings", False):
+            return
         pos2d = self.layout(self.G)
         self.pos = self._pos2d_to_3d(pos2d) if self.force_3d else pos2d
         self._refresh_controls()

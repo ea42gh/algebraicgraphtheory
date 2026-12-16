@@ -26,7 +26,7 @@ these exposed controls still use explicit `gui.update(...)`.
 | Nodes/Edges dedicated style widgets | Existing normalized handlers -> GUI owner, selected layers | Base graph node/edge/arrow styling | Existing tests; full dependency audit pending |
 | Camera sliders / SAVE / RESTORE / drag | Existing camera intent and pane relayout adapter | Explicit camera changes or adopted frontend camera; style refresh retains view | Existing Python/JavaScript/manual tests; automated browser gate pending |
 | Size/border/config controls | Existing size/config handlers -> GUI owner | Pane and figure dimensions/configuration | Existing tests; full persistence inventory pending |
-| Settings download/upload | Existing save/load pipeline -> GUI owner | Schema 2 category history and existing fields | R3/R4 inventory and resolved-arrow gaps pending |
+| Settings download/upload | Existing save/load pipeline -> GUI owner | Schema 2 category history and complete explicit non-data inventory; shared typed conversions | R3 complete; R4 resolved-arrow history pending |
 
 `GraphVisualization.set_signal` and GUI `show_signal` remain separate public
 APIs with their existing normalization. Renderer endpoints and stems are indexed
@@ -46,3 +46,7 @@ Step 1 evidence: 53 added regression cases, 922 passing Python tests on both
 platforms, 26 JavaScript tests, notebook execution and live 2D/3D controls.
 See the [completed evidence log](viewer-review-followup-plan.md#step-1--completed-2026-12-15).
 Settings load clears both runtime signal stores; ordinary hiding retains them.
+
+The [settings inventory](viewer-settings-inventory.md) records all persisted fields,
+derived/runtime exclusions and shared conversion rules. Loading synchronizes the
+existing displayed controls; it never creates replacement linked Param widgets.
