@@ -2940,7 +2940,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.vis.fig_size = size_now
             self.vis.camera_view = self.camera_params
             if positions is not None:
-                self.vis.modify_pos(positions, dimension=3 if self.force_3d else 2)
+                self.vis._prepare_position_geometry(positions, dimension=3 if self.force_3d else 2)
 
         self.vis.create_figure()
         # Basic construction is lazy about signals; a GUI rebuild preserves active layers.

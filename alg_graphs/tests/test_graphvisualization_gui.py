@@ -4354,3 +4354,76 @@ def test_numeric_signal_marker_helper_customization_remains_supported(dimension)
     bar, = _graph_signal(**args)
     assert bar.marker.colorscale is not None
     assert list(bar.marker.color) == [-1., 2.]
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("failure", [False, True])
+def test_full_gui_build_resolves_one_style_snapshot_and_recovers(monkeypatch, dimension, failure):
+    """GUI geometry never resolves a discarded style snapshot; failed builds publish nothing."""
+    nodes = ["left", 17, ("tuple", 0)]
+    graph = nx.path_graph(nodes)
+    positions = {n: (float(i), float(i % 2), .2 * i)[:dimension] for i, n in enumerate(nodes)}
+    gui = GraphVisualizationGUI(graph, pos=positions, force_3d=dimension == 3)
+    widths, sizes, colors, publications = [], [], [], []
+    def width(edge):
+        widths.append(edge)
+        return float(len(widths))
+    def size(node):
+        sizes.append(node)
+        return 12.
+    original_color = gui.vis._set_edge_color
+    def edge_color():
+        colors.append(1)
+        original_color()
+    monkeypatch.setattr(gui.vis, "_set_edge_color", edge_color)
+    watcher = gui._pane.param.watch(lambda e: publications.append(1), "object")
+    try:
+        with param.parameterized.discard_events(gui.vis):
+            gui.vis.param.update(edge_width=width, node_size=size)
+        previous, geometry = gui.vis.fig, gui.vis.node_x
+        if failure:
+            original = gui.vis._builder.create_node_traces
+            def fail(*args, **kwargs):
+                raise RuntimeError("rebuild failure")
+            monkeypatch.setattr(gui.vis._builder, "create_node_traces", fail)
+            with pytest.raises(RuntimeError, match="rebuild failure"):
+                gui.update(rebuild=True)
+            assert gui.vis.fig is previous and gui.vis.node_x is geometry
+            assert publications == []
+            assert widths == list(graph.edges()) and sizes == nodes and colors == [1]
+            monkeypatch.setattr(gui.vis._builder, "create_node_traces", original)
+            widths.clear(); sizes.clear(); colors.clear()
+        gui.update(rebuild=True)
+        assert widths == list(graph.edges()) and sizes == nodes and colors == [1]
+        assert list(gui.vis._edge_width_cache.values()) == [1., 2.]
+        assert publications == [1]
+        assert gui.vis._is_3d == (dimension == 3)
+    finally:
+        gui._pane.param.unwatch(watcher)
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_full_rebuild_resolves_effective_signal_widths_without_base_callback(dimension):
+    """An active signal override replaces base width work; hiding it resolves the base once."""
+    graph = nx.path_graph(["a", 17, ("tuple", 0)])
+    positions = {n: (float(i), 0., .2 * i)[:dimension] for i, n in enumerate(graph)}
+    gui = GraphVisualizationGUI(graph, pos=positions, force_3d=dimension == 3,
+                                allow_signal=True, edge_signal_enable=True, edge_signal_width=True, signal_target="edge")
+    calls = []
+    def width(edge):
+        calls.append(edge)
+        return 2. + len(calls)
+    try:
+        with param.parameterized.discard_events(gui.vis):
+            gui.vis.edge_width = width
+        gui.show_signal(dict(zip(graph.edges(), [1., -2.])))
+        assert calls == []
+        expected = dict(gui.vis._edge_width_cache)
+        gui.update(rebuild=True)
+        assert calls == [] and gui.vis._edge_width_cache == expected
+        gui.tab_signal_vis._widgets["show_signal"].value = False
+        assert calls == list(graph.edges())
+        assert list(gui.vis._edge_width_cache.values()) == [3., 4.]
+    finally:
+        gui.close()

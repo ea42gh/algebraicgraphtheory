@@ -571,3 +571,89 @@ and redundant-revision regression failed before their respective changes. All
 All nine notebooks execute on both platforms and the sdist/wheel build succeeds.
 Source notebooks remain cleared. Existing Panel widget and Windows event-loop
 deprecation warnings remain compatibility work.
+
+
+## Review step 9: one presentation pass per full GUI build (2026-12-16)
+
+Full GUI builds previously prepared edge colors and widths in `modify_pos`, then
+prepared them again in `create_figure`. Renderer initialization did the same.
+The private geometry preparation helper now validates and stages positions,
+bounds and edge geometry without resolving presentation. The following build
+resolves the effective widths once. Standalone `modify_pos` deliberately retains
+its single edge-style pass and atomic rollback. No public prepare/skip flags,
+persistent callable cache, approximate styles or global subscriptions were added.
+Signal width overrides bypass the base width callable; removing the override
+resolves the current base source once. Failed rendering retains committed geometry
+and figure state; retry evaluates a fresh presentation snapshot.
+
+### Reproduce the affected Python workload
+
+```text
+python scripts/benchmark_viewer_rebuild.py --nodes 1000 --dimensions 2 3 --callback-work 0 32 --repetitions 7 --revision <commit> --output build/benchmarks/rebuild.json
+```
+
+This opt-in benchmark excludes imports, graph/layout generation and initial GUI
+construction. It times `gui.update(rebuild=True)` with a linked Bokeh document,
+records every width callback and pane publication, and closes each viewer.
+Each case has one first rebuild reported separately, then seven warm samples.
+Cases run sequentially in one process, with identical ordering before/after;
+this focused script does not use the core CLI's fresh-process isolation.
+Run without concurrent heavy work or memory tracing. The default workload is
+seed-42 `gnm_random_graph`: 1,000 nodes, 2,000 edges, eight exact width styles,
+numeric node/edge colors, fixed random positions, no arrows/labels or GUI signal.
+The zero-work callback computes a deterministic endpoint-based width; work 32
+adds 32 integer recurrence steps per call, a synthetic CPU sensitivity check.
+It is not a representative application workload or a GPU measurement.
+
+Matched Windows ARM64 runs used Python 3.14.2, NumPy 2.5.5, NetworkX 3.7,
+Plotly 6.9.0, Panel 1.11.2, Param 2.5.0 and Bokeh 3.10.2. The baseline uses
+`10f6181` renderer/GUI sources with the new benchmark harness copied in; the
+candidate differs in the geometry/presentation split. Reports retain dependency
+versions and source/input hashes. Reproduce the baseline in a separate checkout
+of that commit, copying only the benchmark function/class and CLI shim from this
+revision. Raw observations are `build/benchmarks/step9-before.json` and
+`step9-after.json` in the validation workspace, intentionally untracked.
+
+| Dimension | Callback work | Before p50/p95 ms | After p50/p95 ms | Width calls per rebuild |
+| --- | ---: | ---: | ---: | ---: |
+| 2D | 0 | 136.96 / 193.00 | 129.48 / 142.77 | 4,000 → 2,000 |
+| 2D | 32 | 162.26 / 175.33 | 138.36 / 186.50 | 4,000 → 2,000 |
+| 3D | 0 | 175.17 / 280.97 | 166.78 / 205.87 | 4,000 → 2,000 |
+| 3D | 32 | 181.84 / 196.40 | 180.30 / 239.86 | 4,000 → 2,000 |
+
+Every first/warm rebuild has one publication in both runs and identical exact
+layer counts and input hashes. Width callback work is halved. Observed medians
+improve 5.5%/14.7% in 2D and 4.8%/0.8% in 3D. Seven samples provide limited tail
+precision: both 32-work p95 values worsen. These results establish redundant work
+removal, not a universal latency improvement or a <100 ms p95 result. Most full
+construction cost remains outside this callback; further profiling belongs to
+step 12. No retained-memory improvement is claimed.
+
+### Notebook and browser checks
+
+[The full-rebuild notebook](../notebooks/viewer_review_step9_rebuild.ipynb)
+checks exact prepared/rendered widths in both dimensions, signal override/base
+restoration and callback counts. Its 24-edge examples show 24 calls for base
+widths and zero base calls during effective signal overrides. Both controls and
+2D → 3D → 2D recovery were exercised live. Fresh kernel execution passes on
+Windows and Linux. Explicit notification resources and re-executing the live
+outputs resolved an initial notebook frontend `Notyf is not defined` error;
+static initial output was not treated as proof of working controls.
+
+The existing performance notebook was restarted against the candidate and run
+with the browser visible, no concurrent heavy checks, 1,000 nodes/2,000 edges,
+eight styles and 30 samples after two excluded warmups per operation. These
+palette/full-node-reference operations check existing frontend behavior; neither
+is a complete GUI geometry rebuild, so they are not before/after evidence for
+this optimization. Inclusive round-trip p50/p95 values were:
+
+| Dimension | Full node reference ms | Guarded palette ms | Panel comparison ms | Echo ms |
+| --- | ---: | ---: | ---: | ---: |
+| 2D | 188.70 / 208.76 | 180.95 / 210.50 | 199.65 / 249.37 | 51.95 / 67.37 |
+| 3D | 173.65 / 204.91 | 166.00 / 194.87 | 182.90 / 220.73 | 50.75 / 68.24 |
+
+Chrome 159, Windows ARM64, Adreno X1-85 WebGL via ANGLE; browser Plotly 3.1.0.
+Both measured viewers closed with `instrumentation_attached=false` and
+`python_closed=true`; the saved export is `build/benchmarks/step9-browser.json`.
+This confirms functioning updates/acknowledgements and cleanup, while the
+end-to-end p95 target remains unmet on these workloads.

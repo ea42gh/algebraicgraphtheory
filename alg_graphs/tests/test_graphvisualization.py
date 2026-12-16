@@ -2252,3 +2252,35 @@ def test_render_commit_restores_owned_and_class_plotly_hook_boundaries():
         view.update()
         assert all(vars(view.fig).get(name) is original for name, original in linked.items())
     finally: view.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_constructor_and_position_updates_resolve_dimensions_once(dimension):
+    """Construction and standalone geometry updates consume one ordered edge snapshot."""
+    nodes = ["left", 17, ("tuple", 0)]
+    graph = nx.path_graph(nodes)
+    positions = {node: (float(i), float(i % 2), .2 * i)[:dimension]
+                 for i, node in enumerate(nodes)}
+    widths, sizes = [], []
+    def width(edge):
+        widths.append(edge)
+        return float(len(widths))
+    def size(node):
+        sizes.append(node)
+        return 12.
+    viewer = GraphVisualization(graph, pos=positions, edge_width=width, node_size=size)
+    try:
+        assert widths == list(graph.edges())
+        assert sizes == nodes
+        assert list(viewer._edge_width_cache.values()) == [1., 2.]
+        widths.clear(); sizes.clear()
+        viewer.create_figure()
+        assert widths == list(graph.edges()) and sizes == nodes
+        widths.clear(); sizes.clear()
+        changed = {n: tuple(v + .25 for v in point) for n, point in positions.items()}
+        viewer.modify_pos(changed)
+        assert widths == list(graph.edges()) and sizes == []
+        assert list(viewer._edge_width_cache.values()) == [1., 2.]
+        np.testing.assert_allclose(viewer.node_x, [p[0] for p in changed.values()])
+    finally:
+        viewer.close()

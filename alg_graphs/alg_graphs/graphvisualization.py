@@ -249,7 +249,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 position_dimension = 3 if position_dimension is None else position_dimension
                 prepare_positions([], {}, dimension=position_dimension)
                 pos = nx.spring_layout(G, dim=position_dimension)
-            self.modify_pos(pos, dimension=position_dimension)
+            self._prepare_position_geometry(pos, dimension=position_dimension)
 
             #self.edge_width_cmap   = plt.cm.Blues  # Default to identity mapping
             self._set_node_color()
@@ -265,18 +265,29 @@ class GraphVisualization(pn.viewable.Viewer):
         return self._G
     # ----------------------------------------------------------------------
     def modify_pos(self, new_pos, *, dimension=None):
-        """Prepare geometry atomically; empty updates retain or explicitly select dimension."""
+        """Prepare finite real 2D/3D geometry and current edge styles atomically.
+
+        Empty updates retain dimension unless dimension=2 or 3 is supplied.
+        Call update or create_figure to publish the prepared geometry.
+        """
         self._require_open()
         with self._atomic_render():
             return self._modify_pos(new_pos, dimension=dimension)
 
     def _modify_pos(self, new_pos, *, dimension=None):
-        """Validate owned position/geometry candidates before committing them.
+        """Preserve standalone position updates' edge-style preparation."""
+        self._prepare_position_geometry(new_pos, dimension=dimension)
+        self._set_edge_color()
+        self._set_edge_width()
+        if getattr(self, "fig", None) is not None and self._is_3d and not getattr(self, "_render_depth", 0):
+            self._update_render_layout(scene=dict(camera=self.camera_view))
 
-        Nonempty input must have uniform finite real 2D or 3D coordinates.
-        Empty input retains the current dimension (initial explicit {} is 2D),
-        unless dimension=2 or 3 is supplied. This prepares geometry; call update
-        or create_figure to publish. Invalid candidates raise ValueError.
+    def _prepare_position_geometry(self, new_pos, *, dimension=None):
+        """Stage owned geometry without resolving presentation inputs.
+
+        Full-build callers own the atomic render boundary and resolve styles in
+        create_figure. Public modify_pos wraps geometry and its edge styles in
+        that same boundary. Empty input retains dimension unless explicitly set.
         """
         self._require_open()
         positions, xyz, is_3d = prepare_positions(
@@ -311,10 +322,6 @@ class GraphVisualization(pn.viewable.Viewer):
         self._data_cache._edge_indices = candidate_cache._edge_indices
         self._invalidate_edge_trace_cache()
         self._cache_state.invalidate_positions()
-        self._set_edge_color()
-        self._set_edge_width()
-        if getattr(self, "fig", None) is not None and self._is_3d and not getattr(self, "_render_depth", 0):
-            self._update_render_layout(scene=dict(camera=self.camera_view))
     # ----------------------------------------------------------------------
     def _node_position_arrays(self, new_pos):
         return self._data_cache.node_position_arrays(new_pos)

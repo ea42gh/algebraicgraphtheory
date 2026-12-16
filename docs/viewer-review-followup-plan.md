@@ -25,7 +25,7 @@ packet. No additional unscoped render watcher is permitted.
 | 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Complete; evidence below |
 | 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Complete; evidence below |
 | 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Complete; evidence below |
-| 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Planned |
+| 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Complete; evidence below |
 | 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Planned |
 | 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Planned |
 | 12 | Performance and memory score | Reprofile after correctness; optimize only measured costs. Keep exact style semantics, browser/source/export consistency and explicit opt-in approximation. Extend native/browser/GPU and long-run lifecycle accounting. | Reproducible warm p50/p95, defined teaching workload and hardware; target p95 <100 ms or documented supported exceptions; bounded traces/watchers/tasks/history and retained-memory trends. | Planned |
@@ -554,3 +554,42 @@ is portable. See the [legend contract](viewer-bar-legends.md).
 Step 9 follows separately: remove repeated full-build width preparation and
 measure matched workloads. The overall rating remains **3/5** pending the wider
 quality gates; this correction makes no measured latency claim.
+
+
+## Step 9 completed: single full-build presentation pass (2026-12-16)
+
+Renderer initialization and GUI full construction now prepare geometry without
+resolving a discarded edge style snapshot. `create_figure` owns the full-build
+presentation pass. Public `modify_pos` retains one edge-color/width pass and
+its atomic boundary, without resolving node sizes. No new public Params or
+persistent callable cache were introduced. Signal overrides resolve effective
+widths without calling the base source; hiding them restores one base pass.
+
+Evidence:
+
+- Ten added regression cases cover both dimensions, explicit mixed node order,
+  stateful width/node-size callback counts in constructor/create/modify paths,
+  one edge-color pass, GUI failure rollback and fresh retry, one publication,
+  effective signal widths and the counted benchmark. The original constructor,
+  normal full-build and benchmark count checks fail against the duplicate path.
+- Linux: 1,295 Python tests pass. Windows full run: 1,294 pass, with the existing
+  concurrency-speed test measuring 92.84 ms against its 90 ms bound during
+  concurrent validation; its isolated rerun passes. No skip or threshold change.
+  Both shipped JavaScript suites pass (26 tests).
+- All 27 source notebooks execute on Windows; the final new notebook also runs
+  in the project Linux kernel. Source outputs remain cleared. Actual notebook
+  buttons exercise base/signal widths, complete rebuilds and dimension recovery.
+- Matched full-GUI Python measurements use 1,000 nodes/2,000 edges, eight exact
+  styles and seven warm samples with no concurrent heavy work. Width calls drop
+  from 4,000 to 2,000 per build. Median changes range from 0.8% to 14.7%; two
+  synthetic-work p95 values regress, so no universal latency claim is made.
+- Existing live 2D/3D benchmark edits, full-node reference, Panel comparison,
+  echoes, close and export pass. These are frontend smoke/latency observations,
+  not matched complete-GUI before/after measurements. Method, all four Python
+  result rows, browser timings and limitations are in
+  [performance results](viewer-performance.md#review-step-9-one-presentation-pass-per-full-gui-build-2026-12-16).
+
+Steps 1–9 are complete. Four planned steps remain: dependency compatibility CI
+(step 10), automated browser/accessibility coverage (11), further performance
+and memory work (12), and maintainability/release audit (13). The recorded
+3/5 rating is unchanged pending those broader release criteria.

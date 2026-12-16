@@ -126,6 +126,58 @@ def make_gui(graph, positions, workload):
     return gui
 
 
+class CountedEdgeWidth:
+    """Deterministic exact styles with optional synthetic CPU work for profiling."""
+
+    def __init__(self, styles=8, work=0):
+        if styles < 1 or work < 0:
+            raise ValueError("Require positive styles and nonnegative callback work")
+        self.styles, self.work, self.calls = styles, work, 0
+
+    def __call__(self, edge):
+        self.calls += 1
+        value = int(edge[0]) + int(edge[1])
+        for _ in range(self.work):
+            value = (value * 1664525 + 1013904223) & 0xffffffff
+        return 1.0 + value % self.styles
+
+
+def benchmark_rebuild(workload, repetitions=7, callback_work=0):
+    """Time complete GUI rebuilds with a linked Bokeh model and counted widths.
+
+    Imports, graph/layout construction and GUI initialization are excluded.
+    One first rebuild precedes the measured samples. No browser/GPU time is claimed.
+    """
+    if repetitions < 1 or tracemalloc.is_tracing():
+        raise ValueError("Require positive repetitions and disabled tracemalloc")
+    graph = make_graph(workload)
+    positions = make_positions(graph, workload)
+    widths = CountedEdgeWidth(workload.styles, callback_work)
+    gui = make_gui(graph, positions, workload)
+    publications, calls = [], []
+    watcher = None
+    try:
+        with param.parameterized.discard_events(gui.vis):
+            gui.vis.edge_width = lambda edge: widths(edge)
+        doc = Document()
+        doc.add_root(gui.view().get_root(doc))
+        watcher = gui._pane.param.watch(lambda event: publications.append(1), "object")
+        def rebuild():
+            widths.calls = 0
+            gui.update(rebuild=True)
+            calls.append(widths.calls)
+        timings = measure(rebuild, repetitions)
+        inputs = repr((list(graph.edges()), [(n, positions[n].tolist()) for n in graph]))
+        return dict(workload=asdict(workload), workload_sha256=sha256(inputs.encode()).hexdigest(),
+                    callback_work=callback_work, edges=graph.number_of_edges(),
+                    edge_width_calls=calls, publications=len(publications), timings=timings,
+                    layer_traces=dict(Counter(t.meta["alg_graphs"]["layer"] for t in gui.vis.fig.data)))
+    finally:
+        if watcher is not None:
+            gui._pane.param.unwatch(watcher)
+        gui.close()
+
+
 def rss_bytes():
     """Current RSS/working set, not a retained-object or allocator-release claim."""
     if sys.platform.startswith("linux"):

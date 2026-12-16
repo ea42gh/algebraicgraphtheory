@@ -37,7 +37,13 @@ not coordinate samples.
 Only after successful position/geometry preparation does the renderer install
 its mapping, node/edge arrays, dimensional flag, bounds and edge-index cache,
 then invalidate position/edge traces. Standalone edge color/width preparation
-retains its existing behavior; review step 9 addresses repeated width work.
+retains its existing behavior: `modify_pos` resolves each edge width once and
+prepares edge colors in its atomic boundary, without resolving node sizes.
+Renderer initialization and GUI full rebuilds use a private geometry-only helper;
+the following presentation pass resolves node sizes and effective edge widths
+once per entity. GUI signal-derived overrides participate in that same pass.
+A later `create_figure` is a new presentation operation and resolves fresh styles;
+no callable results are retained across operations.
 The [render commit boundary](viewer-render-commit.md) now also protects derived
 geometry/state when later style preparation or Plotly construction fails;
 public Param/input assignments remain immediate.

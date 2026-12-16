@@ -147,3 +147,15 @@ def test_rebuild_comparison_restores_phase_wrappers_and_native_method(fail):
     finally:
         widget.param.unwatch(watcher)
         bench.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_full_gui_benchmark_counts_one_width_snapshot_per_publication(dimension):
+    """The full-build benchmark reports actual callable work and one linked-model publication."""
+    from alg_graphs.benchmarks import benchmark_rebuild
+    result = benchmark_rebuild(Workload(nodes=12, dimension=dimension), repetitions=2)
+    assert result["edge_width_calls"] == [24, 24, 24]
+    assert result["publications"] == 3
+    assert result["timings"]["count"] == 2
+    assert result["layer_traces"]["nodes"] == 1
+    json.dumps(result)
