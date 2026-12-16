@@ -51,8 +51,9 @@ stale-result generation checks before introducing asynchronous work.
 
 Retained Bokeh plot models are emptied of numerical sources and camera bootstrap
 targets, so caller-retained model references do not retain viewer buffers. Bokeh
-slider cleanup preserves application callbacks and unwraps obsolete notebook
-comm wrappers. Holding an application callback that explicitly captures a viewer,
+slider cleanup preserves exact application callback objects, decorator chains and
+registration order. Only adapter-created notebook dispatch functions are unwrapped,
+using a weak identity index rather than arbitrary `__wrapped__` metadata. Holding an application callback that explicitly captures a viewer,
 or a bound viewer method, is a caller-owned reference and can keep it alive.
 
 Panel normally monkey-patches methods on linked Plotly figures. The camera pane

@@ -13,7 +13,7 @@ these acceptance checks before further browser-latency optimization.
 | 2 | Disabling signals leaves derived styles installed | Separate base node/edge presentation from signal-derived color/width overrides. Compute effective styles per update without overwriting base inputs; define style edits while a signal is active. | Enable/disable/colorization/width/removal transitions restore base colors, palettes and widths; settings and ordinary style controls agree; failed signal input preserves last valid display. | Complete; evidence below |
 | 3 | Arrow controls leave stale resolved specifications | Resolve arrow parameters in the explicit renderer update owner before arrow construction; avoid a second render watcher. Validate options consistently for construction and updates. | Inspect actual 2D annotation/3D cone opacity and geometry after control and Python changes; one GUI publication; camera and unrelated layers preserved. | Complete; evidence below |
 | 4 | Edge-only refresh removes an excluded arrow layer | Respect selected-layer flags when replacing edges. If geometry changes require arrow invalidation, request that dependency explicitly in the update owner. | Width/color edge-only refresh retains arrow identity/data; requested edge+arrow changes update both; test hide/show and reciprocal/self-loop cases in 2D/3D. | Complete; evidence below |
-| 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Pending |
+| 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Complete; evidence below |
 | 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and public constructor/create_figure aliases. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Pending |
 | 7 | Node signal height controls do nothing | Define elevation as a derived presentation offset with documented scale/normalization and 2D behavior. Apply it through the signal preparation owner without changing caller positions; restore on disable/removal. | Signed/zero signals and height scale affect rendered positions as documented; graph arrays stay aligned; dimensional transitions, bars and settings agree. | Pending |
 | 8 | Python force_3d differs from GUI transition | Route Param, button and settings changes through one dimension-transition owner inside the existing transaction boundary. Preserve dimension-specific defaults and camera semantics. | Direct assignment, button and settings produce matching positions, scatter/scatter3d types and control state; one publication per transition; repeated toggles preserve signal identity and camera policy. | Pending |
@@ -83,7 +83,7 @@ specified in the follow-up signal work.
   The 3D example uses compact positions and an angled camera. Individual
   control interactions were checked after rendering settled.
 
-Steps 5–9 and the broader compatibility/accessibility/performance release gates
+Steps 6–9 and the broader compatibility/accessibility/performance release gates
 remain pending. This change does not restore base signal styles or implement
 node elevation.
 
@@ -246,3 +246,48 @@ The diagnostic log is retained locally under ignored
 `build/review/edge-layer-notebooks-rerun.log`; no checks were skipped.
 The next implementation step is preserving caller-owned callback decorators
 during cleanup (step 5).
+
+
+### Step 5 — completed 2026-12-15
+
+`_OwnedBokeh` now records the exact dispatch functions it creates in a weak
+identity index. Property/event cleanup unwraps only those functions, stopping at
+the caller's exact callable. `watch_change` disconnection uses the same boundary
+before comparing with its owned registration. Arbitrary `__wrapped__` chains no
+longer establish ownership. Copying metadata with `functools.wraps` does not mark
+an application decorator as owned; callable objects need no hashing or function
+metadata support.
+
+The weak index contains no strong callback, document, model or viewer references.
+It does not retain dispatch closures. Existing close/idempotence, registration
+order, dispatch context and independent-viewer contracts remain intact. This is
+the existing Panel/Bokeh private-hook compatibility boundary, not a new public
+subscription API or simultaneous cross-document raw-model mounting capability.
+
+Verification:
+
+- **26 new cases** cover property and event callbacks, nested decorators, exact
+  identity/order/body execution, registrations before/after mount, repeated
+  cleanup, decorated owned registrations before/after mount, cleanup/disconnect
+  order, external decorators of an owned callback's base, copied dispatch
+  metadata, unhashable callable observers, wrapper collection and GUI collection
+  while caller-retained callback/model objects survive. The initial 20 cases
+  reproduced 18 failures before the fix; two unmounted GUI-close cases already
+  passed. The six additional cases cover ownership/retention boundaries.
+- **766 Python tests** and **26 JavaScript tests** pass on Windows. The complete
+  GUI suite passes **189 cases** in the Linux project environment. Existing
+  Panel deprecation warnings remain.
+- All **14 source notebooks** execute on Windows; ordered diagnostics report no
+  assertion or traceback. The new
+  [callback-ownership notebook](../notebooks/viewer_correctness_callback_ownership.ipynb)
+  also executes in the container project kernel. It includes exact-adapter
+  checks, collection checks and a live parent containing two independent GUIs.
+  Probe buttons become available after close to enforce the test sequence.
+  Source outputs remain cleared; generated execution artifacts stay in `build/`.
+- Live Jupyter/browser checks using **Python (GSP colors)** confirm close twice,
+  preserved callback identities, property decorator -> body and event decorator
+  -> body after closure, no revival of the closed GUI, and successful updates
+  through the surviving GUI's ordinary node-size control.
+
+The next implementation step is resolving stale size/width caches in public
+figure construction (step 6).

@@ -44,10 +44,13 @@ Reconnect reuses the same controls and pane while the viewer is open. These
 helpers remain private; use the [public `close()` API](viewer-lifecycle.md) for
 complete, terminal disposal.
 
-Panel wraps raw Bokeh callbacks when mounting notebook comms. `_OwnedBokeh` adds
-`__wrapped__` identity to these dispatch wrappers and wraps callbacks registered
-after mounting with the current document/comm context. Disconnect removes only
-wrappers originating from the owned handler. This uses Panel's private callback
+Panel wraps raw Bokeh callbacks when mounting notebook comms. `_OwnedBokeh` keeps
+an explicit weak identity index of its dispatch functions and wraps callbacks
+registered after mounting with the current document/comm context. Cleanup unwraps
+only indexed dispatch functions, stopping at the exact caller callback, including
+its decorators. Disconnect compares the resulting callable by identity with the
+owned handler, preserving external decorators of the same underlying function.
+Copying wrapper metadata with `functools.wraps` does not transfer ownership. This uses Panel's private callback
 wrapper hook and Bokeh callback registry; mounted regression/browser checks must
 be repeated when upgrading Panel/Bokeh. A Bokeh pane's raw model remains tied to
 its document; simultaneous mounting of that same model in multiple documents is
@@ -109,3 +112,9 @@ both layers; GUI layout and dimension changes rebuild the figure. Applications
 using explicit selected-layer updates must include each affected layer. See
 [correctness step 4](viewer-correctness-plan.md#step-4--completed-2026-12-15)
 and its [verification notebook](../notebooks/viewer_correctness_edge_layers.ipynb).
+
+
+[Callback ownership verification](../notebooks/viewer_correctness_callback_ownership.ipynb)
+checks decorated property/event observers after repeated close, precise
+subscription removal and a surviving independent viewer. See
+[correctness step 5](viewer-correctness-plan.md#step-5--completed-2026-12-15).

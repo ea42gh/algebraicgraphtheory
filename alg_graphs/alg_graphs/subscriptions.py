@@ -1,7 +1,8 @@
 """Explicit ownership of imperative Param and Bokeh callbacks."""
 
 from functools import wraps
-from weakref import WeakMethod, ref
+from types import FunctionType
+from weakref import WeakMethod, WeakSet, ref
 import panel as pn
 
 
@@ -9,14 +10,27 @@ class _OwnedBokeh(pn.pane.Bokeh):
     """Keep dispatch wrappers traceable and wrap callbacks added after mount."""
 
     _callback_context = None
+    _dispatch_wrappers = WeakSet()
 
     @classmethod
     def _property_callback_wrapper(cls, cb, doc, comm, callbacks):
-        return wraps(cb)(super()._property_callback_wrapper(cb, doc, comm, callbacks))
+        wrapper = wraps(cb)(super()._property_callback_wrapper(cb, doc, comm, callbacks))
+        cls._dispatch_wrappers.add(wrapper)
+        return wrapper
 
     @classmethod
     def _event_callback_wrapper(cls, cb, doc, comm, callbacks):
-        return wraps(cb)(super()._event_callback_wrapper(cb, doc, comm, callbacks))
+        wrapper = wraps(cb)(super()._event_callback_wrapper(cb, doc, comm, callbacks))
+        cls._dispatch_wrappers.add(wrapper)
+        return wrapper
+
+    @classmethod
+    def _unwrap_dispatch(cls, callback):
+        # Identity, not __wrapped__ alone, identifies our notebook dispatchers.
+        # A caller's functools.wraps decorator must remain the exact callable.
+        while isinstance(callback, FunctionType) and callback in cls._dispatch_wrappers:
+            callback = callback.__wrapped__
+        return callback
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
         model = super()._get_model(doc, root, parent, comm)
@@ -30,16 +44,12 @@ class _OwnedBokeh(pn.pane.Bokeh):
         for name, group in self.object._callbacks.items():
             callbacks[name] = []
             for callback in group:
-                while hasattr(callback, "__wrapped__"):
-                    callback = callback.__wrapped__
-                callbacks[name].append(callback)
+                callbacks[name].append(self._unwrap_dispatch(callback))
         events = {}
         for name, group in self.object._event_callbacks.items():
             events[name] = []
             for callback in group:
-                while hasattr(callback, "__wrapped__"):
-                    callback = callback.__wrapped__
-                events[name].append(callback)
+                events[name].append(self._unwrap_dispatch(callback))
         super()._cleanup(root)
         self.object._callbacks.update(callbacks)
         self.object._event_callbacks.update(events)
@@ -59,9 +69,7 @@ class _OwnedBokeh(pn.pane.Bokeh):
         def disconnect():
             # Panel can wrap an existing handler again when mounting a new root.
             for current in list(model._callbacks.get(attribute, [])):
-                original = current
-                while hasattr(original, "__wrapped__"):
-                    original = original.__wrapped__
+                original = self._unwrap_dispatch(current)
                 if original is callback:
                     model.remove_on_change(attribute, current)
         return disconnect
