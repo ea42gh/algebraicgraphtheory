@@ -32,7 +32,7 @@ def _nx_planar_layout(G):
 
 def _graph_signal(s, x, y, z=None, line_color='red', marker_color='red',
                   colorscale='Viridis', colorbar=dict(title='Signal'),
-                  width=2, size=8):
+                  width=2, size=8, hover_text=None):
     if go is None:
         raise ImportError("Plotly is required for GraphVisualizationGUI signal bars.")
 
@@ -43,7 +43,7 @@ def _graph_signal(s, x, y, z=None, line_color='red', marker_color='red',
                 line=dict(color=line_color, width=width),
                 marker=dict(color=marker_color, size=size, colorscale=colorscale, colorbar=colorbar),
                 hoverinfo='text',
-                text=[f'{v:.3g}' for v in s],
+                text=hover_text if hover_text is not None else [f'{v:.3g}' for v in s],
                 name='Signal Bars'
             )
         ]
@@ -54,7 +54,7 @@ def _graph_signal(s, x, y, z=None, line_color='red', marker_color='red',
             line=dict(color=line_color, width=width),
             marker=dict(color=marker_color, size=size, colorscale=colorscale, colorbar=colorbar),
             hoverinfo='text',
-            text=[f'{v:.3g}' for v in s],
+            text=hover_text if hover_text is not None else [f'{v:.3g}' for v in s],
             name='Signal Bars'
         )
     ]
@@ -63,33 +63,34 @@ def _graph_signal(s, x, y, z=None, line_color='red', marker_color='red',
 def graph_signal(G, pos, signal, line_color='darkred', marker_color='darkred',
                  colorscale='Viridis', colorbar=dict(title='Signal'),
                  width=2, size=8):
+    """Draw independent signed stems, normalized by maximum absolute signal.
+
+    Node order follows the graph. Gaps separate samples in the single trace;
+    hover reports the original value at both endpoints, not its displacement.
+    """
     nodes = list(G.nodes())
+    if not nodes:
+        return []
     s = np.array([signal[n] for n in nodes], dtype=float)
-    s_max = np.max(np.abs(s)) if len(s) else 1.0
+    s_max = np.max(np.abs(s))
     s_norm = s / (s_max if s_max != 0 else 1.0)
-
-    if len(next(iter(pos.values()))) == 2:
-        x = [pos[n][0] for n in nodes]
-        y = [pos[n][1] for n in nodes]
-        z = None
-    else:
-        x = [pos[n][0] for n in nodes]
-        y = [pos[n][1] for n in nodes]
-        z = [pos[n][2] for n in nodes]
-
-    if z is None:
-        y_bar = [y[i] + s_norm[i] for i in range(len(y))]
-        x_bar = [val for pair in zip(x, x) for val in pair]
-        y_bar2 = [val for pair in zip(y, y_bar) for val in pair]
-        return _graph_signal(s, x_bar, y_bar2, line_color=line_color, marker_color=marker_color,
-                             colorscale=colorscale, colorbar=colorbar, width=width, size=size)
-
-    z_bar = [z[i] + s_norm[i] for i in range(len(z))]
-    x_bar = [val for pair in zip(x, x) for val in pair]
-    y_bar2 = [val for pair in zip(y, y) for val in pair]
-    z_bar2 = [val for pair in zip(z, z_bar) for val in pair]
-    return _graph_signal(s, x_bar, y_bar2, z_bar2, line_color=line_color, marker_color=marker_color,
-                         colorscale=colorscale, colorbar=colorbar, width=width, size=size)
+    dimension = len(pos[nodes[0]])
+    coordinates = [[] for _ in range(dimension)]
+    hover_text = []
+    for node, value, height in zip(nodes, s, s_norm):
+        base = pos[node]
+        for axis, values in enumerate(coordinates):
+            tip = base[axis] + height if axis == dimension - 1 else base[axis]
+            values.extend((base[axis], tip, None))
+        text = f"Node: {node}<br>Signal: {value:.3g}"
+        hover_text.extend((text, text, ""))
+    return _graph_signal(
+        s, coordinates[0], coordinates[1],
+        z=coordinates[2] if dimension == 3 else None,
+        line_color=line_color, marker_color=marker_color,
+        colorscale=colorscale, colorbar=colorbar, width=width, size=size,
+        hover_text=hover_text,
+    )
 
 
 def _canonical_cmap_name(name):

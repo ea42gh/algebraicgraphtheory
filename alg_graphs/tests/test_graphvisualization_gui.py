@@ -1876,3 +1876,82 @@ def test_palette_publication_does_not_toggle_scene_revision(monkeypatch):
         assert gui.vis.fig.layout.scene.uirevision == f"gui-camera-{gui._gui_camera_revision}"
     finally:
         gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("values", [(1.0, -2.0), (0.0, 0.0), (3.0,), ()],
+                         ids=["signed", "zero", "single", "empty"])
+def test_gui_signal_bars_have_independent_stems_and_aligned_hover(dimension, values):
+    """Bars represent independent signed samples in graph order, including empty input."""
+    from alg_graphs.graphvisualization_gui import graph_signal
+
+    labels = ["right", 17][:len(values)]
+    graph = nx.empty_graph(labels)
+    pos = {node: (float(i * 10), 2.0, 3.0)[:dimension]
+           for i, node in enumerate(labels)}
+    signal = dict(reversed(list(zip(labels, values))))
+    traces = graph_signal(graph, pos, signal)
+    if not values:
+        assert traces == []
+        return
+    assert len(traces) == 1
+    trace = traces[0]
+    assert trace.type == ("scatter" if dimension == 2 else "scatter3d")
+    assert trace.connectgaps is not True
+    assert len(trace.text) == len(trace.x) == len(trace.y) == 3 * len(values)
+    if dimension == 3:
+        assert len(trace.z) == len(trace.x)
+    denominator = max(map(abs, values)) or 1.0
+    for i, (node, value) in enumerate(zip(labels, values)):
+        offset = 3 * i
+        base = pos[node]
+        tip = list(base)
+        tip[-1] += value / denominator
+        for axis, field in enumerate(("x", "y", "z")[:dimension]):
+            assert list(getattr(trace, field)[offset:offset + 3]) == [base[axis], tip[axis], None]
+        expected = f"Node: {node}<br>Signal: {value:.3g}"
+        assert list(trace.text[offset:offset + 3]) == [expected, expected, ""]
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_signal_bar_refresh_and_toggle_preserve_separate_samples(dimension):
+    """GUI rebuilds publish one separated signal layer and retain graph geometry."""
+    graph = nx.path_graph(["right", 17])
+    pos = {"right": (0.0, 0.0, 0.0)[:dimension], 17: (10.0, 0.0, 0.0)[:dimension]}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3,
+                                node_signal_colorize=False, allow_signal=True)
+    try:
+        gui.node_signal_vertical_bars = True
+        gui.show_signal({17: -2.0, "right": 1.0})
+
+        def bars():
+            return [trace for trace in gui.vis.fig.data if gui.vis._owns_trace(trace, "gui_signal")]
+
+        assert len(bars()) == 1
+        assert bars()[0].type == ("scatter" if dimension == 2 else "scatter3d")
+        identity = bars()[0].uid
+        assert list(bars()[0].x) == [0.0, 0.0, None, 10.0, 10.0, None]
+        assert list(bars()[0].text) == (
+            ["Node: right<br>Signal: 1"] * 2 + [""]
+            + ["Node: 17<br>Signal: -2"] * 2 + [""]
+        )
+        for _ in range(2):
+            gui.show_signal({"right": -4.0, 17: 2.0})
+            assert len(bars()) == 1
+            assert bars()[0].uid == identity
+            assert list(bars()[0].text) == (
+                ["Node: right<br>Signal: -4"] * 2 + [""]
+                + ["Node: 17<br>Signal: 2"] * 2 + [""]
+            )
+            gui.node_signal_vertical_bars = False
+            assert bars() == []
+            gui.node_signal_vertical_bars = True
+        assert bars()[0].uid == identity
+        assert gui.pos == pos
+        nodes = next(trace for trace in gui.vis.fig.data if gui.vis._owns_trace(trace, "nodes"))
+        assert list(nodes.x) == [0.0, 10.0]
+        assert list(nodes.y) == [0.0, 0.0]
+        if dimension == 3:
+            assert list(nodes.z) == [0.0, 0.0]
+    finally:
+        gui.close()

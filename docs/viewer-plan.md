@@ -1,5 +1,9 @@
 # Active viewer plan
 
+The active corrective queue is the [viewer correctness plan](viewer-correctness-plan.md),
+covering the nine findings from the review of `056c2f4`. Functional acceptance
+checks take priority over additional latency optimization.
+
 Continue development from remote `current` at `47a006f`. This version already
 contains `GraphVisualizationGUI`, cache helpers, dense rendering controls,
 reciprocal/self-loop geometry and a refactored state machine. Preserve these

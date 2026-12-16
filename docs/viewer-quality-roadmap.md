@@ -1,5 +1,9 @@
 # Viewer quality roadmap
 
+The active corrective queue is the [viewer correctness plan](viewer-correctness-plan.md),
+covering the nine findings from the review of `056c2f4`. Functional acceptance
+checks take priority over additional latency optimization.
+
 This roadmap turns the design review's remaining quality gaps into verifiable
 work. The current development base is `47a006f` on remote `current`, which already
 has a separate `GraphVisualizationGUI`, a Plotly builder, cache tokens, settings,

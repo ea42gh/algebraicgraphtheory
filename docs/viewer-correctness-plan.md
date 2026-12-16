@@ -1,0 +1,88 @@
+# Viewer correctness implementation plan
+
+Review baseline: `056c2f4` (2026-12-15). This is the active corrective work queue
+for the nine reproduced review findings. Historical milestone evidence remains
+valid for its tested scope; it does not establish feature completeness. Complete
+these acceptance checks before further browser-latency optimization.
+
+## Delivery sequence
+
+| Step | Review finding | Implementation | Acceptance evidence | Status |
+| --- | --- | --- | --- | --- |
+| 1 | GUI signal bars connect unrelated nodes and misalign hover | Insert explicit gaps between stems in both dimensions; align hover with every coordinate; retain one owned GUI signal trace and existing signed, maximum-absolute normalization. Handle empty input. | Assert each finite segment belongs to one node, raw values/labels match both endpoints, signed/zero/single/empty cases, and repeated GUI updates/hide/show preserve ownership. Execute a verification notebook and inspect 2D/3D bars and hover in the browser. | Complete; evidence below |
+| 2 | Disabling signals leaves derived styles installed | Separate base node/edge presentation from signal-derived color/width overrides. Compute effective styles per update without overwriting base inputs; define style edits while a signal is active. | Enable/disable/colorization/width/removal transitions restore base colors, palettes and widths; settings and ordinary style controls agree; failed signal input preserves last valid display. | Pending |
+| 3 | Arrow controls leave stale resolved specifications | Resolve arrow parameters in the explicit renderer update owner before arrow construction; avoid a second render watcher. Validate options consistently for construction and updates. | Inspect actual 2D annotation/3D cone opacity and geometry after control and Python changes; one GUI publication; camera and unrelated layers preserved. | Pending |
+| 4 | Edge-only refresh removes an excluded arrow layer | Respect selected-layer flags when replacing edges. If geometry changes require arrow invalidation, request that dependency explicitly in the update owner. | Width/color edge-only refresh retains arrow identity/data; requested edge+arrow changes update both; test hide/show and reciprocal/self-loop cases in 2D/3D. | Pending |
+| 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Pending |
+| 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and public constructor/create_figure aliases. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Pending |
+| 7 | Node signal height controls do nothing | Define elevation as a derived presentation offset with documented scale/normalization and 2D behavior. Apply it through the signal preparation owner without changing caller positions; restore on disable/removal. | Signed/zero signals and height scale affect rendered positions as documented; graph arrays stay aligned; dimensional transitions, bars and settings agree. | Pending |
+| 8 | Python force_3d differs from GUI transition | Route Param, button and settings changes through one dimension-transition owner inside the existing transaction boundary. Preserve dimension-specific defaults and camera semantics. | Direct assignment, button and settings produce matching positions, scatter/scatter3d types and control state; one publication per transition; repeated toggles preserve signal identity and camera policy. | Pending |
+| 9 | Settings round-trip reassigns category colors | Persist ordered category-to-slot assignments per channel in versioned settings. Validate registry/palette compatibility before applying; explicitly migrate older settings without history. | JSON round-trip after category additions/removals retains exact colors, including node/edge channels; malformed/future schemas fail clearly; legacy settings have deterministic migration tests. | Pending |
+
+Step 2 establishes the base/derived presentation boundary used by step 7.
+Steps 3 and 4 share the renderer invalidation owner. Step 9 follows the style and
+dimension fixes so its round-trip matrix exercises the corrected behavior.
+Each step is independently reviewable; do not silently fold later features into
+step 1. Keep public APIs, trace ownership and palette caching intact.
+
+## Cross-cutting completion gates
+
+- Add regressions before fixes and verify they fail on the preceding code.
+  Assert rendered trace/annotation semantics, not just assigned Param values or
+  publication counts. Use nonconsecutive/string labels and explicit node order.
+- Maintain a feature matrix across Python, GUI controls and JSON settings for
+  colors/scales, sizes, signals, arrows, dimensions, camera and cleanup. Link
+  each completed row to its semantic tests and notebook/browser evidence.
+- Every viewer step needs the relevant Python suite plus affected notebook and
+  browser interactions. Run the full Python suite and JavaScript camera tests
+  before committing; clear notebook outputs. Record observed limitations.
+- After correctness steps, add minimum/current Python/Panel/Param/Plotly CI jobs,
+  API/migration documentation and keyboard/label/focus checks. Dependency ranges
+  are unverified until their jobs pass; one local environment is insufficient.
+- Keep the 100 ms browser p95 goal, long-run/native/GPU memory accounting and
+  narrower publication protocol open. Resume optimization only with a measured
+  bottleneck and semantic/model consistency regressions.
+
+## Step 1 design boundary
+
+The GUI helper currently normalizes displacement by maximum absolute signal;
+the renderer has a different signal configuration API. Preserve these semantics
+and the helper signatures in this fix. A single trace with `[base, tip, None]`
+triples avoids inter-node lines with O(n) coordinates and constant trace count.
+Repeat raw-value hover text at the two real endpoints and leave gaps empty.
+Show the node label alongside its value. Do not introduce per-node palette work
+or merge the two signal APIs before their normalization/ownership contract is
+specified in the follow-up signal work.
+
+## Verification log
+
+### Step 1 — completed 2026-12-15
+
+- `graph_signal` now builds independent `[base, tip, None]` stems in graph order
+  for 2D and 3D. Both endpoints carry the node label and unnormalized signal;
+  separator hover text is empty. Empty graphs return no traces. Signed and
+  all-zero normalization, styling arguments, stable layer identity and one
+  owned GUI signal trace are preserved. No additional palette resolution occurs.
+- Ten parameterized regressions in
+  `alg_graphs/tests/test_graphvisualization_gui.py` cover signed, zero, single
+  and empty inputs, mixed node labels, mapping order, actual trace dimensions,
+  coordinates, hover alignment and repeated refresh/hide/show without trace
+  accumulation or graph movement. All ten fail with the original helper and
+  pass after the fix; the focused tests also pass in the Linux container.
+- Full Windows validation: **654 Python tests pass**, **26 JavaScript tests
+  pass**. Existing Panel deprecation warnings remain. All ten source notebooks
+  validate with cleared outputs and execute on Windows; the final signal-bar
+  notebook also executes in the running Linux container.
+- [Verification notebook](../notebooks/viewer_correctness_signal_bars.ipynb):
+  numerical geometry/refresh checks precede display so they do not depend on
+  asynchronous browser frame delivery. This is not a frontend assertion for
+  unpaced bursts of updates. Executed copies stay under ignored `build/`.
+- Live container/Jupyter browser check: separate positive, negative and zero
+  samples in 2D/3D, readable node/raw-value hover (including 2D node 17 = -2 and
+  3D right = 1), 3D Signal-tab hide/show, and dimension button transitions.
+  The 3D example uses compact positions and an angled camera. Individual
+  control interactions were checked after rendering settled.
+
+Steps 2–9 and the broader compatibility/accessibility/performance release gates
+remain pending. This change does not restore base signal styles or implement
+node elevation.
