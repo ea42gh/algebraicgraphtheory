@@ -68,3 +68,14 @@ source/wheel distributions and run `scripts/check_package.py --constraints
 ci/constraints-<endpoint>.txt`. Keep the isolated wheel environment free of
 system site packages and run the smoke script outside the checkout. Update
 pins, image digests, known incompatibilities and dated results together.
+
+
+Automated viewer interaction checks use the optional `browser` extra and explicit
+`python -m pytest tests/browser --ui --browser chromium`. Install Chromium with
+`python -m playwright install --with-deps chromium --only-shell` first (Linux also
+needs `libatomic1` for the tooling runtime). Run the shipped accessibility adapter
+suite with `node --test alg_graphs/tests/accessibility.test.cjs`. Both compatibility
+endpoints have required browser jobs; normal course tests do not require browser
+binaries. See [coverage, reproduction and limits](docs/viewer-browser-accessibility.md).
+Retain actual-control, keyboard/focus, camera and settings checks when changing
+frontend adapters; repeat the step 11 notebook in a live Jupyter kernel.

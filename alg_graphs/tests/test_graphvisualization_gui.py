@@ -369,7 +369,7 @@ def test_general_tab_has_settings_save_load_controls():
     assert hasattr(gui, "_settings_load_widget")
     assert hasattr(gui, "_settings_download_widget")
     assert isinstance(gui._settings_load_widget, pn.widgets.FileInput)
-    assert gui._settings_load_widget.name == ""
+    assert gui._settings_load_widget.name == "Load settings"
     assert isinstance(gui._settings_download_widget, pn.widgets.FileDownload)
     assert gui._settings_download_widget.label == "Save Setting"
 
@@ -4435,4 +4435,102 @@ def test_full_rebuild_resolves_effective_signal_widths_without_base_callback(dim
         assert calls == list(graph.edges())
         assert list(gui.vis._edge_width_cache.values()) == [3., 4.]
     finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_accessibility_mounts_name_all_widgets_and_release_initializers(dimension):
+    """Frontend semantics belong to each mounted GUI and are disposed with its models."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph()
+    if dimension == 3: pos = {n: (*p, .2 * i) for i, (n, p) in enumerate(pos.items())}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3)
+    layout = gui.view()
+    root = layout.get_root(Document())
+    initializer = layout._accessibility_initializers[root.ref["id"]]
+    assert "Load settings" in initializer.labels.values()
+    assert {"Height", "Width", "Show nodes", "Node size"}.issubset(set(initializer.labels.values()))
+    gui.close(); gui.close()
+    assert initializer.disposed and not layout._accessibility_initializers
+
+
+def test_settings_upload_error_is_persistent_named_escaped_and_clears_on_recovery():
+    """A failed upload announces the offending input without replacing the committed figure."""
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos)
+    try:
+        figure = gui.vis.fig
+        gui._notify_help('<img src=x onerror=alert(1)>', error=True, field="Load settings")
+        assert 'role="alert"' in gui._help_message_pane.object
+        assert '<img' not in gui._help_message_pane.object and '&lt;img' in gui._help_message_pane.object
+        gui._on_settings_upload_change(type("Event", (), {"new": b'{invalid json'})())
+        assert gui.vis.fig is figure
+        assert gui._help_message_pane.visible
+        assert 'data-gv-field="Load settings"' in gui._help_message_pane.object
+        assert "Failed to load settings" in gui._help_message_pane.object
+        gui._on_settings_upload_change(type("Event", (), {"new": json.dumps(gui.save_settings()).encode()})())
+        assert not gui._help_message_pane.visible
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_render_validation_announces_field_and_recovers_without_extra_publication(dimension):
+    """A visible validation error complements Python exceptions and atomic display rollback."""
+    gui = _review_controls_gui(dimension, graph_signal=False)
+    publications = []
+    watcher = gui._pane.param.watch(lambda e: publications.append(1), "object")
+    try:
+        figure = gui.vis.fig
+        with pytest.raises(ValueError):
+            gui.vis.signal_node_color = 'not-a-color'
+        assert gui.vis.fig is figure and publications == []
+        assert gui._help_message_pane.visible and 'role="alert"' in gui._help_message_pane.object
+        assert 'signal_node_color' in gui._help_message_pane.object
+        gui.vis.signal_node_color = 'red'
+        assert publications == [1] and not gui._help_message_pane.visible
+    finally:
+        gui._pane.param.unwatch(watcher)
+        gui.close()
+
+
+
+def test_gui_close_handles_initializer_models_already_destroyed_by_document():
+    """Bokeh can destroy reactive data before session callbacks; close must still release ownership."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos)
+    layout = gui.view()
+    layout.get_root(Document())
+    initializers = [*layout._accessibility_initializers.values(), *gui._pane._camera_initializers.values()]
+    for initializer in initializers:
+        for model, _ in list(initializer._models.values()):
+            model.destroy()
+    gui.close(); gui.close()
+    assert gui.closed and not layout._accessibility_initializers
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_frontend_validation_finishes_callback_for_notebook_alert_delivery(dimension):
+    from bokeh.document import Document
+    from panel.io.state import set_curdoc
+    gui = _review_controls_gui(dimension, graph_signal=False)
+    widget = gui.tab_signal_vis._widgets["signal_node_color"]
+    publications = []
+    watcher = gui._pane.param.watch(lambda e: publications.append(1), "object")
+    try:
+        figure = gui.vis.fig
+        with set_curdoc(Document()):
+            widget._process_events({"value": "'not-a-color'"})
+            assert gui.vis.fig is figure and publications == []
+            assert gui._help_message_pane.visible
+            assert 'role="alert"' in gui._help_message_pane.object
+            widget._process_events({"value": "'red'"})
+            assert publications == [1] and not gui._help_message_pane.visible
+            # A direct API call in the same document must still raise.
+            with pytest.raises(ValueError):
+                gui.vis.signal_node_color = 'still-not-a-color'
+    finally:
+        gui._pane.param.unwatch(watcher)
         gui.close()

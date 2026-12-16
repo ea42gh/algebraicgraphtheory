@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+browser = ["pytest-playwright==0.10.0", "playwright==1.66.0", "axe-playwright-python==0.1.10"]
 # Newer nbconvert releases pull a source-only HTML parser on Windows ARM64.
 notebooks = ["jupyterlab>=4.2,<5", "ipykernel>=6.29,<8", "jupyter-bokeh>=4,<5", "nbconvert>=7.16,<7.17"]
 dev = ["pytest>=8,<10", "pytest-asyncio>=0.24,<2", "nbformat>=5.10,<6", "nbclient>=0.10,<1", "build>=1.2,<2", "pyyaml>=6,<7"]
@@ -32,5 +33,6 @@ include = ["alg_graphs", "alg_graphs.*"]
 [tool.pytest.ini_options]
 testpaths = ["tests", "alg_graphs/tests"]
 pythonpath = ["alg_graphs"]
+markers = ["ui: real browser workflows (explicit --ui)"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

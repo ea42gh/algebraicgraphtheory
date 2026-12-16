@@ -27,7 +27,7 @@ packet. No additional unscoped render watcher is permitted.
 | 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Complete; evidence below |
 | 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Complete; evidence below |
 | 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Implemented; local checks pass; hosted quota blocked |
-| 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Planned |
+| 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Implemented; local checks pass; hosted execution pending |
 | 12 | Performance and memory score | Reprofile after correctness; optimize only measured costs. Keep exact style semantics, browser/source/export consistency and explicit opt-in approximation. Extend native/browser/GPU and long-run lifecycle accounting. | Reproducible warm p50/p95, defined teaching workload and hardware; target p95 <100 ms or documented supported exceptions; bounded traces/watchers/tasks/history and retained-memory trends. | Planned |
 | 13 | Maintainability and release audit | Extract cohesive helpers when they remove repeated state/conversion logic; audit legacy signal code and exception fallbacks; finish public API/migration and entry-point/settings matrices. | No API removals without migration; unchanged semantic/ownership tests; named compatibility fallbacks; clean package/docs/notebook checks and explicit remaining limitations. | Planned |
 
@@ -647,3 +647,47 @@ available. No skips or allowed failures were added to hide this limitation.
 Three implementation steps remain, plus this external hosted-execution gate: automated browser/accessibility coverage (11), further
 performance and memory work (12), and maintainability/release audit (13). The
 recorded overall 3/5 rating remains pending those broader release criteria.
+
+
+## Step 11 implemented: browser interactions and accessibility (2026-12-16)
+
+Required browser jobs now reuse both compatibility endpoints with separately
+pinned optional Playwright/axe tooling. Forty real-browser cases per endpoint
+cover every tab in 2D/3D, WCAG 2/2.1 A/AA axe scans, native keyboard reachability,
+names and visible focus, actual node/edge/arrow/Dense/palette geometry, truthful
+legends, persistent validation/recovery, dimension changes, first-drag camera
+retention, keyboard camera save/restore, settings downloads/uploads and PNGs.
+Browser cases are explicitly invoked with `--ui`; required CI does so. Course
+execution does not download browsers. Failure reports/traces/screenshots and
+axe/legend evidence are archived; no rule exclusions or allowed failures.
+
+A per-mount semantic adapter owns labels, ARIA tabs and keyboard behavior,
+focus styles and scoped observers/listeners. Replaced roots and disposed views
+release resources; Node regressions verify ownership/coalescing. Persistent
+escaped errors identify inputs and retain usable display state. Browser testing
+also fixed late orbit snapshots and destroyed initializer data at session close.
+Live notebook checking found an additional Jupyter callback exception interrupted
+alert delivery: only active owned frontend events now finish without rethrow;
+direct Python calls still raise, including under the same Bokeh document.
+
+Evidence and the tab-to-owner map are in
+[browser coverage and limits](viewer-browser-accessibility.md). The new cleared
+notebook executes in the running course project kernel and verifies actual
+keyboard tabs/focus, styles, named errors/recovery, 2D camera disabling, first-drag
+3D retention, keyboard SAVE/radius/RESTORE and settings download/upload. The
+original settings-input test expected an empty name; its assertion now requires
+`Load settings`, matching the intended accessible input.
+
+Both endpoint stacks pass 1,309 Python cases and all 28 notebook executions;
+fresh source/wheel builds and isolated imports include all three JavaScript
+assets and pass 2D/3D model/settings/cleanup smoke. All 33 shipped JavaScript tests
+pass. Each endpoint passes 40 browser cases plus four final error/settings
+rechecks after the notebook correction; all requested axe scans report zero
+violations, with no rule exclusions. See the coverage document for tooling
+versions, artifact locations and the initial unnamed-input assertion correction.
+
+Two implementation steps remain: performance/memory accounting (12), then
+maintainability/release audit (13). Hosted execution for steps 10/11 remains a
+separate external gate when CI quota is unavailable. The overall rating stays
+**3/5**; desktop Chromium and axe evidence does not establish full accessibility
+conformance, every platform/dependency mix, or the remaining performance targets.

@@ -71,5 +71,26 @@ def test_installed_package_smoke_covers_both_dimensions_and_shipped_javascript()
     script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_viewer.py"
     result = runpy.run_path(str(script))["smoke"](Path(alg_graphs.__file__).resolve().parent)
     assert result["dimensions"] == [2, 3]
-    assert set(result["javascript"]) == {"camera_pane.js", "benchmark_browser.js"}
+    assert set(result["javascript"]) == {"camera_pane.js", "benchmark_browser.js", "accessibility.js"}
     assert result["gui_publications"] == [1, 1]
+
+
+
+def test_browser_ci_requires_real_interactions_and_preserves_failure_artifacts():
+    """Browser checks are explicit required jobs with pinned tooling and debug evidence."""
+    from pathlib import Path
+    import tomllib
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    pipeline = yaml.safe_load((root / ".gitlab-ci.yml").read_text(encoding="utf-8"))
+    job = pipeline["browser-interactions"]
+    assert job["parallel"] == pipeline["compatibility"]["parallel"]
+    assert not job.get("allow_failure", False)
+    script = "\n".join(job["script"])
+    assert "--ui" in script and "--browser chromium" in script
+    assert "--tracing retain-on-failure" in script and "--screenshot only-on-failure" in script
+    assert "playwright install --with-deps chromium" in script
+    assert job["artifacts"]["when"] == "always"
+    browser = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]["browser"]
+    assert all("==" in dependency for dependency in browser)
+    assert "accessibility.test.cjs" in "\n".join(pipeline["camera-javascript"]["script"])

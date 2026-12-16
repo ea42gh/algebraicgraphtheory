@@ -1,0 +1,188 @@
+// Own one observer/frame and delegated listeners per mounted viewer.
+state.dispose?.();
+const owner = view.parent;
+if (!owner?.el || data.disposed) return;
+let disposed = false;
+let frame = null;
+const roots = new Set();
+const listeners = new Map();
+const style = `
+button:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid #005fcc !important; outline-offset: 2px !important;
+}
+`;
+const children = current => {
+  const values = typeof current.children === "function" ? current.children() :
+    (current.child_views ?? current._child_views ?? []);
+  return typeof values.values === "function" ? [...values.values()] :
+    (Symbol.iterator in Object(values) ? [...values] : Object.values(values));
+};
+const views = () => {
+  const result = [];
+  const seen = new Set();
+  const visit = current => {
+    if (!current || seen.has(current)) return;
+    seen.add(current); result.push(current);
+    for (const child of children(current)) visit(child);
+  };
+  visit(owner);
+  return result;
+};
+const rootOf = current => current.el?.shadowRoot ??
+  (typeof current.shadow_el?.querySelector === "function" ? current.shadow_el : current.el);
+const normalized = text => String(text ?? "").toLowerCase().replaceAll("_", " ").trim();
+const focusable = "input:not([type=hidden]), select, textarea, [role=slider]";
+const observe = root => {
+  if (!root || roots.has(root)) return;
+  roots.add(root);
+  observer.observe(root, {childList: true, subtree: true});
+  if (listeners.has(root)) return;
+  const sheet = document.createElement("style");
+  sheet.dataset.gvAccessibility = "";
+  sheet.textContent = style;
+  root.appendChild(sheet);
+  const keydown = event => {
+    const tab = event.target.closest?.('[role="tab"]');
+    if (tab && root._gvTabs) {
+      const {tabs, model} = root._gvTabs;
+      const index = tabs.indexOf(tab);
+      let next = index;
+      if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      model.active = next;
+      tabs.forEach((item, i) => { item.tabIndex = i === next ? 0 : -1;
+        item.setAttribute("aria-selected", String(i === next)); });
+      tabs[next].focus();
+    }
+    const download = event.target.closest?.('button[data-gv-download]');
+    if (download && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault(); download.querySelector('a')?.click();
+      return;
+    }
+    const button = event.target.closest?.('.modebar-btn[role="button"]');
+    if (button && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault(); button.click();
+    }
+  };
+  const click = event => { if (event.target.closest?.('[role="tab"]')) schedule(); };
+  root.addEventListener("keydown", keydown);
+  root.addEventListener("click", click);
+  listeners.set(root, {sheet, keydown, click});
+};
+const reconcile = () => {
+  frame = null;
+  if (disposed) return;
+  const all = views();
+  const alive = new Set(all.map(rootOf).filter(root => typeof root?.querySelector === 'function'));
+  if ([...roots].some(root => !alive.has(root))) {
+    observer.disconnect(); roots.clear();
+    for (const [root, {sheet, keydown, click}] of listeners) {
+      if (alive.has(root)) continue;
+      root.removeEventListener('keydown', keydown);
+      root.removeEventListener('click', click);
+      sheet.remove(); delete root._gvTabs; listeners.delete(root);
+    }
+  }
+  let error = null;
+  for (const current of all) {
+    const root = rootOf(current);
+    if (typeof root?.querySelector !== "function") continue;
+    observe(root);
+    const message = root.querySelector('[data-gv-error]');
+    if (message) error = {text: message.textContent, field: normalized(message.dataset.gvField)};
+  }
+  for (const current of all) {
+    const root = rootOf(current);
+    if (typeof root?.querySelector !== "function") continue;
+    const label = data.labels[current.model?.id] ?? current.model?.title ?? "";
+    const inputs = [...root.querySelectorAll(focusable)];
+    const literalInvalid = /\(invalid\)|\(wrong type\)/i.test(String(current.model?.title ?? ""));
+    const literalMessage = `${label}: enter a valid literal. Text values need quotes, for example 'red'.`;
+    if (label) inputs.forEach((input, i) => {
+      input.setAttribute("aria-label", label);
+      if (input.getAttribute('role') === 'slider' && typeof current.model.disabled === 'boolean') {
+        input.setAttribute('aria-disabled', String(current.model.disabled));
+        input.tabIndex = current.model.disabled ? -1 : 0;
+      }
+      if (!input.id) input.id = `gv-${current.model.id}-input-${i}`;
+      const visibleLabel = root.querySelector('label');
+      if (visibleLabel && inputs.length === 1) visibleLabel.htmlFor = input.id;
+      const invalid = error && error.field && normalized(label) === error.field;
+      if (invalid || literalInvalid) {
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-description", invalid ? error.text : literalMessage);
+      } else {
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-description");
+      }
+    });
+    if (current.model?.properties?._transfers) {
+      for (const button of root.querySelectorAll('button')) {
+        if (button.querySelector('a')) button.setAttribute('data-gv-download', '');
+      }
+    }
+    if (label) {
+      for (const button of root.querySelectorAll('.bk-spin-btn-up'))
+        button.setAttribute('aria-label', `Increase ${label}`);
+      for (const button of root.querySelectorAll('.bk-spin-btn-down'))
+        button.setAttribute('aria-label', `Decrease ${label}`);
+    }
+    const headers = root.querySelector('.bk-headers-wrapper, .bk-headers, .bk-header');
+    const tabs = headers ? [...headers.querySelectorAll('.bk-tab')] : [];
+    if (tabs.length && current.model?.tabs) {
+      headers.setAttribute("role", "tablist");
+      headers.setAttribute("aria-label", "Viewer controls");
+      root._gvTabs = {tabs, model: current.model};
+      tabs.forEach((tab, i) => {
+        tab.id = `gv-${current.model.id}-tab-${i}`;
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-selected", String(i === current.model.active));
+        tab.tabIndex = i === current.model.active ? 0 : -1;
+        const panel = children(current).find(child => child.model === current.model.tabs[i].child);
+        if (panel?.el) {
+          panel.el.id = `gv-${current.model.id}-panel-${i}`;
+          panel.el.setAttribute("role", "tabpanel");
+          panel.el.setAttribute("aria-labelledby", tab.id);
+          tab.setAttribute("aria-controls", panel.el.id);
+        }
+      });
+    }
+    for (const plot of root.querySelectorAll('.js-plotly-plot')) {
+      plot.setAttribute("role", "group");
+      plot.setAttribute("aria-label", "Graph visualization");
+      for (const canvas of plot.querySelectorAll('canvas')) {
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", "Graph plot. Use the viewer controls to change the display and camera.");
+      }
+      for (const button of plot.querySelectorAll('.modebar-btn')) {
+        const name = button.getAttribute('data-title') || button.getAttribute('title');
+        if (!name) continue;
+        button.setAttribute('aria-label', name);
+        if (!button.getAttribute('href')) button.setAttribute('role', 'button');
+        button.tabIndex = 0;
+      }
+    }
+  }
+};
+const schedule = () => {
+  if (!disposed && frame === null) frame = requestAnimationFrame(reconcile);
+};
+const observer = new MutationObserver(schedule);
+state.dispose = () => {
+  if (disposed) return;
+  disposed = true; observer.disconnect();
+  if (frame !== null) cancelAnimationFrame(frame);
+  frame = null;
+  for (const [root, {sheet, keydown, click}] of listeners) {
+    root.removeEventListener('keydown', keydown);
+    root.removeEventListener('click', click);
+    sheet.remove(); delete root._gvTabs;
+  }
+  listeners.clear(); roots.clear();
+};
+reconcile();

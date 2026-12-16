@@ -78,3 +78,5 @@ See [setup validation](docs/setup-status.md) for the local results and limitatio
 Configuration references: [Python packaging guide](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/)
 and [Panel installation guide](https://panel.holoviz.org/getting_started/installation.html).
 
+
+Viewer developers: [automated browser and accessibility coverage](docs/viewer-browser-accessibility.md).

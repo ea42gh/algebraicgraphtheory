@@ -20,6 +20,8 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const state = {camera: structuredClone(initial), removed: 0, reads: 0};
   const container = {
     _fullLayout: available ? {scene: {_scene: {getCamera() {state.reads++; return state.camera;}}}} : {},
+    on(event, fn) {this.addEventListener(event, fn);},
+    removeListener(event, fn) {this.removeEventListener(event, fn);},
     addEventListener(event, fn) {if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event).add(fn);},
     removeEventListener(event, fn) {listeners.get(event)?.delete(fn);},
   };
@@ -28,7 +30,7 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
     remove: () => ++state.removed};
   const Bokeh = {index: legacy ? {root: {children: () => [view]}} : {find: () => [view]}};
   const install = () => run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined);
-  const emit = event => {for (const fn of listeners.get(event) ?? []) fn();};
+  const emit = (event, payload) => {for (const fn of listeners.get(event) ?? []) fn(payload);};
   const flush = () => {const work = [...pending.values()]; pending.clear(); for (const fn of work) fn();};
   const dispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true);
   return {plot, view, state, listeners, pending, Bokeh, install, dispose, emit, flush};
@@ -166,4 +168,17 @@ test("explicit disposal affects only the matching view", () => {
   b.state.camera = dragged; b.emit("mouseup"); b.flush();
   assert.deepEqual(b.view._layout_data().scene.camera, dragged);
   assert.equal(a.view._alg_graphs_camera_layout, undefined);
+});
+
+
+test("late orbit camera events replace the release snapshot before a style redraw", () => {
+  const f = fixture(); f.install(); f.state.camera = dragged; f.emit("mouseup"); f.flush();
+  const settled = {...dragged, eye: {x: -2.2, y: .7, z: 1.8}};
+  f.state.camera = settled;
+  f.emit("plotly_relayouting", {"scene.camera": settled});
+  f.emit("plotly_relayout", {"scene.camera": settled});
+  f.flush(); f.state.camera = initial;
+  assert.deepEqual(f.view._layout_data().scene.camera, settled);
+  f.dispose();
+  for (const callbacks of f.listeners.values()) assert.equal(callbacks.size, 0);
 });

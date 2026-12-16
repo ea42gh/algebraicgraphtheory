@@ -1,0 +1,333 @@
+"""Real controls, keyboard and accessibility checks; run with --ui."""
+import json
+from pathlib import Path
+import pytest
+from axe_playwright_python.sync_playwright import Axe
+from playwright.sync_api import expect
+
+pytestmark = pytest.mark.ui
+TABS = ["General", "Signal", "Camera", "Nodes", "Edges", "Dense"]
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_tab_has_no_wcag_a_aa_violations(viewer, tab, request):
+    """Every tab and dimension is audited, including native form labels and visible widgets."""
+    viewer.locator('.bk-tab').filter(has_text=tab).click()
+    result = Axe().run(viewer, options={"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]}})
+    from hashlib import sha256
+    folder = Path("build/browser-accessibility"); folder.mkdir(parents=True, exist_ok=True)
+    name = sha256(request.node.nodeid.encode()).hexdigest()[:16]
+    (folder / f"axe-{name}.json").write_text(json.dumps(result.response, indent=2), encoding="utf-8")
+    assert result.violations_count == 0, result.generate_report()
+
+
+    panel = viewer.get_by_role('tabpanel').filter(visible=True)
+    expect(panel).to_have_count(1)
+    critical = panel.locator('input:visible:not([type=hidden]):not(:disabled), select:visible:not(:disabled), textarea:visible:not(:disabled), button:visible:not(:disabled):not(.bk-spin-btn), [role=slider]:visible:not([aria-disabled=true])')
+    total = critical.count()
+    assert total > 0, f'No controls audited in {tab}'
+    critical.evaluate_all("es => es.forEach((e,i)=>e.dataset.gvTestFocus=String(i))")
+    reached = set()
+    for _ in range(total * 4 + 30):
+        viewer.keyboard.press('Tab')
+        value = viewer.evaluate("""() => {let e=document.activeElement;
+          while(e?.shadowRoot?.activeElement) e=e.shadowRoot.activeElement;
+          return e?.dataset?.gvTestFocus ?? null;}""")
+        if value is not None:
+            reached.add(int(value))
+        if len(reached) == total:
+            break
+    assert reached == set(range(total)), f'Keyboard missed controls in {tab}: {set(range(total)) - reached}'
+    if total:
+        focused = critical.filter(visible=True).all()[int(value)]
+        assert focused.evaluate("e => {const s=getComputedStyle(e); return s.outlineStyle!=='none' && parseFloat(s.outlineWidth)>=2;}")
+
+
+def test_tabs_support_arrow_home_end_and_visible_keyboard_focus(viewer):
+    """The tab list is keyboard reachable and follows the ARIA roving-tabindex pattern."""
+    general = viewer.get_by_role("tab", name="General", exact=True)
+    for _ in range(12):
+        viewer.keyboard.press("Tab")
+        if general.evaluate("e => e.getRootNode().activeElement === e"):
+            break
+    expect(general).to_be_focused()
+    general.press("ArrowRight")
+    expect(viewer.get_by_role("tab", name="Signal", exact=True)).to_be_focused()
+    expect(viewer.get_by_role("tab", name="Signal", exact=True)).to_have_attribute("aria-selected", "true")
+    viewer.keyboard.press("End")
+    expect(viewer.get_by_role("tab", name="Dense", exact=True)).to_be_focused()
+    viewer.keyboard.press("Home")
+    expect(general).to_be_focused()
+    assert general.evaluate("e => {const s=getComputedStyle(e); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth)>=2;}")
+
+
+
+def diagnostics(page):
+    return json.loads(page.locator('[data-viewer-state]').text_content())
+
+
+def plot(page):
+    return page.locator('.js-plotly-plot:visible')
+
+
+def layers(page, layer):
+    return plot(page).evaluate("(p, layer) => JSON.parse(JSON.stringify(p.data.filter(t => t.meta?.alg_graphs?.layer === layer), (_key, value) => ArrayBuffer.isView(value) ? Array.from(value) : value))", layer)
+
+
+
+_PLOT = """
+const find = root => {
+  for (const p of root.querySelectorAll('.js-plotly-plot')) if(p.getClientRects().length) return p;
+  for (const node of root.querySelectorAll('*')) if(node.shadowRoot) {const p=find(node.shadowRoot);if(p) return p;}
+  return null;
+};
+const p = find(document);
+"""
+
+
+def wait_plot(page, predicate, arg=None):
+    page.wait_for_function("arg => {" + _PLOT + "return p && (" + predicate + ")(p, arg);}", arg=arg)
+
+
+def wait_state(page, key, value):
+    page.wait_for_function("([key, value]) => { const walk = root => {const e=root.querySelector('[data-viewer-state]'); if(e) return JSON.parse(e.textContent)[key]===value; return [...root.querySelectorAll('*')].some(n=>n.shadowRoot && walk(n.shadowRoot));}; return walk(document);}", arg=[key, value])
+
+
+def tab(page, name):
+    page.get_by_role('tab', name=name, exact=True).click()
+    expect(page.get_by_role('tab', name=name, exact=True)).to_have_attribute('aria-selected', 'true')
+
+
+def number(page, label, value):
+    field = page.get_by_label(label, exact=True)
+    field.fill(str(value))
+    field.press('Tab')
+    return field
+
+
+def test_keyboard_numeric_and_checkbox_controls_change_actual_node_trace_once(viewer):
+    """Keyboard commits and Space update the production owner and rendered markers."""
+    tab(viewer, 'Nodes')
+    before = diagnostics(viewer)['publications']
+    field = number(viewer, 'Node size', 21)
+    wait_state(viewer, 'node_size', 21)
+    assert diagnostics(viewer)['publications'] == before + 1
+    plot(viewer).evaluate("p => {if (!Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===21)) throw Error('Rendered sizes differ');}")
+    show = viewer.get_by_label('Show nodes', exact=True)
+    show.focus(); show.press('Space')
+    wait_state(viewer, 'show_nodes', False)
+    assert layers(viewer, 'nodes')[0]['marker']['opacity'] == 0
+    assert all(value == 0 for value in layers(viewer, 'nodes')[0]['marker']['size'])
+    show.press('Space')
+    wait_state(viewer, 'show_nodes', True)
+    expect(show).to_be_focused()
+
+
+def test_edge_width_and_arrow_controls_preserve_exact_styles(viewer):
+    """Edges controls affect actual line widths and dimension-appropriate arrows."""
+    tab(viewer, 'Edges')
+    number(viewer, 'Edge width', 4)
+    wait_state(viewer, 'edge_width', 4)
+    assert all(t['line']['width'] == 4 for t in layers(viewer, 'edges') if t.get('mode') == 'lines')
+    arrows = viewer.get_by_label('Show arrows', exact=True)
+    arrows.focus(); arrows.press('Space')
+    wait_state(viewer, 'show_arrows', True)
+    if diagnostics(viewer)['dimension'] == 3:
+        assert layers(viewer, 'arrows_3d')
+    else:
+        assert plot(viewer).evaluate("p => p.layout.annotations?.length > 0")
+
+
+def test_dense_stride_keyboard_commit_changes_rendered_edge_count(viewer):
+    """Throttled Dense inputs commit via the browser, then one owner publishes exact decimation."""
+    tab(viewer, 'Dense')
+    viewer.get_by_label('Dense graph mode', exact=True).check()
+    wait_state(viewer, 'dense_graph_mode', True)
+    before = diagnostics(viewer)['publications']
+    number(viewer, 'Dense graph edge stride', 2)
+    wait_state(viewer, 'dense_graph_edge_stride', 2)
+    assert diagnostics(viewer)['publications'] == before + 1
+    assert plot(viewer).evaluate("p => p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges').reduce((n,t)=>n+Array.from(t.x).filter(Number.isFinite).length/2,0)") == 2
+
+
+def test_signal_visibility_bars_and_truthful_numeric_legend(viewer, request):
+    """Literal bars expose no spurious scale while the independent numeric node legend keeps units."""
+    tab(viewer, 'Signal')
+    viewer.get_by_label('Node signal vertical bars', exact=True).check()
+    expect(viewer.get_by_label('Node signal vertical bars', exact=True)).to_be_checked()
+    plot(viewer).evaluate("p => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+    wait_plot(viewer, "p => p.data.filter(t=>t.meta?.alg_graphs?.layer==='gui_signal').length===1")
+    bars = layers(viewer, 'gui_signal')
+    assert all(not t.get('marker', {}).get('showscale', False) for t in bars)
+    assert layers(viewer, 'nodes')[0]['marker']['colorbar']['title']['text'] == 'Node signal (V)'
+    expect(viewer.get_by_text('Node signal (V)', exact=True)).to_be_visible()
+    folder = Path('build/browser-proof'); folder.mkdir(parents=True, exist_ok=True)
+    plot(viewer).screenshot(path=str(folder / f"legend-{diagnostics(viewer)['dimension']}d.png"))
+    viewer.get_by_label('Show signal', exact=True).uncheck()
+    wait_state(viewer, 'show_signal', False)
+    assert layers(viewer, 'gui_signal') == []
+    viewer.get_by_label('Show signal', exact=True).check()
+    wait_state(viewer, 'show_signal', True)
+    assert len(layers(viewer, 'gui_signal')) == 1
+
+
+def test_settings_download_upload_and_persistent_error_recovery(viewer, tmp_path):
+    """A keyboard download and real file upload round-trip settings, with a named persistent failure."""
+    tab(viewer, 'Nodes'); number(viewer, 'Node size', 23)
+    wait_state(viewer, 'node_size', 23)
+    tab(viewer, 'General')
+    button = viewer.get_by_role('button', name='Save Setting', exact=True)
+    button.focus()
+    with viewer.expect_download() as download:
+        button.press('Enter')
+    destination = tmp_path / 'settings.json'
+    download.value.save_as(destination)
+    settings = json.loads(destination.read_text(encoding='utf-8'))
+    assert settings['vis']['node_size'] == 23 and settings['schema_version'] == 2
+    tab(viewer, 'Nodes'); number(viewer, 'Node size', 31)
+    wait_state(viewer, 'node_size', 31)
+    tab(viewer, 'General')
+    upload = viewer.get_by_label('Load settings', exact=True)
+    upload.set_input_files(destination)
+    wait_state(viewer, 'node_size', 23)
+    before = diagnostics(viewer)['publications']
+    upload.focus()
+    upload.set_input_files({'name':'invalid.json', 'mimeType':'application/json', 'buffer':b'{"schema_version": 99}'})
+    error = viewer.locator('[data-gv-error]')
+    expect(error).to_be_visible()
+    expect(error).to_contain_text('schema_version')
+    expect(upload).to_have_attribute('aria-invalid', 'true')
+    expect(upload).to_be_focused()
+    assert diagnostics(viewer)['publications'] == before
+    upload.set_input_files(destination)
+    expect(error).to_have_count(0)
+    expect(upload).not_to_have_attribute('aria-invalid', 'true')
+    assert diagnostics(viewer)['node_size'] == 23
+
+
+def test_validation_field_is_announced_and_last_figure_survives(viewer):
+    """Invalid renderer signal color names the input, retains traces, and recovers on a valid commit."""
+    tab(viewer, 'Signal')
+    before = diagnostics(viewer)['publications']
+    field = viewer.get_by_label('Signal node color', exact=True)
+    field.fill('not-a-color'); field.press('Tab')
+    expect(viewer.get_by_text('Signal node color (invalid)', exact=True)).to_be_visible()
+    expect(field).to_have_attribute('aria-invalid', 'true')
+    field.fill("'not-a-color'"); field.press('Tab')
+    error = viewer.locator('[data-gv-error]')
+    expect(error).to_be_visible()
+    expect(error).to_contain_text('signal_node_color')
+    expect(field).to_have_attribute('aria-invalid', 'true')
+    assert diagnostics(viewer)['publications'] == before
+    assert layers(viewer, 'signal_nodes')
+    field.fill("'red'"); field.press('Tab')
+    expect(error).to_have_count(0)
+    assert diagnostics(viewer)['publications'] == before + 1
+
+
+def test_general_dimension_switch_updates_geometry_and_camera_availability(viewer):
+    """Dimension switches update real traces and preserve reachable named camera controls."""
+    dimension = diagnostics(viewer)['dimension']
+    target = 3 if dimension == 2 else 2
+    viewer.get_by_role('button', name=f'Switch to {target}D', exact=True).press('Enter')
+    wait_state(viewer, 'dimension', target)
+    assert layers(viewer, 'nodes')[0]['type'] == ('scatter3d' if target == 3 else 'scatter')
+    tab(viewer, 'Camera')
+    camera = viewer.get_by_label('Camera r', exact=True)
+    expect(camera).to_have_attribute('aria-disabled', 'false' if target == 3 else 'true')
+    viewer.get_by_role('button', name=f'Switch to {dimension}D', exact=True).press('Enter')
+    wait_state(viewer, 'dimension', dimension)
+
+
+def camera(page):
+    return plot(page).evaluate('p => p._fullLayout.scene._scene.getCamera()')
+
+
+def coordinates(value):
+    return [value[part][axis] for part in ('eye','center','up') for axis in ('x','y','z')]
+
+
+def test_first_drag_survives_style_edit_and_keyboard_camera_restore(viewer):
+    """A real pointer drag before any edit survives publication, then keyboard camera controls restore it."""
+    if diagnostics(viewer)['dimension'] != 3:
+        viewer.get_by_role('button', name='Switch to 3D', exact=True).click()
+        wait_state(viewer, 'dimension', 3)
+    wait_plot(viewer, "p => !!p._fullLayout.scene?._scene?.getCamera")
+    initial = camera(viewer)
+    bounds = plot(viewer).locator('canvas').first.bounding_box()
+    x, y = bounds['x'] + bounds['width'] * .45, bounds['y'] + bounds['height'] * .5
+    viewer.mouse.move(x, y); viewer.mouse.down()
+    viewer.mouse.move(x + 70, y - 45, steps=8); viewer.mouse.up()
+    wait_plot(viewer, "(p, before) => {const a=p._fullLayout.scene._scene.getCamera(); return ['eye','center','up'].some(k=>['x','y','z'].some(j=>Math.abs(a[k][j]-before[k][j])>1e-5));}", initial)
+    dragged = plot(viewer).evaluate("""p => new Promise((resolve, reject) => {
+      let previous=null, stable=0; const deadline=performance.now()+5000;
+      const sample=()=>{const current=p._fullLayout.scene._scene.getCamera();
+        const signature=JSON.stringify(current);
+        stable=signature===previous ? stable+1 : 0; previous=signature;
+        if(stable>=3) resolve(current);
+        else if(performance.now()>deadline) reject(Error('Camera did not settle'));
+        else requestAnimationFrame(sample);
+      }; requestAnimationFrame(sample);
+    })""")
+    tab(viewer, 'Nodes'); number(viewer, 'Node size', 19)
+    wait_state(viewer, 'node_size', 19)
+    assert coordinates(camera(viewer)) == pytest.approx(coordinates(dragged), abs=1e-6)
+    tab(viewer, 'Camera')
+    viewer.get_by_role('button', name='SAVE', exact=True).press('Enter')
+    expect(viewer.get_by_role('button', name='SAVED', exact=True)).to_be_visible()
+    radius = viewer.get_by_label('Camera r', exact=True)
+    radius.press('ArrowRight')
+    wait_plot(viewer, "(p, before) => {const a=p._fullLayout.scene._scene.getCamera(); return ['eye','center','up'].some(k=>['x','y','z'].some(j=>Math.abs(a[k][j]-before[k][j])>1e-5));}", dragged)
+    viewer.get_by_role('button', name='RESTORE', exact=True).press('Enter')
+    wait_plot(viewer, "(p, before) => {const a=p._fullLayout.scene._scene.getCamera(); return ['eye','center','up'].every(k=>['x','y','z'].every(j=>Math.abs(a[k][j]-before[k][j])<1e-6));}", dragged)
+    assert coordinates(camera(viewer)) == pytest.approx(coordinates(dragged), abs=1e-6)
+
+
+@pytest.mark.parametrize('label,value,path', [
+    ('Opacity', .45, ['marker','opacity']),
+    ('Outline width', 2.5, ['marker','line','width']),
+    ('Text size', 18, ['textfont','size']),
+])
+def test_numeric_style_fields_commit_once_to_rendered_properties(viewer, label, value, path):
+    """Numeric style editors commit through one owner and affect actual Plotly properties."""
+    tab(viewer, 'Nodes')
+    before = diagnostics(viewer)['publications']
+    number(viewer, label, value)
+    wait_state(viewer, 'publications', before + 1)
+    wait_plot(viewer, "(p, args) => {let t=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes');for(const key of args[0])t=t?.[key];return t===args[1];}", [path,value])
+    assert diagnostics(viewer)['publications'] == before + 1
+
+
+def test_keyboard_layout_palette_and_symbol_selects_change_actual_display(viewer):
+    """Native keyboard selects preserve explicit node order, raw values and legend units."""
+    before = layers(viewer, 'nodes')[0]['x']
+    layout = viewer.get_by_label('Layout', exact=True)
+    layout.focus(); layout.press('c'); layout.press('Enter')
+    wait_state(viewer, 'layout', 'circular_layout')
+    wait_plot(viewer, "(p, before)=>JSON.stringify(Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').x))!==JSON.stringify(before)", before)
+    assert layers(viewer, 'nodes')[0]['customdata'] == [0,1,2]
+    tab(viewer, 'Signal')
+    original = layers(viewer, 'nodes')[0]['marker']
+    palette = viewer.get_by_label('Node signal palette preset', exact=True)
+    palette.focus(); palette.press('h'); palette.press('Enter')
+    wait_state(viewer, 'node_signal_cmap', 'hot')
+    wait_plot(viewer, "(p, before)=>JSON.stringify(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.colorscale)!==JSON.stringify(before)", original['colorscale'])
+    current = layers(viewer, 'nodes')[0]['marker']
+    assert current['color'] == original['color']
+    assert current['colorbar']['title']['text'] == 'Node signal (V)'
+    tab(viewer, 'Nodes')
+    symbol = viewer.get_by_label('Node symbol', exact=True)
+    symbol.focus(); symbol.press('d'); symbol.press('Enter')
+    wait_plot(viewer, "p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.symbol==='diamond'")
+
+
+def test_plotly_modebar_download_is_keyboard_operable(viewer, tmp_path):
+    """Plotly's icon action has a name, focus and Enter handling with a real PNG download."""
+    import re
+    button = viewer.get_by_role('button', name=re.compile('Download plot as a png', re.I))
+    button.focus()
+    with viewer.expect_download() as downloaded:
+        button.press('Enter')
+    destination = tmp_path / 'graph.png'
+    downloaded.value.save_as(destination)
+    assert destination.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')

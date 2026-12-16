@@ -16,11 +16,13 @@ try:
 except Exception:  # pragma: no cover
     go = None
 
-from .lifecycle import _LifecycleRow, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
+from .lifecycle import cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
 from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
+from .accessibility import _AccessibleViewerRow
+from html import escape
 from .viewer_settings import (export_color_settings, validate_color_settings, export_settings_fields,
                               decode_settings_fields, GUI_SETTINGS_FIELDS, VIS_SETTINGS_FIELDS)
 from .graphvisualization import GraphVisualization
@@ -411,7 +413,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
         self._camera_force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
         self._settings_load_widget = pn.widgets.FileInput(
-            name="",
+            name="Load settings",
             accept=".json",
             width=120,
             height=30,
@@ -435,7 +437,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._height_pane,
             self._width_pane
         )
-        self._help_message_pane = pn.pane.Markdown(
+        self._help_message_pane = pn.pane.HTML(
             "",
             visible=False,
             styles={
@@ -1422,9 +1424,17 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         except Exception:
             return bool(self.display_border), str(self.display_border_color), float(self.display_border_width)
 
-    def _notify_help(self, text):
+    def _notify_help(self, text, *, error=False, field=None):
         shown_in_panel = False
-        message = f"**Help**: {str(text)}"
+        if error:
+            prefix = str(text).split(":", 1)[0]
+            field = field or (prefix if "_" in prefix else "")
+            message = (f'<div role="alert" aria-live="assertive" aria-atomic="true" '
+                       f'data-gv-error data-gv-field="{escape(field, quote=True)}">'
+                       f'<strong>Invalid input:</strong> {escape(str(text))}</div>')
+        else:
+            message = (f'<div role="status" aria-live="polite" aria-atomic="true">'
+                       f'<strong>Help:</strong> {escape(str(text))}</div>')
         # Always show in-panel fallback so help remains visible even when
         # notifications are unavailable or not rendered by the host.
         try:
@@ -1437,13 +1447,28 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         try:
             notes = getattr(pn.state, "notifications", None)
             if notes is not None:
-                notes.info(str(text), duration=4500)
+                notes.info(escape(str(text)), duration=4500)
         except Exception:
             pass
         if not shown_in_panel:
             # Last-resort fallback for environments with neither notifications
             # nor visible panel rendering hooks.
             self.camera_debug = str(text)
+
+    def _handling_frontend_input(self):
+        # Panel's frontend event scope is distinct from Python assignments.
+        # Let the callback finish so notebook comms flush the persistent alert.
+        doc = pn.state.curdoc
+        return doc is not None and any(
+            doc in widget._in_process__events
+            for widget in self.controls.select(pn.widgets.Widget)
+        )
+
+    def _clear_validation_message(self):
+        pane = self._help_message_pane
+        if pane is not None and "data-gv-error" in str(pane.object):
+            pane.object = ""
+            pane.visible = False
 
     def _on_cache_edge_help_click(self, *_):
         self._notify_help("Reuses edge traces when style/geometry is unchanged; improves performance on dense graphs.")
@@ -2261,7 +2286,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._trace("settings_upload done")
         except Exception as exc:
             self._trace(f"settings_upload failed: {exc}")
-            self._notify_help(f"Failed to load settings: {exc}")
+            self._notify_help(f"Failed to load settings: {exc}", error=True, field="Load settings")
 
 
 
@@ -2876,6 +2901,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                                 self.vis._update_render_layout(scene=dict(camera=camera))
                 self._gui_publish_pending = True
                 self._publish_committed()
+                self._clear_validation_message()
+            except (TypeError, ValueError) as error:
+                self._notify_help(str(error), error=True)
+                if not self._handling_frontend_input():
+                    raise
             finally:
                 self._gui_updating = self._rendering = False
                 self._suppress_widget_callbacks = suppressed or self.closed
@@ -3000,7 +3030,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._require_open()
         if self._view_layout is None:
             prewarm = self._prewarm_pane or pn.Spacer(height=1, width=1, visible=False)
-            self._view_layout = _LifecycleRow(self, self.controls,
+            self._view_layout = _AccessibleViewerRow(self, self.controls,
                 pn.Column(prewarm, pn.Spacer(height=20), self._help_message_pane, self._pane),
                 sizing_mode="stretch_height")
         return self._view_layout

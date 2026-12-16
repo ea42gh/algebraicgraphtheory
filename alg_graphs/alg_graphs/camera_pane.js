@@ -45,9 +45,15 @@ for (const view of views) {
   };
   const events = ["mouseup", "pointerup", "wheel"];
   for (const event of events) view.container.addEventListener(event, release, true);
+  const camera_events = ["plotly_relayouting", "plotly_relayout"];
+  const camera_change = payload => {
+    if (payload && Object.keys(payload).some(key => key.startsWith("scene.camera"))) release();
+  };
+  for (const event of camera_events) view.container.on?.(event, camera_change);
   const original_remove = view.remove;
   const dispose = () => {
     for (const event of events) view.container.removeEventListener(event, release, true);
+    for (const event of camera_events) view.container.removeListener?.(event, camera_change);
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
     live = null;

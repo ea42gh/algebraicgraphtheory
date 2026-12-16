@@ -1,0 +1,126 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require('node:path').join(__dirname, '../alg_graphs/accessibility.js'), 'utf8');
+
+function element() {
+  return {attrs: {}, dataset: {}, tabIndex: 0, id: '', removed: false,
+    setAttribute(k,v) {this.attrs[k]=String(v);}, getAttribute(k) {return this.attrs[k] ?? null;},
+    removeAttribute(k) {delete this.attrs[k];}, focus() {this.focused=true;},
+    remove() {this.removed=true;}};
+}
+function root() {
+  return {...element(), listeners: {}, sheets: [], inputs: [], up: [], down: [], plots: [],
+    querySelector(selector) {
+      if (selector === '[data-gv-error]') return this.error ?? null;
+      if (selector === 'label') return this.label ?? null;
+      if (selector.includes('.bk-headers')) return this.headers ?? null;
+      return null;
+    },
+    querySelectorAll(selector) {
+      if (selector === '.bk-spin-btn-up') return this.up;
+      if (selector === '.bk-spin-btn-down') return this.down;
+      if (selector === '.js-plotly-plot') return this.plots;
+      return this.inputs;
+    },
+    appendChild(sheet) {this.sheets.push(sheet);},
+    addEventListener(k,fn) {this.listeners[k]=fn;},
+    removeEventListener(k,fn) {if(this.listeners[k]===fn) delete this.listeners[k];}};
+}
+function setup() {
+  const outer=root(), field=root(), tabsRoot=root();
+  const input=element(), up=element(), down=element();
+  field.inputs=[input];field.up=[up];field.down=[down];field.label={};
+  const tabs=Array.from({length:3},element);
+  tabsRoot.headers={...element(),querySelectorAll:()=>tabs};
+  const panels=Array.from({length:3},()=>({el:root(),model:{}}));
+  const tabsModel={id:'tabs',active:0,tabs:panels.map(v=>({child:v.model}))};
+  const tabsView={el:{shadowRoot:tabsRoot}, model:tabsModel, children:()=>panels};
+  const owner={el:outer, model:{id:'outer'}, children:()=>[
+    {el:{shadowRoot:field},model:{id:'size'}},tabsView]};
+  const frames=new Map();let sequence=0;
+  const observers=[];
+  const state={};
+  const context={state,view:{parent:owner},data:{labels:{size:'Node size'},disposed:false},
+    document:{createElement:()=>element()},
+    MutationObserver:class {
+      constructor(fn) {this.fn=fn;this.observed=[];observers.push(this);}
+      observe(node) {this.disconnected=false;this.observed.push(node);}
+      disconnect() {this.disconnected=true;this.observed=[];}
+    },
+    requestAnimationFrame:fn=>{frames.set(++sequence,fn);return sequence;},
+    cancelAnimationFrame:id=>frames.delete(id)};
+  vm.runInNewContext(`(function(){${source}\n})()`,context);
+  return {outer,field,input,up,down,tabs,tabsRoot,tabsModel,tabsView,owner,panels,frames,observers,state,context};
+}
+
+test('labels associate controls and name spinner actions with visible focus styles',()=>{
+  const f=setup();
+  assert.equal(f.input.attrs['aria-label'],'Node size');
+  assert.equal(f.field.label.htmlFor, f.input.id);
+  assert.equal(f.up.attrs['aria-label'],'Increase Node size');
+  assert.equal(f.down.attrs['aria-label'],'Decrease Node size');
+  assert.match(f.field.sheets[0].textContent,/focus-visible/);
+  assert.match(f.field.sheets[0].textContent,/2px solid/);
+  f.state.dispose();
+});
+
+test('tabs have names, relationships and automatic arrow/Home/End activation',()=>{
+  const f=setup();
+  assert.equal(f.tabsRoot.headers.attrs.role,'tablist');
+  assert.deepEqual(f.tabs.map(t=>t.tabIndex),[0,-1,-1]);
+  const key=key=>f.tabsRoot.listeners.keydown({key,target:{closest:s=>s==='[role="tab"]'?f.tabs[f.tabsModel.active]:null},preventDefault(){}});
+  key('ArrowRight');assert.equal(f.tabsModel.active,1);assert.equal(f.tabs[1].focused,true);
+  key('End');assert.equal(f.tabsModel.active,2);
+  key('Home');assert.equal(f.tabsModel.active,0);
+  key('ArrowLeft');assert.equal(f.tabsModel.active,2);
+  assert.equal(f.panels[0].el.attrs['aria-labelledby'],f.tabs[0].id);
+  f.state.dispose();
+});
+
+test('one observer stays scoped to owned roots and coalesces mutations',()=>{
+  const f=setup();
+  assert.equal(f.observers.length,1);
+  assert.ok(f.observers[0].observed.includes(f.outer));
+  assert.ok(f.observers[0].observed.includes(f.field));
+  f.observers[0].fn();f.observers[0].fn();
+  assert.equal(f.frames.size,1);
+  f.state.dispose();assert.equal(f.frames.size,0);
+  assert.equal(f.observers[0].disconnected,true);
+  assert.deepEqual(Object.keys(f.field.listeners),[]);
+  f.state.dispose();
+});
+
+test('error descriptions belong to the named input and clear after correction',()=>{
+  const f=setup();
+  f.outer.error={textContent:'node_size: invalid',dataset:{gvField:'node_size'}};
+  f.observers[0].fn();const render=[...f.frames.values()][0];f.frames.clear();render();
+  assert.equal(f.input.attrs['aria-invalid'],'true');
+  assert.equal(f.input.attrs['aria-description'],'node_size: invalid');
+  f.outer.error=null;f.observers[0].fn();const recover=[...f.frames.values()][0];f.frames.clear();recover();
+  assert.equal(f.input.attrs['aria-invalid'],undefined);
+  f.state.dispose();
+});
+
+test('reinitializing disposes prior resources rather than accumulating listeners',()=>{
+  const f=setup();const old=f.observers[0];
+  vm.runInNewContext(`(function(){${source}\n})()`,f.context);
+  assert.equal(old.disconnected,true);
+  assert.equal(f.observers.length,2);
+  assert.equal(Object.keys(f.field.listeners).length,2);
+  f.state.dispose();
+});
+
+
+test('retired widget roots do not accumulate observers or keyboard handlers',()=>{
+  const f=setup();const replacement=root();replacement.inputs=[element()];
+  f.owner.children=()=>[{el:{shadowRoot:replacement},model:{id:'size'}},f.tabsView];
+  f.observers[0].fn();const render=[...f.frames.values()][0];f.frames.clear();render();
+  assert.deepEqual(Object.keys(f.field.listeners),[]);
+  assert.equal(f.field.sheets[0].removed,true);
+  assert.equal(f.observers[0].observed.includes(f.field),false);
+  assert.equal(f.observers[0].observed.includes(replacement),true);
+  assert.equal(replacement.inputs[0].attrs['aria-label'],'Node size');
+  f.state.dispose();
+});

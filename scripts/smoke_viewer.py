@@ -17,7 +17,7 @@ def smoke(expected_root):
     modules = [module.name for module in pkgutil.walk_packages(alg_graphs.__path__, "alg_graphs.")]
     for module in modules:
         importlib.import_module(module)
-    assets = ["camera_pane.js", "benchmark_browser.js"]
+    assets = ["camera_pane.js", "benchmark_browser.js", "accessibility.js"]
     for asset in assets:
         if not files("alg_graphs").joinpath(asset).read_text(encoding="utf-8").strip():
             raise RuntimeError(f"Empty packaged JavaScript: {asset}")

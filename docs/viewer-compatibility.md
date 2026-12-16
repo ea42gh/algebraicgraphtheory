@@ -39,7 +39,7 @@ stable Python/Panel/Param/Plotly releases checked for this change. See the
    `pip check`, then repeat the same smoke checks outside the repository. Compare
    core dependency versions between source and wheel.
 
-The smoke script checks import origin, every active package module, both bundled
+The smoke script checks import origin, every active package module, all three bundled
 JavaScript files, 2D/3D basic and GUI figures, linked Bokeh model creation/JSON,
 numeric marker preservation, one publication for a control edit, JSON settings
 round-trips and idempotent cleanup. It does not use `PYTHONPATH` or modify
@@ -49,7 +49,7 @@ Both jobs collect `build/compatibility/` (JUnit, installed versions and source/w
 smoke JSON) and built distributions even on execution failure. Failures before a
 runner starts cannot produce artifacts. Raw notebook outputs stay
 under ignored `build/executed/` and are not committed. The separate Node 22 job
-continues running both shipped JavaScript suites.
+runs all three shipped JavaScript suites (33 cases).
 
 ## Compatibility boundaries and corrections
 
@@ -85,7 +85,7 @@ Plotly 7.2.0 passes the current endpoint. The declared bound expands from `<7` t
 | Panel `_plotly_json_wrapper`, `_get_sources_for_trace`, `_update_data_sources` | Local pane adapter owns trace/layout snapshots and NaN-aware source equality; serialization, numeric buffer identity and model-publication regressions cover it. |
 | Panel `_get_model`, `_models`, `_cleanup`, `pn.state._views` | Local pane/lifecycle helpers mount and dispose owned models/callbacks; Python model/collection tests and wheel smoke cover cleanup. |
 | Plotly `_send_*_msg` and figure data/layout replacement | Render commitment temporarily suppresses hooks and restores exact prior owners; atomic rollback, linked-pane and unrelated-layer tests cover it. |
-| Param watcher handles and `pn.Param._widgets` | Owned subscription helpers release handles; control tests use the actual stored widget and committed frontend events. |
+| Param watcher handles, `pn.Param._widgets`, widget `_in_process__events` | Owned subscriptions release handles; control tests use stored widgets and frontend events. Only an owned active frontend event suppresses rethrow after a persistent validation alert; Python calls still raise in the same document. |
 | Bokeh/Panel frontend child views and Plotly promise/camera hooks | The shipped JavaScript tests verify adapters; live notebook first-drag/refresh/reset checks remain required after dependency changes. Python-only model tests do not establish browser compatibility. |
 
 ## Reproduction and maintenance
@@ -109,10 +109,11 @@ or macOS environment lock. Normal user installation still uses the root
 package registry, resolve a clean environment from the root, install the build
 tools, and save `python -m pip freeze --all --exclude-editable` as the constraints
 snapshot. Retain the source-of-truth dependency bounds and rerun both complete
-jobs, both JavaScript suites and live camera checks. Refresh the image digest and
+jobs, all three JavaScript suites and live camera checks. Refresh the image digest and
 document dated evidence together. Intermediate Python/dependency combinations,
-Windows/macOS CI and automated accessibility/browser workflows remain additional
-coverage, not implied by these two Linux jobs.
+Windows/macOS CI remains additional coverage, not implied by these Linux jobs.
+The shared minimum/current browser matrix now checks actual controls, axe,
+keyboard/focus, settings and cameras; see [browser coverage](viewer-browser-accessibility.md).
 
 ## Validation on 2026-12-16
 

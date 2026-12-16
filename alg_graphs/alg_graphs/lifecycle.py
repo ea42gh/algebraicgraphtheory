@@ -1,8 +1,25 @@
 """Per-view lifecycle bookkeeping; no global viewer or graph registry."""
 
 from weakref import ref
+from bokeh.core.property.descriptors import UnsetValueError
 import panel as pn
 import param
+
+
+
+def _reactive_data(model):
+    """A session may destroy required data before invoking its cleanup callbacks."""
+    try:
+        return model.data
+    except UnsetValueError:
+        return None
+
+
+def _dispose_initializer(component):
+    for key, (model, _) in list(component._models.items()):
+        if _reactive_data(model) is None:
+            component._models.pop(key, None)
+    component.disposed = True
 
 
 def parameter_watchers(obj):

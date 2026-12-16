@@ -10,7 +10,7 @@ import panel as pn
 import param
 
 
-from .lifecycle import _Mounts
+from .lifecycle import _Mounts, _dispose_initializer, _reactive_data
 
 
 _CAMERA_LAYOUT = files(__package__).joinpath("camera_pane.js").read_text(encoding="utf-8")
@@ -131,10 +131,13 @@ class CameraPreservingPlotly(pn.pane.Plotly):
             wrapper = self._camera_wrappers.pop(key, None)
             if wrapper is not None:
                 for child in wrapper.children[1:]:
-                    child.data.target = None
+                    data = _reactive_data(child)
+                    if data is not None:
+                        data.target = None
                 wrapper.children = []
             initializer = self._camera_initializers.pop(key, None)
             if initializer is not None:
+                _dispose_initializer(initializer)
                 initializer._cleanup(root)
                 with param.parameterized.discard_events(initializer):
                     initializer.target = None
@@ -171,7 +174,7 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         self._disposed = True
         self._restore_figure_links()
         for initializer in self._camera_initializers.values():
-            initializer.disposed = True
+            _dispose_initializer(initializer)
         with param.parameterized.discard_events(self):
             self.object = None
             self.visible = False
