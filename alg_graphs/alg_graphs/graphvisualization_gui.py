@@ -2863,7 +2863,47 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _render(self):
         self._request_gui_update(full=True)
 
+    def _signal_presentation(self):
+        """Prepare reversible overrides; public renderer Params remain base styles."""
+        overrides, traces = {}, None
+        if self.signal is None or not isinstance(self.signal, dict):
+            return overrides, traces
+        keys = set(self.signal)
+        if keys <= set(self.G.nodes()):
+            prefix, entities = "node", list(self.G.nodes())
+        elif keys <= set(self.G.edges()):
+            prefix, entities = "edge", list(self.G.edges())
+        else:
+            raise ValueError("signal keys must identify graph nodes or edges")
+        if not getattr(self, f"{prefix}_signal_enable"):
+            return overrides, traces
+        colorize = getattr(self, f"{prefix}_signal_colorize")
+        bars = prefix == "node" and self.node_signal_vertical_bars
+        widths = prefix == "edge" and self.edge_signal_width
+        if not (colorize or bars or widths):
+            return overrides, traces
+        try:
+            values = np.asarray([self.signal[entity] for entity in entities], dtype=float)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"{prefix} signal requires one numeric value per {prefix}") from error
+        if values.shape != (len(entities),) or not np.isfinite(values).all():
+            raise ValueError(f"{prefix} signal requires one finite scalar per {prefix}")
+        signal = dict(zip(entities, values))
+        if colorize:
+            overrides.update({f"{prefix}_color": signal,
+                              f"{prefix}_color_mode": "numeric",
+                              f"{prefix}_cmap": _canonical_cmap_name(getattr(self, f"{prefix}_signal_cmap"))})
+        if bars:
+            traces = graph_signal(self.G, self.pos, signal, colorscale=self.node_signal_cmap,
+                                  width=self.signal_bar_width, size=self.signal_marker_size)
+        if widths:
+            maximum = max(0.5, 6.0 * float(self.edge_signal_width_scale))
+            overrides["edge_width"] = compute_edge_width(signal, min_width=0.5, max_width=maximum)
+        return overrides, traces
+
     def _build_figure(self):
+        overrides, signal_traces = self._signal_presentation()
+        self.vis._presentation_overrides = overrides
         self._sync_effective_box_select()
         self._sync_display_control_state_from_vis()
         size_now = (int(self.height), int(self.width))
@@ -2872,51 +2912,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.vis.camera_view = self.camera_params
             if self.pos is not None:
                 self.vis.modify_pos(self.pos)
-
-        signal_traces = None
-        if self.signal is not None:
-            node_signal = None
-            edge_signal = None
-            if isinstance(self.signal, dict):
-                node_keys = set(self.G.nodes())
-                edge_keys = set(self.G.edges())
-                if all(k in node_keys for k in self.signal.keys()):
-                    node_signal = dict(self.signal)
-                elif all(k in edge_keys for k in self.signal.keys()):
-                    edge_signal = dict(self.signal)
-
-            if self.node_signal_enable and node_signal is not None:
-                if self.node_signal_colorize:
-                    self.vis.node_color = dict(node_signal)
-                    self.vis.node_cmap = _canonical_cmap_name(self.node_signal_cmap)
-                    try:
-                        self.vis._set_node_color()
-                    except Exception:
-                        pass
-                if self.node_signal_vertical_bars:
-                    signal_traces = graph_signal(
-                        self.G, self.pos, node_signal,
-                        colorscale=self.node_signal_cmap,
-                        width=self.signal_bar_width,
-                        size=self.signal_marker_size,
-                    )
-
-            if self.edge_signal_enable and edge_signal is not None:
-                if self.edge_signal_colorize:
-                    self.vis.edge_color = dict(edge_signal)
-                    self.vis.edge_cmap = _canonical_cmap_name(self.edge_signal_cmap)
-                    try:
-                        self.vis._set_edge_color()
-                    except Exception:
-                        pass
-                if self.edge_signal_width:
-                    width_scale = max(0.0, float(self.edge_signal_width_scale))
-                    max_width = max(0.5, 6.0 * width_scale)
-                    self.vis.edge_width = compute_edge_width(edge_signal, min_width=0.5, max_width=max_width)
-                    try:
-                        self.vis._set_edge_width()
-                    except Exception:
-                        pass
 
         self.vis._set_node_size()
         self.vis._set_edge_width()

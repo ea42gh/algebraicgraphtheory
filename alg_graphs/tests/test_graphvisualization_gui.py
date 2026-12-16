@@ -527,7 +527,7 @@ def test_load_settings_clears_stale_runtime_signal_so_node_color_restores():
     gui2.node_signal_enable = True
     gui2.node_signal_colorize = True
     gui2._render()
-    assert isinstance(gui2.vis.node_color, dict)
+    assert list(next(t.marker.color for t in gui2.vis.fig.data if gui2.vis._owns_trace(t, "nodes"))) == list(gui2.signal.values())
 
     gui2.load_settings(payload)
     assert gui2.signal is None
@@ -625,10 +625,11 @@ def test_edge_signal_widgets_affect_graph():
     gui.edge_signal_cmap = "blues_r"
     gui._render()
 
-    assert isinstance(gui.vis.edge_color, dict)
-    assert gui.vis.edge_color == edge_sig
-    assert isinstance(gui.vis.edge_width, dict)
-    assert set(gui.vis.edge_width.keys()) == set(edge_sig.keys())
+    lines = [t.line for t in gui.vis.fig.data if gui.vis._owns_trace(t, "edges") and t.mode == "lines"]
+    assert {line.width for line in lines} == {0.5, 4.75, 9.0}
+    assert len({line.color for line in lines}) == len(edge_sig)
+    assert not isinstance(gui.vis.edge_color, dict)
+    assert gui.vis.edge_width == 2.0
 
 
 def test_signal_widget_changes_update_displayed_graph():
@@ -1955,3 +1956,162 @@ def test_gui_signal_bar_refresh_and_toggle_preserve_separate_samples(dimension):
             assert list(nodes.z) == [0.0, 0.0]
     finally:
         gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("exit_mode", ["colorize", "enable", "remove"])
+def test_node_signal_restores_base_styles(dimension, exit_mode):
+    """Signal presentation leaves base inputs intact and restores their actual marker style."""
+    graph = nx.path_graph(["left", 17, "right"])
+    pos = {node: (float(i), 0.0, 0.0)[:dimension] for i, node in enumerate(graph)}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3,
+                                allow_signal=True)
+    gui.vis.param.update(node_color="#123456", node_cmap="Plasma")
+    try:
+        gui.show_signal({"right": 3.0, 17: 2.0, "left": 1.0})
+        marker = lambda: next(t.marker for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))
+        assert list(marker().color) == [1.0, 2.0, 3.0]
+        assert gui.vis.node_color == "#123456"
+        assert gui.vis.node_cmap == "Plasma"
+        if exit_mode == "remove":
+            gui.show_signal(None)
+        else:
+            setattr(gui, "node_signal_" + exit_mode, False)
+        assert marker().color == "rgb(18,52,86)"
+        assert gui.vis.node_color == "#123456"
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("exit_mode", ["colorize", "width", "enable", "remove"])
+def test_edge_signal_restores_independent_base_color_and_width(dimension, exit_mode):
+    """Color and width overrides are independently reversible in actual edge traces."""
+    graph = nx.path_graph(["left", 17, "right"])
+    pos = {node: (float(i), 0.0, 0.0)[:dimension] for i, node in enumerate(graph)}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3,
+                                allow_signal=True, edge_signal_enable=True, edge_signal_width=True)
+    gui.vis.param.update(edge_color="#123456", edge_width=3.0)
+    try:
+        gui.show_signal({edge: float(i + 1) for i, edge in enumerate(graph.edges())})
+        lines = lambda: [t.line for t in gui.vis.fig.data if gui.vis._owns_trace(t, "edges") and t.mode == "lines"]
+        assert {line.width for line in lines()} == {0.5, 6.0}
+        assert gui.vis.edge_color == "#123456"
+        assert gui.vis.edge_width == 3.0
+        if exit_mode == "remove":
+            gui.show_signal(None)
+        else:
+            setattr(gui, "edge_signal_" + exit_mode, False)
+        if exit_mode != "width":
+            assert {line.color for line in lines()} == {"rgb(18,52,86)"}
+        if exit_mode != "colorize":
+            assert {line.width for line in lines()} == {3.0}
+    finally:
+        gui.close()
+
+
+def test_signal_active_style_edits_and_settings_keep_base_inputs():
+    """GUI/Python base edits survive signal overrides and portable settings round trips."""
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos, allow_signal=True)
+    clone = GraphVisualizationGUI(graph, pos=pos, allow_signal=True)
+    try:
+        signal = {node: float(node + 1) for node in graph}
+        gui.show_signal(signal)
+        gui._node_color_widget.value = "#224466"
+        gui._node_cmap_widget.value = "hot"
+        assert gui.vis.node_color == "#224466"
+        marker = next(t.marker for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))
+        assert list(marker.color) == [1.0, 2.0, 3.0, 4.0]
+        assert gui.vis._color_scales["node_color"].cmap == "viridis"
+        payload = json.loads(json.dumps(gui.save_settings()))
+        assert payload["vis"]["node_color"] == "#224466"
+        clone.signal = signal
+        clone.load_settings(payload)
+        for view in (gui, clone):
+            view.node_signal_enable = False
+            marker = next(t.marker for t in view.vis.fig.data if view.vis._owns_trace(t, "nodes"))
+            assert marker.color == "rgb(34,68,102)"
+            assert view.vis.node_cmap == "hot"
+        gui.node_signal_enable = True
+        gui.vis.node_color = [4.0, 3.0, 2.0, 1.0]
+        gui.update(nodes=True, edges=False, arrows=False, signal=False)
+        assert list(next(t.marker.color for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))) == [1., 2., 3., 4.]
+        gui.show_signal(None)
+        assert list(next(t.marker.color for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))) == [4., 3., 2., 1.]
+    finally:
+        gui.close()
+        clone.close()
+
+
+@pytest.mark.parametrize("width_only", [False, True])
+def test_invalid_signal_preserves_last_valid_figure_and_base_inputs(width_only):
+    """Invalid numeric signals fail before replacing presentation or the last valid figure."""
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos, allow_signal=True,
+                                edge_signal_enable=True, edge_signal_width=True,
+                                edge_signal_colorize=not width_only)
+    try:
+        signal = ({edge: float(i + 1) for i, edge in enumerate(graph.edges())} if width_only
+                  else {node: float(node + 1) for node in graph})
+        gui.show_signal(signal)
+        figure = gui.vis.fig
+        before = figure.to_json()
+        base = (gui.vis.node_color, gui.vis.edge_color, gui.vis.edge_width)
+        invalid = dict(signal)
+        invalid[next(iter(invalid))] = float("nan")
+        with pytest.raises(ValueError, match="signal"):
+            gui.show_signal(invalid)
+        assert gui.vis.fig is figure
+        assert figure.to_json() == before
+        assert (gui.vis.node_color, gui.vis.edge_color, gui.vis.edge_width) == base
+        gui.show_signal(signal)
+        gui.show_signal(None)
+    finally:
+        gui.close()
+
+
+
+def test_signal_override_restores_categorical_palette_and_registry():
+    """Numeric signal presentation does not alter base categorical inputs or slots."""
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos, allow_signal=True)
+    try:
+        gui.vis.param.update(node_color=["a", "b", "a", "b"],
+                             node_color_mode="categorical", node_cmap="plotly:Safe")
+        gui.update(rebuild=True)
+        colors = list(next(t.marker.color for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes")))
+        slots = dict(gui.vis._category_indices["node_color"])
+        gui.show_signal({node: float(node + 1) for node in graph})
+        assert gui.vis.node_color_mode == "categorical"
+        assert gui.vis.node_cmap == "plotly:Safe"
+        assert gui.vis._category_indices["node_color"] == slots
+        gui.node_signal_colorize = False
+        assert list(next(t.marker.color for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))) == colors
+    finally:
+        gui.close()
+
+
+def test_edge_base_edits_during_signal_and_close_release_overrides():
+    """Deferred edge edits remain effective on disable and overrides own no data after close."""
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos, allow_signal=True,
+                                edge_signal_enable=True, edge_signal_width=True)
+    try:
+        gui.show_signal({edge: float(i + 1) for i, edge in enumerate(graph.edges())})
+        gui._edge_color_widget.value = "#224466"
+        gui._edge_width_widget.value = 4.0
+        lines = [t.line for t in gui.vis.fig.data if gui.vis._owns_trace(t, "edges") and t.mode == "lines"]
+        assert {line.width for line in lines} == {0.5, 3.25, 6.0}
+        payload = gui.save_settings()
+        assert payload["vis"]["edge_color"] == "#224466"
+        assert payload["vis"]["edge_width"] == 4.0
+        gui.edge_signal_enable = False
+        lines = [t.line for t in gui.vis.fig.data if gui.vis._owns_trace(t, "edges") and t.mode == "lines"]
+        assert {line.width for line in lines} == {4.0}
+        assert {line.color for line in lines} == {"rgb(34,68,102)"}
+        gui.edge_signal_enable = True
+        vis = gui.vis
+    finally:
+        gui.close()
+    assert vis._presentation_overrides == {}

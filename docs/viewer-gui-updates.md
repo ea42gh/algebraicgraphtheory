@@ -93,3 +93,15 @@ deprecation warnings remain.
 The following [ownership milestone](viewer-layers-subscriptions.md) now records
 and disconnects imperative subscriptions. [Lifecycle disposal](viewer-lifecycle.md)
 now adds a terminal `close()` API using those ownership boundaries.
+
+
+## Reversible GUI signal styling
+
+Signal color/width preparation now installs private effective overrides on the
+renderer. Its public style Params remain base inputs, so settings and ordinary
+style controls do not capture or overwrite signal presentation. Base edits made
+while a signal override is enabled become visible when that override is disabled
+or the signal is removed. Node/edge color and edge width switches are independent.
+Active signals are validated before replacing the current display. See
+[correctness step 2](viewer-correctness-plan.md#step-2--completed-2026-12-15)
+and its [verification notebook](../notebooks/viewer_correctness_signal_styles.ipynb).

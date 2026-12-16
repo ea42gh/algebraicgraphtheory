@@ -243,6 +243,7 @@ class GraphVisualization(pn.viewable.Viewer):
             self._cache_state = _CacheState()
             self._layer_owner = uuid4().hex
             self._builder = _PlotlyBuilder(self)
+            self._presentation_overrides = {}
             self._color_inputs = {}
             self._color_channels = {}
             self._color_scales = {}
@@ -537,7 +538,7 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             Any: Computed value for the entity.
         """
-        param_value = getattr(self, attribute, default)
+        param_value = self._presentation_value(attribute, default)
     
         if param_value is None:
             return default
@@ -661,9 +662,15 @@ class GraphVisualization(pn.viewable.Viewer):
     def _get_signal_edge_color(self, node):
         return self._get_cached_attribute("signal_edge_color", node, "rgb(10,10,10)")
     # ----------------------------------------------------------------------
+    def _presentation_value(self, attribute, default=None):
+        """Resolve GUI-owned derived styles without changing public base inputs."""
+        if attribute in self._presentation_overrides:
+            return self._presentation_overrides[attribute]
+        return getattr(self, attribute, default)
+
     def _resolve_color_channel(self, attribute, default, prefix):
-        source = getattr(self, attribute)
-        mode = getattr(self, f"{prefix}_color_mode")
+        source = self._presentation_value(attribute)
+        mode = self._presentation_value(f"{prefix}_color_mode")
         is_edge = attribute == "edge_color"
         entities = self.edge_list if is_edge else self.node_list
         old_input = self._color_inputs.get(attribute)
@@ -674,9 +681,9 @@ class GraphVisualization(pn.viewable.Viewer):
                 values = resolve_values(source, entities, default=default,
                                         domain="edge" if is_edge else "node",
                                         directed=self.graph.is_directed(), mode=mode)
-            scale = ColorScale(getattr(self, f"{prefix}_cmap"),
-                               getattr(self, f"{prefix}_clim"),
-                               getattr(self, f"{prefix}_color_center"))
+            scale = ColorScale(self._presentation_value(f"{prefix}_cmap"),
+                               self._presentation_value(f"{prefix}_clim"),
+                               self._presentation_value(f"{prefix}_color_center"))
             channel = resolve_channel(values, scale,
                                       categories=self._category_indices.setdefault(attribute, {}),
                                       previous=self._color_channels.get(attribute),
@@ -2079,7 +2086,7 @@ class GraphVisualization(pn.viewable.Viewer):
             self._builder.viz = None
         for name in ("_builder", "_data_cache", "_cache_state", "_G", "pos", "signal_values"):
             setattr(self, name, None)
-        for name in ("_color_inputs", "_color_channels", "_color_scales", "_category_indices",
+        for name in ("_presentation_overrides", "_color_inputs", "_color_channels", "_color_scales", "_category_indices",
                      "_trace_registry", "node_index", "edge_index", "graph_bbox"):
             setattr(self, name, {})
         self.node_list, self.edge_list = [], []

@@ -10,7 +10,7 @@ these acceptance checks before further browser-latency optimization.
 | Step | Review finding | Implementation | Acceptance evidence | Status |
 | --- | --- | --- | --- | --- |
 | 1 | GUI signal bars connect unrelated nodes and misalign hover | Insert explicit gaps between stems in both dimensions; align hover with every coordinate; retain one owned GUI signal trace and existing signed, maximum-absolute normalization. Handle empty input. | Assert each finite segment belongs to one node, raw values/labels match both endpoints, signed/zero/single/empty cases, and repeated GUI updates/hide/show preserve ownership. Execute a verification notebook and inspect 2D/3D bars and hover in the browser. | Complete; evidence below |
-| 2 | Disabling signals leaves derived styles installed | Separate base node/edge presentation from signal-derived color/width overrides. Compute effective styles per update without overwriting base inputs; define style edits while a signal is active. | Enable/disable/colorization/width/removal transitions restore base colors, palettes and widths; settings and ordinary style controls agree; failed signal input preserves last valid display. | Pending |
+| 2 | Disabling signals leaves derived styles installed | Separate base node/edge presentation from signal-derived color/width overrides. Compute effective styles per update without overwriting base inputs; define style edits while a signal is active. | Enable/disable/colorization/width/removal transitions restore base colors, palettes and widths; settings and ordinary style controls agree; failed signal input preserves last valid display. | Complete; evidence below |
 | 3 | Arrow controls leave stale resolved specifications | Resolve arrow parameters in the explicit renderer update owner before arrow construction; avoid a second render watcher. Validate options consistently for construction and updates. | Inspect actual 2D annotation/3D cone opacity and geometry after control and Python changes; one GUI publication; camera and unrelated layers preserved. | Pending |
 | 4 | Edge-only refresh removes an excluded arrow layer | Respect selected-layer flags when replacing edges. If geometry changes require arrow invalidation, request that dependency explicitly in the update owner. | Width/color edge-only refresh retains arrow identity/data; requested edge+arrow changes update both; test hide/show and reciprocal/self-loop cases in 2D/3D. | Pending |
 | 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Pending |
@@ -83,6 +83,60 @@ specified in the follow-up signal work.
   The 3D example uses compact positions and an angled camera. Individual
   control interactions were checked after rendering settled.
 
-Steps 2–9 and the broader compatibility/accessibility/performance release gates
+Steps 3–9 and the broader compatibility/accessibility/performance release gates
 remain pending. This change does not restore base signal styles or implement
 node elevation.
+
+
+### Step 2 — completed 2026-12-15
+
+The GUI prepares a private renderer presentation-override mapping instead of
+assigning signal data to public node/edge style Params. Color resolution and
+width preparation consume the effective inputs; the existing update owner,
+palette cache and layer replacement paths remain responsible for rendering.
+The mapping is replaced on a full signal preparation and cleared by `close()`.
+No extra watchers or publication paths were introduced. Palette-only and other
+partial updates reuse the current prepared signal snapshot.
+
+Contract:
+
+- Public renderer colors, modes, palettes and widths always describe base
+  styles. GUI controls and settings likewise retain base inputs.
+- Enabled signal colorization overrides color, mode (numeric) and palette;
+  enabled edge width mapping overrides only width. Existing renderer numeric
+  limits/centering and GUI width normalization remain unchanged.
+- Editing base styles through ordinary controls or `gui.vis` while an override
+  is enabled updates the base. The active override continues to render until
+  disabled/removed; then the latest base style appears. Use `gui.update(...)`
+  after direct renderer edits, as before.
+- Settings retain base presentation and signal-control flags. Runtime signal
+  data remain caller-owned inputs and are not serialized; loading settings
+  continues to clear the runtime signal.
+- Active signal preparation requires a finite scalar per graph entity. Missing,
+  nonnumeric, nonfinite or nonscalar active samples fail before installing an
+  override or replacing the displayed figure. Correct the signal and retry.
+  The existing dictionary-domain inference and `allow_signal` control/refresh
+  gate remain unchanged; broader signal API cleanup is outside this step.
+
+Verification:
+
+- Seventeen new cases reproduced the old implementation's defects before the
+  fix. Two additional cases cover categorical base restoration/registry and
+  deferred edge edits/settings/close. Tests assert actual trace colors/widths,
+  2D/3D disable/remove paths, independent overrides, Python/control edits,
+  settings round trips, validation failure and recovery. Two older tests now
+  inspect rendered presentation rather than asserting destructive Param edits.
+- **673 Python tests** and **26 JavaScript tests** pass on Windows. The complete
+  GUI suite also passes in the Linux container (**154 cases**). Existing Panel
+  deprecation warnings remain.
+- All **11 source notebooks** validate with cleared outputs and execute on
+  Windows. The new [signal-style notebook](../notebooks/viewer_correctness_signal_styles.ipynb)
+  covers model checks before display, settings and failure recovery, then live
+  2D nodes/3D edges with removal/restoration controls.
+- Live container/Jupyter checks using **Python (GSP colors)** verified node
+  removal/restoration and colorization, independent edge color/width switches,
+  edge removal/restoration and preservation of a dragged 3D camera. The default
+  container kernel stalled live updates during this check; selecting the project
+  kernel resolved it. Portable source notebook metadata remains `python3`.
+
+The next implementation step is arrow-specification refresh (step 3).
