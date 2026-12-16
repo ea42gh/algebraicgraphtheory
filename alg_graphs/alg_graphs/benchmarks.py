@@ -68,7 +68,7 @@ def environment():
                 viewer_source_sha256={name: sha256(source.with_name(name).read_bytes()).hexdigest()
                     for name in ("camera_pane.py", "camera_pane.js", "graphvisualization.py",
                                  "graphvisualization_gui.py", "graphvisualization_helpers.py", "render_commit.py",
-                                 "accessibility.py", "accessibility.js", "lifecycle.py")})
+                                 "accessibility.py", "accessibility.js", "lifecycle.py", "gui_signals.py")})
 
 
 def summary(samples):

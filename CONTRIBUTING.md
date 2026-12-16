@@ -88,3 +88,11 @@ work; forced GC belongs only in the separate memory pass. Report unavailable GPU
 and native renderer bytes as unavailable. `memory_probe` now includes repeated
 mounted edits/rebuilds and ownership counters; `update_memory_probe` isolates warm
 edit allocation peaks from construction. See the dated step 12 methodology.
+
+
+The [release audit](docs/viewer-release-audit.md) is the current readiness record.
+Keep the [API/migration matrix](docs/viewer-api.md), control ownership matrix and
+settings registry/exclusions aligned when adding entry points or Params. Preserve
+old public import paths during cohesive extractions; give compatibility fallbacks
+names and semantic failure/recovery tests. A passing local queue is not a green
+hosted pipeline, a license decision or a production-release certification.

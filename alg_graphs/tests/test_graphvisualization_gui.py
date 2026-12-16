@@ -4534,3 +4534,65 @@ def test_frontend_validation_finishes_callback_for_notebook_alert_delivery(dimen
     finally:
         gui._pane.param.unwatch(watcher)
         gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("kind,field,bad", [("node", "node_opacity", 2.), ("edge", "edge_opacity", -1.)])
+def test_base_control_validation_fails_once_without_fallback_publication(dimension, kind, field, bad):
+    """Rejected Param values must identify the field, preserve the display, and never retry/render old state."""
+    gui = _review_controls_gui(dimension)
+    publications = []
+    watcher = gui._pane.param.watch(lambda e: publications.append(1), "object")
+    try:
+        figure, value = gui.vis.fig, getattr(gui.vis, field)
+        setter = getattr(gui, f"_set_{kind}_vis_attr")
+        with pytest.raises(ValueError):
+            setter(field, bad)
+        assert gui.vis.fig is figure and getattr(gui.vis, field) == value
+        assert publications == [] and not gui._gui_pending
+        assert gui._help_message_pane.visible and field in gui._help_message_pane.object
+        setter(field, .45)
+        assert getattr(gui.vis, field) == .45 and publications == [1]
+        assert not gui._help_message_pane.visible
+    finally:
+        gui._pane.param.unwatch(watcher)
+        gui.close()
+
+
+@pytest.mark.parametrize("kind,field", [("node", "node_opacity"), ("edge", "edge_opacity")])
+def test_unexpected_base_assignment_failure_is_not_retried_or_replaced_with_a_render(kind, field, monkeypatch):
+    """Programming/callback failures must propagate once instead of a broad recovery render hiding them."""
+    gui = _review_controls_gui(2)
+    original = type(gui.vis).__setattr__
+    calls = []
+    def fail(instance, name, value):
+        if instance is gui.vis and name == field:
+            calls.append(name)
+            raise RuntimeError("assignment failed")
+        return original(instance, name, value)
+    try:
+        monkeypatch.setattr(type(gui.vis), "__setattr__", fail)
+        with pytest.raises(RuntimeError, match="assignment failed"):
+            getattr(gui, f"_set_{kind}_vis_attr")(field, .4)
+        assert calls == [field]
+    finally:
+        monkeypatch.undo()
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_signal_helper_imports_preserve_graph_order_signed_geometry_and_legacy_path(dimension):
+    """Extracting GUI bars preserves existing import paths, independent stems and literal scale semantics."""
+    from alg_graphs import gui_signals
+    from alg_graphs.graphvisualization_gui import graph_signal
+    nodes = ['left', 17, ('tuple', 0)]
+    graph = nx.path_graph(nodes)
+    positions = {node: (float(i), 0., .2 * i)[:dimension] for i, node in enumerate(nodes)}
+    assert graph_signal is gui_signals.graph_signal
+    bars, = graph_signal(graph, positions, dict(zip(nodes, [-2., 0., 3.])))
+    coordinates = getattr(bars, 'z' if dimension == 3 else 'y')
+    for i, node in enumerate(nodes):
+        base = positions[node][-1]
+        assert coordinates[3*i:3*i+2] == pytest.approx((base, base + [-2., 0., 3.][i]/3.))
+        assert coordinates[3*i+2] is None
+    assert bars.marker.showscale is False

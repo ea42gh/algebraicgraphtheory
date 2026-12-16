@@ -1,25 +1,17 @@
 # Active viewer plan
 
-The active queue is now the [review follow-up and quality plan](viewer-review-followup-plan.md)
-for `ad98f9e`, with the [control ownership matrix](viewer-control-matrix.md).
-The earlier correction/milestone records below remain historical evidence.
+The thirteen-step review implementation queue is complete locally; the
+[release audit](viewer-release-audit.md) is the current readiness record, with
+[API/migration](viewer-api.md), [controls](viewer-control-matrix.md), and
+[settings](viewer-settings-inventory.md) inventories. Hosted quota, platform,
+accessibility and performance/GPU limitations remain explicit release gates.
+The [review follow-up plan](viewer-review-followup-plan.md) records each step.
 
+## Historical implementation evidence
 
-The active corrective queue is the [viewer correctness plan](viewer-correctness-plan.md),
-covering the nine findings from the review of `056c2f4`. Functional acceptance
-checks take priority over additional latency optimization. All nine corrections
-are implemented and verified; the cross-cutting compatibility, accessibility
-and performance release gates remain open.
-
-Continue development from remote `current` at `47a006f`. This version already
-contains `GraphVisualizationGUI`, cache helpers, dense rendering controls,
-reciprocal/self-loop geometry and a refactored state machine. Preserve these
-features while adding the next color/rendering milestone.
-
-See the [quality roadmap](viewer-quality-roadmap.md) for the long-term lifecycle,
-performance, compatibility and interaction requirements and their acceptance
-criteria. The earlier plan and milestone-1 review on
-`codex/viewer-baseline-review` apply to its older local snapshot.
+The earlier correctness plan/milestones below describe their dated snapshots;
+they are not instructions to restart from an old commit or an alternate active
+queue. Preserve the active `alg_graphs` package and public entry points.
 
 Milestone 2 implements a shared color pipeline with ordered input values,
 separate normalization, bounded immutable palette caching and one graph marker

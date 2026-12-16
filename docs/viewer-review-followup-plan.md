@@ -29,7 +29,7 @@ packet. No additional unscoped render watcher is permitted.
 | 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Implemented; local checks pass; hosted quota blocked |
 | 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Implemented; local checks pass; hosted quota blocked |
 | 12 | Performance and memory score | Reprofile after correctness; optimize only measured costs. Keep exact style semantics, browser/source/export consistency and explicit opt-in approximation. Extend native/browser/GPU and long-run lifecycle accounting. | Reproducible warm p50/p95, defined teaching workload and hardware; target p95 <100 ms or documented supported exceptions; bounded traces/watchers/tasks/history and retained-memory trends. | Implemented; local checks pass; latency/GPU limits documented |
-| 13 | Maintainability and release audit | Extract cohesive helpers when they remove repeated state/conversion logic; audit legacy signal code and exception fallbacks; finish public API/migration and entry-point/settings matrices. | No API removals without migration; unchanged semantic/ownership tests; named compatibility fallbacks; clean package/docs/notebook checks and explicit remaining limitations. | Planned |
+| 13 | Maintainability and release audit | Extract cohesive helpers when they remove repeated state/conversion logic; audit legacy signal code and exception fallbacks; finish public API/migration and entry-point/settings matrices. | No API removals without migration; unchanged semantic/ownership tests; named compatibility fallbacks; clean package/docs/notebook checks and explicit remaining limitations. | Implemented; local checks pass; release gates documented |
 
 Dependencies: steps 1/2 establish control semantics for step 3. Step 4 extends
 that persistence inventory. Steps 5–7 harden preparation/commit boundaries before
@@ -752,3 +752,54 @@ All five failed before a runner started with `ci_quota_exceeded`; no hosted test
 benchmarks or artifacts were produced. Local results above remain the evidence.
 Restore quota or an eligible runner, then retry; no skips, allowed failures or
 pipeline suppression were added to hide the external gate.
+
+
+## Step 13 implemented: maintainability and release audit (2026-12-16)
+
+The [release audit](viewer-release-audit.md) closes this numbered implementation
+queue and records verified scope separately from release readiness. The complete
+[public API/migration matrix](viewer-api.md), [controls](viewer-control-matrix.md)
+and [settings inventory](viewer-settings-inventory.md) now agree. A public-method
+inventory regression and the existing declared-Param classification protect
+against undocumented additions. Historical plan text no longer instructs a
+restart from an obsolete commit or an alternate active queue.
+
+Focused cleanup preserves public methods and import paths: explicit unique
+package exports include both viewers; GUI signed bar/geometry helpers move to a
+cohesive module with compatibility aliases; old per-node signal construction and
+rescaling names delegate to the active batched/atomic paths. Node/edge controls
+share one assignment-and-request helper. Rejected Param values no longer retry
+and publish stale state; unexpected errors propagate once. The lazy Plotly import
+error retains its cause instead of raising NameError after Python clears an
+except target. No public entry point is removed; settings schema and dependency bounds are unchanged.
+
+The baseline reproduces eleven failures in export/control/helper/signed-signal
+cases, one import-cause failure and two rescale ownership failures. Final tests
+add the public-method documentation drift gate, preserving both signal APIs,
+raw order/geometry, failed-state protection and successful publication. Two
+additional browser cases check actual node/edge styles after signal recovery and
+settings download/upload. The new cleared audit notebook runs in both pinned
+stacks and in the project kernel; its live reject/recover/settings controls,
+keyboard fields/tabs and dragged 3D camera/SAVE/RESTORE were exercised.
+
+The fallback audit records 132 broad handlers across the active package,
+including 97 in the GUI. Named policies, warnings/default compatibility and
+remaining observability debt are explicit; this is not a blanket claim that
+all catches are safe. Source/wheel smoke also checks every public export and
+imports the new helper module without checkout/path injection.
+
+All thirteen implementation steps are complete locally. Hosted runner quota,
+broader target-platform/engine/screen-reader evidence, the unmet browser p95
+budget, native/GPU memory profiling and further catch/GUI decomposition remain
+release limitations in the audit. No production release/tag/license choice is
+made here, and the overall recorded release rating remains 3/5 pending those
+gates. Final execution totals and the new hosted pipeline observation are in
+the audit, rather than implied by queue completion.
+
+
+Final local release checks: both pinned Linux endpoints and Windows ARM64 Python
+3.14.2 pass all 1,338 Python cases. Both Linux endpoints execute all 29 notebooks,
+pass all 43 real-browser cases and fresh source/wheel/core-only import smoke.
+All 33 shipped JavaScript cases pass. New helper imports, both public exports,
+settings/controls, failure recovery and lifecycle checks remain intact. Relative
+links in the updated active documentation resolve; source notebooks remain clear.

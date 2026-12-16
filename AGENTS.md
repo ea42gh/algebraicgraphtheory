@@ -1,5 +1,21 @@
 # AGENTS.md
 
+## Current handoff (2026-12-16)
+
+The thirteen-step viewer review implementation queue is complete locally. Start
+from `README.md`, `CONTRIBUTING.md`, and `docs/viewer-release-audit.md` for current
+readiness, verification commands and remaining release gates. Public entry points,
+control ownership and persistence are recorded in `docs/viewer-api.md`,
+`docs/viewer-control-matrix.md`, and `docs/viewer-settings-inventory.md`.
+Continue from the current checkout; do not restart from the historical migration
+snapshots below. Preserve public APIs, the root dependency source of truth,
+explicit graph ordering and cleared course notebook sources.
+
+## Historical migration context (2026-02-14)
+
+The following objective/status/next-step notes describe that older snapshot.
+They are retained as context, not the current implementation queue.
+
 ## Scope
 This repository is in an active migration from `alg_graphs_orig` to `alg_graphs`.
 Primary focus right now is the development of the **GraphVisualization GUI** in notebooks.

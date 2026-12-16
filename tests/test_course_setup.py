@@ -94,3 +94,30 @@ def test_browser_ci_requires_real_interactions_and_preserves_failure_artifacts()
     browser = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]["browser"]
     assert all("==" in dependency for dependency in browser)
     assert "accessibility.test.cjs" in "\n".join(pipeline["camera-javascript"]["script"])
+
+
+
+def test_public_exports_include_both_viewers_once_and_resolve_without_dynamic_lookup():
+    """The documented package entry points must work for explicit and wildcard imports."""
+    import alg_graphs
+    namespace = {}
+    exec("from alg_graphs import *", namespace)
+    assert len(alg_graphs.__all__) == len(set(alg_graphs.__all__))
+    assert namespace["GraphVisualization"] is alg_graphs.GraphVisualization
+    assert namespace["GraphVisualizationGUI"] is alg_graphs.GraphVisualizationGUI
+    assert all(namespace[name] is getattr(alg_graphs, name) for name in alg_graphs.__all__)
+
+
+
+def test_public_viewer_methods_and_properties_have_release_api_inventory():
+    """New public viewer entry points must not silently escape the release/migration matrix."""
+    import ast
+    import inspect
+    from pathlib import Path
+    from alg_graphs import GraphVisualization, GraphVisualizationGUI
+    text = (Path(__file__).resolve().parents[1] / 'docs/viewer-api.md').read_text(encoding='utf-8')
+    for cls in [GraphVisualization, GraphVisualizationGUI]:
+        definition = ast.parse(inspect.getsource(cls)).body[0]
+        for item in definition.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith('_'):
+                assert f'{cls.__name__}.{item.name}' in text

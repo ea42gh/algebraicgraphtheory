@@ -356,3 +356,34 @@ def test_browser_benchmark_memory_pass_closes_hooks_and_records_separate_domains
             assert row["after"]["heap"]["usedSize"] > 0
             assert row["after"]["dom"]["documents"] > 0
             assert row["after"]["gpu_memory_bytes"] is None
+
+
+
+def test_base_style_assignment_routes_survive_signal_recovery_and_settings_roundtrip(viewer, tmp_path):
+    """The shared base-style setter preserves actual node/edge updates after an error and JSON reload."""
+    tab(viewer, 'Signal')
+    field = viewer.get_by_label('Signal node color', exact=True)
+    field.fill("'not-a-color'"); field.press('Tab')
+    expect(viewer.locator('[data-gv-error]')).to_be_visible()
+    field.fill("'red'"); field.press('Tab')
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+    tab(viewer, 'Nodes')
+    before = diagnostics(viewer)['publications']
+    number(viewer, 'Opacity', .4)
+    wait_state(viewer, 'publications', before + 1)
+    assert layers(viewer, 'nodes')[0]['marker']['opacity'] == .4
+    tab(viewer, 'Edges')
+    number(viewer, 'Edge opacity', .35)
+    wait_state(viewer, 'publications', before + 2)
+    assert all(t['opacity'] == .35 for t in layers(viewer, 'edges'))
+    tab(viewer, 'General')
+    with viewer.expect_download() as downloaded:
+        viewer.get_by_role('button', name='Save Setting', exact=True).press('Enter')
+    destination = tmp_path / 'release-settings.json'
+    downloaded.value.save_as(destination)
+    payload = json.loads(destination.read_text())
+    assert payload['vis']['node_opacity'] == .4 and payload['vis']['edge_opacity'] == .35
+    viewer.get_by_label('Load settings', exact=True).set_input_files(destination)
+    wait_state(viewer, 'publications', before + 3)
+    assert layers(viewer, 'nodes')[0]['marker']['opacity'] == .4
+    assert all(t['opacity'] == .35 for t in layers(viewer, 'edges'))

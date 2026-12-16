@@ -3,8 +3,9 @@ import numpy as np
 try:
     import plotly.graph_objects as go
     _plotly_import_error = None
-except Exception as _plotly_import_error:  # pragma: no cover - environment specific
+except ImportError as error:  # Absent required dependency; do not mask other import failures.
     go = None
+    _plotly_import_error = error
 from uuid import uuid4
 import warnings
 import math
@@ -795,163 +796,18 @@ class GraphVisualization(pn.viewable.Viewer):
         return self._builder.create_signal_traces()
 
     def _old_create_signal_traces(self):
+        """Compatibility alias for the active owned/batched signal builder.
+
+        Historical per-node traces are not a supported representation. Existing
+        private callers retain the method name and now receive current signed
+        normalization, visibility gates, stable layers and raw-value hover.
         """
-        Creates signal node and signal edge traces for visualization.
-        - Ensures edges are drawn correctly.
-        - Uses `_get_signal_x` functions for sizes, colors, and widths.
-        - Keeps hover text for edges.
+        return self._create_signal_traces()
 
-        Returns:
-            list: A list of Plotly traces for signal nodes and signal edges.
-        """
-        go = self._plotly_go()
-        if not self.show_signal or not hasattr(self, "signal_values"):
-            return []  # No signal data to display
-
-        is_3d = self._is_3d
-
-        # Compute signal heights
-        signal_values_array = self.signal_values
-
-        # Avoid division by zero
-        max_signal_value = np.max(signal_values_array) if np.max(signal_values_array) > 0 else 1
-
-        # Normalize signal heights so the maximum value is `self.signal_height_scalefactor`
-        signal_heights = signal_values_array / max_signal_value
-
-        # Compute scaled signal node sizes
-        signal_node_sizes = np.array([
-            self._get_signal_node_size(node) for node in self.node_list  # ✅ Use _get_signal_size
-        ], dtype=np.float64)
-
-        # Compute signal node colors
-        signal_node_colors = [
-            self._get_signal_node_color(node) for node in self.node_list  # ✅ Use _get_signal_color
-        ]
-
-        # Compute signal edge widths
-        signal_edge_widths = np.array([
-            self._get_signal_edge_width(node) for node in self.node_list  # ✅ Use _get_signal_width
-        ], dtype=np.float64)
-
-        # Compute signal edge colors
-        signal_edge_colors = [
-            self._get_signal_edge_color(node) for node in self.node_list  # ✅ Use _get_signal_color
-        ]
-
-        # Compute signal node positions
-        signal_node_x = self.node_x.copy()
-        signal_node_y = self.node_y.copy()
-        signal_node_z = self.node_z.copy() if is_3d else None
-
-        if is_3d:
-            signal_node_z += signal_heights
-        else:
-            signal_node_y += signal_heights  # In 2D, extend along Y-axis
-
-        # === Create Signal Node Traces ===
-        signal_node_traces = []
-        if self.signal_node_scalefactor > 0.:
-            for i, node in enumerate(self.node_list):
-                signal_value = self.signal_values[i]
-                formatted_signal = f"{signal_value:.3g}"  # ✅ Format as "g" with 3 significant digits
-                hover_text = f"Node: {node}<br>Signal: {formatted_signal}"
-
-                trace = go.Scatter3d(
-                    x=[self.node_x[i]],
-                    y=[self.node_y[i]],
-                    z=[signal_node_z[i]] if is_3d else None,
-                    mode="markers",
-                    marker=dict(
-                        size    = signal_values_array[i],  # ✅ Scaled signal node size
-                        color   = signal_node_colors[i],  # ✅ Use computed color
-                        opacity = self.node_opacity
-                    ),
-                    hoverinfo = "text",
-                    text      = hover_text,
-                    name      = f"Signal Node {node}"
-                ) if is_3d else go.Scatter(
-                    x=[self.node_x[i]],
-                    y=[signal_node_y[i]],
-                    mode="markers",
-                    marker=dict(
-                        size    = signal_values_array[i],  # ✅ Scaled signal node size
-                        color   = signal_node_colors[i],  # ✅ Use computed color
-                        opacity = self.node_opacity
-                    ),
-                    hoverinfo = "text",
-                    text      = hover_text,
-                    name      = f"Signal Node {node}"
-                )
-                signal_node_traces.append(trace)
-
-        # === Create Signal Edge Traces ===
-        signal_edge_traces = []
-        for i, node in enumerate(self.node_list):
-            #signal_value     = signal_values_array[i]
-            #formatted_signal = f"{signal_value:.3g}"  # ✅ Format as "g" with 3 significant digits
-            #hover_text       = f"Node: {node}<br>Signal: {formatted_signal}"
-
-            trace = go.Scatter3d(
-                x=[self.node_x[i], signal_node_x[i], None],  # ✅ Connect original to signal position
-                y=[self.node_y[i], signal_node_y[i], None],  # ✅ Connect original to signal position
-                z=[self.node_z[i], signal_node_z[i], None] if is_3d else None,  # ✅ 3D or 2D
-                mode="lines",
-                line=dict(
-                    width=signal_edge_widths[i],  # ✅ Use _get_signal_width
-                    color=signal_edge_colors[i]  # ✅ Use _get_signal_color
-                ),
-                hoverinfo="skip",
-                #hoverinfo="text",
-                #text=hover_text,
-                name=f"Signal Edge {node}"
-            ) if is_3d else go.Scatter(
-                x=[self.node_x[i], signal_node_x[i], None],  # ✅ Correctly connects start → signal position
-                y=[self.node_y[i], signal_node_y[i], None],  # ✅ Correctly connects start → signal position
-                mode="lines",
-                line=dict(
-                    width=signal_edge_widths[i],  # ✅ Use _get_signal_width
-                    color=signal_edge_colors[i]  # ✅ Use _get_signal_color
-                ),
-                hoverinfo = "text",
-                text      = hover_text,
-                name      = f"Signal Edge {node}"
-            )
-            signal_edge_traces.append(trace)
-
-        return signal_edge_traces+signal_node_traces
-    # ----------------------------------------------------------------------
-    @pn.depends("signal_height_scalefactor")
     def _rescale_signal_positions(self):
-        """
-        Updates only the final positions of signal nodes and edges when `signal_height_scalefactor` changes.
-        Avoids unnecessary recomputation of edges or traces.
-
-        Args:
-            new_scale (float): The new scaling factor for signal heights.
-        """
-        if not hasattr(self, "signal_values") or self.signal_values is None:
-            return  # No signal set
-
-        is_3d = self._is_3d
-
-        # Scale Signal Heights
-        signal_values_array = np.array(self.signal_values, dtype=float)
-        signal_heights = (self.signal_height_scalefactor / (self.signal_max_value + 1e-12)) * signal_values_array
-
-        # Update cached positions if they exist; otherwise, just refresh signal traces
-        if hasattr(self, "signal_node_x"):
-            if is_3d:
-                self.signal_node_z[:] = self.node_z + signal_heights
-                if hasattr(self, "signal_edge_z"):
-                    self.signal_edge_z[:, 1] = self.signal_node_z
-            else:
-                self.signal_node_y[:] = self.node_y + signal_heights
-                if hasattr(self, "signal_edge_y"):
-                    self.signal_edge_y[:, 1] = self.signal_node_y
-
-        # Refresh only signal traces
-        self._update_signal_only()
+        """Compatibility route through the current atomic signal update owner."""
+        if self.signal_values is not None:
+            self.update(nodes=False, edges=False, arrows=False, signal=True)
 
     # ----------------------------------------------------------------------
     def _get_arrow_size(self, edge, default_size):

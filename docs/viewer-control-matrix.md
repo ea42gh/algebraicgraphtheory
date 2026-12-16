@@ -1,8 +1,9 @@
 # Viewer control ownership matrix
 
-This inventory begins with the review's missing control routes. It is not a
-claim that every public Param or settings field has completed the wider parity
-audit. `GUI owner` means the existing request -> transaction -> flush -> publish
+This release-audit inventory covers all six exposed tabs and their ownership
+routes. All directly declared project Params are classified in the separate
+settings inventory; public methods/imports are in the API matrix. Coverage is
+representative by route, not every possible value or data combination. `GUI owner` means the existing request -> transaction -> flush -> publish
 path. Reading `view()` does not render. Direct custom renderer styles outside
 these exposed controls still use explicit `gui.update(...)`.
 
@@ -24,9 +25,9 @@ these exposed controls still use explicit `gui.update(...)`.
 | GUI signal marker size / bar width | Existing GUI signal watcher -> GUI owner, full build | GUI bar endpoints and stems | Existing tests |
 | Generic signal display option / palette | One guarded signal normalizer -> existing GUI owner | Node-only presets; explicit specifics win one notification batch, sequential edits apply in order; ineffective specific state skips rendering | Step 2 verified; [contract](viewer-signal-presets.md) |
 | General layout/reset and dimension | Existing dependencies / owned dimension handler -> GUI owner | Base positions, dimensional controls and derived geometry | Step 6 verified: finite uniform positions, owned reset data, rejected layouts, empty dimension/control parity; derived-state/render commitment protected by step 7 |
-| Nodes/Edges dedicated style widgets | Existing normalized handlers -> GUI owner, selected layers | Base graph node/edge/arrow styling | Existing tests; full dependency audit pending |
-| Camera sliders / SAVE / RESTORE / drag | Existing camera intent and pane relayout adapter | Explicit camera changes or adopted frontend camera; style refresh retains view | Existing Python/JavaScript/manual tests; automated browser gate pending |
-| Size/border/config controls | Existing size/config handlers -> GUI owner | Pane and figure dimensions/configuration | Existing tests; full persistence inventory pending |
+| Nodes/Edges dedicated style widgets | Existing normalized handlers -> GUI owner, selected layers | Base graph node/edge/arrow styling | Shared validated assignment -> selected GUI dirty work; dedicated widget and both-stack browser tests |
+| Camera sliders / SAVE / RESTORE / drag | Existing camera intent and pane relayout adapter | Explicit camera changes or adopted frontend camera; style refresh retains view | Python/JavaScript plus both-stack browser first-drag, keyboard SAVE/RESTORE and dimension checks; hosted quota blocked |
+| Size/border/config controls | Existing size/config handlers -> GUI owner | Pane and figure dimensions/configuration | Complete persisted/excluded field inventory and typed conversions; source/wheel and browser checks |
 | Settings download/upload | Existing save/load pipeline -> GUI owner | Schema 2 category history and complete explicit non-data inventory; shared typed conversions | R3/R4 complete; effective arrow snapshot independent of receiver history |
 
 `GraphVisualization.set_signal` and GUI `show_signal` remain separate public
@@ -56,3 +57,32 @@ existing displayed controls; it never creates replacement linked Param widgets.
 Rendering failures retain the last complete figure and derived state; GUI/nested
 settings transactions publish after outer commitment. Public input assignments
 remain immediate. See the [commit contract](viewer-render-commit.md).
+
+
+## Release audit: complete exposed surface (2026-12-16)
+
+| Tab / exact controls | Owner and effect | Persistence / qualification |
+| --- | --- | --- |
+| General: Reset layout, Layout, Switch to 2D/3D | Registered layout/reset and dimension handlers -> GUI full rebuild; validate positions before commitment. | Layout choice and dimension persist; reset is an action; positions excluded. |
+| General: Load settings, Save Setting | Shared settings save/load conversions -> GUI owner. | Schema 2/legacy migration; signals cleared on load; keyboard download/upload verified. |
+| General: Height, Width | Owned raw Bokeh slider callbacks -> selected size publication. | Pixels persist; figure/pane agree. Keyboard naming/focus checked. |
+| General: Cache edge traces, Lock scene on update | Owned renderer/config routes and existing GUI owner. | Both persist; help is transient. |
+| Signal: Allow signal, Signal domain, Node signal display/palette presets | Guarded preset/domain normalization -> full GUI preparation. | Persist; `auto` inference or explicit node/edge domains; presets are node-only aliases. |
+| Signal: Node signal enable/colorize/vertical bars/height/cmap/height scale | Node GUI payload presentation, through the GUI owner. | Persist; effective overrides do not overwrite base renderer styles. |
+| Signal: Edge signal enable/colorize/width/width scale/cmap | Edge GUI payload presentation, through the GUI owner. | Persist; actual graph edges, canonical undirected identities. |
+| Signal: Signal marker size, Signal bar width | GUI bar geometry/style through the GUI owner. | Persist; the duplicated displayed controls bind the same Params. |
+| Signal: Fixed signal node size/edge width, Signal node/edge color, Signal node/edge/height scalefactors | Explicit renderer dependency map -> signal layer update. | Persist; apply to renderer node-ordered endpoint/stem data, not GUI graph-edge signal payloads. |
+| Signal: Show signal | Explicit renderer dependency map -> GUI full preparation. | Persist; hiding retains both payloads, settings load clears them. |
+| Camera: Switch dimension, SAVE, RESTORE, Camera r/azimuth/elevation | Camera intent/adoption path; explicit relayout rather than an extra render owner. | Active camera and spherical controls persist; button events/saved snapshot are not replayed. Disabled in 2D. |
+| Nodes: Show nodes/labels, Node color/cmap/symbol/text position, Node size, Outline width, Opacity | Normalized widget handler -> shared one-assignment helper -> node dirty work; eligible palette edits reuse the numeric marker trace. | Base styles persist; supported 3D symbols filtered. Data/custom labels excluded. |
+| Nodes: Text color, Text size, Font family | Merge `node_textfont` then shared node assignment. | Combined font mapping persists; numeric rounding/clamping unchanged. |
+| Edges: Show edges/arrows, Edge color/cmap/width/opacity, Arrow scale/opacity, Reciprocal separation, Loop scale | Shared base assignment and existing reciprocal/arrow normalization -> edges+arrows or arrows only. | Persist, including complete effective arrow settings; graph-dependent reciprocal controls can be disabled. |
+| Dense: mode, edge stride, hide labels/arrows/signal, reduce size, node size | Declared renderer dependency map -> full/nodes/edges+arrows/arrows work as listed above. | All persist; approximations remain explicit opt-ins. |
+| Internal `camera_bridge` | Hidden legacy widget; bridge handlers intentionally disabled. | Not a user control, render owner or persisted data source. Current camera adapter/relayout is authoritative. |
+| Other public Params: border aliases, config/lasso, numeric limits/titles and custom styles | Python/API routes; explicit GUI update for custom renderer fields outside exposed control routes. | Fully classified in settings inventory. Private display panes not inserted into these six tabs are not claimed as visible controls. |
+
+Base assignment validation no longer retries or renders stale state after a
+Param failure. It reports a named persistent error and preserves the display;
+unexpected exceptions propagate once. Existing numeric widget rounding/clamping
+remains intentional. Raw renderer API assignments and private helper probes have
+different entry boundaries; see the [API/migration matrix](viewer-api.md).

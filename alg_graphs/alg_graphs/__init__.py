@@ -28,7 +28,6 @@ from .color_conversions import (
     convert_rgb_to_rgb,
     convert_str_triplet_to_rgb,
     convert_triplet_to_rgb,
-    convert_rgba_to_rgb,
     convert_hsl_to_rgb,
     convert_hex_to_rgb,
     convert_named_color_to_rgb,
@@ -44,7 +43,6 @@ __all__ = [
     "convert_rgb_to_rgb",
     "convert_str_triplet_to_rgb",
     "convert_triplet_to_rgb",
-    "convert_rgba_to_rgb",
     "convert_hsl_to_rgb",
     "convert_hex_to_rgb",
     "convert_named_color_to_rgb",
@@ -58,10 +56,7 @@ __all__ = [
     "assign_node_community_labels",
     "ParamStateMachine",
     "GraphVisualization",
+    "GraphVisualizationGUI",
 ]
-
-# ✅ Import functions into the package namespace (this ensures `dir(alg_graphs)` lists them)
-globals().update({name: eval(name) for name in __all__})
-#print(__all__)
 
 from .graphvisualization_gui import GraphVisualizationGUI

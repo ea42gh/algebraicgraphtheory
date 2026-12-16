@@ -2408,3 +2408,65 @@ def test_noop_layout_gate_matches_full_commit_exports_and_linked_models(dimensio
         assert len(wire["data"]) == len(full["data"])
     finally:
         view.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_legacy_private_signal_entry_delegates_to_owned_batched_signed_builder(dimension):
+    """The historical method name must no longer maintain a separate invalid negative-size implementation."""
+    view = _atomic_viewer(dimension)
+    try:
+        view.set_signal([-2., 0., 3.])
+        figure = view.fig
+        reference = view._create_signal_traces()
+        legacy = view._old_create_signal_traces()
+        go = view._plotly_go()
+        assert go.Figure(data=legacy).to_json() == go.Figure(data=reference).to_json()
+        assert view.fig is figure
+        view.show_signal = False
+        assert view._old_create_signal_traces() == []
+    finally:
+        view.close()
+
+
+
+def test_plotly_import_failure_keeps_original_cause_instead_of_deleted_exception_name(monkeypatch):
+    """The lazy dependency error must preserve its import cause after leaving the except block."""
+    import builtins
+    from pathlib import Path
+    import alg_graphs
+    real_import = builtins.__import__
+    missing = ImportError("simulated missing Plotly")
+    def without_plotly(name, *args, **kwargs):
+        if name == "plotly.graph_objects":
+            raise missing
+        return real_import(name, *args, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(builtins, "__import__", without_plotly)
+        source = Path(alg_graphs.__file__).with_name("graphvisualization.py")
+        probe = {"__package__": "alg_graphs", "__name__": "alg_graphs.graphvisualization"}
+        exec(compile(source.read_text(encoding="utf-8"), str(source), "exec"), probe)
+    with pytest.raises(ImportError) as error:
+        probe["GraphVisualization"]._plotly_go(None)
+    assert error.value.__cause__ is missing
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_legacy_signal_rescale_uses_atomic_update_and_one_linked_publication(dimension, monkeypatch):
+    """The old rescale name must use current staging/ownership instead of stale synthetic position caches."""
+    view = _atomic_viewer(dimension)
+    pane = view.refresh_display(return_pane=True)
+    calls, published = [], []
+    original = view.update
+    def update(**flags):
+        calls.append(flags)
+        return original(**flags)
+    watcher = pane.param.watch(lambda e: published.append(1), "object")
+    try:
+        monkeypatch.setattr(view, "update", update)
+        view._rescale_signal_positions()
+        assert calls == [dict(nodes=False, edges=False, arrows=False, signal=True)]
+        assert published == [1]
+        assert len([t for t in view.fig.data if view._owns_trace(t, 'signal_nodes')]) == 1
+    finally:
+        pane.param.unwatch(watcher)
+        view.close()

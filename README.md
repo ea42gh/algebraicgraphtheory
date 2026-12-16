@@ -6,7 +6,7 @@ material; the new series connects graph operators, spectral methods, filtering,
 sampling, and engineering applications.
 
 The experimental viewer lives in `alg_graphs/alg_graphs/` and uses NetworkX,
-Plotly, Panel, and Param. See the [viewer plan](docs/viewer-plan.md) for known gaps.
+Plotly, Panel, and Param. See the [viewer release audit](docs/viewer-release-audit.md) for verified scope, API/migration references and remaining release gates.
 
 ## Environment
 
@@ -70,9 +70,9 @@ python scripts/check_notebooks.py --execute
 python -m pytest alg_graphs/tests
 ```
 
-GitLab CI checks starter integration, new notebook execution, and packaging.
-The existing library suite is separate pending baseline triage; run it when
-changing library code. No project license has been selected yet.
+GitLab CI requires both pinned compatibility stacks, the complete Python suite,
+notebook execution, packaging/import checks and actual browser workflows. Local
+results and the hosted quota blocker are recorded in the release audit. No project license has been selected yet.
 See [setup validation](docs/setup-status.md) for the local results and limitations.
 
 Configuration references: [Python packaging guide](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/)
@@ -80,3 +80,5 @@ and [Panel installation guide](https://panel.holoviz.org/getting_started/install
 
 
 Viewer developers: [automated browser and accessibility coverage](docs/viewer-browser-accessibility.md).
+
+Viewer entry points and settings: [public API/migration matrix](docs/viewer-api.md), [release audit](docs/viewer-release-audit.md).

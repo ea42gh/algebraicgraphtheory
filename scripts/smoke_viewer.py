@@ -17,6 +17,10 @@ def smoke(expected_root):
     modules = [module.name for module in pkgutil.walk_packages(alg_graphs.__path__, "alg_graphs.")]
     for module in modules:
         importlib.import_module(module)
+    exports = list(alg_graphs.__all__)
+    assert len(exports) == len(set(exports))
+    assert {"GraphVisualization", "GraphVisualizationGUI"} <= set(exports)
+    assert all(hasattr(alg_graphs, name) for name in exports)
     assets = ["camera_pane.js", "benchmark_browser.js", "accessibility.js"]
     for asset in assets:
         if not files("alg_graphs").joinpath(asset).read_text(encoding="utf-8").strip():
@@ -65,7 +69,7 @@ def smoke(expected_root):
                 gui.close(); gui.close()
                 assert pane._disposed and not pane._models
     return dict(python=platform.python_version(), origin=str(origin), modules=modules,
-                javascript=assets, dimensions=[2, 3], gui_publications=publications,
+                javascript=assets, public_exports=exports, dimensions=[2, 3], gui_publications=publications,
                 versions={name: version(name) for name in
                           ("alg-graphs", "numpy", "scipy", "networkx", "panel", "param", "plotly", "bokeh")})
 

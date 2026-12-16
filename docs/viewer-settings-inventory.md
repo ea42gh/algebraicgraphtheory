@@ -42,7 +42,7 @@ Param type/bounds preflight uses the localized private `Parameter._validate`
 boundary. Displayed widget synchronization uses Panel's private `Param._widgets`
 mapping: `Param.widget()` constructs a fresh linked widget, so it cannot be used
 as a getter. Regression tests cover identity, callback counts and visible values;
-minimum/current dependency CI remains review step 10. Nested Plotly errors now
+minimum/current local and required CI contracts are recorded in [compatibility coverage](viewer-compatibility.md); hosted execution remains quota-blocked. Nested Plotly errors now
 retain the last complete figure and derived state
 through the [render commit boundary](viewer-render-commit.md); Param/input
 assignments themselves remain immediate.
@@ -192,3 +192,10 @@ camera action events are not replayed. A settings file is not a graph archive.
 See the [settings contract](viewer-settings.md),
 [verification notebook](../notebooks/viewer_review_step3_settings.ipynb) and
 [follow-up plan](viewer-review-followup-plan.md) for compatibility and evidence.
+
+
+Release step 13 cross-checks this registry against the complete
+[public API/migration matrix](viewer-api.md) and
+[tab/control inventory](viewer-control-matrix.md). The declared-Param regression
+continues to require either a conversion or a named exclusion. Settings field
+names/schema and the runtime-versus-persistence boundary are unchanged.
