@@ -1,11 +1,13 @@
 # Viewer correctness implementation plan
 
-Review baseline: `056c2f4` (2026-12-15). This is the active corrective work queue
+Review baseline: `056c2f4` (2026-12-15). This is the historical corrective work queue
 for the nine reproduced review findings. Historical milestone evidence remains
 valid for its tested scope; it does not establish feature completeness. Complete
 these acceptance checks before further browser-latency optimization.
 
-All nine corrective implementations are now complete, with evidence below.
+All nine corrective implementations are complete for their tested cases, with evidence below.
+The active queue is the [review follow-up and quality plan](viewer-review-followup-plan.md)
+for the subsequent review of `ad98f9e`.
 The compatibility, accessibility and performance release gates remain open.
 
 ## Delivery sequence

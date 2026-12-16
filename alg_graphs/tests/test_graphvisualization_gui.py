@@ -2991,3 +2991,258 @@ def test_category_settings_named_alias_and_custom_palette_roundtrip(palette):
     finally:
         gui.close()
         clone.close()
+
+
+
+def _review_controls_gui(dimension, *, graph_signal=True, renderer_signal=True):
+    graph = nx.DiGraph([("right", 17), (17, "zero")])
+    pos = {node: (float(i) / 2., .2, .3)[:dimension] for i, node in enumerate(graph)}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3, allow_signal=True,
+                                node_signal_height=True, node_signal_vertical_bars=True)
+    with gui.transaction():
+        gui.vis.show_arrows = True
+        if graph_signal:
+            gui.show_signal({"zero": 0., 17: -2., "right": 1.})
+        gui.update(rebuild=True)
+    if renderer_signal:
+        with gui.transaction():
+            gui.vis.set_signal([1., -2., 0.])
+            gui.update(nodes=False, edges=False, arrows=False, signal=True)
+    return gui
+
+
+def _review_owned_layers(gui, layer):
+    return [trace for trace in gui.vis.fig.data if gui.vis._owns_trace(trace, layer)]
+
+
+def _review_arrow_count(gui):
+    if gui.force_3d:
+        return sum(len(trace.x) for trace in _review_owned_layers(gui, "arrows_3d"))
+    return sum(gui.vis._owns_arrow_annotation(a) for a in gui.vis.fig.layout.annotations)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("control,value", [
+    ("dense_graph_mode", True), ("dense_graph_edge_stride", 2),
+    ("dense_graph_hide_node_labels", False), ("dense_graph_hide_arrows", False),
+    ("dense_graph_hide_signal", False), ("dense_graph_reduce_node_size", False),
+    ("dense_graph_node_size", 11),
+])
+def test_actual_dense_widgets_update_selected_rendered_layers_once(dimension, control, value, monkeypatch):
+    """Every Dense pn.Param widget publishes its specified graph/signal effect in both dimensions."""
+    gui = _review_controls_gui(dimension)
+    try:
+        with gui.transaction():
+            gui.vis.param.update(dense_graph_mode=control != "dense_graph_mode",
+                                 dense_graph_hide_arrows=control != "dense_graph_edge_stride")
+            gui.update(rebuild=True)
+        camera = json.loads(json.dumps(gui.camera_params))
+        pane, layout = gui._pane, gui.view()
+        signal, renderer_values = gui.signal, gui.vis.signal_values
+        calls = _observe_gui_updates(gui, monkeypatch)
+        gui.tab_dense.widget(control).value = value
+        assert len(calls["publish"]) == len(calls["object"]) == 1
+        node, = _review_owned_layers(gui, "nodes")
+        expected_labels = not (gui.vis.dense_graph_mode and gui.vis.dense_graph_hide_node_labels)
+        assert node.mode == ("markers+text" if expected_labels else "markers")
+        expected_size = (gui.vis.dense_graph_node_size if gui.vis.dense_graph_mode and gui.vis.dense_graph_reduce_node_size else gui.vis.node_size)
+        assert list(node.marker.size) == [expected_size] * 3
+        expected_edges = len(gui.vis._render_edge_indices())
+        assert sum(np.isfinite(np.asarray(t.x, dtype=float)).sum() // 2
+                   for t in _review_owned_layers(gui, "edges") if t.mode == "lines") == expected_edges
+        assert _review_arrow_count(gui) == (0 if gui.vis.dense_graph_mode and gui.vis.dense_graph_hide_arrows else expected_edges)
+        hidden = gui.vis.dense_graph_mode and gui.vis.dense_graph_hide_signal
+        assert bool(_review_owned_layers(gui, "gui_signal")) is not hidden
+        assert bool(_review_owned_layers(gui, "signal_nodes")) is not hidden
+        assert bool(_review_owned_layers(gui, "signal_edges")) is not hidden
+        assert gui.signal is signal and gui.vis.signal_values is renderer_values
+        assert gui._pane is pane and gui.view() is layout
+        assert gui.camera_params == camera
+        if dimension == 3: assert gui.vis.fig.layout.scene.camera.to_plotly_json() == camera
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("control,value", [
+    ("fixed_signal_node_size", False), ("fixed_signal_edge_width", False),
+    ("signal_node_color", "red"), ("signal_edge_color", "green"),
+    ("signal_node_scalefactor", 4.), ("signal_edge_scalefactor", 3.),
+    ("signal_height_scalefactor", 2.),
+])
+def test_actual_renderer_signal_widgets_publish_semantic_changes_once(dimension, control, value, monkeypatch):
+    """Endpoint/stem controls update actual sizes, widths, colors and geometry without rebuilding graph layers."""
+    gui = _review_controls_gui(dimension, graph_signal=False)
+    try:
+        graph_layers = [*_review_owned_layers(gui, "nodes"), *_review_owned_layers(gui, "edges")]
+        positions = dict(gui.vis.pos)
+        camera = json.loads(json.dumps(gui.camera_params))
+        calls = _observe_gui_updates(gui, monkeypatch)
+        gui.tab_signal_vis.widget(control).value = value
+        assert len(calls["publish"]) == len(calls["object"]) == 1
+        assert not calls["build"]
+        assert calls["update"] == [dict(nodes=False, edges=False, arrows=False, signal=True, refresh=False)]
+        endpoint, = _review_owned_layers(gui, "signal_nodes")
+        magnitude = np.array([.5, 1., 0.])
+        expected_sizes = (np.full(3, gui.vis.signal_node_scalefactor) if gui.vis.fixed_signal_node_size
+                          else gui.vis.signal_node_scalefactor * magnitude)
+        np.testing.assert_allclose(endpoint.marker.size, expected_sizes)
+        field = "z" if dimension == 3 else "y"
+        base = np.array([positions[node][-1] for node in gui.vis.node_list])
+        np.testing.assert_allclose(getattr(endpoint, field), base + gui.vis.signal_height_scalefactor * np.array([.5, -1., 0.]))
+        expected_widths = (np.full(3, gui.vis.signal_edge_scalefactor) if gui.vis.fixed_signal_edge_width
+                           else gui.vis.signal_edge_scalefactor * magnitude)
+        stems = [t for t in _review_owned_layers(gui, "signal_edges") if t.mode == "lines"]
+        for trace in stems:
+            for i in trace.customdata[::3]: assert trace.line.width == expected_widths[int(i)]
+        if control == "signal_node_color": assert endpoint.marker.color == "rgb(255,0,0)"
+        if control == "signal_edge_color": assert {trace.line.color for trace in stems} == {"rgb(0,128,0)"}
+        assert all(any(current is trace for current in gui.vis.fig.data) for trace in graph_layers)
+        assert gui.vis.pos == positions and gui.camera_params == camera
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("route", ["show_signal", "dense_graph_mode", "dense_graph_hide_signal"])
+def test_signal_visibility_widgets_restore_both_signal_apis_and_base_geometry(dimension, route, monkeypatch):
+    """Global/Dense hiding restores base graph presentation while retaining data for both signal APIs."""
+    gui = _review_controls_gui(dimension)
+    try:
+        if route == "dense_graph_hide_signal":
+            with gui.transaction():
+                gui.vis.param.update(dense_graph_mode=True, dense_graph_hide_signal=False)
+                gui.update(rebuild=True)
+        signal, renderer_values = gui.signal, gui.vis.signal_values
+        elevated = dict(gui.vis.pos)
+        widget = (gui.tab_signal_vis if route == "show_signal" else gui.tab_dense).widget(route)
+        calls = _observe_gui_updates(gui, monkeypatch)
+        widget.value = route != "show_signal"
+        assert len(calls["publish"]) == 1
+        assert gui.vis.pos == gui.pos
+        assert gui.vis._color_channels["node_color"].values.kind == "literal"
+        assert not any(_review_owned_layers(gui, layer) for layer in ("gui_signal", "signal_nodes", "signal_edges"))
+        assert gui.signal is signal and gui.vis.signal_values is renderer_values
+        calls["publish"].clear()
+        widget.value = route == "show_signal"
+        assert len(calls["publish"]) == 1
+        assert gui.vis.pos == elevated and gui.vis.pos != gui.pos
+        assert gui.vis._color_channels["node_color"].values.kind == "numeric"
+        assert all(_review_owned_layers(gui, layer) for layer in ("gui_signal", "signal_nodes", "signal_edges"))
+        gui.update(rebuild=True)
+        assert all(_review_owned_layers(gui, layer) for layer in ("gui_signal", "signal_nodes", "signal_edges"))
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("route", ["param_batch", "nested_widgets"])
+def test_renderer_control_requests_coalesce_with_existing_gui_owner(dimension, route, monkeypatch):
+    """Multi-Param notifications and nested widget edits merge full and partial work into one publication."""
+    gui = _review_controls_gui(dimension)
+    try:
+        calls = _observe_gui_updates(gui, monkeypatch)
+        if route == "param_batch":
+            gui.vis.param.update(dense_graph_mode=True, show_signal=False, signal_height_scalefactor=2.)
+        else:
+            with gui.transaction():
+                gui.tab_dense.widget("dense_graph_mode").value = True
+                with gui.transaction():
+                    gui.tab_signal_vis.widget("show_signal").value = False
+                    gui.tab_signal_vis.widget("signal_height_scalefactor").value = 2.
+                    gui._node_size_widget.value = 20.
+        assert len(calls["build"]) == len(calls["publish"]) == len(calls["object"]) == 1
+        assert gui.vis.pos == gui.pos
+        assert not any(_review_owned_layers(gui, layer) for layer in ("gui_signal", "signal_nodes", "signal_edges"))
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_renderer_signal_widget_validation_preserves_display_and_allows_retry(dimension, monkeypatch):
+    """Invalid endpoint color fails before publishing and corrected input uses the same update owner."""
+    gui = _review_controls_gui(dimension, graph_signal=False)
+    try:
+        figure, snapshot = gui.vis.fig, gui.vis.fig.to_json()
+        calls = _observe_gui_updates(gui, monkeypatch)
+        widget = gui.tab_signal_vis.widget("signal_node_color")
+        with pytest.raises(ValueError): widget.value = "not-a-real-color"
+        assert not calls["publish"] and gui.vis.fig is figure and figure.to_json() == snapshot
+        widget.value = "red"
+        assert len(calls["publish"]) == 1
+        assert _review_owned_layers(gui, "signal_nodes")[0].marker.color == "rgb(255,0,0)"
+    finally:
+        gui.close()
+
+
+def test_renderer_control_subscriptions_detach_on_close_and_keep_other_viewers_independent(monkeypatch):
+    """Actual renderer widgets have per-viewer ownership and cannot revive closed displays."""
+    first, second = _review_controls_gui(3), _review_controls_gui(3)
+    try:
+        other_figure, other_snapshot = second.vis.fig, second.vis.fig.to_json()
+        calls = _observe_gui_updates(first, monkeypatch)
+        widget = first.tab_signal_vis.widget("show_signal")
+        renderer = first.vis
+        widget.value = False
+        assert len(calls["publish"]) == 1
+        assert second.vis.fig is other_figure and other_figure.to_json() == other_snapshot
+        first.close()
+        first.close()
+        calls["publish"].clear()
+        renderer.dense_graph_mode = True
+        widget.value = True
+        assert not calls["publish"] and renderer.closed and renderer.fig is None
+        second.tab_dense.widget("dense_graph_mode").value = True
+        assert _review_owned_layers(second, "nodes")[0].mode == "markers"
+    finally:
+        first.close()
+        second.close()
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("route", ["show_signal", "dense_graph_mode", "dense_graph_hide_signal"])
+def test_signal_visibility_widgets_restore_edge_domain_base_styles(dimension, route, monkeypatch):
+    """The global visibility gate restores derived edge colors/widths as well as node presentation."""
+    gui = _review_controls_gui(dimension, graph_signal=False, renderer_signal=False)
+    try:
+        gui.edge_signal_enable = gui.edge_signal_width = True
+        signal = dict(zip(gui.vis.edge_list, [1., -2.]))
+        gui.show_signal(signal)
+        if route == "dense_graph_hide_signal":
+            with gui.transaction():
+                gui.vis.param.update(dense_graph_mode=True, dense_graph_hide_signal=False)
+        assert gui.vis._color_channels["edge_color"].values.kind == "numeric"
+        active_widths = [gui.vis._get_edge_width(edge) for edge in gui.vis.edge_list]
+        widget = (gui.tab_signal_vis if route == "show_signal" else gui.tab_dense).widget(route)
+        calls = _observe_gui_updates(gui, monkeypatch)
+        widget.value = route != "show_signal"
+        assert len(calls["publish"]) == 1
+        assert gui.vis._color_channels["edge_color"].values.kind == "literal"
+        assert {t.line.width for t in _review_owned_layers(gui, "edges") if t.mode == "lines"} == {gui.vis.edge_width}
+        assert gui.signal is signal
+        widget.value = route == "show_signal"
+        assert len(calls["publish"]) == 2
+        assert gui.vis._color_channels["edge_color"].values.kind == "numeric"
+        assert [gui.vis._get_edge_width(edge) for edge in gui.vis.edge_list] == active_widths
+    finally:
+        gui.close()
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_settings_load_clears_both_runtime_signals_before_full_build(dimension):
+    """Preserving renderer layers on rebuild must not revive signal data explicitly excluded from settings."""
+    gui = _review_controls_gui(dimension)
+    try:
+        payload = json.loads(json.dumps(gui.save_settings()))
+        gui.load_settings(payload)
+        assert gui.signal is None and gui.vis.signal_values is None
+        assert gui.vis.pos == gui.pos
+        assert not any(_review_owned_layers(gui, layer) for layer in ("gui_signal", "signal_nodes", "signal_edges"))
+        with gui.transaction():
+            gui.vis.set_signal([0., 1., -1.])
+            gui.update(nodes=False, edges=False, arrows=False, signal=True)
+        assert _review_owned_layers(gui, "signal_nodes")
+    finally:
+        gui.close()

@@ -1,0 +1,141 @@
+# Viewer review follow-up and quality plan
+
+Baseline: `ad98f9e`, reviewed 2026-12-15. The [review](viewer-review-ad98f9e.md)
+rates the delivered implementation **3/5**. Its fresh verification passed 869
+Python tests on Windows and Linux and 26 JavaScript tests, while independent
+widget/browser and failure probes reproduced additional gaps. The earlier
+[nine-step correction log](viewer-correctness-plan.md) remains historical evidence
+for its tested cases. This document is the active implementation queue.
+
+## Delivery sequence
+
+Each step gets failing semantic regressions before implementation, relevant
+notebook/browser verification, an evidence log and a separate commit. Preserve
+public entry points, explicit entity order, shared immutable palettes and owned
+subscriptions. Do not equate one publication with one preparation or transport
+packet. No additional unscoped render watcher is permitted.
+
+| Step | Finding / goal | Implementation boundary | Acceptance evidence | Status |
+| --- | --- | --- | --- | --- |
+| 1 | R1: renderer-bound controls lack an update owner | Map every exposed Dense and renderer-signal Param to explicit dirty layers in the existing GUI owner. Define global signal visibility across GUI-derived presentation and renderer endpoint/stem layers. Keep runtime data while hidden. | Actual pn.Param widget actions in 2D/3D change actual traces and publish once; grouped edits coalesce; dense stride/labels/arrows/sizing and hide/show work; camera, independent viewers, unaffected layers and close remain correct. Notebook and live browser checks. | Complete; evidence below |
+| 2 | R2: generic signal mode/palette controls are no-ops | Decide and document compatibility-alias semantics, normalize intent once into node/edge presentation, preserve public Params and provide migration guidance for any deprecation. | Actual dropdown actions change bars/colorization/palette as specified; mixed generic/specific edits have deterministic precedence; one publication and no unnecessary palette resolution. | Planned |
+| 3 | R3: settings omit visible options | Establish a complete non-data persistence inventory with explicit exclusions and shared save/load conversion definitions. Include portable literal signal styles and Dense controls. | Table-driven round-trips into differently configured receivers preserve Params, widgets and rendered state after data supply; legacy/schema-2 compatibility and file/upload checks. | Planned |
+| 4 | R4: arrow patches lose effective settings | Persist a complete effective arrow specification, or a normalized cumulative representation, with deterministic loading independent of receiver history. | Successive patches survive JSON into fresh and previously edited receivers; actual 2D annotations and 3D cone sizing match; schema migration tested. | Planned |
+| 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Planned |
+| 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Planned |
+| 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Planned |
+| 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Planned |
+| 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Planned |
+| 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Planned |
+| 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Planned |
+| 12 | Performance and memory score | Reprofile after correctness; optimize only measured costs. Keep exact style semantics, browser/source/export consistency and explicit opt-in approximation. Extend native/browser/GPU and long-run lifecycle accounting. | Reproducible warm p50/p95, defined teaching workload and hardware; target p95 <100 ms or documented supported exceptions; bounded traces/watchers/tasks/history and retained-memory trends. | Planned |
+| 13 | Maintainability and release audit | Extract cohesive helpers when they remove repeated state/conversion logic; audit legacy signal code and exception fallbacks; finish public API/migration and entry-point/settings matrices. | No API removals without migration; unchanged semantic/ownership tests; named compatibility fallbacks; clean package/docs/notebook checks and explicit remaining limitations. | Planned |
+
+Dependencies: steps 1/2 establish control semantics for step 3. Step 4 extends
+that persistence inventory. Steps 5–7 harden preparation/commit boundaries before
+legend/performance work. Steps 10/11 can start once control contracts stabilize;
+step 12 follows corrected behavior. Maintainability work is incremental and must
+not become a wholesale rewrite during an individual correction.
+
+## Quality targets and rating policy
+
+Ratings use the review's engineering rubric, informed by
+[ISO/IEC 25010:2023](https://www.iso.org/standard/78176.html). The standard does not
+assign these stars. Completing code changes alone does not award a higher score;
+reassess against observed behavior and evidence after the associated gates pass.
+
+| Criterion | Review baseline | Target | Evidence required to reassess |
+| --- | ---: | ---: | --- |
+| Functional correctness/completeness | 2.5/5 | >=4/5 | R1–R6 resolved; every exposed control has specified applicable data, owner, effect and persistence policy; actual-widget and browser parity. |
+| Reliability/lifecycle | 3/5 | >=4/5 | R7/R8 fixed; invalid input preserves usable state and can recover; repeated mount/update/close, independent viewers and collection across supported environments. |
+| Performance efficiency | 3.5/5 | >=4/5 | R9 counts fixed and measured; supported workload/latency envelope, structural budgets and long-run memory evidence, with exceptions stated. |
+| Maintainability | 3/5 | >=4/5 | Single update/persistence ownership definitions, reduced duplicate preparation, clear API contracts and tested private-framework boundaries. |
+| Verification | 3.5/5 | >=4.5/5 | Render-semantic tests plus actual-widget/browser workflows, failure/history matrices, minimum/current CI and packaging/notebook execution. |
+| Compatibility | 2/5 | >=4/5 | Minimum/current dependency jobs and target-platform evidence establish published ranges; migration and package checks pass. |
+| Interaction/accessibility | 2/5 | >=4/5 | Working controls, truthful legends, keyboard navigation/labels/focus/error checks, stable cameras and readable raw-value hover. |
+
+An overall **4/5** requires no unresolved high-priority control/correctness gaps
+and completion of the relevant compatibility/interaction release gates. **5/5**
+is a longer-term aspiration requiring broader platform/workload evidence,
+sustained regression protection and complete documented support; it is not
+promised by this queue or by a particular test count. The current score remains
+3/5 until reassessment. No security/safety certification is claimed.
+
+## Step 1 design contract
+
+The existing GUI transaction/flush/publish path remains the sole publisher.
+An explicit renderer-control dependency map adds only the currently exposed
+Dense and renderer-signal Params. Multi-Param events union their dirty layers;
+subscriptions are disconnected through the existing lifecycle ledger.
+
+`show_signal=False`, or Dense mode with `dense_graph_hide_signal=True`, hides
+GUI signal-derived node/edge colors, widths, elevation and bars, plus renderer
+endpoints/stems. Hiding retains the original runtime data and base styles;
+showing reapplies the current settings. Dense visibility does not discard or
+renormalize graph mathematics. Other Dense changes select nodes, edges and/or
+arrows explicitly. Signal endpoint/stem style controls use the renderer signal
+API; GUI bar styles retain their existing separate controls. A full GUI build
+must restore any active renderer signal layers after lazy basic construction.
+The generic signal mode/palette compatibility policy is step 2, and complete
+settings persistence is step 3.
+
+See the [control ownership matrix](viewer-control-matrix.md) for precise routes,
+applicable inputs, dependencies and pending audits.
+
+## Evidence log
+
+### Step 1 — completed 2026-12-15
+
+A declared 15-Param renderer-control map now routes Dense and endpoint/stem
+widgets to the existing GUI request/flush/publish owner. Selected work is scoped
+to nodes, edges+arrows, arrows or signal where possible. Global visibility and
+Dense-mode/signal-gate changes request a full build because GUI color/width/
+elevation overrides can change graph geometry and presentation. Multi-Param
+notifications and nested transactions merge their requests. Subscriptions remain
+per-viewer and are disconnected through the existing lifecycle ledger.
+
+The global/Dense visibility gates suppress both signal APIs and restore the base
+graph without discarding data. Full GUI builds restore active renderer endpoints
+and stems after the basic renderer's lazy construction. Settings load explicitly
+clears both runtime signal stores before rebuilding, preserving its documented
+data-exclusion contract. This safeguard does not complete the later settings
+field inventory (step 3).
+
+Actual-widget tests also exposed a 2D arrow-stride mismatch: line traces and 3D
+cones used selected edge indices, while 2D annotations still visited all edges.
+2D annotations now use the same original selected indices, retaining correct
+geometry for the remaining arrows. No approximation or graph-data mutation is
+introduced; Dense stride is still an explicit user choice.
+
+Verification:
+
+- **53 new cases**: 41 actual-widget/ownership cases initially failed on the
+  baseline; six further edge-domain visibility cases also reproduce failures
+  against the baseline GUI in an isolated import. Four direct renderer
+  stride/geometry cases reproduced two 2D failures, while two 3D cases already
+  passed. Two runtime-clear cases failed before their settings-load safeguard.
+  Assertions inspect actual node/edge/arrow/bar/endpoint/stem geometry and styles,
+  visibility, preserved data/base inputs, one publication, nested notifications,
+  unrelated layer identities, camera, validation/retry, independent viewers and
+  repeated close/disconnection.
+- Final **922 Python tests** pass on Windows and Linux; **26 JavaScript tests**
+  pass. Existing Panel widget deprecation warnings remain.
+- All **19 source notebooks** execute on Windows; ordered diagnostics contain
+  no assertion or traceback. The new
+  [control verification notebook](../notebooks/viewer_review_step1_controls.ipynb)
+  executes in the container project kernel. After the final runtime-clear
+  safeguard, the new control notebook and category-settings notebook were
+  reexecuted on Windows and the control notebook on Linux. Source outputs are
+  cleared and Python kernel metadata is portable.
+- Live project-kernel/browser checks in 2D and 3D cover Dense mode, label/arrow/
+  signal hide options, stride, fixed Dense sizing and base-size restoration;
+  Show signal hides/restores all signal presentation and base positions; actual
+  endpoint/stem color, fixed/magnitude sizing, width and height controls change
+  rendered output. Counter/geometry checks pass after updates settle. A dragged
+  3D orientation survives a height change. The generic mode/palette controls
+  and misleading GUI bar colorbar remain explicitly deferred to steps 2 and 8.
+
+There is no new browser latency or memory improvement claim. The overall rating
+remains the review baseline **3/5**, pending the broader gates and reassessment.
+Steps 2–13 remain planned; the next implementation is the generic signal
+mode/palette compatibility policy (R2).

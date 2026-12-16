@@ -122,6 +122,25 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     _slider_bar_color = "#7CB342"
     _settings_css_installed = False
 
+    # Exposed renderer controls declare dependencies; the existing GUI owner publishes.
+    _RENDERER_CONTROL_LAYERS = {
+        "dense_graph_mode": ("full",),
+        "dense_graph_edge_stride": ("edges", "arrows"),
+        "dense_graph_hide_node_labels": ("nodes",),
+        "dense_graph_hide_arrows": ("arrows",),
+        "dense_graph_hide_signal": ("full",),
+        "dense_graph_reduce_node_size": ("nodes",),
+        "dense_graph_node_size": ("nodes",),
+        "show_signal": ("full",),
+        "fixed_signal_node_size": ("signal",),
+        "fixed_signal_edge_width": ("signal",),
+        "signal_node_color": ("signal",),
+        "signal_edge_color": ("signal",),
+        "signal_node_scalefactor": ("signal",),
+        "signal_edge_scalefactor": ("signal",),
+        "signal_height_scalefactor": ("signal",),
+    }
+
     reset_layout = param.Event(False, doc='Reset layout to the initial or custom layout.')
 
     layout = param.Selector(objects=[
@@ -893,9 +912,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._subscriptions.watch(self._arrow_opacity_widget, self._on_arrow_opacity_change, 'value')
         if hasattr(self, '_arrow_scale_widget'):
             self._subscriptions.watch(self._arrow_scale_widget, self._on_arrow_scale_change, 'value')
-        # Watch GraphVisualization params for targeted UI parity updates only.
-        # Broad vis-param -> trigger_update wiring caused spurious renders.
+        # Only exposed renderer controls use this explicit dependency map.
         if hasattr(self, 'vis') and self.vis is not None:
+            self._vis_watchers.append(self._subscriptions.watch(
+                self.vis, self._on_vis_control_change, list(self._RENDERER_CONTROL_LAYERS)))
             self._vis_watchers.append(self._subscriptions.watch(self.vis, self._on_vis_edge_arrow_change, [
                 "show_arrows", "arrow_params", "arrow_scale_factor",
                 "separate_reciprocal_edges", "reciprocal_edge_curve_strength", "self_loop_scale"
@@ -1286,6 +1306,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._set_control_value(self._self_loop_scale_widget, loop_scale)
         except Exception:
             pass
+
+    def _on_vis_control_change(self, *events):
+        layers = {layer for event in events for layer in self._RENDERER_CONTROL_LAYERS[event.name]}
+        self._request_gui_update(**dict.fromkeys(layers, True))
 
     def _on_vis_plotly_config_change(self, event):
         self._request_gui_update(config=True)
@@ -2026,6 +2050,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         # Runtime signal payload is intentionally not persisted in settings.
         # Clear stale in-memory signal state so loaded style values are honored.
         self.signal = None
+        self.vis.signal_values = None
+        self.vis.signal_max_value = 1.0
+        self.vis._cache_state.invalidate_signals()
 
         self._loading_settings = True
         self._inhibit_render = True
@@ -2895,6 +2922,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _signal_presentation(self):
         """Prepare reversible overrides; public renderer Params remain base styles."""
         overrides, traces, positions = {}, None, self.pos
+        if not self.vis.show_signal or (self.vis.dense_graph_mode and self.vis.dense_graph_hide_signal):
+            return overrides, traces, positions
         if self.signal is None or not isinstance(self.signal, dict):
             return overrides, traces, positions
         keys = set(self.signal)
@@ -2960,6 +2989,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self.vis.modify_pos(positions)
 
         self.vis.create_figure()
+        # Basic construction is lazy about signals; a GUI rebuild preserves active layers.
+        if self.vis.signal_values is not None:
+            self.vis.update(nodes=False, edges=False, arrows=False, signal=True, refresh=False)
         self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
         if signal_traces:
             self.vis.fig.add_traces(self.vis._tag_traces("gui_signal", signal_traces))

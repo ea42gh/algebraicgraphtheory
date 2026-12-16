@@ -162,3 +162,27 @@ through the existing owner. Schema 1/versionless files migrate in current entity
 order. Normal updates do not serialize or fingerprint colors. See the
 [settings guide](viewer-settings.md) and
 [category-settings notebook](../notebooks/viewer_correctness_category_settings.ipynb).
+
+
+## Exposed renderer controls
+
+Dense and renderer endpoint/stem widgets now have an explicit dependency map
+into the existing GUI owner. They also respond to direct Param edits through
+that same map. Other custom renderer edits keep their explicit `gui.update`
+contract. Multi-Param events and nested GUI transactions still publish once.
+See the [control matrix](viewer-control-matrix.md) for all 15 declared routes.
+
+`show_signal=False` and Dense mode with `dense_graph_hide_signal=True` hide GUI
+signal-derived node/edge color, width, elevation and bars, plus renderer
+endpoints/stems. The base graph is restored; runtime data is retained for showing
+again. Endpoint/stem controls apply to renderer signal data, while GUI bar
+controls retain their separate style API. Full GUI rebuilds restore active
+renderer signal layers after lazy basic construction. Loading settings explicitly
+clears both runtime signal stores before rebuilding.
+
+Dense edge stride now selects the same edge indices for 2D annotations and 3D
+cones as for edge lines. Layer-specific updates preserve unrelated traces and
+camera intent. The owned subscriptions disconnect on close. See
+[review step 1](viewer-review-followup-plan.md#step-1--completed-2026-12-15) and
+its [verification notebook](../notebooks/viewer_review_step1_controls.ipynb).
+The other review corrections and quality gates remain planned.

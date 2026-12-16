@@ -1,5 +1,10 @@
 # Viewer quality roadmap
 
+The active queue is now the [review follow-up and quality plan](viewer-review-followup-plan.md)
+for `ad98f9e`, with the [control ownership matrix](viewer-control-matrix.md).
+The earlier correction/milestone records below remain historical evidence.
+
+
 The active corrective queue is the [viewer correctness plan](viewer-correctness-plan.md),
 covering the nine findings from the review of `056c2f4`. Functional acceptance
 checks take priority over additional latency optimization.

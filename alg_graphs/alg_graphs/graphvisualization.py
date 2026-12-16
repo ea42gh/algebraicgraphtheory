@@ -1317,8 +1317,9 @@ class GraphVisualization(pn.viewable.Viewer):
         reciprocal_delta = max(0.02, abs(float(offset) - 0.5))
 
         use_curved_reciprocal = bool(self.separate_reciprocal_edges)
-        #  Process each edge
-        for i, (source, target) in enumerate(self.edge_list):
+        # Apply the same edge selection as line traces and 3D arrows.
+        for i in self._render_edge_indices():
+            source, target = self.edge_list[i]
             if source == target:
                 # Self-loop arrow in 2D: place on the loop and point tangentially.
                 head_x, head_y, tx, ty = self._self_loop_point_and_tangent_2d(source, t=0.42)

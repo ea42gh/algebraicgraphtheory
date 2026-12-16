@@ -1924,3 +1924,26 @@ def test_construction_dimension_defaults_zeros_and_callable_failure_remain_suppo
         assert list(next(t.marker.size for t in viz.fig.data if viz._owns_trace(t, "nodes"))) == [15.] * len(graph)
     finally:
         viz.close()
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("stride", [2, 3])
+def test_dense_stride_selects_matching_arrow_geometry(dimension, stride):
+    """Dense edge selection applies to annotations and cones without renumbering source geometry."""
+    graph = nx.DiGraph([(10, 20), (20, 30), (30, 40)])
+    pos = {node: (float(i), 0., 0.)[:dimension] for i, node in enumerate(graph)}
+    viewer = GraphVisualization(graph, pos=pos, show_arrows=True, dense_graph_mode=True,
+                                dense_graph_hide_arrows=False, dense_graph_edge_stride=stride)
+    try:
+        viewer.create_figure()
+        selected = list(graph.edges())[::stride]
+        expected = [pos[start][0] + viewer.arrow_spec["offset_fraction"] * (pos[end][0] - pos[start][0])
+                    for start, end in selected]
+        if dimension == 2:
+            actual = [a.x for a in viewer.fig.layout.annotations if viewer._owns_arrow_annotation(a)]
+        else:
+            actual = [x for t in viewer.fig.data if viewer._owns_trace(t, "arrows_3d") for x in t.x]
+        assert actual == pytest.approx(expected)
+    finally:
+        viewer.close()
