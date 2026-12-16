@@ -54,7 +54,7 @@ if (!state.benchmark) {
   };
   state.finish = () => {
     const sample = state.active;
-    if (!sample || !sample.acked || sample.pending || (state.operation === "edit" && !sample.calls)) return;
+    if (!sample || !sample.acked || sample.pending || (state.operation !== "echo" && !sample.calls)) return;
     if (state.frame !== null) cancelAnimationFrame(state.frame);
     const complete = () => {
         state.frame = null;
@@ -62,6 +62,10 @@ if (!state.benchmark) {
         clearTimeout(state.timeout);
         const row = {roundtrip_ms: performance.now() - sample.sent, python_ms: sample.python_ms,
           plot_window_ms: sample.calls ? sample.last - sample.first : 0, plot_calls: sample.calls,
+          ack_elapsed_ms: sample.ackTime - sample.sent,
+          render_start_ms: sample.calls ? sample.first - sample.sent : null,
+          render_complete_ms: sample.calls ? sample.last - sample.sent : null,
+          frame_wait_ms: sample.calls ? performance.now() - Math.max(sample.last, sample.ackTime) : 0,
           frame_gap_ms: sample.frameGap ?? null};
         // Two warmups per operation are excluded from reported percentiles.
         if (state.iteration >= 2) state.rows.push(row);
@@ -75,7 +79,7 @@ if (!state.benchmark) {
           p50_plot_ms: state.percentile(state.rows.map(r => r.plot_window_ms), .5),
           p95_plot_ms: state.percentile(state.rows.map(r => r.plot_window_ms), .95),
           p50_python_ms: state.percentile(state.rows.map(r => r.python_ms), .5),
-          p95_frame_gap_ms: state.operation === "edit" ? state.percentile(state.rows.map(r => r.frame_gap_ms), .95) : null,
+          p95_frame_gap_ms: state.operation !== "echo" ? state.percentile(state.rows.map(r => r.frame_gap_ms), .95) : null,
           heap_before_bytes: state.heapBefore, heap_after_bytes: state.heap()};
         state.publish();
     };
@@ -86,7 +90,7 @@ if (!state.benchmark) {
   };
   state.originalPlot = state.plotView.plot;
   state.instrumentedPlot = async function(...args) {
-    const sample = state.running && state.operation === "edit" ? state.active : null;
+    const sample = state.running && state.operation !== "echo" ? state.active : null;
     if (sample) {sample.first ??= performance.now(); sample.pending++; sample.calls++;}
     try {return await state.originalPlot.apply(this, args);}
     catch (error) {state.fail(String(error)); throw error;}
@@ -116,7 +120,7 @@ if (!state.benchmark) {
     if (action === "disposed") {
       if (!data.disposed) return;
       state.closed = true; state.dispose();
-      edits.disabled = true; echo.disabled = true; close.disabled = true;
+      edits.disabled = true; baseline.disabled = true; echo.disabled = true; close.disabled = true;
       state.publish();
       // A server-driven script runs inside Bokeh's inbound patch guard. Defer
       // the outbound result until that guard unwinds, preserving closure in JSON.
@@ -125,7 +129,7 @@ if (!state.benchmark) {
     }
     if (action === "ack") {
       if (state.active?.token !== data.ack) return;
-      state.active.acked = true; state.active.python_ms = data.python_ms; state.finish(); return;
+      state.active.acked = true; state.active.ackTime = performance.now(); state.active.python_ms = data.python_ms; state.finish(); return;
     }
     if (state.running || state.closed || action === "after_layout") return;
     if (action === "close") {
@@ -140,7 +144,7 @@ if (!state.benchmark) {
     if (document.visibilityState === "hidden") {
       report.textContent = "Keep the benchmark tab visible before measuring."; return;
     }
-    state.operation = action === "edits" ? "edit" : "echo";
+    state.operation = action === "edits" ? "edit" : action === "baseline" ? "panel_edit" : "echo";
     state.rows = []; state.iteration = 0; state.running = true; state.heapBefore = state.heap();
     report.textContent = `Measuring ${data.samples} ${state.operation} samples after two warmups…`;
     state.send();

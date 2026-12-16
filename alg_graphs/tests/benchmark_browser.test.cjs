@@ -9,9 +9,9 @@ function fixture(samples=2) {
   const frames=new Map(), timers=new Map(), state={}, data={samples, ack:0};
   const plot={model:{}, _plotInitialized:true, plot:async()=>{clock+=10;}, remove:()=>true};
   data.target=plot.model;
-  const report={}, edits={}, echo={}, close={};
+  const report={}, edits={}, baseline={}, echo={}, close={};
   const context=vm.createContext({state,data,view:{parent:{children:()=>[plot]}},
-    Bokeh:{index:{}},report,edits,echo,close,
+    Bokeh:{index:{}},report,edits,baseline,echo,close,
     navigator:{userAgent:"fixture", hardwareConcurrency:4},devicePixelRatio:1,innerWidth:1000,innerHeight:800,
     window:{Plotly:{version:"fixture"}},document:{visibilityState:"visible",createElement:()=>({getContext:()=>null})},
     performance:{now:()=>clock, memory:{usedJSHeapSize:1000}},
@@ -39,6 +39,10 @@ test("edit samples require matching ack, Plotly completion and two frames", asyn
   assert.equal(result.samples[0].plot_window_ms,10);
   assert.equal(result.p95_frame_gap_ms,16);
   assert.equal(result.samples[0].roundtrip_ms,47);
+  assert.equal(result.samples[0].ack_elapsed_ms,5);
+  assert.equal(result.samples[0].render_start_ms,5);
+  assert.equal(result.samples[0].render_complete_ms,15);
+  assert.equal(result.samples[0].frame_wait_ms,32);
   assert.equal(f.timers.size,0);
 });
 
@@ -48,6 +52,10 @@ test("echo RTT excludes frame waits and does not require rendering",()=>{
   const rows=f.data.result.operations.echo.samples;
   assert.equal(rows.length,2); assert.equal(rows[0].roundtrip_ms,5);
   assert.equal(rows[0].plot_calls,0); assert.equal(f.frames.size,0);
+  assert.equal(rows[0].ack_elapsed_ms,5);
+  assert.equal(rows[0].render_start_ms,null);
+  assert.equal(rows[0].render_complete_ms,null);
+  assert.equal(rows[0].frame_wait_ms,0);
 });
 
 test("dispose restores hooks, cancels work and releases plot references",async()=>{
@@ -75,4 +83,31 @@ test("close request carries the final client observation before kernel teardown"
   assert.equal(f.data.request.result.closed,true);
   assert.equal(f.data.request.result.instrumentation_attached,false);
   assert.equal(f.state.plotView,null);
+});
+
+
+test("render completion before ack still waits and reports both browser-clock stages", async()=>{
+  const f=fixture(1); f.state.benchmark("edits");
+  for(let i=0;i<3;i++) {
+    await f.plot.plot();
+    assert.equal(f.frames.size,0);
+    f.ack(); f.flush(); f.flush();
+  }
+  const row=f.data.result.operations.edit.samples[0];
+  assert.equal(row.ack_elapsed_ms,15);
+  assert.equal(row.render_start_ms,0);
+  assert.equal(row.render_complete_ms,10);
+  assert.equal(row.frame_wait_ms,32);
+  assert.equal(row.roundtrip_ms,47);
+});
+
+
+test("same-view Panel comparison uses the full render-completion protocol", async()=>{
+  const f=fixture(1); f.state.benchmark("baseline");
+  for(let i=0;i<3;i++) {
+    assert.equal(f.data.request.operation,"panel_edit");
+    f.ack(); await f.plot.plot(); f.flush(); f.flush();
+  }
+  assert.equal(f.data.result.operations.panel_edit.samples.length,1);
+  assert.equal(f.data.result.operations.panel_edit.samples[0].plot_calls,1);
 });

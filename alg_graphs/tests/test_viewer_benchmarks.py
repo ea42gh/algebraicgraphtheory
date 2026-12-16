@@ -42,6 +42,7 @@ def test_benchmark_structural_budgets_and_serializable_observations(mode, dimens
     result = benchmark(Workload(nodes=12, styles=3, color_mode=mode, dimension=dimension),
                        repetitions=2, memory_cycles=0)
     assert all(result["checks"].values())
+    assert result["gui_publication_sources"] == dict(events=0, numeric_column_bytes=0, updates=3)
     assert result["checks"]["node_size_array"] and result["checks"]["edge_coordinate_arrays"]
     assert result["layer_traces"]["nodes"] == result["layer_traces"]["signal_nodes"] == 1
     assert result["layer_traces"]["edges"] <= 3
@@ -78,3 +79,39 @@ def test_browser_close_request_preserves_terminal_client_observation():
     report = bench.report()
     assert report["python_closed"] and report["browser"] == observed
     bench.close()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+@pytest.mark.parametrize("existing_override", [False, True])
+def test_panel_comparison_restores_view_method_even_on_callback_failure(fail, existing_override):
+    """The opt-in control must not leave the measured viewer on the baseline path."""
+    import panel as pn
+    from alg_graphs.benchmarks import BrowserBenchmark
+    bench = BrowserBenchmark(Workload(nodes=12), samples=2)
+    pane = bench.gui._pane
+    sentinel = lambda *args: False
+    if existing_override:
+        pane._update_data_sources = sentinel
+    observed = []
+    def observe(event):
+        observed.append(pane._update_data_sources.__func__)
+        if fail:
+            raise RuntimeError("comparison callback failed")
+    widget = bench.gui._node_cmap_widget
+    watcher = widget.param.watch(observe, "value")
+    event = type("Event", (), {"new": {"operation": "panel_edit", "token": 1}})()
+    try:
+        if fail:
+            with pytest.raises(RuntimeError, match="comparison callback"):
+                bench._request(event)
+        else:
+            bench._request(event)
+        assert observed == [pn.pane.Plotly._update_data_sources]
+        if existing_override:
+            assert pane._update_data_sources is sentinel
+        else:
+            assert "_update_data_sources" not in pane.__dict__
+            assert pane._update_data_sources.__func__ is type(pane)._update_data_sources
+    finally:
+        widget.param.unwatch(watcher)
+        bench.close()

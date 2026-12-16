@@ -35,3 +35,10 @@ now removes repeated list validation with array payloads. Matched 10,000-node
 edge-update p95 falls 54% in 2D and 59% in 3D; mounted GUI node-update p95 falls
 76% and 81%. Browser gains are smaller and 3D p95 is mixed. CSS/grouping,
 publication, frontend scheduling and the interaction target remain open.
+
+The next [browser latency profile](viewer-performance.md#browser-latency-optimization-unchanged-nan-buffers)
+found redundant NaN-separated geometry transfers. The local pane now preserves
+equal float source buffers, with a zero-transfer regression budget and an opt-in
+same-view Panel comparison. In that run, browser p95 improves 19% in 2D and 6% in
+3D; most remaining 3D time precedes rendering. Narrower style publication and
+kernel/comm scheduling are the next investigation, with the 100 ms target open.

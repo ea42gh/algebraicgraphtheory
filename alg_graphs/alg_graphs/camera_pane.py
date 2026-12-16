@@ -5,6 +5,7 @@ from importlib.resources import files
 
 from bokeh.model import Model
 from bokeh.models import Column
+import numpy as np
 import panel as pn
 import param
 
@@ -51,6 +52,32 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         # published snapshot independent so explicit camera/range edits compare.
         payload["layout"] = deepcopy(payload["layout"])
         return payload
+
+    def _update_data_sources(self, cds, trace):
+        """Keep equal float buffers, including line gaps, out of Bokeh patches.
+
+        Panel's elementwise comparison treats NaN separators as edits. Preserve
+        its trace-array extraction/removal contract, but compare matching wire
+        dtypes and shapes with equal-NaN semantics for real floating arrays.
+        """
+        arrays = {}
+        self._get_sources_for_trace(trace, arrays)
+        changed = False
+        for key, (new,) in arrays.items():
+            try:
+                old = cds.data[key][0]
+                equal = (type(old) is type(new) and old.dtype == new.dtype
+                         and np.array_equal(old, new, equal_nan=new.dtype.kind == "f"))
+            except (KeyError, IndexError, AttributeError, TypeError, ValueError):
+                equal = False
+            if not equal:
+                cds.data[key] = [new]
+                changed = True
+        for key in list(cds.data):
+            if key not in arrays:
+                del cds.data[key]
+                changed = True
+        return changed
 
     def __init__(self, object=None, **params):
         self._camera_initializers = {}

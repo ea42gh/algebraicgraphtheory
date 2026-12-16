@@ -7,7 +7,7 @@ were substituted.
 
 On Windows ARM64/Python 3.14.2, editable root installation with development and
 notebook extras succeeded. The pre-change library/course baseline was 448 passing
-tests. After array-payload optimization, all 610 library/course tests pass on Windows
+tests. After NaN-aware source publication, all 627 library/course tests pass on Windows
 and Linux, and all nine course notebooks execute successfully on both platforms,
 including the performance harness.
 Live Jupyter browser checks exercised numeric scales, GUI palette controls and
@@ -32,7 +32,7 @@ kernel/server and is reported separately from headless notebook execution.
 The signal notebook camera reset is fixed, including first drag and deliberate
 reset. See [camera refresh verification](viewer-camera-refresh.md). The shipped
 JavaScript adapter has 18 passing Node regression tests; the benchmark protocol
-adds five more, for 23 passing JavaScript tests.
+adds seven more, for 25 passing JavaScript tests.
 
 The [GUI ownership notebook](../notebooks/viewer_step4_gui_updates.ipynb) verifies
 counted publications, signal/settings routes and live camera-preserving controls.
@@ -61,3 +61,13 @@ allocation. Fresh browser node-edit p95 is 250 ms/231 ms; the 3D p95 comparison 
 mixed and the 100 ms target remains open. All 610 Python tests pass on Windows and
 Linux, all 23 JavaScript tests pass, nine notebooks execute on both platforms,
 and the sdist/wheel build succeeds. Source notebook outputs remain cleared.
+
+The [browser latency optimization](viewer-performance.md#browser-latency-optimization-unchanged-nan-buffers)
+keeps unchanged NaN-separated edge coordinates out of Bokeh patches. A palette
+edit now emits zero coordinate source updates (previously 16 in 2D and 24 in 3D
+for eight styles). The 30-sample same-view comparison measured p95 246 to 199 ms
+in 2D and 200 to 189 ms in 3D. Restart-based runs and CPU timings were mixed and
+remain documented. The 100 ms p95 target is still open. All 627 Python tests pass
+on Windows/Linux, 25 JavaScript tests pass, and nine notebooks execute on both.
+The performance notebook explicitly initializes its notification assets; fresh
+browser execution passed without new console errors after that correction.

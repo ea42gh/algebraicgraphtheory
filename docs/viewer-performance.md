@@ -340,3 +340,127 @@ exclude non-finite gap separators when checking finite geometry. All 23 Node
 tests pass, all nine course notebooks execute on both platforms, and sdist/wheel
 packaging succeeds. Existing Panel/Windows event-loop deprecation warnings remain.
 Source notebooks are cleared; generated measurements/profiles stay ignored.
+
+## Browser latency optimization: unchanged NaN buffers
+
+The next profile starts from `4f88273`. The opt-in browser probe now records
+request-to-ack elapsed time, render start/completion relative to the request,
+and the wait after both acknowledgement and render completion. These use one
+browser clock. They locate time before Plotly and time in its promise; they do
+not isolate one-way transport, physical paint or GPU execution. The original
+roundtrip protocol, two warmups and two animation frames remain unchanged.
+
+Inspection of the installed Panel source and document events found a redundant
+publication: its elementwise array comparison treats every NaN line-gap separator
+as changed. Node palette edits therefore retransmit all unchanged edge coordinate
+columns. A 1,000-node/eight-style sparse graph produces 16 column-change events
+in 2D and 24 in 3D, referencing 96/144 KB of numeric column buffers per edit.
+At 10,000 nodes that becomes 0.96/1.44 MB. These are numeric-column byte counts,
+not total network or notebook message sizes.
+
+`CameraPreservingPlotly` now localizes an equal-NaN float comparison at the Panel
+source-update compatibility boundary. Equal buffers stay in the mounted model;
+true coordinate or separator changes, dtype/shape changes, additions and removals
+still update it. It introduces no retained cache or frontend listeners and does
+not patch Panel globally. Upgrades must revalidate Panel's trace-array extraction
+and source-removal contract, which the integration tests exercise. Camera,
+selection identity, exact styles and the publication owner remain unchanged.
+
+The Python benchmark counts Bokeh `ColumnDataChangedEvent` notifications and
+touched numeric-column bytes across its first and warm GUI edits. This is now a
+structural gate: a palette-only edit must send zero unchanged source buffers.
+Environment reports also fingerprint the viewer/pane sources, rather than only
+the harness. Raw reports are local ignored files named `latency-before.json`,
+`latency-after.json`, `latency-browser-before.json` and `latency-browser-after.json`.
+
+
+### Controlling browser run variance
+
+The first restart-based comparison still showed variable CPU, render and echo
+costs. To distinguish an optimization effect from those shifts, the notebook now
+also offers an opt-in **Measure Panel comparison** control. It runs the upstream
+source comparison for each benchmark edit in the same mounted viewer, then
+restores our override in `finally`. It never changes Panel globally. The normal
+**Run measured edits** uses the optimized path. `panel_edit` and `edit` share the
+same request, acknowledgement, Plotly-promise and frame protocol; the final
+comparison uses 30 samples after two warmups per batch. The benchmark reports
+both operations instead of discarding an unfavorable restart-based observation.
+Tests cover restoration with/without an existing instance override, including
+callback failure, and both possible ack/render completion orderings.
+
+### Measured publication and browser results
+
+The Windows focused rerun uses the same seeded 1,000/10,000-node, 2D/3D,
+eight-style sparse cases as the previous optimization: 11 warm samples per
+stage in fresh case processes. It disables the long memory pass; the notebook
+still checks two repeated lifetimes, and the ownership regression suite runs.
+Counter collection is enabled in both runs. The CPU functions are unchanged by
+the subsequent opt-in same-view comparison addition.
+
+| Nodes | Dimension | Source events per edit before/after | Numeric column bytes per edit before/after | GUI Python p50 before/after ms | GUI Python p95 before/after ms |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000 | 2D | 16/0 | 96,000/0 | 23.1/34.2 | 27.0/46.7 |
+| 1,000 | 3D | 24/0 | 144,000/0 | 27.2/47.5 | 31.2/79.1 |
+| 10,000 | 2D | 16/0 | 960,000/0 | 78.7/76.7 | 112.6/136.7 |
+| 10,000 | 3D | 24/0 | 1,440,000/0 | 82.1/78.9 | 110.9/95.0 |
+
+All four optimized cases pass the zero-source-change gate and preserve matching
+graph/position hashes. Python timing is mixed, especially at 1,000 nodes, so this
+change should not be presented as a general Python CPU speedup. It removes an
+observable wire/source publication defect. The strongest 10,000-node 3D CPU p95
+observation is 110.9 to 95.0 ms; other tails are not consistently better.
+
+The first 12-sample restart-based browser run is retained:
+
+| Dimension | RTT p50 before/after ms | RTT p95 before/after ms |
+| --- | ---: | ---: |
+| 2D | 159.8/202.4 | 209.0/220.7 |
+| 3D | 167.0/144.0 | 187.5/184.8 |
+
+The final 30-sample same-view comparison used the shown Chrome/WSL2 notebook,
+1,000 nodes/2,000 edges/eight styles, 1280x720 viewport and approximately 1.0
+reported pixel ratio. Versions/hardware match the earlier reports. Panel
+comparison ran first, optimized edits second, followed by echo, in each dimension.
+Two warmups are excluded from each batch. This controls restart/view differences
+but is not a randomized or multi-machine experiment.
+
+| Dimension | RTT p50 Panel/optimized ms | RTT p95 Panel/optimized ms | Python p50 Panel/optimized ms | Plot promise p50 Panel/optimized ms |
+| --- | ---: | ---: | ---: | ---: |
+| 2D | 208.1/184.8 | 246.0/199.4 | 38.8/26.8 | 70.0/67.8 |
+| 3D | 164.1/148.0 | 199.9/188.9 | 47.4/42.4 | 18.7/20.2 |
+
+That comparison shows a 19% 2D and 6% 3D p95 reduction, with a 10% 3D median
+reduction. The effect is useful but modest in 3D; neither dimension reaches the
+provisional 100 ms p95 target. Echo and frame costs still vary, and independent
+percentiles must not be subtracted as if they were additive stage costs.
+
+| Dimension | Optimized ack elapsed p50 ms | Render start p50 ms | Render completion p50 ms | Post-ack/render wait p50 ms | Echo p50/p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2D | 171.8 | 92.9 | 160.8 | 13.5 | 51.2/68.8 |
+| 3D | 128.5 | 105.6 | 125.6 | 17.0 | 50.2/71.3 |
+
+The remaining 3D latency is concentrated before rendering/ack completion; the
+Plotly promise itself is a smaller component. Next work should profile kernel
+callback/comm scheduling and narrower style publication before replacing the
+renderer or changing displayed graph semantics. Same-view raw reports are saved
+locally as `latency-browser-paired.json`, including all three operations.
+
+All edit batches produced one Plotly call per sample; echoes produced none.
+Exports confirm Python closure and client hook removal. Manual 3D rotation
+survived node palette changes, and explicit camera reset still worked. A late
+notification-resource error (`Notyf` undefined) was observed during notebook
+inspection. The notebook now requests notifications with Plotly in its initial
+extension call; a fresh execution passed the structural budgets with no new
+console errors. The viewport override was reset after sampling.
+
+### Publication optimization validation
+
+All 627 Python tests pass on Windows and Linux, including source-transfer
+integration, changed geometry/gap masks, dtype/shape/column removal and temporary
+comparison-method restoration. The NaN-transfer and dtype regression cases failed
+before the fix. All 25 JavaScript tests pass, including ack-before/after-render
+profiling and the same-view comparison protocol. All nine notebooks execute on
+both platforms; the sdist/wheel build succeeds and source outputs remain cleared.
+Existing Panel widget and Windows event-loop deprecation warnings remain
+compatibility work. Live browser checks
+cover 2D/3D batches, rotation, recoloring, explicit reset, closure and hook cleanup.

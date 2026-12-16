@@ -45,3 +45,10 @@ without concurrent heavy work. See [methodology and results](docs/viewer-perform
 Commit curated methodology/results and cleared notebooks; raw reports stay under
 ignored `build/benchmarks/`. CI checks benchmark correctness and structural budgets,
 not machine-dependent latency or byte thresholds.
+
+The performance notebook also offers **Measure Panel comparison**: run it before
+**Run measured edits** to compare source publication in the same live view.
+Keep both operations and any slower restart-based runs when reporting results.
+The comparison is temporary benchmark instrumentation; normal viewers always
+use the local pane's NaN-aware source equality. Phase timings overlap and do not
+isolate one-way transport or GPU execution.

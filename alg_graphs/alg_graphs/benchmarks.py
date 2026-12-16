@@ -21,6 +21,7 @@ import numpy as np
 import panel as pn
 import param
 from bokeh.document import Document
+from bokeh.document.events import ColumnDataChangedEvent
 from bokeh.model import Model
 
 from .color_scales import ColorScale, palette_cache_info, resolve_channel, resolve_values
@@ -61,7 +62,10 @@ def environment():
                 versions={name: version(name) for name in
                           ("numpy", "scipy", "networkx", "plotly", "panel", "param", "bokeh")},
                 source_sha256=sha256(source.read_bytes()).hexdigest(),
-                browser_source_sha256=sha256(source.with_name("benchmark_browser.js").read_bytes()).hexdigest())
+                browser_source_sha256=sha256(source.with_name("benchmark_browser.js").read_bytes()).hexdigest(),
+                viewer_source_sha256={name: sha256(source.with_name(name).read_bytes()).hexdigest()
+                    for name in ("camera_pane.py", "camera_pane.js", "graphvisualization.py",
+                                 "graphvisualization_gui.py", "graphvisualization_helpers.py")})
 
 
 def summary(samples):
@@ -230,7 +234,21 @@ def benchmark(workload, repetitions=7, memory_cycles=5):
         watcher = gui._pane.param.watch(lambda e: publications.__setitem__(0, publications[0] + 1), "object")
         def gui_update():
             gui._node_cmap_widget.value = "hot" if gui._node_cmap_widget.value != "hot" else "viridis"
-        timings["gui_python_update_and_model_patch"] = measure(gui_update, repetitions)
+        source_metrics = dict(events=0, numeric_column_bytes=0)
+        def source_event(event):
+            if not isinstance(event, ColumnDataChangedEvent):
+                return
+            source_metrics["events"] += 1
+            for key in event.cols if event.cols is not None else event.model.data:
+                for array in event.model.data.get(key, []):
+                    if isinstance(array, np.ndarray) and array.dtype.kind in "biufc":
+                        source_metrics["numeric_column_bytes"] += array.nbytes
+        doc.on_change(source_event)
+        try:
+            timings["gui_python_update_and_model_patch"] = measure(gui_update, repetitions)
+        finally:
+            doc.remove_on_change(source_event)
+        source_metrics["updates"] = repetitions + 1
         one_publish = publications[0] == repetitions + 1
         gui._pane.param.unwatch(watcher)
         timings["bokeh_document_json"] = measure(lambda: doc.to_json(deferred=False), repetitions)
@@ -242,9 +260,10 @@ def benchmark(workload, repetitions=7, memory_cycles=5):
                       annotations=len(viewer.fig.layout.annotations), figure_json_bytes=json_bytes,
                       bokeh_document_json_bytes=document_bytes, graph_generation_ms=graph_ms,
                       layout_ms=layout_ms, renderer_init_ms=init_ms, gui_init_and_configure_ms=gui_ms,
-                      gui_close_ms=close_ms, timings=timings,
+                      gui_close_ms=close_ms, timings=timings, gui_publication_sources=source_metrics,
                       checks=dict(one_node_trace=layers["nodes"] == 1, geometry_reused=unchanged,
                                   node_values_reused=values_reused, one_gui_publication=one_publish,
+                                  no_unchanged_source_updates=source_metrics["events"] == 0,
                                   node_size_array=all(isinstance(t.marker.size, np.ndarray) for t in viewer.fig.data if viewer._owns_trace(t, "nodes")),
                                   edge_coordinate_arrays=all(isinstance(getattr(t, axis), np.ndarray) and getattr(t, axis).dtype == np.dtype("float64")
                                       for t in viewer.fig.data if viewer._owns_trace(t, "edges") and t.mode == "lines"
@@ -268,12 +287,13 @@ class BrowserProbe(pn.reactive.ReactiveHTML):
     samples = param.Integer(default=12)
     _template = """<div id="box">
 <button id="edits" onclick="${script('edits')}">Run measured edits</button>
+<button id="baseline" onclick="${script('baseline')}">Measure Panel comparison</button>
 <button id="echo" onclick="${script('echo')}">Measure transport echoes</button>
 <button id="close" onclick="${script('close')}">Close measured viewer</button>
 <pre id="report" style="white-space:pre-wrap;max-height:190px;overflow:auto">Waiting for plot view.</pre>
 </div>"""
     _scripts = {name: Path(__file__).with_name("benchmark_browser.js").read_text(encoding="utf-8") +
-                f"\nstate.benchmark?.('{name}');" for name in ("after_layout", "edits", "echo", "close", "ack", "disposed", "remove")}
+                f"\nstate.benchmark?.('{name}');" for name in ("after_layout", "edits", "baseline", "echo", "close", "ack", "disposed", "remove")}
 
     def __init__(self, pane, **params):
         self._pane = pane
@@ -310,8 +330,22 @@ class BrowserBenchmark(pn.viewable.Viewer):
             self.close()
             return
         start = perf_counter()
-        if payload["operation"] == "edit":
-            self.gui._node_cmap_widget.value = "hot" if self.gui._node_cmap_widget.value != "hot" else "viridis"
+        if payload["operation"] in ("edit", "panel_edit"):
+            pane = self.gui._pane
+            had_override = "_update_data_sources" in pane.__dict__
+            original = pane.__dict__.get("_update_data_sources")
+            if payload["operation"] == "panel_edit":
+                # Benchmark-only control: compare the upstream method in this
+                # same mounted view. Restore even if a widget callback raises.
+                pane._update_data_sources = pn.pane.Plotly._update_data_sources.__get__(pane)
+            try:
+                self.gui._node_cmap_widget.value = "hot" if self.gui._node_cmap_widget.value != "hot" else "viridis"
+            finally:
+                if payload["operation"] == "panel_edit":
+                    if had_override:
+                        pane._update_data_sources = original
+                    else:
+                        del pane._update_data_sources
         self.probe.python_ms = (perf_counter() - start) * 1000
         self.probe.ack = payload["token"]
 

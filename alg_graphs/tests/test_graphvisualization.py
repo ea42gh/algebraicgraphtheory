@@ -1531,3 +1531,84 @@ def test_edge_array_updates_preserve_curve_loop_gaps_and_panel_buffers(dimension
         pane.close()
     finally:
         viewer.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_palette_publication_sends_no_unchanged_nan_separated_geometry(dimension):
+    """NaN separators must not dirty unchanged edge buffers during palette publication."""
+    from bokeh.document import Document
+    from bokeh.models import ColumnDataSource
+    from alg_graphs.benchmarks import Workload, make_graph, make_positions, make_gui
+    cfg = Workload(nodes=25, dimension=dimension, styles=4)
+    graph = make_graph(cfg)
+    gui = make_gui(graph, make_positions(graph, cfg), cfg)
+    doc = Document()
+    root = gui.view().get_root(doc)
+    doc.add_root(root)
+    events = []
+    doc.on_change(events.append)
+    try:
+        model = gui._pane._models[root.ref["id"]][0]
+        for cmap in ["hot", "viridis"]:
+            events.clear()
+            gui._node_cmap_widget.value = cmap
+            assert not [e for e in events if isinstance(getattr(e, "model", None), ColumnDataSource)]
+            nodes = next(i for i, t in enumerate(gui.vis.fig.data) if gui.vis._owns_trace(t, "nodes"))
+            assert model.data[nodes]["marker"]["colorscale"] == [list(stop) for stop in gui.vis._color_channels["node_color"].palette.stops]
+        # A true geometry change must still reach the model, including moved gaps.
+        events.clear()
+        moved = {n: tuple(np.asarray(p) + .25) for n, p in gui.pos.items()}
+        gui.pos = moved
+        gui.update(rebuild=True)
+        assert [e for e in events if isinstance(getattr(e, "model", None), ColumnDataSource)]
+        for i, trace in enumerate(gui.vis.fig.data):
+            if gui.vis._owns_trace(trace, "edges"):
+                for axis in "xyz"[:dimension]:
+                    np.testing.assert_array_equal(model.data_sources[i].data[axis][0], getattr(trace, axis))
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("before, after, changed", [
+    ([1., np.nan, 2.], [1., np.nan, 2.], False),
+    ([1., np.nan, 2.], [1., np.nan, 3.], True),
+    ([1., np.nan, 2.], [1., 2., np.nan], True),
+    ([1., np.nan, 2.], [1., 0., 2.], True),
+    (np.array([1.], dtype="float32"), np.array([1.], dtype="float64"), True),
+    ([], [], False),
+    ([1., 2.], [[1., 2.]], True),
+    ([1, 2], [1, 2], False),
+    ([True, False], [True, True], True),
+    (["a", "b"], ["a", "b"], False),
+])
+def test_pane_source_equality_preserves_real_edits_shapes_and_dtypes(before, after, changed):
+    """Skip identical NaN gaps while forwarding changed points, shapes and wire dtypes."""
+    from bokeh.models import ColumnDataSource
+    from alg_graphs.camera_pane import CameraPreservingPlotly
+    pane = CameraPreservingPlotly(None, link_figure=False)
+    source = ColumnDataSource(data={"x": [np.asarray(before)]})
+    trace = {"x": np.asarray(after)}
+    try:
+        assert pane._update_data_sources(source, trace) == changed
+        np.testing.assert_array_equal(source.data["x"][0], np.asarray(after))
+        assert source.data["x"][0].dtype == np.asarray(after).dtype
+        assert "x" not in trace
+    finally:
+        pane.close()
+
+
+def test_pane_source_equality_removes_stale_nested_columns():
+    """Deleted array properties must not survive when marker styling changes shape."""
+    from bokeh.models import ColumnDataSource
+    from alg_graphs.camera_pane import CameraPreservingPlotly
+    pane = CameraPreservingPlotly(None, link_figure=False)
+    source = ColumnDataSource(data={"x": [np.array([1., np.nan])], "marker.color": [np.array([1., 2.])]})
+    marker = {"color": "red"}
+    trace = {"x": np.array([1., np.nan]), "marker": marker}
+    try:
+        assert pane._update_data_sources(source, trace)
+        assert list(source.data) == ["x"]
+        assert trace == {"marker": {"color": "red"}}
+        assert marker == {"color": "red"}
+    finally:
+        pane.close()
