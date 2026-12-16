@@ -23,6 +23,10 @@ with gui.transaction():
     gui.vis.node_clim = (-3., 3.)
     gui.vis.node_colorbar_title = "Node signal (V)"
     gui.update(rebuild=True)
+# Test-only seeded backend alerts exercise identity routing where native inputs clamp.
+error_field = pn.state.session_args.get("error_field", [b""])[0].decode()
+if error_field in {"node_opacity", "node_line_width", "node_textfont.size", "node_textfont.family"}:
+    gui._notify_help("Rejected test value for " + error_field, error=True, field=error_field)
 state = pn.pane.HTML("")
 publications = [0]
 def report(event=None):

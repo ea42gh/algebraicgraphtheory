@@ -42,7 +42,7 @@ function setup() {
   const frames=new Map();let sequence=0;
   const observers=[];
   const state={};
-  const context={state,view:{parent:owner},data:{labels:{size:'Node size'},disposed:false},
+  const context={state,view:{parent:owner},data:{labels:{size:'Node size'},fields:{node_size:['size']},disposed:false},
     document:{createElement:()=>element()},
     MutationObserver:class {
       constructor(fn) {this.fn=fn;this.observed=[];observers.push(this);}
@@ -122,5 +122,18 @@ test('retired widget roots do not accumulate observers or keyboard handlers',()=
   assert.equal(f.observers[0].observed.includes(f.field),false);
   assert.equal(f.observers[0].observed.includes(replacement),true);
   assert.equal(replacement.inputs[0].attrs['aria-label'],'Node size');
+  f.state.dispose();
+});
+
+test('error fields use owned identities even when labels differ',()=>{
+  const f=setup();
+  f.context.data.labels.size='Opacity';
+  f.context.data.fields={node_opacity:['size'],node_size:['other-view']};
+  f.outer.error={textContent:'node_opacity: invalid',dataset:{gvField:'node_opacity'}};
+  f.observers[0].fn();let render=[...f.frames.values()][0];f.frames.clear();render();
+  assert.equal(f.input.attrs['aria-invalid'],'true');
+  f.outer.error={textContent:'node_size: invalid',dataset:{gvField:'node_size'}};
+  f.observers[0].fn();render=[...f.frames.values()][0];f.frames.clear();render();
+  assert.equal(f.input.attrs['aria-invalid'],undefined);
   f.state.dispose();
 });

@@ -31,7 +31,6 @@ const views = () => {
 };
 const rootOf = current => current.el?.shadowRoot ??
   (typeof current.shadow_el?.querySelector === "function" ? current.shadow_el : current.el);
-const normalized = text => String(text ?? "").toLowerCase().replaceAll("_", " ").trim();
 const focusable = "input:not([type=hidden]), select, textarea, [role=slider]";
 const observe = root => {
   if (!root || roots.has(root)) return;
@@ -94,7 +93,7 @@ const reconcile = () => {
     if (typeof root?.querySelector !== "function") continue;
     observe(root);
     const message = root.querySelector('[data-gv-error]');
-    if (message) error = {text: message.textContent, field: normalized(message.dataset.gvField)};
+    if (message) error = {text: message.textContent, field: message.dataset.gvField};
   }
   for (const current of all) {
     const root = rootOf(current);
@@ -112,7 +111,7 @@ const reconcile = () => {
       if (!input.id) input.id = `gv-${current.model.id}-input-${i}`;
       const visibleLabel = root.querySelector('label');
       if (visibleLabel && inputs.length === 1) visibleLabel.htmlFor = input.id;
-      const invalid = error && error.field && normalized(label) === error.field;
+      const invalid = error && error.field && (data.fields?.[error.field] ?? []).includes(current.model?.id);
       if (invalid || literalInvalid) {
         input.setAttribute("aria-invalid", "true");
         input.setAttribute("aria-description", invalid ? error.text : literalMessage);

@@ -1389,7 +1389,7 @@ def test_gui_failed_update_does_not_publish_or_hide_validation(monkeypatch):
     gui.vis.node_clim = (1, 1)
     calls = _observe_gui_updates(gui, monkeypatch)
     before = gui.vis.fig.to_json()
-    with pytest.raises(ValueError, match="node_color"):
+    with pytest.raises(ValueError, match="node_clim"):
         gui._refresh_nodes_only()
     assert not calls["publish"] and not gui._gui_updating and not gui._rendering
     assert gui.vis.fig.to_json() == before
@@ -4692,4 +4692,54 @@ def test_camera_widget_frontend_release_and_python_assignment(monkeypatch):
         with param.edit_constant(gui._camera_r_widget):
             gui._camera_r_widget.param.update(value=4.2, value_throttled=4.2)
         assert calls == [2.1,3.2,4.2]
+    finally: gui.close()
+
+@pytest.mark.parametrize('attribute,bad', [('node_cmap','missing-palette'),('node_clim',(2.,1.)),('node_color_center',float('inf'))])
+def test_color_validation_preserves_originating_field(attribute,bad):
+    """Palette and domain errors identify their source control instead of the color payload."""
+    graph = nx.path_graph(3)
+    gui = GraphVisualizationGUI(graph,pos={i:(float(i),0.) for i in graph})
+    try:
+        gui.vis.node_color = np.array([0.,1.,2.])
+        gui.update(rebuild=True)
+        setattr(gui.vis,attribute,bad)
+        with pytest.raises(ValueError) as caught:
+            gui.update(rebuild=True)
+        assert getattr(caught.value,'field',None) == attribute
+        assert f'data-gv-field="{attribute}"' in gui._help_message_pane.object
+    finally: gui.close()
+
+
+def test_accessibility_fields_use_actual_owned_model_ids():
+    """Aliased labels, font subfields and uploader map by identity and stay isolated per viewer."""
+    from bokeh.document import Document
+    from alg_graphs.accessibility import _field_model_ids
+    first, second = _preset_gui(2), _preset_gui(3)
+    try:
+        mappings=[]
+        for gui in (first,second):
+            root=gui.view().get_root(Document())
+            fields=_field_model_ids(gui,root.ref['id'])
+            assert fields['node_opacity'] == [gui._node_opacity_widget._models[root.ref['id']][0].id]
+            assert fields['node_line_width'] == [gui._node_line_width_widget._models[root.ref['id']][0].id]
+            assert fields['Load settings'] == [gui._settings_load_widget._models[root.ref['id']][0].id]
+            assert len(fields['node_textfont']) == 3
+            assert fields['node_textfont.size'] == [gui._node_textfont_size_widget._models[root.ref['id']][0].id]
+            mappings.append({identity for values in fields.values() for identity in values})
+        assert mappings[0].isdisjoint(mappings[1])
+    finally:
+        first.close(); second.close()
+
+
+def test_font_validation_preserves_subfield_origin():
+    """Renderer errors from an immediate font edit identify its specific owned input."""
+    gui=_preset_gui(2)
+    try:
+        committed=gui.vis.fig.to_json()
+        with pytest.raises(ValueError):
+            gui._update_node_textfont(color='not-a-color')
+        assert 'data-gv-field="node_textfont.color"' in gui._help_message_pane.object
+        assert gui.vis.fig.to_json()==committed
+        gui._update_node_textfont(color='red')
+        assert 'data-gv-error' not in gui._help_message_pane.object
     finally: gui.close()

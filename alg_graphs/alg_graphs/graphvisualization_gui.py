@@ -1208,7 +1208,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         finally:
             self._suppress_widget_callbacks = previous
 
-    def _set_renderer_control(self, attr_name, value, **dirty):
+    def _set_renderer_control(self, attr_name, value, *, field=None, **dirty):
         """Assign once, report Param validation, then request the existing owner.
 
         Unexpected failures propagate. Retrying an assignment or rendering the
@@ -1220,12 +1220,17 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             with param.parameterized.discard_events(self.vis):
                 setattr(self.vis, attr_name, value)
         except (TypeError, ValueError) as error:
-            self._notify_help(f"{attr_name}: {error}", error=True, field=attr_name)
+            self._notify_help(f"{attr_name}: {error}", error=True, field=field or attr_name)
             if not self._handling_frontend_input():
                 raise
             return
         if not self._loading_settings:
-            self._request_gui_update(**dirty)
+            previous = getattr(self, "_gui_input_field", None)
+            self._gui_input_field = field or attr_name
+            try:
+                self._request_gui_update(**dirty)
+            finally:
+                self._gui_input_field = previous
 
     def _set_node_vis_attr(self, attr_name, value):
         self._set_renderer_control(attr_name, value,
@@ -1244,7 +1249,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 new_textfont["size"] = max(1.0, round(float(self._as_float(new_textfont.get("size", 14.0), 14.0)), 2))
             except Exception:
                 new_textfont["size"] = 14.0
-        self._set_node_vis_attr("node_textfont", new_textfont)
+        field = "node_textfont." + next(iter(updates)) if len(updates) == 1 else "node_textfont"
+        self._set_renderer_control("node_textfont", new_textfont, field=field, nodes=True)
 
     def _set_edge_vis_attr(self, attr_name, value):
         if attr_name in ("show_arrows", "arrow_params", "arrow_scale_factor"):
@@ -2821,7 +2827,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._publish_committed()
                 self._clear_validation_message()
             except (TypeError, ValueError) as error:
-                self._notify_help(str(error), error=True)
+                self._notify_help(str(error), error=True,
+                                  field=getattr(error, "field", None) or getattr(self, "_gui_input_field", None))
                 if not self._handling_frontend_input():
                     raise
             finally:

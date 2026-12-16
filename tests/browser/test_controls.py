@@ -429,3 +429,21 @@ def test_viewer_controls_leave_host_throttling_unchanged(viewer):
     wait_state(viewer, 'node_size', 24)
     assert diagnostics(viewer)['publications'] == before + 1
     assert diagnostics(viewer)['global_throttled'] is False
+
+
+@pytest.mark.parametrize('field,label', [('node_opacity','Opacity'),('node_line_width','Outline width'),
+    ('node_textfont.size','Text size'),('node_textfont.family','Font family')])
+def test_backend_error_identity_matches_aliased_control(viewer, viewer_url, field, label):
+    """Seeded backend alerts target actual owned inputs despite different visible labels."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(f'{viewer_url}?dimension={dimension}&error_field={field}')
+    plot(viewer).wait_for()
+    tab(viewer,'Nodes')
+    control=viewer.get_by_label(label,exact=True)
+    expect(control).to_have_attribute('aria-invalid','true')
+    expect(control).to_have_attribute('aria-description', 'Invalid input: Rejected test value for ' + field)
+    expect(viewer.get_by_label('Node size',exact=True)).not_to_have_attribute('aria-invalid','true')
+    number(viewer,'Node size',22)
+    wait_state(viewer,'node_size',22)
+    expect(control).not_to_have_attribute('aria-invalid','true')
+    assert control.get_attribute('aria-description') is None

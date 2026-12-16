@@ -201,7 +201,7 @@ def test_invalid_scale_update_preserves_previous_figure():
     viewer.create_figure()
     before = viewer.fig.to_json()
     viewer.node_clim = (1, 1)
-    with pytest.raises(ValueError, match="node_color.*limits"):
+    with pytest.raises(ValueError, match="node_clim.*limits"):
         viewer.update(nodes=True, edges=False, arrows=False, signal=False)
     assert viewer.fig.to_json() == before
 

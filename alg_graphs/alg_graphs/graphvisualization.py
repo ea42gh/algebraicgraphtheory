@@ -29,7 +29,7 @@ from .lifecycle import _Mounts
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
-from .color_scales import ColorMapping, ColorScale, resolve_channel, resolve_values
+from .color_scales import ColorValidationError, ColorMapping, ColorScale, resolve_channel, resolve_values
 from .graphvisualization_helpers import _CacheState, _PlotlyBuilder
 
 
@@ -649,7 +649,9 @@ class GraphVisualization(pn.viewable.Viewer):
                                       previous=self._color_channels.get(attribute),
                                       previous_scale=self._color_scales.get(attribute))
         except (TypeError, ValueError) as error:
-            raise ValueError(f"{attribute}: {error}") from error
+            field = getattr(error, "field", None)
+            field = f"{prefix}_{field}" if field else attribute
+            raise ColorValidationError(f"{field}: {error}", field=field) from error
         # Commit only a fully validated channel; no stale input survives a failure.
         self._color_inputs[attribute] = (source, mode, values)
         self._color_channels[attribute] = channel

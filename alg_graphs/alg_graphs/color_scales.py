@@ -163,6 +163,14 @@ def palette_cache_info():
     return _compile_palette.cache_info()
 
 
+class ColorValidationError(ValueError):
+    """Color preparation error with a stable source field independent of wording."""
+
+    def __init__(self, message, *, field=None):
+        super().__init__(message)
+        self.field = field
+
+
 @dataclass(frozen=True)
 class ColorScale:
     cmap: object = "viridis"
@@ -178,24 +186,24 @@ class ColorScale:
         if self.limits is not None:
             limits = np.asarray(self.limits, dtype=float)
             if limits.shape != (2,) or not np.isfinite(limits).all() or limits[0] >= limits[1]:
-                raise ValueError("Color limits must be two finite increasing values")
+                raise ColorValidationError("Color limits must be two finite increasing values", field="clim")
             return tuple(float(v) for v in limits)
         low, high = (float(values.min()), float(values.max())) if values.size else (0., 1.)
         if self.center is not None:
             if not np.isfinite(self.center):
-                raise ValueError("Color center must be finite")
+                raise ColorValidationError("Color center must be finite", field="color_center")
             center = float(self.center)
             radius = max(abs(low - center), abs(high - center)) or 1.
-            return self._finite_domain(center - radius, center + radius)
+            return self._finite_domain(center - radius, center + radius, field="color_center")
         if low == high:
             padding = max(abs(low) * 0.01, 1.)
             return self._finite_domain(low - padding, high + padding)
         return low, high
 
     @staticmethod
-    def _finite_domain(low, high):
+    def _finite_domain(low, high, *, field=None):
         if not (np.isfinite(low) and np.isfinite(high) and low < high):
-            raise ValueError("Automatic color domain is not representable; supply finite increasing limits")
+            raise ColorValidationError("Automatic color domain is not representable; supply finite increasing limits", field=field)
         return float(low), float(high)
 
 
@@ -307,7 +315,10 @@ class ResolvedChannel:
 def resolve_channel(values, scale, *, categories=None, previous=None, previous_scale=None):
     if values.kind == "literal":
         return ResolvedChannel(values, values.values)
-    palette = get_palette(scale.cmap)
+    try:
+        palette = get_palette(scale.cmap)
+    except (TypeError, ValueError) as error:
+        raise ColorValidationError(str(error), field="cmap") from error
     if values.kind == "numeric":
         same_domain = (previous is not None and previous.values is values
                        and previous_scale is not None
