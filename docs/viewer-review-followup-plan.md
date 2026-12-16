@@ -26,7 +26,7 @@ packet. No additional unscoped render watcher is permitted.
 | 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Complete; evidence below |
 | 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Complete; evidence below |
 | 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Complete; evidence below |
-| 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Planned |
+| 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Complete; evidence below |
 | 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Planned |
 | 12 | Performance and memory score | Reprofile after correctness; optimize only measured costs. Keep exact style semantics, browser/source/export consistency and explicit opt-in approximation. Extend native/browser/GPU and long-run lifecycle accounting. | Reproducible warm p50/p95, defined teaching workload and hardware; target p95 <100 ms or documented supported exceptions; bounded traces/watchers/tasks/history and retained-memory trends. | Planned |
 | 13 | Maintainability and release audit | Extract cohesive helpers when they remove repeated state/conversion logic; audit legacy signal code and exception fallbacks; finish public API/migration and entry-point/settings matrices. | No API removals without migration; unchanged semantic/ownership tests; named compatibility fallbacks; clean package/docs/notebook checks and explicit remaining limitations. | Planned |
@@ -593,3 +593,52 @@ Steps 1–9 are complete. Four planned steps remain: dependency compatibility CI
 (step 10), automated browser/accessibility coverage (11), further performance
 and memory work (12), and maintainability/release audit (13). The recorded
 3/5 rating is unchanged pending those broader release criteria.
+
+
+## Step 10 completed: minimum/current compatibility and package imports (2026-12-16)
+
+The GitLab pipeline now has two required matrix jobs, with pinned official
+Python image digests and complete Linux dependency snapshots. Both install from
+the root with pinned build tools and disabled build isolation, run the complete
+Python and notebook checks, build a source distribution and its wheel, and check
+installed-source and isolated wheel imports from outside the checkout. Artifacts
+include installed versions, JUnit, smoke reports and distributions. The separate
+26-test JavaScript job remains. No allowed failures or compatibility skips.
+
+- Minimum: Python 3.11.18, Panel 1.7.5, Param 2.1.0, Plotly 5.24.0, NumPy 1.26.0,
+  SciPy 1.12.0, NetworkX 3.2 and Bokeh 3.5.2.
+- Current: Python 3.15.3, Panel 1.11.2, Param 2.5.0, Plotly 7.2.0, NumPy 2.5.5,
+  SciPy 1.18.1, NetworkX 3.7 and Bokeh 3.10.2.
+- Both clean Linux ARM64 endpoints pass 1,300 tests and execute all 27 notebooks.
+  Fresh wheel/core-only installs pass pip checks, import every active module,
+  read both JavaScript assets, construct/update 2D/3D Bokeh models, preserve
+  numeric markers, round-trip settings and close twice. Source/wheel core
+  dependency versions match, and import origins prove wheel isolation.
+- Five added regression cases cover CI constraint/job contracts, wrong import
+  origins, installed smoke, linked-pane numeric refresh and detached serialization
+  containers with shared NumPy buffers. The three initial CI/smoke regressions
+  fail before implementation; the new nested-container check fails on the
+  previous pane adapter, and minimum execution reproduces the linked-pane case.
+- The old Panel 1.5.0 minimum fails 16 existing tests. The supported bound is now
+  1.7.5, which includes the upstream throttled Param binding fix. Tests simulate
+  committed frontend numeric edits on stored widgets, rather than assuming old
+  Panel synchronizes `widget.value` and `value_throttled`. No viewer callback
+  ownership or throttling policy was changed.
+- The minimum notebook run caught nested marker arrays being removed by Panel
+  serialization. The owned pane now copies trace list/dict containers while
+  retaining NumPy buffer identity. Plotly's supported upper bound expands to
+  `<8` after the current 7.2.0 checks; its 5.24 minimum remains.
+- Fresh browser notebooks at both endpoints pass first-drag retention through
+  reverse/endpoint refresh, deliberate reset, then another drag and signal
+  hide/show. Both JavaScript suites pass (26 tests); five focused new regressions
+  also pass in the existing Windows Python 3.14.2 / Plotly 6.9.0 environment.
+
+[Compatibility policy, private-hook inventory, reproduction and results](viewer-compatibility.md)
+record the constraints, exclusions and upstream failure evidence. These two
+endpoints do not prove every dependency combination, intermediate Python series,
+OS or frontend version. Hosted GitLab execution is separate from local results;
+unauthenticated CI lint returned HTTP 403, without blocking local validation.
+
+Three steps remain: automated browser/accessibility coverage (11), further
+performance and memory work (12), and maintainability/release audit (13). The
+recorded overall 3/5 rating remains pending those broader release criteria.

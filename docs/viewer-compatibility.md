@@ -1,0 +1,151 @@
+# Viewer compatibility CI
+
+The GitLab `compatibility` matrix runs two required jobs. Each uses an official
+Python image pinned by version and multi-platform manifest digest, and a complete
+Linux dependency snapshot under `ci/`. These are reviewed test environments, not
+a lockfile for every user platform or proof of the whole dependency Cartesian
+product. The `current` snapshot is dated 2026-12-16; it does not silently advance
+when an upstream release appears.
+
+| Endpoint | Python | Panel | Param | Plotly | NumPy / SciPy | Bokeh |
+| --- | --- | --- | --- | --- | --- | --- |
+| minimum | 3.11.18 | 1.7.5 | 2.1.0 | 5.24.0 | 1.26.0 / 1.12.0 | 3.5.2 |
+| current | 3.15.3 | 1.11.2 | 2.5.0 | 7.2.0 | 2.5.5 / 1.18.1 | 3.10.2 |
+
+Python 3.11 is the minimum minor series; the image uses its patched release.
+The minimum snapshot pins every direct runtime library at its declared lower
+bound, including NetworkX 3.2, Matplotlib 3.8.0 and Colorcet 3.1.0. Transitive and
+test/notebook dependencies are pinned to resolved compatible versions; they are
+not claimed to be their oldest possible releases. Current pins track the latest
+stable Python/Panel/Param/Plotly releases checked for this change. See the
+[Python release](https://www.python.org/downloads/release/python-3153/) and
+[Panel changelog](https://github.com/holoviz/panel/blob/main/CHANGELOG.md).
+
+## What each job verifies
+
+1. Install pinned build tools, then install the root project and dev/notebook
+   extras with those constraints and build isolation disabled. Nested historical
+   packaging files are not installation entry points. Run `pip check` and archive
+   the exact installed versions.
+2. Run both Python test directories with a JUnit report. No compatibility skips
+   or allowed-failure jobs are used.
+3. Validate cleared source notebooks and execute all course/viewer notebooks
+   using the job's Python kernel.
+4. Build a source distribution and then a wheel from that distribution using the
+   pinned build environment (`python -m build --no-isolation`).
+5. Run installed-source smoke checks from a temporary directory using `python -I`.
+   Create a fresh virtual environment without system site packages, install only
+   the wheel and its declared core dependencies under the same constraints, run
+   `pip check`, then repeat the same smoke checks outside the repository. Compare
+   core dependency versions between source and wheel.
+
+The smoke script checks import origin, every active package module, both bundled
+JavaScript files, 2D/3D basic and GUI figures, linked Bokeh model creation/JSON,
+numeric marker preservation, one publication for a control edit, JSON settings
+round-trips and idempotent cleanup. It does not use `PYTHONPATH` or modify
+`sys.path`; a checkout cannot mask missing wheel modules/assets/dependencies.
+
+Both jobs upload `build/compatibility/` (JUnit, installed versions and source/wheel
+smoke JSON) and built distributions even on failure. Raw notebook outputs stay
+under ignored `build/executed/` and are not committed. The separate Node 22 job
+continues running both shipped JavaScript suites.
+
+## Compatibility boundaries and corrections
+
+The previously declared Panel 1.5.0 endpoint installs and imports, but failed
+16 existing regression cases. Its `pn.Param` throttled numeric binding attempts
+to write a constant `value_throttled` parameter during Python parameter batches
+and settings loads. Panel's changelog records the binding fix in 1.7.5 (#8057).
+The supported lower bound is now `panel>=1.7.5,<2`; 1.5.0 is explicitly unsupported.
+No global monkey patch or additional render watcher was added. Param's minimum
+stays 2.1 and Python's minimum stays 3.11.
+
+Tests of numeric widgets now deliver the committed frontend event, including
+`value_throttled`, to the actual stored widget. Older Panel distinguishes that
+commit from a Python assignment to `widget.value`; later releases can synchronize
+it automatically. This change preserves the one-publication and rendered-state
+assertions and avoids creating extra widgets with `pn.Param.widget()`.
+
+Executing the notebooks also exposed a real array-ownership issue: Panel's
+Plotly serialization shallow-copies trace dictionaries and extracts NumPy arrays
+by popping nested keys. On the minimum stack this could remove marker arrays
+from the live figure. `CameraPreservingPlotly` now recursively clones only trace
+list/dict containers before extraction, preserving numeric buffer identity. Its
+existing independent layout snapshot remains. Two regressions check a linked
+second pane and prove that extraction preserves the figure and reuses arrays.
+Use `viewer.view()` for the owned serialization boundary; arbitrary third-party
+panes retain their upstream behavior.
+
+Plotly 7.2.0 passes the current endpoint. The declared bound expands from `<7` to
+`<8`, preserving the 5.24 minimum. Private integration points remain centralized:
+
+| Boundary | Ownership and checks |
+| --- | --- |
+| Panel `_plotly_json_wrapper`, `_get_sources_for_trace`, `_update_data_sources` | Local pane adapter owns trace/layout snapshots and NaN-aware source equality; serialization, numeric buffer identity and model-publication regressions cover it. |
+| Panel `_get_model`, `_models`, `_cleanup`, `pn.state._views` | Local pane/lifecycle helpers mount and dispose owned models/callbacks; Python model/collection tests and wheel smoke cover cleanup. |
+| Plotly `_send_*_msg` and figure data/layout replacement | Render commitment temporarily suppresses hooks and restores exact prior owners; atomic rollback, linked-pane and unrelated-layer tests cover it. |
+| Param watcher handles and `pn.Param._widgets` | Owned subscription helpers release handles; control tests use the actual stored widget and committed frontend events. |
+| Bokeh/Panel frontend child views and Plotly promise/camera hooks | The shipped JavaScript tests verify adapters; live notebook first-drag/refresh/reset checks remain required after dependency changes. Python-only model tests do not establish browser compatibility. |
+
+## Reproduction and maintenance
+
+Use the exact Python image from `.gitlab-ci.yml`. From the repository root in
+that image, replace `minimum` with `current` for the other endpoint:
+
+```text
+python -m pip install -c ci/constraints-minimum.txt setuptools wheel
+python -m pip install --no-build-isolation -c ci/constraints-minimum.txt -e ".[dev,notebooks]"
+python -m pip check
+python -m pytest tests alg_graphs/tests
+python scripts/check_notebooks.py --execute
+python -m build --no-isolation
+python scripts/check_package.py --constraints ci/constraints-minimum.txt
+```
+
+The constraints are Linux CI snapshots. Do not apply them as a universal Windows
+or macOS environment lock. Normal user installation still uses the root
+`pyproject.toml` ranges. Before refreshing `current`, verify releases from the
+package registry, resolve a clean environment from the root, install the build
+tools, and save `python -m pip freeze --all --exclude-editable` as the constraints
+snapshot. Retain the source-of-truth dependency bounds and rerun both complete
+jobs, both JavaScript suites and live camera checks. Refresh the image digest and
+document dated evidence together. Intermediate Python/dependency combinations,
+Windows/macOS CI and automated accessibility/browser workflows remain additional
+coverage, not implied by these two Linux jobs.
+
+## Validation on 2026-12-16
+
+Local clean Linux ARM64 containers use the same pinned image digests as CI.
+Final validation uses the declared bounds and the serialization fix:
+
+| Check | Minimum | Current |
+| --- | --- | --- |
+| Python tests, both directories | 1,300 passed | 1,300 passed |
+| Course/viewer notebooks executed | 27 passed | 27 passed |
+| Cleared source notebook/template validation | Passed | Passed |
+| `pip check`, editable and fresh wheel | Passed | Passed |
+| Source distribution → wheel build | Passed | Passed |
+| Isolated installed-source / wheel smoke | Passed / passed | Passed / passed |
+| Live first-drag, refresh, reset, drag again | Passed | Passed |
+
+Both shipped JavaScript suites pass (26 tests). Five focused smoke/ownership
+regressions also pass on the existing Windows Python 3.14.2 / Panel 1.11.2 /
+Param 2.5.0 / Plotly 6.9.0 environment; this is additional local evidence,
+not Windows CI coverage. The numeric buffers retain identity during trace
+snapshot extraction; no latency or memory improvement is inferred from this fix.
+
+The initial Panel 1.5.0 run had 16 failures. The 1.7.5 probe fixed five binding
+errors; correcting frontend-event simulation resolved the other eleven cases.
+The first minimum notebook run then reproduced the marker-array mutation, fixed
+by the detached-container boundary. Final complete reruns pass without skips,
+relaxed timing thresholds or allowed failures. Existing dependency deprecation
+warnings and the notebook kernel's unencrypted-TCP warning remain visible.
+
+Local logs/reports are retained under ignored `build/review/step10-*`.
+Fresh wheel origins point into temporary virtual environments, separate from
+`/work/alg_graphs`; source and wheel report identical core dependency versions.
+Temporary local Jupyter servers and their loopback forwarder were stopped after
+browser checks. Hosted GitLab results must be checked separately; local container
+results are not described as a completed hosted run. The unauthenticated project
+API is readable, but the CI lint API returned HTTP 403; parsed CI contract tests
+and equivalent pinned-container commands provide the local validation.

@@ -3012,6 +3012,15 @@ def _review_controls_gui(dimension, *, graph_signal=True, renderer_signal=True):
     return gui
 
 
+
+def _commit_review_widget(widget, value):
+    """Deliver a committed frontend edit, including older Panel's throttled input event."""
+    if "value_throttled" in widget.param:
+        widget._process_events({"value": value, "value_throttled": value})
+    else:
+        widget.value = value
+
+
 def _review_owned_layers(gui, layer):
     return [trace for trace in gui.vis.fig.data if gui.vis._owns_trace(trace, layer)]
 
@@ -3041,7 +3050,7 @@ def test_actual_dense_widgets_update_selected_rendered_layers_once(dimension, co
         pane, layout = gui._pane, gui.view()
         signal, renderer_values = gui.signal, gui.vis.signal_values
         calls = _observe_gui_updates(gui, monkeypatch)
-        gui.tab_dense.widget(control).value = value
+        _commit_review_widget(gui.tab_dense._widgets[control], value)
         assert len(calls["publish"]) == len(calls["object"]) == 1
         node, = _review_owned_layers(gui, "nodes")
         expected_labels = not (gui.vis.dense_graph_mode and gui.vis.dense_graph_hide_node_labels)
@@ -3079,7 +3088,7 @@ def test_actual_renderer_signal_widgets_publish_semantic_changes_once(dimension,
         positions = dict(gui.vis.pos)
         camera = json.loads(json.dumps(gui.camera_params))
         calls = _observe_gui_updates(gui, monkeypatch)
-        gui.tab_signal_vis.widget(control).value = value
+        _commit_review_widget(gui.tab_signal_vis._widgets[control], value)
         assert len(calls["publish"]) == len(calls["object"]) == 1
         assert not calls["build"]
         assert calls["update"] == [dict(nodes=False, edges=False, arrows=False, signal=True, refresh=False)]
@@ -3593,9 +3602,9 @@ def test_settings_new_fields_file_download_and_upload_roundtrip(tmp_path):
     """Filesystem and FileInput routes use the same complete settings fields and typed conversions."""
     source, target = _review_controls_gui(2, graph_signal=False, renderer_signal=False), _review_controls_gui(2)
     try:
-        source.tab_dense._widgets["dense_graph_node_size"].value = 13.
+        _commit_review_widget(source.tab_dense._widgets["dense_graph_node_size"], 13.)
         source.tab_signal_vis._widgets["signal_node_color"].value = "orange"
-        source.tab_signal_vis._widgets["signal_height_scalefactor"].value = 2.
+        _commit_review_widget(source.tab_signal_vis._widgets["signal_height_scalefactor"], 2.)
         path = tmp_path / "complete-settings.json"
         source.save_settings(path)
         target.load_settings(path)

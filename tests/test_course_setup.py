@@ -17,3 +17,59 @@ def test_labeled_graph_signal_and_viewer_construction():
     viewer = GraphVisualization(graph, pos=positions, node_color=dict(zip(nodes, signal)))
     assert viewer.node_list == nodes
     assert viewer.graph is graph
+
+
+
+def test_compatibility_jobs_have_distinct_pinned_endpoints():
+    """CI must exercise both declared minima and current versions with reproducible inputs."""
+    from pathlib import Path
+    import tomllib
+    from packaging.requirements import Requirement
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    pipeline = yaml.safe_load((root / ".gitlab-ci.yml").read_text(encoding="utf-8"))
+    job = pipeline["compatibility"]
+    matrix = job["parallel"]["matrix"]
+    assert {row["COMPATIBILITY"] for row in matrix} == {"minimum", "current"}
+    for row in matrix:
+        assert "@sha256:" in row["PYTHON_IMAGE"]
+        pins = [Requirement(line) for line in (root / "ci" / f"constraints-{row['COMPATIBILITY']}.txt")
+                .read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
+        assert all(len(pin.specifier) == 1 and next(iter(pin.specifier)).operator == "==" for pin in pins)
+        pin_map = {pin.name.lower(): next(iter(pin.specifier)).version for pin in pins}
+        project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        for dependency in project["dependencies"]:
+            requirement = Requirement(dependency)
+            assert pin_map[requirement.name.lower()] in requirement.specifier
+        if row["COMPATIBILITY"] == "minimum":
+            assert pin_map["panel"] == "1.7.5" and pin_map["param"] == "2.1.0"
+            assert pin_map["plotly"] == "5.24.0"
+    assert job.get("allow_failure", False) is False
+    assert any("pip install --no-build-isolation" in command for command in job["script"])
+    assert any("build --no-isolation" in command for command in job["script"])
+    assert job["artifacts"]["when"] == "always"
+    assert any("check_package.py" in command for command in job["script"])
+    assert any("check_notebooks.py --execute" in command for command in job["script"])
+
+
+def test_package_smoke_rejects_an_unexpected_import_origin(tmp_path):
+    """The smoke check must fail if a checkout shadows the intended installed package."""
+    import runpy
+    import pytest
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_viewer.py"
+    smoke = runpy.run_path(str(script))["smoke"]
+    with pytest.raises(RuntimeError, match="import origin"):
+        smoke(tmp_path)
+
+
+def test_installed_package_smoke_covers_both_dimensions_and_shipped_javascript():
+    """The same smoke contract runs against editable imports and a clean wheel installation."""
+    import runpy
+    from pathlib import Path
+    import alg_graphs
+    script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_viewer.py"
+    result = runpy.run_path(str(script))["smoke"](Path(alg_graphs.__file__).resolve().parent)
+    assert result["dimensions"] == [2, 3]
+    assert set(result["javascript"]) == {"camera_pane.js", "benchmark_browser.js"}
+    assert result["gui_publications"] == [1, 1]

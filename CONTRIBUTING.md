@@ -59,3 +59,12 @@ behavior. The probe reports renderer, camera and inclusive publication phases;
 it restores temporary wrappers after each request. Total/phase timings and the
 acknowledgement are sent together. Preserve the generic fallback for labels,
 custom text, nonuniform sizes, pending changes and transactions.
+
+
+Compatibility jobs use pinned Python images and Linux constraints in `ci/`.
+See [compatibility coverage and reproduction](docs/viewer-compatibility.md).
+After dependency-bound or pane-adapter changes, validate both endpoints, build
+source/wheel distributions and run `scripts/check_package.py --constraints
+ci/constraints-<endpoint>.txt`. Keep the isolated wheel environment free of
+system site packages and run the smoke script outside the checkout. Update
+pins, image digests, known incompatibilities and dated results together.

@@ -10,7 +10,8 @@ Plotly, Panel, and Param. See the [viewer plan](docs/viewer-plan.md) for known g
 
 ## Environment
 
-Use Python 3.11 or newer; Python 3.12 is the initial CI baseline. From the
+Use Python 3.11 or newer. CI tests pinned minimum and current environments
+(Python 3.11 and 3.15); see [compatibility coverage](docs/viewer-compatibility.md). From the
 repository root in PowerShell:
 
 ```powershell

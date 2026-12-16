@@ -2284,3 +2284,52 @@ def test_constructor_and_position_updates_resolve_dimensions_once(dimension):
         np.testing.assert_allclose(viewer.node_x, [p[0] for p in changed.values()])
     finally:
         viewer.close()
+
+
+
+def test_two_linked_panes_keep_numeric_marker_arrays_on_value_refresh():
+    """An external Panel pane must not remove figure arrays during a committed layer replacement."""
+    from bokeh.document import Document
+    graph = nx.path_graph(["left", 17, ("tuple", 0)])
+    values = np.array([-2., 0., 3.])
+    viewer = GraphVisualization(graph, pos={n: (float(i), 0.) for i, n in enumerate(graph)},
+                                node_color=values, node_clim=(-3., 3.))
+    extra = root = None
+    try:
+        viewer.create_figure()
+        viewer.view().get_root(Document())
+        extra = pn.pane.Plotly(viewer.fig)
+        root = extra.get_root(Document())
+        values[:] = 7.
+        viewer.refresh_color_values("node_color")
+        viewer.update(nodes=True, edges=False, arrows=False, signal=False)
+        trace = next(t for t in viewer.fig.data if viewer._owns_trace(t, "nodes"))
+        np.testing.assert_array_equal(trace.marker.color, [7., 7., 7.])
+    finally:
+        if extra is not None and root is not None:
+            extra._cleanup(root)
+        viewer.close()
+
+
+
+def test_owned_pane_serialization_detaches_nested_containers_without_copying_buffers():
+    """Panel may pop wire arrays; a pane snapshot owns containers but reuses numeric buffers."""
+    from alg_graphs.camera_pane import CameraPreservingPlotly
+    graph = nx.path_graph(3)
+    viewer = GraphVisualization(graph, pos={n: (float(n), 0.) for n in graph},
+                                node_color=np.array([-2., 0., 3.]))
+    try:
+        viewer.create_figure()
+        index = next(i for i, t in enumerate(viewer.fig.data) if viewer._owns_trace(t, "nodes"))
+        marker = viewer.fig._data[index]["marker"]
+        colors = marker["color"]
+        snapshot = CameraPreservingPlotly._plotly_json_wrapper(viewer.fig)
+        assert snapshot["data"][index]["marker"] is not marker
+        assert snapshot["data"][index]["marker"]["color"] is colors
+        arrays = {}
+        CameraPreservingPlotly._get_sources_for_trace(snapshot["data"][index], arrays)
+        assert arrays["marker.color"][0] is colors
+        assert marker["color"] is colors
+        np.testing.assert_array_equal(viewer.fig.data[index].marker.color, [-2., 0., 3.])
+    finally:
+        viewer.close()

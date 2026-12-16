@@ -1,18 +1,37 @@
-image: python:3.12
-
 stages:
   - validate
 
-setup-and-course:
+compatibility:
   stage: validate
+  image: $PYTHON_IMAGE
+  parallel:
+    matrix:
+      - COMPATIBILITY: minimum
+        PYTHON_IMAGE: "python:3.11.18-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34"
+      - COMPATIBILITY: current
+        PYTHON_IMAGE: "python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
+  variables:
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    MPLBACKEND: Agg
   script:
-    - python -m pip install -e ".[dev,notebooks]"
+    - mkdir -p build/compatibility
+    - python -m pip install -c "ci/constraints-${COMPATIBILITY}.txt" setuptools wheel
+    - python -m pip install --no-build-isolation -c "ci/constraints-${COMPATIBILITY}.txt" -e ".[dev,notebooks]"
     - python -m pip check
-    - python -m pytest tests
-    - python -m pytest alg_graphs/tests
+    - python -m pip freeze --all > build/compatibility/installed.txt
+    - python -m pytest tests alg_graphs/tests --junitxml=build/compatibility/pytest.xml
     - python scripts/check_notebooks.py
     - python scripts/check_notebooks.py --execute
-    - python -m build
+    - python -m build --no-isolation
+    - python scripts/check_package.py --constraints "ci/constraints-${COMPATIBILITY}.txt"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - build/compatibility/
+      - dist/
+    reports:
+      junit: build/compatibility/pytest.xml
 
 camera-javascript:
   stage: validate
