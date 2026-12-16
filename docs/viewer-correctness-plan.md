@@ -14,7 +14,7 @@ these acceptance checks before further browser-latency optimization.
 | 3 | Arrow controls leave stale resolved specifications | Resolve arrow parameters in the explicit renderer update owner before arrow construction; avoid a second render watcher. Validate options consistently for construction and updates. | Inspect actual 2D annotation/3D cone opacity and geometry after control and Python changes; one GUI publication; camera and unrelated layers preserved. | Complete; evidence below |
 | 4 | Edge-only refresh removes an excluded arrow layer | Respect selected-layer flags when replacing edges. If geometry changes require arrow invalidation, request that dependency explicitly in the update owner. | Width/color edge-only refresh retains arrow identity/data; requested edge+arrow changes update both; test hide/show and reciprocal/self-loop cases in 2D/3D. | Complete; evidence below |
 | 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Complete; evidence below |
-| 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and public constructor/create_figure aliases. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Pending |
+| 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and the public constructor/create_figure entry points. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Complete; evidence below |
 | 7 | Node signal height controls do nothing | Define elevation as a derived presentation offset with documented scale/normalization and 2D behavior. Apply it through the signal preparation owner without changing caller positions; restore on disable/removal. | Signed/zero signals and height scale affect rendered positions as documented; graph arrays stay aligned; dimensional transitions, bars and settings agree. | Pending |
 | 8 | Python force_3d differs from GUI transition | Route Param, button and settings changes through one dimension-transition owner inside the existing transaction boundary. Preserve dimension-specific defaults and camera semantics. | Direct assignment, button and settings produce matching positions, scatter/scatter3d types and control state; one publication per transition; repeated toggles preserve signal identity and camera policy. | Pending |
 | 9 | Settings round-trip reassigns category colors | Persist ordered category-to-slot assignments per channel in versioned settings. Validate registry/palette compatibility before applying; explicitly migrate older settings without history. | JSON round-trip after category additions/removals retains exact colors, including node/edge channels; malformed/future schemas fail clearly; legacy settings have deterministic migration tests. | Pending |
@@ -83,7 +83,7 @@ specified in the follow-up signal work.
   The 3D example uses compact positions and an angled camera. Individual
   control interactions were checked after rendering settled.
 
-Steps 6–9 and the broader compatibility/accessibility/performance release gates
+Steps 7–9 and the broader compatibility/accessibility/performance release gates
 remain pending. This change does not restore base signal styles or implement
 node elevation.
 
@@ -291,3 +291,59 @@ Verification:
 
 The next implementation step is resolving stale size/width caches in public
 figure construction (step 6).
+
+
+### Step 6 — completed 2026-12-15
+
+`create_figure` now prepares fresh node-size and edge-width caches alongside
+colors and arrow specifications before replacing the figure. Existing-figure
+updates use the same selected presentation preparation helper. First-time
+`update` delegates preparation to construction, avoiding duplicate dimension
+function evaluation. The GUI's redundant explicit size/width preparation was
+removed; its existing geometry preparation through `modify_pos` is unchanged.
+
+Dimension contract:
+
+- Scalar sizes/widths, dictionaries, one-dimensional arrays and existing function
+  inputs are supported. Arrays must exactly match `node_list`/`edge_list` length
+  and order. All resolved dimensions must be finite, nonnegative real values;
+  zero is valid. Invalid dimensions raise an attribute-specific `ValueError`
+  before replacing the last valid figure; correcting the input permits retry.
+- Dictionary node keys are exact, including tuple node labels. Reversed edge
+  keys are accepted only for undirected graphs. Missing entries retain node
+  size 15 / edge width 2. Directed reciprocal edge widths remain independent.
+- The existing warning/default fallback for exceptions raised by dimension
+  functions is retained. Newly returned invalid values fail dimension validation.
+- Parameter assignments are immediate, not rolled back by validation errors.
+  Construction still returns a new figure; call `refresh_display` to publish it
+  to an existing renderer pane. Public entry points and lazy signal construction
+  behavior remain unchanged; no new camel-case alias is introduced.
+
+Performance/ownership: scalar dimensions validate once, then fill the cache
+without per-entity attribute lookup. Non-scalar validation is linear and bounded
+by the input size. No palette resolution or render watcher was added. GUI full
+builds resolve node-size functions once per node and publish once; first-time
+renderer `update` evaluates dimension functions once per entity. This is not a
+new measured browser latency claim.
+
+Verification:
+
+- **33 new cases** cover fresh kwargs and prior Param edits in 2D/3D for scalar,
+  mapping, array and function inputs; repeated construction; nonfinite/negative/
+  wrong-shape/nonnumeric failures and recovery; tuple node labels; directed and
+  reversed-undirected mappings; zeros/defaults; callable warning behavior;
+  first-update evaluation counts; and GUI preparation/publication ownership.
+  The initial 30 cases produced 29 failures before the fix; the existing
+  first-update evaluation-count behavior was retained.
+- **799 Python tests** and **26 JavaScript tests** pass on Windows. The affected
+  renderer/GUI/additional-coverage suites pass **617 cases** in Linux. All
+  **15 source notebooks** execute on Windows; ordered diagnostics report no
+  assertion or traceback. Existing Panel deprecation warnings remain.
+- [Construction verification notebook](../notebooks/viewer_correctness_construction.ipynb)
+  uses the basic renderer directly, without GUI cache-setter compensation.
+  Numerical and live browser checks cover uniform kwargs, ordered arrays and
+  invalid-input display preservation in both dimensions. The notebook also
+  executes in the container's project kernel; source outputs remain cleared.
+
+The next implementation step is implementing node signal elevation controls
+(step 7).

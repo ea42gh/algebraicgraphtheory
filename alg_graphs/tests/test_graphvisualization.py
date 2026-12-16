@@ -1815,3 +1815,112 @@ def test_geometry_changes_refresh_arrows_only_when_selected(dimension):
         assert [a[key] for a in snapshot()] == [a[key] for a in before]
     finally:
         viz.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("entry", ["kwargs", "params"])
+@pytest.mark.parametrize("kind", ["scalar", "mapping", "array", "callable"])
+def test_figure_construction_resolves_fresh_sizes_and_widths(dimension, entry, kind):
+    """Construction consumes current scalar/ordered/mapped/callable inputs, not old caches."""
+    nodes = ["right", 17, "left"]
+    graph = nx.path_graph(nodes)
+    pos = {node: (float(i), 0., 0.)[:dimension] for i, node in enumerate(nodes)}
+    viz = GraphVisualization(graph, pos=pos)
+    try:
+        viz.create_figure()
+        for iteration in (0, 1):
+            sizes = [20. + iteration, 30. + iteration, 40. + iteration]
+            widths = [3. + iteration, 7. + iteration]
+            size_map = dict(reversed(list(zip(nodes, sizes))))
+            width_map = dict(reversed(list(zip(graph.edges(), widths))))
+            if kind == "scalar": node_size, edge_width = sizes[0], widths[0]
+            elif kind == "mapping": node_size, edge_width = size_map, width_map
+            elif kind == "array": node_size, edge_width = np.array(sizes), np.array(widths)
+            else:
+                node_size = lambda node: size_map[node]
+                edge_width = lambda edge: width_map[edge]
+            if entry == "kwargs":
+                viz.create_figure(node_size=node_size, edge_width=edge_width)
+            else:
+                viz.param.update(node_size=node_size, edge_width=edge_width)
+                viz.create_figure()
+            marker = next(t.marker for t in viz.fig.data if viz._owns_trace(t, "nodes"))
+            assert list(marker.size) == ([sizes[0]] * len(nodes) if kind == "scalar" else sizes)
+            lines = [t.line for t in viz.fig.data if viz._owns_trace(t, "edges") and t.mode == "lines"]
+            assert {line.width for line in lines} == (set(widths[:1]) if kind == "scalar" else set(widths))
+    finally:
+        viz.close()
+
+
+@pytest.mark.parametrize("attribute", ["node_size", "edge_width"])
+@pytest.mark.parametrize("value", [-1., float("nan"), float("inf"), np.array([1.]),
+                                   np.array([[1., 2., 3.]]), {"right": "bad"}])
+def test_invalid_construction_dimensions_preserve_last_valid_figure(attribute, value):
+    """Bad dimensions fail before figure replacement and recover after correcting input."""
+    graph = nx.path_graph(["right", 17, "left"])
+    viz = GraphVisualization(graph, pos={node: (float(i), 0.) for i, node in enumerate(graph)})
+    try:
+        viz.create_figure()
+        figure, snapshot = viz.fig, viz.fig.to_json()
+        if isinstance(value, dict):
+            value = {next(iter(graph.edges())) if attribute == "edge_width" else "right": "bad"}
+        with pytest.raises(ValueError, match=attribute):
+            viz.create_figure(**{attribute: value})
+        assert viz.fig is figure and figure.to_json() == snapshot
+        viz.create_figure(**{attribute: 4.})
+        marker = next(t.marker for t in viz.fig.data if viz._owns_trace(t, "nodes"))
+        if attribute == "node_size": assert list(marker.size) == [4.] * len(graph)
+        else: assert {t.line.width for t in viz.fig.data if viz._owns_trace(t, "edges") and t.mode == "lines"} == {4.}
+    finally:
+        viz.close()
+
+
+def test_size_mapping_respects_tuple_node_labels_and_directed_edge_order():
+    """Tuple node labels are exact node keys; reversed directed edges remain independent."""
+    nodes = [("right",), (17,)]
+    graph = nx.DiGraph([(nodes[0], nodes[1]), (nodes[1], nodes[0])])
+    viz = GraphVisualization(graph, pos={nodes[0]: (0., 0.), nodes[1]: (1., 0.)})
+    try:
+        viz.create_figure(node_size={nodes[0]: 30., nodes[1]: 40.},
+                          edge_width={(nodes[0], nodes[1]): 7.})
+        assert list(next(t.marker.size for t in viz.fig.data if viz._owns_trace(t, "nodes"))) == [30., 40.]
+        assert viz._edge_width_cache == {(nodes[0], nodes[1]): 7., (nodes[1], nodes[0]): 2.}
+    finally:
+        viz.close()
+
+
+def test_first_update_resolves_size_callables_once_per_entity():
+    """Creating a figure through update must not evaluate user dimension functions twice."""
+    graph = nx.path_graph(3)
+    viz = GraphVisualization(graph, pos={n: (float(n), 0.) for n in graph})
+    calls = {"nodes": [], "edges": []}
+    def size(node):
+        calls["nodes"].append(node)
+        return 30.
+    def width(edge):
+        calls["edges"].append(edge)
+        return 4.
+    try:
+        viz.param.update(node_size=size, edge_width=width)
+        viz.update()
+        assert calls == {"nodes": list(graph.nodes()), "edges": list(graph.edges())}
+        assert list(next(t.marker.size for t in viz.fig.data if viz._owns_trace(t, "nodes"))) == [30.] * 3
+    finally:
+        viz.close()
+
+
+
+def test_construction_dimension_defaults_zeros_and_callable_failure_remain_supported():
+    """Missing mapping entries retain defaults, reversed undirected keys work, and zeros are valid."""
+    graph = nx.path_graph(["right", 17, "left"])
+    viz = GraphVisualization(graph, pos={node: (float(i), 0.) for i, node in enumerate(graph)})
+    try:
+        viz.create_figure(node_size={"right": 0.}, edge_width={(17, "right"): 0.})
+        assert list(next(t.marker.size for t in viz.fig.data if viz._owns_trace(t, "nodes"))) == [0., 15., 15.]
+        assert viz._edge_width_cache == {("right", 17): 0., (17, "left"): 2.}
+        def failing(node): raise RuntimeError("sample failure")
+        with pytest.warns(UserWarning, match="sample failure"):
+            viz.create_figure(node_size=failing)
+        assert list(next(t.marker.size for t in viz.fig.data if viz._owns_trace(t, "nodes"))) == [15.] * len(graph)
+    finally:
+        viz.close()

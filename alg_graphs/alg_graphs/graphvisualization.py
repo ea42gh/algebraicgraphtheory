@@ -721,14 +721,38 @@ class GraphVisualization(pn.viewable.Viewer):
         self._resolve_color_channel("node_color", "rgb(173,216,230)", "node")
         self._cache_state.invalidate_nodes()
     # ----------------------------------------------------------------------
+    def _dimension_cache(self, attribute, entities, default):
+        """Resolve validated dimensions in the explicit node/edge order."""
+        source = self._presentation_value(attribute)
+        message = f"{attribute}: expected finite nonnegative real values"
+        if isinstance(source, Real):
+            if not np.isfinite(source) or source < 0:
+                raise ValueError(message)
+            return dict.fromkeys(entities, source)
+        if isinstance(source, np.ndarray):
+            if source.shape != (len(entities),):
+                raise ValueError(f"{attribute}: expected a one-dimensional array of length {len(entities)}")
+            values = source
+        elif isinstance(source, dict):
+            if attribute == "edge_width" and not self.graph.is_directed():
+                values = [source.get(edge, source.get((edge[1], edge[0]), default)) for edge in entities]
+            else:
+                values = [source.get(entity, default) for entity in entities]
+        else:
+            # Preserve the existing callable exception warning/default behavior.
+            values = [self._get_attribute_value(attribute, entity, default) for entity in entities]
+        if any(not isinstance(value, Real) for value in values):
+            raise ValueError(message)
+        numeric = np.asarray(values, dtype=float)
+        if not np.isfinite(numeric).all() or (numeric < 0).any():
+            raise ValueError(message)
+        return dict(zip(entities, values))
+
     @pn.depends("node_size")
     def _set_node_size(self):
-        """
-        Updates cached node sizes based on `node_size` parameter.
-        """
+        sizes = self._dimension_cache("node_size", self.node_list, 15)
         if hasattr(self, "_node_size_map"):
             delattr(self, "_node_size_map")
-        sizes = {node: self._get_attribute_value("node_size", node, 15) for node in self.node_list}
         self._node_size_cache = sizes
         self._cache_state.invalidate_nodes()
     # ----------------------------------------------------------------------
@@ -738,14 +762,22 @@ class GraphVisualization(pn.viewable.Viewer):
     # ----------------------------------------------------------------------
     @pn.depends("edge_width")
     def _set_edge_width(self):
-        """
-        Updates cached edge widths based on `edge_width` parameter.
-        """
+        widths = self._dimension_cache("edge_width", self.edge_list, 2.0)
         if hasattr(self, "_edge_width_map"):
             delattr(self, "_edge_width_map")
-        sizes = {edge: self._get_attribute_value("edge_width", edge, 2.0) for edge in self.edge_list}
-        self._edge_width_cache = sizes
+        self._edge_width_cache = widths
         self._invalidate_edge_trace_cache()
+
+    def _prepare_presentation(self, *, nodes=True, edges=True, arrows=True):
+        """Resolve selected presentation inputs before mutating figure layers."""
+        if arrows:
+            self._process_arrow_spec()
+        if edges:
+            self._set_edge_color()
+            self._set_edge_width()
+        if nodes:
+            self._set_node_color()
+            self._set_node_size()
     # ----------------------------------------------------------------------
     def _invalidate_edge_trace_cache(self):
         self._edge_traces_cache = None
@@ -1460,9 +1492,13 @@ class GraphVisualization(pn.viewable.Viewer):
         - Skips traces if they are disabled (e.g., hiding nodes, edges or arrows).
         - Allows users to customize layout and 3D camera settings.
 
+        Colors, sizes, widths and arrow options are prepared before replacing the
+        figure. Invalid dimensions preserve the last valid figure; assignments
+        themselves remain immediate. Existing panes require refresh_display().
+
         Args:
-            layout_options (dict, optional): Custom layout settings for the figure.
-            camera_options (dict, optional): Custom camera settings for 3D visualization.
+            fig_size (tuple, optional): Figure height and width in pixels.
+            **params: Recognized renderer attributes applied before preparation.
 
         Returns:
             go.Figure: A Plotly figure containing the graph visualization.
@@ -1477,9 +1513,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if fig_size is not None:
             self.fig_size=fig_size
 
-        self._process_arrow_spec()
-        self._set_node_color()
-        self._set_edge_color()
+        self._prepare_presentation()
         self.fig = go.Figure()
 
         edges = self._create_edge_traces()
@@ -1905,20 +1939,14 @@ class GraphVisualization(pn.viewable.Viewer):
         return self._apply_update(**requested)
 
     def _apply_update(self, nodes=True, edges=True, arrows=True, signal=True, refresh=False):
-        if arrows:
-            self._process_arrow_spec()
-        # Resolve all selected colors/sizes before mutating any figure layer.
-        if edges:
-            self._set_edge_color()
-            self._set_edge_width()
-        if nodes:
-            self._set_node_color()
-            self._set_node_size()
         if signal and self.signal_values is not None:
             self._set_signal_node_color()
             self._set_signal_edge_color()
         if not hasattr(self, "fig") or self.fig is None:
+            # Construction prepares every base layer once; avoid duplicate callable work.
             self.create_figure()
+        else:
+            self._prepare_presentation(nodes=nodes, edges=edges, arrows=arrows)
         if edges:
             self._update_edges_only()
         if nodes:

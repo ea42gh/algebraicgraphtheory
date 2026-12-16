@@ -18,7 +18,7 @@ gui.update(nodes=True, edges=False, arrows=False, signal=False)
 ```
 
 Nested transactions merge requests. Full rebuilds dominate partial flags and
-resolve pending size/width caches before construction. Assignments are immediate;
+delegate fresh size/width cache preparation to renderer construction. Assignments are immediate;
 exceptions discard queued requests without rolling back parameters. Invalid
 selected color inputs propagate their validation error before publication, and
 owner guards are reset so corrected work can proceed. Transactions are synchronous
@@ -105,3 +105,9 @@ or the signal is removed. Node/edge color and edge width switches are independen
 Active signals are validated before replacing the current display. See
 [correctness step 2](viewer-correctness-plan.md#step-2--completed-2026-12-15)
 and its [verification notebook](../notebooks/viewer_correctness_signal_styles.ipynb).
+
+
+Renderer construction now owns full color/size/width/arrow preparation; GUI full
+builds no longer call private size/width setters as a workaround. See
+[correctness step 6](viewer-correctness-plan.md#step-6--completed-2026-12-15)
+and the [basic-renderer verification notebook](../notebooks/viewer_correctness_construction.ipynb).

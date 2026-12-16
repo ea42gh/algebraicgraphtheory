@@ -2458,3 +2458,28 @@ def test_decorated_owned_callback_registered_before_mount_is_disconnected():
     disconnect()
     assert model._callbacks["value"] == []
     pane._cleanup(root)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_full_build_uses_renderer_dimension_preparation_once(dimension, monkeypatch):
+    """The GUI delegates cache preparation to construction and publishes fresh dimensions once."""
+    graph = nx.path_graph(["right", 17, "left"])
+    gui = GraphVisualizationGUI(graph, pos={node: (float(i), 0., 0.)[:dimension]
+                                           for i, node in enumerate(graph)}, force_3d=dimension == 3)
+    calls, published = [], []
+    def size(node):
+        calls.append(node)
+        return 30.
+    try:
+        publish = gui._publish_figure
+        monkeypatch.setattr(gui, "_publish_figure", lambda: (published.append(True), publish())[-1])
+        with gui.transaction():
+            gui.vis.param.update(node_size=size, edge_width=7.)
+            gui.update(rebuild=True)
+        assert calls == list(graph.nodes())
+        assert len(published) == 1
+        marker = next(t.marker for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))
+        assert list(marker.size) == [30.] * len(graph)
+        assert {t.line.width for t in gui.vis.fig.data if gui.vis._owns_trace(t, "edges") and t.mode == "lines"} == {7.}
+    finally:
+        gui.close()

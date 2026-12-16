@@ -2913,8 +2913,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if self.pos is not None:
                 self.vis.modify_pos(self.pos)
 
-        self.vis._set_node_size()
-        self.vis._set_edge_width()
         self.vis.create_figure()
         self._ensure_3d_uirevision(getattr(self.vis, "fig", None))
         if signal_traces:
