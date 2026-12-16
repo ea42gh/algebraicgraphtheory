@@ -2669,3 +2669,87 @@ def test_edge_signal_does_not_apply_node_elevation():
         assert gui.vis.pos == pos
     finally:
         gui.close()
+
+
+@pytest.mark.parametrize("start_3d", [False, True])
+@pytest.mark.parametrize("route", ["assignment", "param_update", "button", "settings"])
+def test_dimension_routes_match_rendered_geometry_and_controls(start_3d, route, monkeypatch):
+    """All dimension entry points project base geometry and publish coherent controls once."""
+    graph = nx.DiGraph([("right", 17), (17, "zero")])
+    base = {n: (float(i), .25, .75)[:3 if start_3d else 2] for i, n in enumerate(graph)}
+    gui = GraphVisualizationGUI(graph, pos=base, force_3d=start_3d)
+    try:
+        gui._arrow_scale_default_2d, gui._arrow_scale_default_3d = .7, .2
+        gui.vis.node_symbol = "star" if not start_3d else "circle"
+        gui.camera_r = 3.
+        camera = json.loads(json.dumps(gui.camera_params))
+        saved = gui.save_settings()
+        saved["gui"]["force_3d"] = not start_3d
+        saved["vis"].pop("arrow_scale_factor")
+        published = []
+        publish = gui._publish_figure
+        monkeypatch.setattr(gui, "_publish_figure", lambda: (published.append(True), publish())[-1])
+        if route == "assignment": gui.force_3d = not start_3d
+        elif route == "param_update": gui.param.update(force_3d=not start_3d)
+        elif route == "button": gui._on_force3d_button()
+        else: gui.load_settings(json.loads(json.dumps(saved)))
+        desired = not start_3d
+        expected = {n: (point[:2] + (0.,) if desired else point[:2]) for n, point in base.items()}
+        assert gui.pos == expected and gui.vis.pos == expected
+        assert gui.vis._is_3d is desired
+        trace = next(t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))
+        assert trace.type == ("scatter3d" if desired else "scatter")
+        assert gui._force3d_button.name == gui._camera_force3d_button.name == ("Switch to 2D" if desired else "Switch to 3D")
+        assert gui._camera_r_widget.disabled is not desired
+        assert gui.vis.enable_box_select is not desired
+        assert gui.vis.node_symbol in gui._node_symbol_widget.options
+        assert gui.vis.arrow_scale_factor == (.2 if desired else .7)
+        assert gui._arrow_scale_widget.value == gui.vis.arrow_scale_factor
+        assert gui.camera_params == camera
+        if desired: assert gui.vis.fig.layout.scene.camera.to_plotly_json() == camera
+        assert len(published) == 1
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("start_3d", [False, True])
+def test_direct_dimension_transaction_preserves_signal_and_base_layout(start_3d, monkeypatch):
+    """Nested dimension/style edits publish once without accumulating signal offsets."""
+    base = {"right": (0., .2, .4)[:3 if start_3d else 2], 17: (1., .3, .5)[:3 if start_3d else 2]}
+    gui = GraphVisualizationGUI(nx.path_graph(base), pos=base, force_3d=start_3d,
+                                allow_signal=True, node_signal_height=True, node_signal_vertical_bars=True)
+    try:
+        signal = {17: -2., "right": 1.}
+        gui.show_signal(signal)
+        publications = []
+        publish = gui._publish_figure
+        monkeypatch.setattr(gui, "_publish_figure", lambda: (publications.append(True), publish())[-1])
+        for desired in [not start_3d, start_3d, not start_3d]:
+            with gui.transaction():
+                gui.force_3d = desired
+                with gui.transaction():
+                    gui.node_signal_height_scale = 2. if gui.node_signal_height_scale == 1. else 1.
+            assert len(publications) == 1
+            publications.clear()
+            assert gui.signal is signal
+            expected_base = {n: (p[:2] + (0.,) if desired else p[:2]) for n, p in base.items()}
+            assert gui.pos == expected_base
+            expected = np.asarray(list(expected_base.values()))
+            expected[:, -1] += gui.node_signal_height_scale * np.array([.5, -1.])
+            np.testing.assert_allclose(list(gui.vis.pos.values()), expected)
+            bars, = [t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "gui_signal")]
+            assert bars.type == ("scatter3d" if desired else "scatter")
+    finally:
+        gui.close()
+
+
+def test_same_dimension_assignment_and_closed_dimension_edits_do_not_publish(monkeypatch):
+    """Same-value assignments are no-ops, and close disconnects the dimension subscription."""
+    gui = GraphVisualizationGUI(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    calls=[]
+    monkeypatch.setattr(gui, "_publish_figure", lambda: calls.append(True))
+    gui.force_3d = False
+    assert calls == []
+    gui.close()
+    gui.force_3d = True
+    assert calls == []

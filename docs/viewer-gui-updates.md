@@ -134,3 +134,19 @@ Base/tip arrays are shared during preparation; six cached bar bounds keep locked
 owns these bounds and disposes them through the existing close path. See
 [correctness step 7](viewer-correctness-plan.md#step-7--completed-2026-12-15)
 and the [elevation verification notebook](../notebooks/viewer_correctness_elevation.ipynb).
+
+
+## Dimension transition ownership
+
+Assigning `force_3d`, using `param.update`, clicking either dimension button and
+loading settings share one dimension preparation path. Its GUI transaction
+converts base positions, applies dimension-specific arrow defaults and updates
+camera/symbol/selection controls before one full publication. Lifting appends
+z=0; projection discards z. Signal elevation is then derived from that base
+layout. Ordinary transitions retain the signal object and adopted camera;
+settings explicitly restore their saved camera and clear runtime signals.
+A same-value Param assignment does not rebuild. The lifecycle-owned dimension
+subscription is removed by `close()`.
+
+See [correctness step 8](viewer-correctness-plan.md#step-8--completed-2026-12-15)
+and the [dimension notebook](../notebooks/viewer_correctness_dimensions.ipynb).

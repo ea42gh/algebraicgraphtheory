@@ -16,7 +16,7 @@ these acceptance checks before further browser-latency optimization.
 | 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Complete; evidence below |
 | 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and the public constructor/create_figure entry points. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Complete; evidence below |
 | 7 | Node signal height controls do nothing | Define elevation as a derived presentation offset with documented scale/normalization and 2D behavior. Apply it through the signal preparation owner without changing caller positions; restore on disable/removal. | Signed/zero signals and height scale affect rendered positions as documented; graph arrays stay aligned; dimensional transitions, bars and settings agree. | Complete; evidence below |
-| 8 | Python force_3d differs from GUI transition | Route Param, button and settings changes through one dimension-transition owner inside the existing transaction boundary. Preserve dimension-specific defaults and camera semantics. | Direct assignment, button and settings produce matching positions, scatter/scatter3d types and control state; one publication per transition; repeated toggles preserve signal identity and camera policy. | Pending |
+| 8 | Python force_3d differs from GUI transition | Route Param, button and settings changes through one dimension-transition owner inside the existing transaction boundary. Preserve dimension-specific defaults and camera semantics. | Direct assignment, button and settings produce matching positions, scatter/scatter3d types and control state; one publication per transition; repeated toggles preserve signal identity and camera policy. | Complete; evidence below |
 | 9 | Settings round-trip reassigns category colors | Persist ordered category-to-slot assignments per channel in versioned settings. Validate registry/palette compatibility before applying; explicitly migrate older settings without history. | JSON round-trip after category additions/removals retains exact colors, including node/edge channels; malformed/future schemas fail clearly; legacy settings have deterministic migration tests. | Pending |
 
 Step 2 establishes the base/derived presentation boundary used by step 7.
@@ -83,7 +83,7 @@ specified in the follow-up signal work.
   The 3D example uses compact positions and an angled camera. Individual
   control interactions were checked after rendering settled.
 
-Steps 8–9 and the broader compatibility/accessibility/performance release gates
+Step 9 and the broader compatibility/accessibility/performance release gates
 remain pending. Step 1 itself only corrected signal bars; the later steps below
 restore base signal styles and implement node elevation.
 
@@ -403,3 +403,44 @@ Verification:
 Two corrective steps remain: a shared dimension-transition owner (step 8) and
 categorical-history settings persistence (step 9). Broader release gates remain
 open as listed above.
+
+
+### Step 8 — completed 2026-12-15
+
+One lifecycle-owned `force_3d` Param subscription now calls the dimension
+preparation owner. Buttons assign that Param; settings reuse the same owner
+while their final publication is inhibited. Conversion, arrow defaults and
+camera/symbol/selection control synchronization occur in a GUI transaction.
+The existing update owner publishes once after preparation. In particular,
+arrow-scale feedback can no longer publish an intermediate dimensional state.
+The redundant intermediate renderer geometry conversion was removed; full
+construction applies the derived signal geometry once.
+
+The established projection policy remains: lift x,y with z=0; project 3D to
+x,y, discarding z. Constructor dimensional coercion remains unchanged. Ordinary
+transitions retain runtime signal identity and the adopted camera. Settings
+retain their documented saved-camera and runtime-signal-clearing behavior, and
+explicit saved arrow scale overrides the dimension default. Same-value Param
+assignments do nothing; close disconnects the owned subscription. No new pane,
+category mapping or camera revision protocol was added.
+
+Verification:
+
+- **11 new cases** exercise assignment, `param.update`, button and settings from
+  both dimensions; actual node trace types/positions; button labels, camera
+  availability, selection, symbol choices and arrow defaults; camera retention;
+  nested signal/style transactions, repeated switches and close. Eight cases
+  failed before the fix, including two duplicated-publication button cases;
+  settings and same-value/closed behavior already passed.
+- **834 Python tests** and **26 JavaScript tests** pass on Windows. The 11 new
+  cases also pass in Linux. All **17 source notebooks** execute on Windows;
+  ordered diagnostics report no assertion or traceback. Existing Panel
+  deprecation warnings remain.
+- The [dimension notebook](../notebooks/viewer_correctness_dimensions.ipynb)
+  executes in the container project kernel. Live browser checks cover all four
+  routes: the publication counter advances once per transition, rendered
+  scatter/scatter3d and controls agree, and a dragged 3D orientation returns
+  after Python projection/lifting. Source outputs are cleared.
+
+The remaining corrective implementation is category-history settings (step 9).
+Compatibility, accessibility and performance release gates remain open.

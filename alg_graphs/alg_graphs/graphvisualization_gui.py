@@ -810,6 +810,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._watchers_installed = True
 
     def _install_owned_watchers(self):
+        self._subscriptions.watch(self, self._on_dimension_change, "force_3d")
         # Signal controls have one request route; layout, size and camera use dependencies.
         self._subscriptions.watch(self, lambda *_: self._bump_update(), [
             'allow_signal', 'signal_display_option', 'signal_cmap',
@@ -2310,36 +2311,30 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._refresh_controls()
         self._render()
 
+    def _on_dimension_change(self, event):
+        self._toggle_dimension(event=event)
+
     def _toggle_dimension(self, value=None, event=None, render=True):
-        desired = bool(value) if value is not None else (event.new if event is not None and hasattr(event, 'new') else self.force_3d)
-        with param.parameterized.discard_events(self):
-            self.force_3d = bool(desired)
-        self._sync_camera_ui_state()
-        if desired:
-            self.pos = self._coerce_pos_dimension(self.pos, force_3d=True)
-        else:
-            self.pos = self._pos3d_to_2d(self.pos) if self.pos is not None else None
-        if hasattr(self, 'vis'):
-            self.vis.modify_pos(self.pos)
-            # On dimension switch, apply the default scale for that dimension.
-            try:
-                target_scale = self._arrow_scale_default_3d if bool(desired) else self._arrow_scale_default_2d
-                target_scale = max(0.0, float(target_scale))
-                with param.parameterized.discard_events(self.vis):
-                    self.vis.arrow_scale_factor = target_scale
-                if hasattr(self, "_arrow_scale_widget") and self._arrow_scale_widget is not None:
-                    self._arrow_scale_widget.value = round(float(target_scale), 2)
-            except Exception:
-                pass
-        self._sync_effective_box_select()
-        self._sync_node_symbol_ui_state()
-        self._refresh_controls()
-        if bool(render):
-            self._render()
+        """Prepare one coherent dimensional transition before the update owner flushes."""
+        desired = bool(value) if value is not None else (event.new if event is not None else self.force_3d)
+        with self.transaction():
+            with param.parameterized.discard_events(self):
+                self.force_3d = bool(desired)
+            self.pos = self._coerce_pos_dimension(self.pos, force_3d=desired)
+            self._sync_camera_ui_state()
+            target_scale = self._arrow_scale_default_3d if desired else self._arrow_scale_default_2d
+            target_scale = max(0.0, float(target_scale))
+            with param.parameterized.discard_events(self.vis):
+                self.vis.arrow_scale_factor = target_scale
+            self._set_widget_value_silent(getattr(self, "_arrow_scale_widget", None), round(target_scale, 2))
+            self._sync_effective_box_select()
+            self._sync_node_symbol_ui_state()
+            self._refresh_controls()
+            if render:
+                self._render()
 
     def _on_force3d_button(self, *_):
-        desired = not bool(self.force_3d)
-        self._toggle_dimension(value=desired, render=True)
+        self.force_3d = not self.force_3d
 
     def _sync_camera_ui_state(self):
         label = "Switch to 2D" if bool(self.force_3d) else "Switch to 3D"
