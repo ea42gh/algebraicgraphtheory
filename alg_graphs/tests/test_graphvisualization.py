@@ -1713,3 +1713,105 @@ def test_arrow_patch_retains_omitted_options_and_respects_plotly_minimums():
         assert arrow.arrowsize == 0.3 and arrow.arrowwidth == 0.1
     finally:
         viz.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("geometry", ["straight", "reciprocal", "loop"])
+@pytest.mark.parametrize("cache", [False, True])
+def test_edge_only_updates_preserve_excluded_arrow_identity_and_data(dimension, geometry, cache):
+    """Edge color/width refreshes never remove or mutate an excluded arrow layer."""
+    edges = [("left", 17)]
+    if geometry == "reciprocal":
+        edges.append((17, "left"))
+    elif geometry == "loop":
+        edges.append(("left", "left"))
+    graph = nx.DiGraph(edges)
+    pos = {"left": (0., 0., 0.)[:dimension], 17: (1., 0.2, 0.1)[:dimension]}
+    viz = GraphVisualization(graph, pos=pos, show_arrows=True, cache_edge_traces=cache,
+                             separate_reciprocal_edges=geometry == "reciprocal")
+    try:
+        viz.create_figure()
+        def arrows():
+            return ([t for t in viz.fig.data if viz._owns_trace(t, "arrows_3d")] if dimension == 3
+                    else [a for a in viz.fig.layout.annotations if viz._owns_arrow_annotation(a)])
+        original = arrows()
+        snapshots = [a.to_plotly_json() for a in original]
+        nodes = next(t for t in viz.fig.data if viz._owns_trace(t, "nodes"))
+        camera = viz.fig.layout.scene.camera.to_plotly_json()
+        viz.fig.add_annotation(x=0, y=0, text="external", name="2D Arrow")
+        viz.fig.add_trace(go.Scatter(x=[0], y=[0], name="3D Arrow"))
+        foreign = viz.fig.data[-1]
+        original = arrows()
+        snapshots = [a.to_plotly_json() for a in original]
+        for width, color in [(3., "#224466"), (5., "#aa4400"), (3., "#224466")]:
+            viz.edge_width, viz.edge_color = width, color
+            viz.update(nodes=False, edges=True, arrows=False, signal=False)
+            assert len(arrows()) == len(original)
+            assert all(current is previous for current, previous in zip(arrows(), original))
+            assert [a.to_plotly_json() for a in arrows()] == snapshots
+            lines = [t.line for t in viz.fig.data if viz._owns_trace(t, "edges") and t.mode == "lines"]
+            assert {line.width for line in lines} == {width}
+            assert {line.color for line in lines} == ({"rgb(34,68,102)"} if color == "#224466" else {"rgb(170,68,0)"})
+            assert any(t is nodes for t in viz.fig.data)
+            assert any(t is foreign for t in viz.fig.data)
+            assert any(a.text == "external" for a in viz.fig.layout.annotations)
+            assert viz.fig.layout.scene.camera.to_plotly_json() == camera
+    finally:
+        viz.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_edge_visibility_and_arrow_refresh_respect_selected_layers(dimension):
+    """Excluded arrows stay frozen on edge hide; selecting arrows enforces visibility."""
+    viz = GraphVisualization(nx.DiGraph([(0, 1)]),
+                             pos={0: (0., 0., 0.)[:dimension], 1: (1., 0., 0.)[:dimension]},
+                             show_arrows=True)
+    try:
+        viz.create_figure()
+        def arrows():
+            return ([t for t in viz.fig.data if viz._owns_trace(t, "arrows_3d")] if dimension == 3
+                    else [a for a in viz.fig.layout.annotations if viz._owns_arrow_annotation(a)])
+        original = arrows()
+        identities = [a.uid if dimension == 3 else a.templateitemname for a in original]
+        for _ in range(2):
+            viz.show_edges = False
+            viz.update(nodes=False, edges=True, arrows=False, signal=False)
+            assert not any(viz._owns_trace(t, "edges") for t in viz.fig.data)
+            assert [a.to_plotly_json() for a in arrows()] == [a.to_plotly_json() for a in original]
+            viz.update(nodes=False, edges=False, arrows=True, signal=False)
+            assert arrows() == []
+            viz.show_edges = True
+            viz.edge_color = "#224466"
+            viz.update(nodes=False, edges=True, arrows=True, signal=False)
+            assert [a.uid if dimension == 3 else a.templateitemname for a in arrows()] == identities
+            if dimension == 3:
+                assert all(a.colorscale[0][1] == "rgb(34,68,102)" for a in arrows())
+            else:
+                assert all(a.arrowcolor == "rgb(34,68,102)" for a in arrows())
+            original = arrows()
+    finally:
+        viz.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_geometry_changes_refresh_arrows_only_when_selected(dimension):
+    """Custom geometry edits leave excluded arrows frozen until their explicit refresh."""
+    graph = nx.DiGraph([(0, 1), (1, 0), (0, 0)])
+    pos = {0: (0., 0., 0.)[:dimension], 1: (1., 0.3, 0.2)[:dimension]}
+    viz = GraphVisualization(graph, pos=pos, show_arrows=True, separate_reciprocal_edges=True)
+    try:
+        viz.create_figure()
+        def snapshot():
+            arrows = ([t for t in viz.fig.data if viz._owns_trace(t, "arrows_3d")] if dimension == 3
+                      else [a for a in viz.fig.layout.annotations if viz._owns_arrow_annotation(a)])
+            return [a.to_plotly_json() for a in arrows]
+        before = snapshot()
+        viz.modify_pos({node: tuple(value + 2.0 for value in point) for node, point in pos.items()})
+        viz.update(nodes=False, edges=True, arrows=False, signal=False)
+        assert snapshot() == before
+        viz.update(nodes=False, edges=False, arrows=True, signal=False)
+        assert snapshot() != before
+        key = "uid" if dimension == 3 else "templateitemname"
+        assert [a[key] for a in snapshot()] == [a[key] for a in before]
+    finally:
+        viz.close()

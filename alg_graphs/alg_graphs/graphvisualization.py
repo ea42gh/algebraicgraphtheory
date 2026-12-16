@@ -1663,11 +1663,12 @@ class GraphVisualization(pn.viewable.Viewer):
         Triggers update when:
         - `edge_color` changes (updates edge colors).
         - `edge_width` changes (updates edge thickness).
-        - `show_edges` changes (toggles edge & arrow visibility).
+        - `show_edges` changes (toggles edge visibility).
 
         Ensures:
-        - Old edge and arrow traces are removed before adding updated ones.
-        - If `show_edges` is False, edges AND arrows are fully hidden.
+        - Only owned edge traces are replaced; arrows are untouched.
+        - If `show_edges` is False, owned edges are removed.
+        - Callers select arrows explicitly when their visibility/style must follow.
         - Figure (`self.fig`) is modified in-place to avoid unnecessary re-creation.
         """
         if not hasattr(self, "fig") or self.fig is None:
@@ -1703,23 +1704,6 @@ class GraphVisualization(pn.viewable.Viewer):
                     round(float(self.reciprocal_edge_curve_strength), 6),
                     round(float(self.self_loop_scale), 6),
                 )
-
-        # Remove arrows
-        if not self._is_3d:
-            if hasattr(self.fig.layout, "annotations") and self.fig.layout.annotations:
-                # Remove only annotations that represent arrows (safely checking `None`)
-                self.fig.layout.annotations = [
-                    annotation for annotation in self.fig.layout.annotations
-                    if not self._owns_arrow_annotation(annotation)
-                ]
-
-                # If annotations list is now empty, remove it
-                if len(self.fig.layout.annotations) == 0:
-                    self.fig.layout.annotations = None
-
-        else:
-            # Remove 3D cones (arrows)
-            self.fig.data = [trace for trace in self.fig.data if not self._owns_trace(trace, "arrows_3d")]
 
         # Remove old edge traces
         self._replace_traces_by_key("edges", [])

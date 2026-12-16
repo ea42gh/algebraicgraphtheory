@@ -97,3 +97,15 @@ on both platforms. Source/wheel packaging succeeds. Source notebooks remain
 cleared; executed copies and build artifacts are ignored. Existing Panel widget
 and Python event-loop deprecation warnings remain. These local runs do not claim
 remote CI or complete dependency-range compatibility.
+
+
+## Selected edge and arrow updates
+
+An edge-only update preserves excluded arrows exactly, including their color,
+geometry and visibility. Hiding lines with `edges=True, arrows=False` intentionally
+leaves existing arrows visible. Select `arrows=True` to apply current arrow/edge
+visibility, inherited color or geometry. Ordinary GUI edge controls request
+both layers; GUI layout and dimension changes rebuild the figure. Applications
+using explicit selected-layer updates must include each affected layer. See
+[correctness step 4](viewer-correctness-plan.md#step-4--completed-2026-12-15)
+and its [verification notebook](../notebooks/viewer_correctness_edge_layers.ipynb).

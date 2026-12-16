@@ -396,7 +396,7 @@ def test_update_edges_only_skips_when_unchanged():
 
     assert edge_trace_after is edge_trace_before
 
-def test_update_edges_only_removes_arrows_when_disabled():
+def test_selected_edge_and_arrow_updates_hide_both_when_disabled():
     G = nx.DiGraph()
     G.add_edge(0, 1)
     viz = GraphVisualization(G, pos={0: (0, 0), 1: (1, 0)})
@@ -405,7 +405,7 @@ def test_update_edges_only_removes_arrows_when_disabled():
     assert viz.fig.layout.annotations
 
     viz.show_edges = False
-    viz._update_edges_only()
+    viz.update(nodes=False, edges=True, arrows=True, signal=False)
     assert not viz.fig.layout.annotations
     assert all(not trace.name.startswith("Edges") for trace in viz.fig.data)
 

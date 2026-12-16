@@ -12,7 +12,7 @@ these acceptance checks before further browser-latency optimization.
 | 1 | GUI signal bars connect unrelated nodes and misalign hover | Insert explicit gaps between stems in both dimensions; align hover with every coordinate; retain one owned GUI signal trace and existing signed, maximum-absolute normalization. Handle empty input. | Assert each finite segment belongs to one node, raw values/labels match both endpoints, signed/zero/single/empty cases, and repeated GUI updates/hide/show preserve ownership. Execute a verification notebook and inspect 2D/3D bars and hover in the browser. | Complete; evidence below |
 | 2 | Disabling signals leaves derived styles installed | Separate base node/edge presentation from signal-derived color/width overrides. Compute effective styles per update without overwriting base inputs; define style edits while a signal is active. | Enable/disable/colorization/width/removal transitions restore base colors, palettes and widths; settings and ordinary style controls agree; failed signal input preserves last valid display. | Complete; evidence below |
 | 3 | Arrow controls leave stale resolved specifications | Resolve arrow parameters in the explicit renderer update owner before arrow construction; avoid a second render watcher. Validate options consistently for construction and updates. | Inspect actual 2D annotation/3D cone opacity and geometry after control and Python changes; one GUI publication; camera and unrelated layers preserved. | Complete; evidence below |
-| 4 | Edge-only refresh removes an excluded arrow layer | Respect selected-layer flags when replacing edges. If geometry changes require arrow invalidation, request that dependency explicitly in the update owner. | Width/color edge-only refresh retains arrow identity/data; requested edge+arrow changes update both; test hide/show and reciprocal/self-loop cases in 2D/3D. | Pending |
+| 4 | Edge-only refresh removes an excluded arrow layer | Respect selected-layer flags when replacing edges. If geometry changes require arrow invalidation, request that dependency explicitly in the update owner. | Width/color edge-only refresh retains arrow identity/data; requested edge+arrow changes update both; test hide/show and reciprocal/self-loop cases in 2D/3D. | Complete; evidence below |
 | 5 | Cleanup unwraps application callback decorators | Identify owned dispatch wrappers explicitly and remove/unwrap only those. Preserve exact caller callback objects and their order. Audit both change and event callbacks and registration-time unwrapping. | Decorated callbacks execute decorator and body after cleanup; repeated close, mounted/unmounted models, external observers and independent viewers remain correct; retention checks still pass. | Pending |
 | 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and public constructor/create_figure aliases. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Pending |
 | 7 | Node signal height controls do nothing | Define elevation as a derived presentation offset with documented scale/normalization and 2D behavior. Apply it through the signal preparation owner without changing caller positions; restore on disable/removal. | Signed/zero signals and height scale affect rendered positions as documented; graph arrays stay aligned; dimensional transitions, bars and settings agree. | Pending |
@@ -83,7 +83,7 @@ specified in the follow-up signal work.
   The 3D example uses compact positions and an angled camera. Individual
   control interactions were checked after rendering settled.
 
-Steps 4–9 and the broader compatibility/accessibility/performance release gates
+Steps 5–9 and the broader compatibility/accessibility/performance release gates
 remain pending. This change does not restore base signal styles or implement
 node elevation.
 
@@ -195,3 +195,54 @@ Verification:
 
 The next implementation step is respecting excluded arrow layers during
 edge-only refresh (step 4); that separate defect remains pending.
+
+
+### Step 4 — completed 2026-12-15
+
+The edge updater now replaces only owned edge traces. It no longer removes
+2D arrow annotations or 3D cone traces. Arrow refresh remains the sole owner
+of arrow replacement; no new invalidation watchers or publication paths were
+introduced, and edge caching/palette handling remain unchanged.
+
+Contract:
+
+- `update(nodes=False, edges=True, arrows=False, signal=False)` changes only
+  edges. Existing arrow objects, identities, data, color, positions and
+  visibility stay unchanged, including when `show_edges` becomes false.
+- To synchronize arrow color/geometry/visibility, explicitly include
+  `arrows=True`. An arrow-selected update respects both `show_edges` and
+  `show_arrows`. Custom geometry edits must select the affected layers.
+- Ordinary GUI edge controls already request edges and arrows together;
+  layout/dimension changes request full builds. Their coordinated hide/show
+  behavior therefore remains intact. Custom GUI-owned updates honor the
+  caller's selected flags and publish once.
+
+Verification:
+
+- **18 new regression cases** cover 2D/3D, cached/uncached edges, width/color
+  edits, straight/reciprocal/self-loop geometry, arrow object/data preservation,
+  graph/foreign-overlay/camera preservation, repeated line-only hide/show,
+  explicit arrow refresh, stable identities after recreation and geometry edits.
+  The initial 16 cases failed on the preceding implementation. One legacy
+  hide-both test now explicitly selects both layers rather than relying on an
+  edge updater to delete another layer.
+- **740 Python tests** and **26 JavaScript tests** pass on Windows. The affected
+  renderer/GUI/additional-coverage suites pass **558 cases** in Linux. Existing
+  Panel deprecation warnings remain.
+- All **13 source notebooks** execute on Windows; the new
+  [edge-layer notebook](../notebooks/viewer_correctness_edge_layers.ipynb) also
+  executes in the container's project kernel. Numerical checks precede display;
+  interactive buttons assert unchanged arrow snapshots after line-only edits.
+  Sources retain cleared outputs; executed copies stay under ignored `build/`.
+- Live Jupyter/browser checks using **Python (GSP colors)** confirm retained
+  2D arrowheads and 3D cones during edge color/width edits and line-only hiding,
+  explicit arrow refresh/removal/restoration, and ordinary GUI Show edges
+  hide/show of both layers. The diagram and camera remain stable on style edits.
+
+The first Windows notebook pass completed all 13 notebooks and exited 0 but
+emitted a native ZeroMQ socket assertion. An ordered rerun completed all 13
+notebooks plus the template, exited 0, and emitted no assertion or traceback.
+The diagnostic log is retained locally under ignored
+`build/review/edge-layer-notebooks-rerun.log`; no checks were skipped.
+The next implementation step is preserving caller-owned callback decorators
+during cleanup (step 5).

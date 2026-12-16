@@ -2206,3 +2206,38 @@ def test_gui_arrow_feedback_does_not_replace_invalid_or_unrounded_python_input()
         assert all(a.opacity == 0.333 for a in gui.vis.fig.layout.annotations)
     finally:
         gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_edge_only_updates_preserve_arrows_and_controls_refresh_dependencies(dimension, monkeypatch):
+    """Custom excluded-layer edits preserve arrows; ordinary controls request both layers."""
+    graph = nx.DiGraph([(0, 1), (1, 0), (0, 0)])
+    gui = GraphVisualizationGUI(graph, pos={0: (0., 0., 0.)[:dimension],
+                                           1: (1., 0.3, 0.2)[:dimension]}, force_3d=dimension == 3)
+    try:
+        gui._edge_show_arrows_widget.value = True
+        def arrows():
+            return ([t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "arrows_3d")] if dimension == 3
+                    else [a for a in gui.vis.fig.layout.annotations if gui.vis._owns_arrow_annotation(a)])
+        original = [a.to_plotly_json() for a in arrows()]
+        calls = []
+        publish = gui._publish_figure
+        monkeypatch.setattr(gui, "_publish_figure", lambda: (calls.append(True), publish())[-1])
+        gui.vis.edge_width = 4.
+        gui.update(nodes=False, edges=True, arrows=False, signal=False)
+        assert len(calls) == 1
+        assert [a.to_plotly_json() for a in arrows()] == original
+        calls.clear()
+        gui._edge_color_widget.value = "#224466"
+        assert len(calls) == 1 and arrows()
+        if dimension == 3:
+            assert all(a.colorscale[0][1] == "rgb(34,68,102)" for a in arrows())
+        else:
+            assert all(a.arrowcolor == "rgb(34,68,102)" for a in arrows())
+        for _ in range(2):
+            gui._edge_show_widget.value = False
+            assert not arrows()
+            gui._edge_show_widget.value = True
+            assert arrows()
+    finally:
+        gui.close()
