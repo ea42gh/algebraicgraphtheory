@@ -24,7 +24,7 @@ packet. No additional unscoped render watcher is permitted.
 | 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Complete; evidence below |
 | 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Complete; evidence below |
 | 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Complete; evidence below |
-| 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Planned |
+| 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Complete; evidence below |
 | 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Planned |
 | 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Planned |
 | 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Planned |
@@ -523,3 +523,34 @@ claimed. Later performance gates must include them. Step 8 is next: truthful
 GUI bar legends. Step 9 (duplicate width preparation), dependency compatibility,
 accessibility and performance/memory gates remain open. The overall rating stays
 **3/5** until reassessment.
+
+
+### Step 8 — completed 2026-12-16
+
+Literal GUI bar markers now explicitly set showscale=False and omit colorscale
+and colorbar metadata. Existing dark-red stems/endpoints, width/size, signed
+normalization and raw hover remain unchanged. Explicit connectgaps=False keeps
+independent stem separators. Standalone graph_signal follows the literal policy,
+including arrays of literal names; its existing numeric customization path stays
+available. No new numeric GUI-bar mode or public Param was added. Numeric graph
+node legends remain independent and meaningful, with their own palette/limits.
+
+Verification: **24 new cases** cover GUI/standalone bars, both dimensions, signed,
+zero and positive/negative constant values, geometry, separators/raw hover,
+palette edits, visibility, settings/data resupply and failed-payload preservation,
+plus existing numeric customization. All initial **22 cases failed** before the
+fix. An older preset test was corrected to assert literal bars have no palette
+metadata rather than expecting the misleading scale.
+
+Final **1,285 Python tests pass on Windows and Linux**, **26 JavaScript tests**
+pass, and **26 source notebooks execute on Windows**. The new
+[legend notebook](../notebooks/viewer_review_step8_bar_legends.ipynb) also executes
+in the container. Live project-kernel/browser checks cover zero/constant/signed
+samples in 2D/3D, palette edits, bars-only mode without a colorbar and a separately
+labelled numeric graph-node scale with explicit limits. Actual endpoint hover
+shows the raw negative sample -2. Source outputs are cleared and kernel metadata
+is portable. See the [legend contract](viewer-bar-legends.md).
+
+Step 9 follows separately: remove repeated full-build width preparation and
+measure matched workloads. The overall rating remains **3/5** pending the wider
+quality gates; this correction makes no measured latency claim.

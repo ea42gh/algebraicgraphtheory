@@ -25,7 +25,8 @@ To reapply a preset programmatically, assign its value again; the normalizer
 observes unchanged assignments. In the dropdown, choose the other preset and
 back when reapplying a previously selected value after customization. Palette
 presets affect colorized graph nodes; GUI bars retain their literal dark-red
-styling. Correcting their unrelated continuous legend is still step 8.
+styling. Literal bars now explicitly suppress continuous-scale metadata; see the
+[legend contract](viewer-bar-legends.md).
 
 ## Precedence
 

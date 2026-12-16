@@ -40,12 +40,22 @@ def _graph_signal(s, x, y, z=None, line_color='red', marker_color='red',
     if go is None:
         raise ImportError("Plotly is required for GraphVisualizationGUI signal bars.")
 
+    literal = isinstance(marker_color, str) or (
+        isinstance(marker_color, (list, tuple, np.ndarray)) and np.ndim(marker_color) == 1
+        and all(isinstance(value, str) for value in marker_color))
+    marker = dict(color=marker_color, size=size)
+    if literal:
+        marker["showscale"] = False
+    else:
+        # Preserve the helper's existing numeric marker customization path.
+        marker.update(colorscale=colorscale, colorbar=colorbar)
+
     if z is None:
         return [
             go.Scatter(
                 x=x, y=y, mode='lines+markers',
                 line=dict(color=line_color, width=width),
-                marker=dict(color=marker_color, size=size, colorscale=colorscale, colorbar=colorbar),
+                marker=marker, connectgaps=False,
                 hoverinfo='text',
                 text=hover_text if hover_text is not None else [f'{v:.3g}' for v in s],
                 name='Signal Bars'
@@ -56,7 +66,7 @@ def _graph_signal(s, x, y, z=None, line_color='red', marker_color='red',
         go.Scatter3d(
             x=x, y=y, z=z, mode='lines+markers',
             line=dict(color=line_color, width=width),
-            marker=dict(color=marker_color, size=size, colorscale=colorscale, colorbar=colorbar),
+            marker=marker, connectgaps=False,
             hoverinfo='text',
             text=hover_text if hover_text is not None else [f'{v:.3g}' for v in s],
             name='Signal Bars'

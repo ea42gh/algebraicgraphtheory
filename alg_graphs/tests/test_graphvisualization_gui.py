@@ -3286,7 +3286,7 @@ def test_generic_mode_widget_applies_node_presets_once(dimension, monkeypatch):
 @pytest.mark.parametrize("dimension", [2, 3])
 @pytest.mark.parametrize("bars", [False, True])
 def test_generic_palette_widget_updates_node_palette_with_shared_tables(dimension, bars, monkeypatch):
-    """A node palette preset reaches numeric markers and bars while preserving independent edge palettes."""
+    """A palette preset reaches numeric graph markers; literal bars stay independent of continuous scales."""
     from alg_graphs.color_scales import get_palette, palette_cache_info
     gui = _preset_gui(dimension, node_signal_vertical_bars=bars, edge_signal_cmap="earth")
     try:
@@ -3302,7 +3302,7 @@ def test_generic_palette_widget_updates_node_palette_with_shared_tables(dimensio
         assert gui.vis._color_channels["node_color"].palette is expected
         assert palette_cache_info().misses == before
         if bars:
-            assert _review_owned_layers(gui, "gui_signal")[0].marker.colorscale[0][1].lower().startswith("rgb")
+            assert _review_owned_layers(gui, "gui_signal")[0].marker.colorscale is None
     finally: gui.close()
 
 
@@ -4282,3 +4282,75 @@ def test_failed_gui_transaction_cannot_revive_closed_renderer():
     assert gui.closed and renderer.closed
     assert renderer.fig is None and renderer._cache_state is None and renderer.pos is None
     assert renderer.node_list == [] and renderer._category_indices == {}
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("samples", [[-2., 0., 3.], [0., 0., 0.], [-2., -2., -2.], [4., 4., 4.], [1., -3., 0.]])
+@pytest.mark.parametrize("route", ["gui", "helper"])
+def test_literal_signal_bars_have_no_unrelated_continuous_scale(dimension, samples, route):
+    """Literal stems/endpoints keep signed geometry and raw hover without misleading numeric colorbar metadata."""
+    from alg_graphs.graphvisualization_gui import graph_signal
+    nodes = ["left", 17, ("tuple", 0)]
+    graph = nx.path_graph(nodes)
+    pos = {node: (float(i), .2 * i, .1 * i)[:dimension] for i, node in enumerate(nodes)}
+    signal = dict(zip(nodes, samples))
+    gui = None
+    try:
+        if route == "gui":
+            gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3, allow_signal=True,
+                node_signal_colorize=False, node_signal_vertical_bars=True)
+            gui.show_signal(signal)
+            bars = _review_owned_layers(gui, "gui_signal")
+        else: bars = graph_signal(graph, pos, signal)
+        bar, = bars
+        assert bar.marker.color == bar.line.color == "darkred"
+        assert bar.marker.showscale is False and bar.marker.colorscale is None
+        assert bar.marker.colorbar.to_plotly_json() == {}
+        assert bar.connectgaps is False
+        axis = "z" if dimension == 3 else "y"
+        expected = np.array([pos[node][-1] for node in nodes]) + np.asarray(samples) / (max(map(abs, samples)) or 1.)
+        np.testing.assert_allclose(np.asarray(getattr(bar, axis)[1::3], dtype=float), expected)
+        assert all(point is None for point in bar.x[2::3])
+        assert list(bar.text[::3]) == [f"Node: {node}<br>Signal: {value:.3g}" for node, value in zip(nodes, samples)]
+    finally:
+        if gui is not None: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_literal_bar_palette_edits_visibility_and_failed_samples_preserve_truthful_state(dimension):
+    """Palette edits affect numeric graph nodes only; bars stay literal across hide/show, presets, load and rejected data."""
+    from alg_graphs.color_scales import get_palette
+    gui = _preset_gui(dimension, node_signal_vertical_bars=True)
+    try:
+        def check():
+            bar, = _review_owned_layers(gui, "gui_signal")
+            assert bar.marker.showscale is False and bar.marker.colorscale is None
+            assert bar.marker.colorbar.to_plotly_json() == {} and bar.marker.color == "darkred"
+        check()
+        gui._tab_signal[0]._widgets["signal_cmap"].value = "hot"
+        check()
+        assert gui.vis._color_channels["node_color"].palette is get_palette("hot")
+        gui.vis.show_signal = False
+        assert not _review_owned_layers(gui, "gui_signal")
+        gui.vis.show_signal = True
+        check()
+        figure, snapshot, signal = gui.vis.fig, gui.vis.fig.to_json(), gui.signal
+        with pytest.raises(ValueError): gui.show_signal({"right": 1.})
+        assert gui.signal is signal and gui.vis.fig is figure and figure.to_json() == snapshot
+        saved = json.loads(json.dumps(gui.save_settings()))
+        gui.load_settings(saved)
+        gui.show_signal(signal)
+        check()
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_numeric_signal_marker_helper_customization_remains_supported(dimension):
+    """The existing numeric marker customization route keeps its palette metadata while literal routes suppress it."""
+    from alg_graphs.graphvisualization_gui import _graph_signal
+    args = dict(s=[-1., 2.], x=[0., 1.], y=[0., 1.], marker_color=[-1., 2.], colorscale="Viridis")
+    if dimension == 3: args["z"] = [0., 1.]
+    bar, = _graph_signal(**args)
+    assert bar.marker.colorscale is not None
+    assert list(bar.marker.color) == [-1., 2.]

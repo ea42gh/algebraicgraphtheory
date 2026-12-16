@@ -260,3 +260,11 @@ commit; failures publish nothing and keep the last complete pane object. Param
 and accepted runtime input assignments remain immediate and require correction
 before retry. See the [render commit contract](viewer-render-commit.md) and
 [verification notebook](../notebooks/viewer_review_step7_atomic_render.ipynb).
+
+
+## Literal signal-bar legends
+
+Constant-color GUI bars explicitly disable continuous scales and omit palette/
+colorbar metadata. Numeric graph-node scales remain independent. Signed geometry,
+gaps and raw hover are preserved. See the [legend contract](viewer-bar-legends.md)
+and [verification notebook](../notebooks/viewer_review_step8_bar_legends.ipynb).
