@@ -61,6 +61,7 @@ if (!state.benchmark) {
         if (state.active !== sample || sample.pending) return;
         clearTimeout(state.timeout);
         const row = {roundtrip_ms: performance.now() - sample.sent, python_ms: sample.python_ms,
+          python_stages_ms: sample.pythonStages,
           plot_window_ms: sample.calls ? sample.last - sample.first : 0, plot_calls: sample.calls,
           ack_elapsed_ms: sample.ackTime - sample.sent,
           render_start_ms: sample.calls ? sample.first - sample.sent : null,
@@ -120,7 +121,7 @@ if (!state.benchmark) {
     if (action === "disposed") {
       if (!data.disposed) return;
       state.closed = true; state.dispose();
-      edits.disabled = true; baseline.disabled = true; echo.disabled = true; close.disabled = true;
+      edits.disabled = true; rebuild.disabled = true; baseline.disabled = true; echo.disabled = true; close.disabled = true;
       state.publish();
       // A server-driven script runs inside Bokeh's inbound patch guard. Defer
       // the outbound result until that guard unwinds, preserving closure in JSON.
@@ -129,6 +130,7 @@ if (!state.benchmark) {
     }
     if (action === "ack") {
       if (state.active?.token !== data.ack) return;
+      state.active.pythonStages = {...(data.python_stages_ms ?? {})};
       state.active.acked = true; state.active.ackTime = performance.now(); state.active.python_ms = data.python_ms; state.finish(); return;
     }
     if (state.running || state.closed || action === "after_layout") return;
@@ -144,7 +146,7 @@ if (!state.benchmark) {
     if (document.visibilityState === "hidden") {
       report.textContent = "Keep the benchmark tab visible before measuring."; return;
     }
-    state.operation = action === "edits" ? "edit" : action === "baseline" ? "panel_edit" : "echo";
+    state.operation = action === "edits" ? "edit" : action === "rebuild" ? "rebuild_edit" : action === "baseline" ? "panel_edit" : "echo";
     state.rows = []; state.iteration = 0; state.running = true; state.heapBefore = state.heap();
     report.textContent = `Measuring ${data.samples} ${state.operation} samples after two warmups…`;
     state.send();

@@ -42,3 +42,10 @@ equal float source buffers, with a zero-transfer regression budget and an opt-in
 same-view Panel comparison. In that run, browser p95 improves 19% in 2D and 6% in
 3D; most remaining 3D time precedes rendering. Narrower style publication and
 kernel/comm scheduling are the next investigation, with the 100 ms target open.
+
+[Guarded palette callbacks](viewer-performance.md#guarded-palette-callback-optimization)
+now reuse numeric node traces for eligible GUI palette edits and avoid unchanged
+camera/revision validation. Callback phase timing and a same-view full-rebuild
+reference isolate the renderer work. Median 3D latency improves, while p95 remains
+close to the reference. The complete pane snapshot protocol is retained; narrower
+wire restyles require model/snapshot consistency evidence before implementation.

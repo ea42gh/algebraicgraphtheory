@@ -1766,3 +1766,113 @@ def test_close_preserves_external_bokeh_event_callbacks_after_notebook_mount():
     event = ApplicationEvent(model=slider)
     slider._trigger_event(event)
     assert events == [event]
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_numeric_palette_edit_keeps_trace_objects_and_publishes_once(dimension):
+    """A palette-only edit must not rebuild validated node arrays or touch other layers."""
+    import numpy as np
+    from alg_graphs.benchmarks import Workload, make_graph, make_positions, make_gui
+    cfg = Workload(nodes=25, dimension=dimension, styles=4)
+    graph = make_graph(cfg)
+    gui = make_gui(graph, make_positions(graph, cfg), cfg)
+    traces = tuple(gui.vis.fig.data)
+    publications = []
+    gui._pane.param.watch(lambda e: publications.append(e), "object")
+    try:
+        for cmap in ["hot", "viridis"]:
+            gui._node_cmap_widget.value = cmap
+            assert all(a is b for a, b in zip(traces, gui.vis.fig.data))
+            node = next(t for t in traces if gui.vis._owns_trace(t, "nodes"))
+            assert tuple(node.marker.colorscale) == gui.vis._color_channels["node_color"].palette.stops
+            np.testing.assert_array_equal(node.customdata, np.arange(25))
+        assert len(publications) == 2
+    finally:
+        gui.close()
+
+
+def test_unchanged_camera_assignment_skips_plotly_layout_validation(monkeypatch):
+    """Style refreshes should not validate an identical requested scene camera again."""
+    gui = _owned_gui(3)
+    figure = gui.vis.fig
+    camera = figure.layout.scene.camera.to_plotly_json()
+    calls = []
+    original = figure.update_layout
+    def record(*args, **kwargs):
+        calls.append(kwargs)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(figure, "update_layout", record)
+    try:
+        gui._set_camera_on_figure(figure, camera)
+        assert not calls
+        camera["eye"]["x"] += .25
+        gui._set_camera_on_figure(figure, camera)
+        assert len(calls) == 1
+        assert figure.layout.scene.camera.to_plotly_json() == camera
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("change", ["size", "values", "domain", "labels", "dense", "text", "position", "symbol", "literal", "hidden"])
+def test_palette_fast_path_falls_back_for_pending_render_changes(change, monkeypatch):
+    """A palette edit must still apply unflushed Python style and geometry changes."""
+    from alg_graphs.benchmarks import Workload, make_graph, make_positions, make_gui
+    cfg = Workload(nodes=12, styles=3)
+    graph = make_graph(cfg)
+    gui = make_gui(graph, make_positions(graph, cfg), cfg)
+    trace = next(t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes"))
+    if change == "size": gui.vis.node_size = 27
+    elif change == "values": gui.vis.node_color = list(range(12))
+    elif change == "domain": gui.vis.node_clim = (-5, 10)
+    elif change == "labels": gui.vis.show_node_labels = True
+    elif change == "dense": gui.vis.dense_graph_mode = True
+    elif change == "text": gui.vis.node_text = {node: f"N{node}" for node in graph}
+    elif change == "position": trace.x = [100.] * 12
+    elif change == "symbol": gui.vis.node_symbol = "square"
+    elif change == "literal": gui.vis.param.update(node_color="red", node_color_mode="literal")
+    elif change == "hidden": gui.vis.show_nodes = False
+    calls = _observe_gui_updates(gui, monkeypatch)
+    try:
+        gui._node_cmap_widget.value = "hot"
+        assert len(calls["update"]) == len(calls["publish"]) == 1
+        current = [t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes")]
+        assert not current or current[0] is not trace
+        if change == "size": assert list(current[0].marker.size) == [27] * 12
+        if change == "labels": assert current[0].mode == "markers+text"
+        if change == "symbol": assert current[0].marker.symbol == "square"
+    finally:
+        gui.close()
+
+
+def test_palette_transaction_merges_with_size_and_keeps_generic_update(monkeypatch):
+    """A coalesced palette/size transaction must not publish the palette fast path alone."""
+    gui = _owned_gui(3)
+    calls = _observe_gui_updates(gui, monkeypatch)
+    try:
+        with gui.transaction():
+            gui._node_cmap_widget.value = "hot"
+            gui._node_size_widget.value = 29
+        assert len(calls["update"]) == len(calls["publish"]) == len(calls["object"]) == 1
+        assert list(next(t for t in gui.vis.fig.data if gui.vis._owns_trace(t, "nodes")).marker.size) == [29] * 3
+    finally:
+        gui.close()
+
+
+def test_palette_publication_does_not_toggle_scene_revision(monkeypatch):
+    """An unchanged GUI camera revision should not generate transient layout edits."""
+    from alg_graphs.benchmarks import Workload, make_graph, make_positions, make_gui
+    cfg = Workload(nodes=12, dimension=3, styles=3)
+    graph = make_graph(cfg)
+    gui = make_gui(graph, make_positions(graph, cfg), cfg)
+    relayouts = []
+    original = gui.vis.fig.update_layout
+    def record(*args, **kwargs):
+        relayouts.append(kwargs)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(gui.vis.fig, "update_layout", record)
+    try:
+        gui._node_cmap_widget.value = "hot"
+        assert not relayouts
+        assert gui.vis.fig.layout.scene.uirevision == f"gui-camera-{gui._gui_camera_revision}"
+    finally:
+        gui.close()

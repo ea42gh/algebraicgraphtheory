@@ -1551,6 +1551,44 @@ class GraphVisualization(pn.viewable.Viewer):
         if new_traces:
             self.fig.add_traces(new_traces)
 
+    def _update_node_palette(self):
+        """Patch only a verified native numeric marker palette; otherwise rebuild.
+
+        This GUI-only route does not change the generic update contract. Resolve
+        inputs first and reject pending style/geometry edits before mutating a trace.
+        """
+        self._require_open()
+        if (self.fig is None or not self.show_nodes or self.show_node_labels
+                or self.dense_graph_mode or self.node_text is not None
+                or not isinstance(self.node_size, (int, float))):
+            return False
+        self._set_node_color()
+        channel = self._color_channels["node_color"]
+        traces = [t for t in self.fig.data if self._owns_trace(t, "nodes")]
+        if channel.values.kind != "numeric" or len(traces) != 1:
+            return False
+        trace = traces[0]
+        marker = trace.marker
+        if (trace.type != ("scatter3d" if self._is_3d else "scatter") or trace.mode != "markers"
+                or marker.symbol != self.node_symbol or marker.opacity != self.node_opacity
+                or marker.line.width != self.node_line_width or marker.line.color != "black"
+                or marker.showscale != self.node_showscale or marker.cauto is not False
+                or (marker.cmin, marker.cmax) != channel.limits
+                or marker.colorbar.title.text != self.node_colorbar_title
+                or marker.colorbar.x != 1.02
+                or trace.hovertemplate != "%{hovertext}<br>Value: %{marker.color}<extra></extra>"):
+            return False
+        expected = [(marker.color, channel.values.numeric),
+                    (marker.size, np.full(len(self.node_list), self.node_size)),
+                    (trace.customdata, np.arange(len(self.node_list))),
+                    (trace.hovertext, [str(node) for node in self.node_list])]
+        expected.extend((getattr(trace, axis), getattr(self, f"node_{axis}"))
+                        for axis in ("xyz" if self._is_3d else "xy"))
+        if not all(np.array_equal(a, b) for a, b in expected):
+            return False
+        marker.colorscale = channel.palette.stops
+        return True
+
     @pn.depends(
         "node_size", "node_color", "node_text", "show_nodes", "arrow_params",
         "show_node_labels", "node_opacity", "node_symbol"

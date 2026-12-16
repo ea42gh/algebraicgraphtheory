@@ -1190,7 +1190,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 return
         if getattr(self, "_loading_settings", False):
             return
-        self._refresh_nodes_only()
+        if attr_name == "node_cmap":
+            self._request_gui_update(node_palette=True)
+        else:
+            self._refresh_nodes_only()
 
     def _update_node_textfont(self, **updates):
         if not hasattr(self, "vis") or self.vis is None:
@@ -2443,6 +2446,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if fig is None:
             return
         try:
+            if fig.layout.scene.camera.to_plotly_json() == camera:
+                return
             fig.update_layout(scene_camera=camera)
             eye = camera.get('eye', {})
             self._trace(f"set scene.camera eye=({eye.get('x', 0.0):.3f},{eye.get('y', 0.0):.3f},{eye.get('z', 0.0):.3f}) uirevision={uirevision}")
@@ -2455,7 +2460,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not self._is_3d_pos(getattr(self, "pos", None)):
             return
         try:
-            fig.update_layout(uirevision="gv-camera", scene_uirevision="gv-camera")
+            revision = f"gui-camera-{self._gui_camera_revision}"
+            if fig.layout.uirevision != "gv-camera":
+                fig.layout.uirevision = "gv-camera"
+            if fig.layout.scene.uirevision != revision:
+                fig.layout.scene.uirevision = revision
         except Exception:
             pass
 
@@ -2829,8 +2838,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 if "full" in pending or getattr(self.vis, "fig", None) is None:
                     self._build_figure()
                 else:
-                    if pending.intersection({"nodes", "edges", "arrows", "signal"}):
-                        self.vis.update(nodes="nodes" in pending, edges="edges" in pending,
+                    palette_only = pending == {"node_palette"} and self.vis._update_node_palette()
+                    if not palette_only and pending.intersection({"nodes", "node_palette", "edges", "arrows", "signal"}):
+                        self.vis.update(nodes=bool(pending.intersection({"nodes", "node_palette"})), edges="edges" in pending,
                                         arrows="arrows" in pending, signal="signal" in pending,
                                         refresh=False)
                     if "size" in pending:
@@ -2921,8 +2931,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._sync_effective_box_select()
         self._sync_display_control_state_from_vis()
         self._ensure_3d_uirevision(self.vis.fig)
-        if self._is_3d_pos(self.pos):
-            self.vis.fig.update_layout(scene_uirevision=f"gui-camera-{self._gui_camera_revision}")
         config = self.vis._plotly_config()
         if self.hide_problematic_camera_modebar_buttons:
             config["modeBarButtonsToRemove"] = sorted(set(config.get("modeBarButtonsToRemove", [])) |

@@ -7,7 +7,7 @@ were substituted.
 
 On Windows ARM64/Python 3.14.2, editable root installation with development and
 notebook extras succeeded. The pre-change library/course baseline was 448 passing
-tests. After NaN-aware source publication, all 627 library/course tests pass on Windows
+tests. After guarded palette callbacks, all 644 library/course tests pass on Windows
 and Linux, and all nine course notebooks execute successfully on both platforms,
 including the performance harness.
 Live Jupyter browser checks exercised numeric scales, GUI palette controls and
@@ -32,7 +32,7 @@ kernel/server and is reported separately from headless notebook execution.
 The signal notebook camera reset is fixed, including first drag and deliberate
 reset. See [camera refresh verification](viewer-camera-refresh.md). The shipped
 JavaScript adapter has 18 passing Node regression tests; the benchmark protocol
-adds seven more, for 25 passing JavaScript tests.
+adds eight more, for 26 passing JavaScript tests.
 
 The [GUI ownership notebook](../notebooks/viewer_step4_gui_updates.ipynb) verifies
 counted publications, signal/settings routes and live camera-preserving controls.
@@ -71,3 +71,11 @@ remain documented. The 100 ms p95 target is still open. All 627 Python tests pas
 on Windows/Linux, 25 JavaScript tests pass, and nine notebooks execute on both.
 The performance notebook explicitly initializes its notification assets; fresh
 browser execution passed without new console errors after that correction.
+
+The [guarded palette callback](viewer-performance.md#guarded-palette-callback-optimization)
+retains existing numeric node traces and skips identical camera/revision layout
+assignments. Generic updates handle unsupported states and combined edits. In the
+same-view 3D comparison, median RTT fell 146 to 117 ms and Python callback median
+46 to 21 ms; p95 changed only 162 to 160 ms. All 644 Python tests pass on both
+platforms, all 26 JavaScript tests pass, and notebook/package checks succeed.
+The 100 ms p95 target and narrower wire publication remain open.

@@ -464,3 +464,110 @@ both platforms; the sdist/wheel build succeeds and source outputs remain cleared
 Existing Panel widget and Windows event-loop deprecation warnings remain
 compatibility work. Live browser checks
 cover 2D/3D batches, rotation, recoloring, explicit reset, closure and hook cleanup.
+
+## Guarded palette callback optimization
+
+The next profile starts from `8c0beca`. In a mounted 1,000-node 3D numeric-palette
+edit, cProfile attributed about 52 ms of a 108 ms profiled callback to node trace
+construction/reinsertion and another 22 ms to requested camera assignment.
+Publication was about 24 ms. Profiling inflates elapsed time, but this supported
+a smaller callback change before introducing a second transport protocol.
+
+A palette-only GUI request can now validate the existing native numeric marker
+and replace only its colorscale. It keeps node/edge trace objects, coordinates,
+raw values and selection IDs. The gate requires visible unlabelled nodes, default
+text, uniform scalar size, matching geometry, identities, values, domain and
+marker styles. Labels, custom text, nonuniform sizes, other pending changes or
+unsupported state use the existing generic update. Transactions merge the new
+request with other layer work and still publish once. Direct renderer `update()`
+retains its behavior. Identical requested cameras skip Plotly layout validation;
+changed cameras still apply normally. Publication also assigns the final GUI
+scene revision directly when it changes, avoiding a transient revision toggle
+and redundant Plotly layout validation.
+
+This narrows renderer mutation, not the wire format: the existing complete pane
+publication and camera adapter remain in use. No new retained cache, subscriptions
+or frontend update protocol is added. Further wire-level restyle work requires its
+own evidence and model/snapshot consistency tests.
+
+The opt-in probe now times inclusive Python renderer, camera and publication
+phases during the callback, then restores its temporary wrappers even on error.
+Publication includes synchronous model patch/push work, not delivery latency.
+The acknowledgement sends total/phase timings together. Browser-clock RTT and
+render/frame gates remain unchanged, but absolute probe results should not be
+compared blindly with earlier two-message acknowledgements. **Measure full node
+rebuild** provides a same-view `rebuild_edit` reference with the palette fast path
+disabled, preserving NaN-aware source comparison and identical-camera skipping.
+Use it before **Run measured edits** to isolate palette trace reuse. The earlier
+**Measure Panel comparison** remains a separate source-equality experiment.
+
+
+The first same-view callback run is retained as `callback-browser-first.json`:
+2D RTT p95 was 219.5/203.1 ms (full rebuild/guarded) and 3D was 162.2/171.5 ms.
+Renderer time fell, but the 3D roundtrip was not improved. Phase inspection then
+identified two layout-validation calls per publication that temporarily replaced
+the final GUI revision with `gv-camera` and immediately restored it. The final
+implementation removes that transient work, with a regression that fails on
+the two redundant `update_layout` calls. Final results below are a separate run;
+the first observation is not discarded.
+
+### Focused callback results
+
+The Windows CLI rerun uses 1,000 nodes, 2,000 edges and eight numeric styles in
+each dimension, with 11 warm samples and no long memory pass. Graph/position
+hashes match the `8c0beca` baseline, all structural checks pass, and palette edits
+still produce zero numeric source changes. The node renderer-only benchmark
+retains its generic `update()` path; the GUI control timing exercises the new gate.
+
+| Dimension | GUI Python p50 before/after ms | GUI Python p95 before/after ms |
+| --- | ---: | ---: |
+| 2D | 32.8/19.5 | 41.3/26.6 |
+| 3D | 40.3/19.5 | 47.9/25.4 |
+
+The final browser run uses the same shown Chrome/WSL2 notebook environment,
+1280x720 viewport and approximately 1.0 reported pixel ratio. Each batch has
+30 measured samples after two warmups: full-node-rebuild reference first, guarded
+edits second, then echo, in each dimension. Both paths use the final camera and
+revision behavior, NaN-aware source equality, phase timers and atomic ack. It
+isolates node trace reuse but does not independently measure the revision change.
+
+| Dimension | RTT p50 rebuild/guarded ms | RTT p95 rebuild/guarded ms | Python p50 rebuild/guarded ms |
+| --- | ---: | ---: | ---: |
+| 2D | 187.7/180.9 | 217.0/203.6 | 29.5/20.9 |
+| 3D | 145.6/116.8 | 161.9/160.0 | 46.2/20.8 |
+
+The 3D median improves about 20%, but its p95 changes by only about 1%. The 2D
+p95 improves about 6%. These are short sequential workstation observations, not
+randomized multi-machine evidence. The 100 ms p95 target remains unmet. The
+earlier mixed browser result above remains part of the evidence.
+
+| Dimension | Renderer p50 rebuild/guarded ms | Camera p50 rebuild/guarded ms | Publication p50 rebuild/guarded ms | Guarded render-start p50 ms | Echo p50/p95 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2D | 21.79/6.87 | 0.00/0.00 | 6.80/11.35 | 85.8 | 51.7/76.9 |
+| 3D | 38.18/6.38 | 0.06/0.08 | 7.56/10.85 | 81.8 | 51.3/84.0 |
+
+The profile confirms a renderer-work reduction; it does not establish a general
+comm-delivery speedup. Publication, kernel/browser scheduling and frontend paint
+opportunities remain material, especially in the tail. A future narrow wire
+restyle path must keep Bokeh snapshots, source arrays, exports and browser state
+consistent across fallback updates; it is deliberately not introduced here.
+
+The notebook passed its array/publication budgets and two-cycle weak-reference
+cleanup check. After sampling, live checks rotated the 3D camera, changed the
+palette without resetting it, exercised a generic node-size edit, changed the
+palette again and explicitly reset the camera. Both measured viewers closed and
+detached their hooks; the browser console reported no errors. The viewport was
+reset afterward. Raw CLI and final browser reports remain under ignored build
+output as `callback-before.json`, `callback-after.json` and
+`callback-browser-final.json`.
+
+### Callback optimization validation
+
+All 644 Python tests pass on Windows/Linux. New regressions cover unchanged trace
+identity, camera/revision no-ops, ten pending-state fallback cases, transactions,
+and restoration of phase/reference wrappers on failure. The trace/camera tests
+and redundant-revision regression failed before their respective changes. All
+26 JavaScript tests pass, including the full-rebuild protocol and phase payload.
+All nine notebooks execute on both platforms and the sdist/wheel build succeeds.
+Source notebooks remain cleared. Existing Panel widget and Windows event-loop
+deprecation warnings remain compatibility work.

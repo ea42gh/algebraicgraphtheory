@@ -52,3 +52,10 @@ Keep both operations and any slower restart-based runs when reporting results.
 The comparison is temporary benchmark instrumentation; normal viewers always
 use the local pane's NaN-aware source equality. Phase timings overlap and do not
 isolate one-way transport or GPU execution.
+
+For palette callback changes, use **Measure full node rebuild** followed by
+**Run measured edits**. Both share the final camera/revision and source-equality
+behavior. The probe reports renderer, camera and inclusive publication phases;
+it restores temporary wrappers after each request. Total/phase timings and the
+acknowledgement are sent together. Preserve the generic fallback for labels,
+custom text, nonuniform sizes, pending changes and transactions.

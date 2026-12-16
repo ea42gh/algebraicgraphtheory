@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from importlib.metadata import version
@@ -277,23 +278,54 @@ def benchmark(workload, repetitions=7, memory_cycles=5):
     return result
 
 
+@contextmanager
+def _profile_gui_callback(gui):
+    """Opt-in inclusive phase timings with no persistent monkey patches."""
+    stages = dict(renderer_ms=0., camera_ms=0., publication_ms=0.)
+    saved = []
+    try:
+        for owner, name, key in [(gui.vis, "update", "renderer_ms"),
+                                 (gui.vis, "_update_node_palette", "renderer_ms"),
+                                 (gui, "_set_camera_on_figure", "camera_ms"),
+                                 (gui, "_publish_figure", "publication_ms")]:
+            previous = owner.__dict__.get(name)
+            saved.append((owner, name, name in owner.__dict__, previous))
+            original = getattr(owner, name)
+            def measured(*args, original=original, key=key, **kwargs):
+                start = perf_counter()
+                try:
+                    return original(*args, **kwargs)
+                finally:
+                    stages[key] += (perf_counter() - start) * 1000
+            setattr(owner, name, measured)
+        yield stages
+    finally:
+        for owner, name, existed, previous in reversed(saved):
+            if existed:
+                setattr(owner, name, previous)
+            else:
+                delattr(owner, name)
+
+
 class BrowserProbe(pn.reactive.ReactiveHTML):
     target = param.ClassSelector(class_=Model, allow_None=True)
     request = param.Dict(default={})
     ack = param.Integer(default=0)
     python_ms = param.Number(default=0)
+    python_stages_ms = param.Dict(default={})
     result = param.Dict(default={})
     disposed = param.Boolean(default=False)
     samples = param.Integer(default=12)
     _template = """<div id="box">
 <button id="edits" onclick="${script('edits')}">Run measured edits</button>
+<button id="rebuild" onclick="${script('rebuild')}">Measure full node rebuild</button>
 <button id="baseline" onclick="${script('baseline')}">Measure Panel comparison</button>
 <button id="echo" onclick="${script('echo')}">Measure transport echoes</button>
 <button id="close" onclick="${script('close')}">Close measured viewer</button>
 <pre id="report" style="white-space:pre-wrap;max-height:190px;overflow:auto">Waiting for plot view.</pre>
 </div>"""
     _scripts = {name: Path(__file__).with_name("benchmark_browser.js").read_text(encoding="utf-8") +
-                f"\nstate.benchmark?.('{name}');" for name in ("after_layout", "edits", "baseline", "echo", "close", "ack", "disposed", "remove")}
+                f"\nstate.benchmark?.('{name}');" for name in ("after_layout", "edits", "rebuild", "baseline", "echo", "close", "ack", "disposed", "remove")}
 
     def __init__(self, pane, **params):
         self._pane = pane
@@ -325,29 +357,32 @@ class BrowserBenchmark(pn.viewable.Viewer):
         if self.closed:
             return
         payload = event.new
-        if payload["operation"] == "close":
+        operation = payload["operation"]
+        if operation == "close":
             self.probe.result = payload.get("result", self.probe.result)
             self.close()
             return
         start = perf_counter()
-        if payload["operation"] in ("edit", "panel_edit"):
-            pane = self.gui._pane
-            had_override = "_update_data_sources" in pane.__dict__
-            original = pane.__dict__.get("_update_data_sources")
-            if payload["operation"] == "panel_edit":
-                # Benchmark-only control: compare the upstream method in this
-                # same mounted view. Restore even if a widget callback raises.
-                pane._update_data_sources = pn.pane.Plotly._update_data_sources.__get__(pane)
-            try:
-                self.gui._node_cmap_widget.value = "hot" if self.gui._node_cmap_widget.value != "hot" else "viridis"
-            finally:
-                if payload["operation"] == "panel_edit":
-                    if had_override:
-                        pane._update_data_sources = original
-                    else:
-                        del pane._update_data_sources
-        self.probe.python_ms = (perf_counter() - start) * 1000
-        self.probe.ack = payload["token"]
+        stages = {}
+        if operation in ("edit", "panel_edit", "rebuild_edit"):
+            with _profile_gui_callback(self.gui) as stages:
+                owner, name = (self.gui.vis, "_update_node_palette") if operation == "rebuild_edit" else (self.gui._pane, "_update_data_sources")
+                had_override = name in owner.__dict__
+                original = owner.__dict__.get(name)
+                if operation == "panel_edit":
+                    owner._update_data_sources = pn.pane.Plotly._update_data_sources.__get__(owner)
+                elif operation == "rebuild_edit":
+                    owner._update_node_palette = lambda: False
+                try:
+                    self.gui._node_cmap_widget.value = "hot" if self.gui._node_cmap_widget.value != "hot" else "viridis"
+                finally:
+                    if operation != "edit":
+                        if had_override:
+                            setattr(owner, name, original)
+                        else:
+                            delattr(owner, name)
+        self.probe.param.update(python_ms=(perf_counter() - start) * 1000,
+                                python_stages_ms=stages, ack=payload["token"])
 
     def report(self):
         return dict(environment=environment(), workload=asdict(self.workload),

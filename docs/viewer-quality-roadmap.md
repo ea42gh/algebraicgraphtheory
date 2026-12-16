@@ -23,8 +23,9 @@ provide seeded Python/browser measurements and repeated-lifecycle memory observa
 The first measured optimization uses numeric array payloads to remove repeated
 Plotly list validation; matched large-graph Python updates improve, while browser
 tail gains remain mixed. NaN-aware pane publication now removes redundant geometry transfers; a same-view
-comparison records modest 3D latency gains. Kernel/comm scheduling and narrower
-style publication need further profiling. The provisional browser latency target
+comparison records modest 3D latency gains. Guarded numeric palette callbacks now reuse node traces and avoid unchanged
+camera/revision validation, improving median 3D latency. Kernel/comm scheduling
+and narrower wire publication remain open; the browser tail improvement is limited. The provisional browser latency target
 remains unmet. Background-job concurrency
 (when introduced), broader operating-envelope budgets, compatibility and browser
 release gates remain open.

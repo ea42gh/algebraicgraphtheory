@@ -115,3 +115,35 @@ def test_panel_comparison_restores_view_method_even_on_callback_failure(fail, ex
     finally:
         widget.param.unwatch(watcher)
         bench.close()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_rebuild_comparison_restores_phase_wrappers_and_native_method(fail):
+    """Profiling and forced rebuilds must not leave method overrides on a live viewer."""
+    from alg_graphs.benchmarks import BrowserBenchmark
+    bench = BrowserBenchmark(Workload(nodes=12), samples=2)
+    observed = []
+    def observe(event):
+        observed.append(bench.gui.vis._update_node_palette())
+        if fail:
+            raise RuntimeError("rebuild callback failed")
+    widget = bench.gui._node_cmap_widget
+    watcher = widget.param.watch(observe, "value")
+    event = type("Event", (), {"new": {"operation": "rebuild_edit", "token": 1}})()
+    try:
+        if fail:
+            with pytest.raises(RuntimeError, match="rebuild callback"):
+                bench._request(event)
+        else:
+            bench._request(event)
+            phases = bench.probe.python_stages_ms
+            assert set(phases) == {"renderer_ms", "camera_ms", "publication_ms"}
+            assert all(value >= 0 for value in phases.values())
+            assert sum(phases.values()) <= bench.probe.python_ms
+        assert observed == [False]
+        for owner, names in [(bench.gui.vis, ["update", "_update_node_palette"]),
+                             (bench.gui, ["_set_camera_on_figure", "_publish_figure"])]:
+            assert all(name not in owner.__dict__ for name in names)
+    finally:
+        widget.param.unwatch(watcher)
+        bench.close()

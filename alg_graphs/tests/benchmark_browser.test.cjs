@@ -9,9 +9,9 @@ function fixture(samples=2) {
   const frames=new Map(), timers=new Map(), state={}, data={samples, ack:0};
   const plot={model:{}, _plotInitialized:true, plot:async()=>{clock+=10;}, remove:()=>true};
   data.target=plot.model;
-  const report={}, edits={}, baseline={}, echo={}, close={};
+  const report={}, edits={}, rebuild={}, baseline={}, echo={}, close={};
   const context=vm.createContext({state,data,view:{parent:{children:()=>[plot]}},
-    Bokeh:{index:{}},report,edits,baseline,echo,close,
+    Bokeh:{index:{}},report,edits,rebuild,baseline,echo,close,
     navigator:{userAgent:"fixture", hardwareConcurrency:4},devicePixelRatio:1,innerWidth:1000,innerHeight:800,
     window:{Plotly:{version:"fixture"}},document:{visibilityState:"visible",createElement:()=>({getContext:()=>null})},
     performance:{now:()=>clock, memory:{usedJSHeapSize:1000}},
@@ -110,4 +110,19 @@ test("same-view Panel comparison uses the full render-completion protocol", asyn
   }
   assert.equal(f.data.result.operations.panel_edit.samples.length,1);
   assert.equal(f.data.result.operations.panel_edit.samples[0].plot_calls,1);
+});
+
+
+test("full-rebuild comparison keeps the same ack/render/frame gate and phase payload", async()=>{
+  const f=fixture(1); f.state.benchmark("rebuild");
+  for(let i=0;i<3;i++) {
+    assert.equal(f.data.request.operation,"rebuild_edit");
+    f.data.python_stages_ms={renderer_ms:1,camera_ms:.5,publication_ms:1};
+    f.ack(); await f.plot.plot(); f.flush(); f.flush();
+  }
+  const row=f.data.result.operations.rebuild_edit.samples[0];
+  assert.equal(row.python_stages_ms.renderer_ms,1);
+  assert.equal(row.python_stages_ms.camera_ms,.5);
+  assert.equal(row.python_stages_ms.publication_ms,1);
+  assert.equal(row.roundtrip_ms,47);
 });
