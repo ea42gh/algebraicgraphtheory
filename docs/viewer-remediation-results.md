@@ -95,3 +95,34 @@ physical GPU drivers, other browser engines and real screen readers are not
 established by these endpoint runs. Retain the overall release rating at 3/5
 until the relevant gates have evidence. A numbered plan's completion does not
 close an unavailable external gate.
+
+
+## Final maintenance verification
+
+| Environment | Python tests | Executed notebooks | Real browser cases | Packaging |
+| --- | ---: | ---: | ---: | --- |
+| Windows ARM64 Python 3.14.2 | 1,372 passed | Course-kernel execution separately below | Live notebook check | Installed project imports |
+| Pinned minimum Linux Python 3.11.18 | 1,372 passed | 30 passed | 57 passed | Source/wheel and isolated core imports/models/assets/cleanup passed |
+| Pinned current Linux Python 3.15.3 | 1,372 passed | 30 passed | 57 passed | Source/wheel and isolated core imports/models/assets/cleanup passed |
+
+All 36 shipped JavaScript cases pass. The original minimum-stack initial-drag
+failure is fixed; the final full browser run passes, including exact camera
+retention and keyboard SAVE/RESTORE. No assertion was weakened or skipped.
+
+The two mounted compatibility regressions initially failed on the name-based
+construction. Shared label capability selection and displayed-widget access now
+preserve all widget/model identities across dimension and settings updates.
+The representative GUI test's warning count decreased from 36 to five, without
+blanket filters. Remaining button_type/color deprecations, the large GUI and
+scoped private framework adapters remain future maintenance work within the
+published dependency bounds.
+
+Live JupyterLab verification also restarted and executed all six notebook code
+cells in the project's course kernel. Signal toggles restore base/numeric/bar
+presentation; extreme values render black/gray/white; Opacity's error state and
+description associate correctly and clear after a valid edit. Camera radius
+keyboard edits and SAVE/RESTORE work. The writable container notebook remains
+available for inspection; committed notebook sources have cleared outputs.
+
+These checks establish the tested environments and routes. They do not close
+the hosted quota, physical GPU, latency, cross-engine or screen-reader gates.

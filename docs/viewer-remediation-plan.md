@@ -15,7 +15,7 @@ bounds remain unchanged. The review's historical evidence is not overwritten.
 | 3 | R16: remove constructor mutation of Panel global throttling; select widget event semantics explicitly. | Both initial global settings survive multiple viewer lifetimes and failures; unrelated widgets remain usable; viewer controls still publish once and recover. | Complete; results below |
 | 4 | R17: replace visible-label inference with explicit owned field-to-widget IDs; retain typed field provenance for color/scale errors. | Aliased labels and font subfields receive the correct error state/description; unrelated inputs do not; correction clears state; actual browser controls and notebook alerts verified. | Complete; results below |
 | 5 | Release evidence: rerun supported endpoint checks, browser/notebook verification and available memory/performance probes; inspect hosted CI status. | Report exact workloads, environments and results; retain latency/GPU/platform exceptions. Quota/runner/billing changes require external action and are not represented as implemented fixes. | Complete investigation; external gates remain |
-| 6 | Maintenance: centralize Panel widget label compatibility and repeated synchronization where justified; retain narrowly scoped private adapters and failure policies. | Minimum/current label compatibility, stable identity, ownership/publication and disposal regressions pass; warning reduction is measured without blanket suppression; notebook/browser controls remain functional. | Pending |
+| 6 | Maintenance: centralize Panel widget label compatibility and repeated synchronization where justified; retain narrowly scoped private adapters and failure policies. | Minimum/current label compatibility, stable identity, ownership/publication and disposal regressions pass; warning reduction is measured without blanket suppression; notebook/browser controls remain functional. | Complete; results below |
 
 Step 5 can complete its investigation and evidence deliverable while a hosted or
 hardware gate remains blocked. Record that distinction explicitly before moving
@@ -115,3 +115,36 @@ Hosted pipeline 3210134853 failed all five jobs before runner startup with
 `ci_quota_exceeded`. No quota/billing/runner setting was changed. The investigation
 and available measurements are complete; hosted CI, target-hardware latency,
 GPU allocation and broader platform validation remain explicit external gates.
+
+### Step 6 — shared widget compatibility and final verification
+
+A small `widget_compat` module selects public label/name capabilities, sets
+button labels and provides the existing displayed Param widgets through one
+localized private boundary. GUI settings synchronization and accessibility share
+that boundary; neither constructs replacement linked widgets. No version-string
+switch, global setting, retry or warning suppression was added.
+
+The two real mounted-widget regressions failed before extraction and now pass.
+They cover label updates, dimension switches, settings restore and stable widget/
+model identity. A representative GUI test decreased from 36 warnings to five;
+the remaining messages concern Panel's separate button_type-to-color migration.
+The large GUI and existing named private adapters/fallbacks remain maintenance
+debt rather than being removed without compatibility evidence.
+
+Final verification: 1,372 Python tests pass on Windows Python 3.14.2 and both
+pinned Linux endpoints. Each Linux endpoint executes all 30 notebooks, passes
+all 57 Chromium cases and fresh source/wheel/import/asset/model/cleanup checks.
+All 36 shipped JavaScript tests pass. Current-stack warnings fell to 3,535
+(minimum: 13); no warnings were blanket-filtered to obtain this reduction.
+
+The six-section notebook also ran interactively in the running course kernel.
+Live checks observed signal-off restoring three light-blue nodes and signal-on
+restoring numeric colors/bars; both dimensions' checkboxes work. Extreme node
+values paint black/gray/white. Opacity receives its field-specific invalid state
+and description, which clear on correction. Camera keyboard radius changes from
+2 to 2.1 and RESTORE returns to 2; SAVE updates its visible label. The notebook
+copy is writable by the Jupyter user; host source outputs remain cleared.
+
+All six ordered implementation/evidence steps are complete. Hosted quota,
+physical-GPU allocation, target-hardware latency and broader platform/assistive-
+technology coverage remain the explicit release gates in the results document.

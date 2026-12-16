@@ -3,6 +3,7 @@ from importlib.resources import files
 import panel as pn
 import param
 from .lifecycle import _LifecycleRow, _dispose_initializer
+from .widget_compat import displayed_param_widgets, get_widget_label
 
 _SCRIPT = files(__package__).joinpath("accessibility.js").read_text(encoding="utf-8")
 
@@ -35,8 +36,8 @@ def _field_model_ids(owner, root_id):
                 ids.append(entry[0].id)
     for pane in owner.controls.select(pn.Param):
         if pane.object is owner or pane.object is owner.vis:
-            for field in pane.parameters:
-                add(field, pane._widgets.get(field))
+            for field, widget in displayed_param_widgets(pane).items():
+                add(field, widget)
     for field, attr in _MANUAL_FIELDS.items():
         add(field, getattr(owner, attr, None))
     result["node_textfont"] = list(dict.fromkeys(
@@ -69,7 +70,7 @@ class _AccessibleViewerRow(_LifecycleRow):
         if owner is not None:
             for widget in owner.controls.select(pn.widgets.Widget):
                 entry = widget._models.get(root.ref["id"])
-                label = getattr(widget, "label", "") or widget.name
+                label = get_widget_label(widget)
                 if entry is not None and label:
                     labels[entry[0].id] = str(label)
             labels[owner._height_widget.id] = "Height"

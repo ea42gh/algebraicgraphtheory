@@ -22,6 +22,7 @@ from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .accessibility import _AccessibleViewerRow
+from .widget_compat import make_widget, set_widget_label, displayed_param_widgets
 from html import escape
 from .viewer_settings import (export_color_settings, validate_color_settings, export_settings_fields,
                               decode_settings_fields, GUI_SETTINGS_FIELDS, VIS_SETTINGS_FIELDS)
@@ -315,19 +316,19 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
         self._height_widget = BkSlider(title='Height', start=100, end=2000, value=int(self.height), step=1, bar_color=self._slider_bar_color)
         self._width_widget = BkSlider(title='Width', start=100, end=2000, value=int(self.width), step=1, bar_color=self._slider_bar_color)
-        self._camera_r_widget = pn.widgets.FloatSlider(name='Camera r', start=0, end=20, value=float(self.camera_r), step=0.1, bar_color=self._slider_bar_color)
-        self._camera_az_widget = pn.widgets.FloatSlider(name='Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0, bar_color=self._slider_bar_color)
-        self._camera_el_widget = pn.widgets.FloatSlider(name='Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0, bar_color=self._slider_bar_color)
-        self._camera_bridge = pn.widgets.TextInput(name="camera_bridge", value="", visible=False)
+        self._camera_r_widget = make_widget(pn.widgets.FloatSlider, 'Camera r', start=0, end=20, value=float(self.camera_r), step=0.1, bar_color=self._slider_bar_color)
+        self._camera_az_widget = make_widget(pn.widgets.FloatSlider, 'Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0, bar_color=self._slider_bar_color)
+        self._camera_el_widget = make_widget(pn.widgets.FloatSlider, 'Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0, bar_color=self._slider_bar_color)
+        self._camera_bridge = make_widget(pn.widgets.TextInput, "camera_bridge", value="", visible=False)
         self._height_pane = _OwnedBokeh(self._height_widget)
         self._width_pane = _OwnedBokeh(self._width_widget)
         self._camera_r_pane = self._camera_r_widget
         self._camera_az_pane = self._camera_az_widget
         self._camera_el_pane = self._camera_el_widget
-        self._force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
-        self._camera_force3d_button = pn.widgets.Button(name="Switch to 3D", button_type="primary")
-        self._settings_load_widget = pn.widgets.FileInput(
-            name="Load settings",
+        self._force3d_button = make_widget(pn.widgets.Button, "Switch to 3D", button_type="primary")
+        self._camera_force3d_button = make_widget(pn.widgets.Button, "Switch to 3D", button_type="primary")
+        self._settings_load_widget = make_widget(pn.widgets.FileInput,
+            "Load settings",
             accept=".json",
             width=120,
             height=30,
@@ -390,10 +391,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._tab_signal.append(self._tab_signal_node)
         self._tab_signal.append(pn.Spacer(height=8))
         self._tab_signal.append(self._tab_signal_edge)
-        self._save_btn = pn.widgets.Button(name="SAVE", button_type="primary")
+        self._save_btn = make_widget(pn.widgets.Button, "SAVE", button_type="primary")
         self._save_btn_default_name = self._save_btn.name
         self._save_btn_default_type = self._save_btn.button_type
-        self._restore_btn = pn.widgets.Button(name="RESTORE", button_type="default")
+        self._restore_btn = make_widget(pn.widgets.Button, "RESTORE", button_type="default")
         self._tab_camera = pn.Column(
             self._camera_note,
             pn.Row(
@@ -434,16 +435,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
             has_reciprocal = self._has_reciprocal_edges_in_graph()
             show_arrows_default = bool(getattr(gv, "show_arrows", False))
-            self._reciprocal_edge_curve_strength_widget = pn.widgets.FloatInput(
-                name="Reciprocal separation",
+            self._reciprocal_edge_curve_strength_widget = make_widget(pn.widgets.FloatInput,
+                "Reciprocal separation",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "reciprocal_edge_curve_strength", 0.12), 0.12)), 2),
                 format="0.00",
                 width=105,
                 disabled=(not has_reciprocal),
             )
-            self._self_loop_scale_widget = pn.widgets.FloatInput(
-                name="Loop scale",
+            self._self_loop_scale_widget = make_widget(pn.widgets.FloatInput,
+                "Loop scale",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "self_loop_scale", 1.0), 1.0)), 2),
                 format="0.00",
@@ -465,31 +466,31 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if node_cmap_default not in self._node_cmap_options:
                 self._node_cmap_options.append(node_cmap_default)
             self._node_cmap_options = sorted(set(self._node_cmap_options), key=str.lower)
-            self._node_color_widget = pn.widgets.ColorPicker(name="Node color", value=node_color_default, width=80)
-            self._node_cmap_widget = pn.widgets.Select(
-                name="Node cmap",
+            self._node_color_widget = make_widget(pn.widgets.ColorPicker, "Node color", value=node_color_default, width=80)
+            self._node_cmap_widget = make_widget(pn.widgets.Select,
+                "Node cmap",
                 options=self._node_cmap_options,
                 value=node_cmap_default,
                 width=110,
             )
-            self._node_show_widget = pn.widgets.Checkbox(name="Show nodes", value=bool(getattr(gv, "show_nodes", True)))
-            self._node_show_labels_widget = pn.widgets.Checkbox(name="Show labels", value=bool(getattr(gv, "show_node_labels", True)))
-            self._node_size_widget = pn.widgets.FloatInput(
-                name="Node size",
+            self._node_show_widget = make_widget(pn.widgets.Checkbox, "Show nodes", value=bool(getattr(gv, "show_nodes", True)))
+            self._node_show_labels_widget = make_widget(pn.widgets.Checkbox, "Show labels", value=bool(getattr(gv, "show_node_labels", True)))
+            self._node_size_widget = make_widget(pn.widgets.FloatInput,
+                "Node size",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "node_size", 15.0), 15.0)), 2),
                 format="0.00",
                 width=78,
             )
-            self._node_opacity_widget = pn.widgets.FloatInput(
-                name="Opacity",
+            self._node_opacity_widget = make_widget(pn.widgets.FloatInput,
+                "Opacity",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "node_opacity", 1.0), 1.0)), 2),
                 format="0.00",
                 width=78,
             )
-            self._node_line_width_widget = pn.widgets.FloatInput(
-                name="Outline width",
+            self._node_line_width_widget = make_widget(pn.widgets.FloatInput,
+                "Outline width",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "node_line_width", 1.0), 1.0)), 2),
                 format="0.00",
@@ -512,8 +513,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             symbol_options = self._node_symbol_options_3d if self._is_3d_pos(self.pos) else self._node_symbol_options_2d
             if node_symbol_default not in symbol_options:
                 node_symbol_default = "circle"
-            self._node_symbol_widget = pn.widgets.Select(
-                name="Node symbol",
+            self._node_symbol_widget = make_widget(pn.widgets.Select,
+                "Node symbol",
                 options=symbol_options,
                 value=node_symbol_default,
                 width=140,
@@ -539,8 +540,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if node_textposition_default not in self._node_textposition_options:
                 self._node_textposition_options.append(node_textposition_default)
             self._node_textposition_options = sorted(set(self._node_textposition_options), key=str.lower)
-            self._node_textposition_widget = pn.widgets.Select(
-                name="Node text position",
+            self._node_textposition_widget = make_widget(pn.widgets.Select,
+                "Node text position",
                 options=self._node_textposition_options,
                 value=node_textposition_default,
                 width=140,
@@ -553,8 +554,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             textfont_default = getattr(gv, "node_textfont", {})
             if not isinstance(textfont_default, dict):
                 textfont_default = {}
-            self._node_textfont_color_widget = pn.widgets.ColorPicker(
-                name="Text color",
+            self._node_textfont_color_widget = make_widget(pn.widgets.ColorPicker,
+                "Text color",
                 value=self._node_color_to_hex(textfont_default.get("color", "black")),
                 width=80,
             )
@@ -564,8 +565,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._node_cmap_widget,
                 margin=(0, 0, 0, 0),
             )
-            self._node_textfont_size_widget = pn.widgets.FloatInput(
-                name="Text size",
+            self._node_textfont_size_widget = make_widget(pn.widgets.FloatInput,
+                "Text size",
                 step=0.01,
                 value=max(1.0, round(float(self._as_float(textfont_default.get("size", 14.0), 14.0)), 2)),
                 format="0.00",
@@ -585,8 +586,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._node_textfont_family_options = sorted(
                     set(self._node_textfont_family_options + [family_default]), key=str.lower
                 )
-            self._node_textfont_family_select_widget = pn.widgets.Select(
-                name="Font family",
+            self._node_textfont_family_select_widget = make_widget(pn.widgets.Select,
+                "Font family",
                 options=self._node_textfont_family_options,
                 value=family_default if family_default in self._node_textfont_family_options else self._node_textfont_family_options[0],
                 width=165,
@@ -615,21 +616,21 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if edge_cmap_default not in self._edge_cmap_options:
                 self._edge_cmap_options.append(edge_cmap_default)
             self._edge_cmap_options = sorted(set(self._edge_cmap_options), key=str.lower)
-            self._edge_show_widget = pn.widgets.Checkbox(name="Show edges", value=bool(getattr(gv, "show_edges", True)))
-            self._edge_show_arrows_widget = pn.widgets.Checkbox(name="Show arrows", value=show_arrows_default)
-            self._edge_color_widget = pn.widgets.ColorPicker(name="Edge color", value=edge_color_default, width=95)
-            self._edge_cmap_widget = pn.widgets.Select(
-                name="Edge cmap", options=self._edge_cmap_options, value=edge_cmap_default, width=110
+            self._edge_show_widget = make_widget(pn.widgets.Checkbox, "Show edges", value=bool(getattr(gv, "show_edges", True)))
+            self._edge_show_arrows_widget = make_widget(pn.widgets.Checkbox, "Show arrows", value=show_arrows_default)
+            self._edge_color_widget = make_widget(pn.widgets.ColorPicker, "Edge color", value=edge_color_default, width=95)
+            self._edge_cmap_widget = make_widget(pn.widgets.Select,
+                "Edge cmap", options=self._edge_cmap_options, value=edge_cmap_default, width=110
             )
-            self._edge_width_widget = pn.widgets.FloatInput(
-                name="Edge width",
+            self._edge_width_widget = make_widget(pn.widgets.FloatInput,
+                "Edge width",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "edge_width", 2.0), 2.0)), 2),
                 format="0.00",
                 width=90,
             )
-            self._edge_opacity_widget = pn.widgets.FloatInput(
-                name="Edge opacity",
+            self._edge_opacity_widget = make_widget(pn.widgets.FloatInput,
+                "Edge opacity",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "edge_opacity", 0.8), 0.8)), 2),
                 format="0.00",
@@ -652,15 +653,15 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     arrow_opacity_default = float(self._as_float(getattr(gv, "arrow_spec", {}).get("arrow_opacity", 1.0), 1.0))
             except Exception:
                 arrow_opacity_default = 1.0
-            self._arrow_opacity_widget = pn.widgets.FloatInput(
-                name="Arrow opacity",
+            self._arrow_opacity_widget = make_widget(pn.widgets.FloatInput,
+                "Arrow opacity",
                 step=0.01,
                 value=round(float(arrow_opacity_default), 2),
                 format="0.00",
                 width=95,
             )
-            self._arrow_scale_widget = pn.widgets.FloatInput(
-                name="Arrow scale",
+            self._arrow_scale_widget = make_widget(pn.widgets.FloatInput,
+                "Arrow scale",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "arrow_scale_factor", 1.0), 1.0)), 2),
                 format="0.00",
@@ -946,13 +947,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     fields = VIS_SETTINGS_FIELDS
                 else:
                     continue
-                for name in pane.parameters:
-                    if name in fields and name in pane.object.param:
-                        # Panel.widget() constructs a new linked widget; synchronize the
-                        # displayed instances instead (localized Panel compatibility boundary).
-                        widget = pane._widgets.get(name)
-                        if widget is not None:
-                            widget.value = getattr(pane.object, name)
+                for name, widget in displayed_param_widgets(pane).items():
+                    if name in fields and name in pane.object.param and widget is not None:
+                        widget.value = getattr(pane.object, name)
         finally:
             self._normalizing_signal_controls = False
 
@@ -2285,7 +2282,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             btn = getattr(self, btn_name, None)
             if btn is not None:
                 try:
-                    btn.name = label
+                    set_widget_label(btn, label)
                 except Exception:
                     pass
         is_3d = bool(self.force_3d)
@@ -2530,7 +2527,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not hasattr(self, "_save_btn") or self._save_btn is None:
             return
         try:
-            self._save_btn.name = "SAVED"
+            set_widget_label(self._save_btn, "SAVED")
             self._save_btn.button_type = "success"
         except Exception:
             pass
@@ -2539,7 +2536,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not hasattr(self, "_save_btn") or self._save_btn is None:
             return
         try:
-            self._save_btn.name = self._save_btn_default_name
+            set_widget_label(self._save_btn, self._save_btn_default_name)
             self._save_btn.button_type = self._save_btn_default_type
         except Exception:
             pass

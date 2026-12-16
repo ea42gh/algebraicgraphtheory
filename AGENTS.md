@@ -2,6 +2,14 @@
 
 ## Current handoff (2026-12-16)
 
+The subsequent six-step review remediation is complete locally; start from
+`docs/viewer-remediation-plan.md` and `docs/viewer-remediation-results.md` for
+current corrective behavior and remaining external release gates. Final evidence:
+1,372 Python tests on minimum/current Linux and Windows, 30 notebook executions
+and 57 Chromium cases per Linux endpoint, 36 shipped JavaScript tests, and fresh
+package/import smoke. Hosted CI quota, target-hardware latency and physical GPU
+allocation remain open. The older thirteen-step audit below is historical scope.
+
 The thirteen-step viewer review implementation queue is complete locally. Start
 from `README.md`, `CONTRIBUTING.md`, and `docs/viewer-release-audit.md` for current
 readiness, verification commands and remaining release gates. Public entry points,

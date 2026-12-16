@@ -4743,3 +4743,31 @@ def test_font_validation_preserves_subfield_origin():
         gui._update_node_textfont(color='red')
         assert 'data-gv-error' not in gui._help_message_pane.object
     finally: gui.close()
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_widget_labels_and_settings_sync_are_warning_free_and_stable(dimension):
+    """Current labels avoid deprecated APIs while minimum-Panel widgets and mounted identities survive sync."""
+    import warnings
+    from bokeh.document import Document
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter('always',PendingDeprecationWarning)
+        gui=_preset_gui(dimension)
+        doc=Document()
+        root=None
+        try:
+            root=gui.view().get_root(doc)
+            doc.add_root(root)
+            widgets=tuple(gui.controls.select(pn.widgets.Widget))
+            identities={id(w):w._models[root.ref['id']][0].id for w in widgets if root.ref['id'] in w._models}
+            settings=gui.save_settings()
+            gui._mark_saved_state()
+            assert gui._save_btn.name=='SAVED'
+            gui._reset_save_feedback()
+            gui._on_force3d_button();gui._on_force3d_button()
+            gui.load_settings(settings)
+            assert {id(w) for w in gui.controls.select(pn.widgets.Widget)}=={id(w) for w in widgets}
+            assert identities=={id(w):w._models[root.ref['id']][0].id for w in widgets if root.ref['id'] in w._models}
+        finally:
+            gui.close()
+            if root is not None: doc.remove_root(root)
+    assert not [w for w in seen if 'Widget.name is deprecated' in str(w.message)]
