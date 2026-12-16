@@ -4173,3 +4173,112 @@ def test_gui_owns_reset_positions_and_recovers_invalid_dimension_candidate(dimen
         gui.custom_layout()
         assert gui.pos == initial
     finally: gui.close()
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("route", ["full", "partial", "settings"])
+def test_gui_render_failure_retains_complete_display_geometry_and_category_history(dimension, route, monkeypatch):
+    """GUI failures cannot publish or leave renderer geometry/category state describing an unrendered candidate."""
+    gui = _history_arrow_gui(dimension)
+    try:
+        gui.vis.set_signal([1., -2.])
+        gui.update(signal=True)
+        figure, snapshot, positions = gui.vis.fig, gui.vis.fig.to_json(), dict(gui.vis.pos)
+        registry = {key: list(value) for key, value in gui.vis._trace_registry.items()}
+        categories = {key: dict(value) for key, value in gui.vis._category_indices.items()}
+        cache = vars(gui.vis._cache_state).copy()
+        calls = _observe_gui_updates(gui, monkeypatch)
+        if route == "settings":
+            payload = json.loads(json.dumps(gui.save_settings()))
+            payload["vis"]["node_textfont"] = {"size": -1}
+            with pytest.raises(ValueError): gui.load_settings(payload)
+        else:
+            with param.parameterized.discard_events(gui.vis):
+                gui.vis.node_textfont = {"size": -1}
+                gui.vis.node_color_mode, gui.vis.node_color = "categorical", ["new-a", "new-b"]
+            if route == "full": gui.pos = {node: tuple(value + .2 for value in point) for node, point in gui.pos.items()}
+            with pytest.raises(ValueError): gui.update(rebuild=route == "full")
+        assert gui.vis.fig is figure and figure.to_json() == snapshot and gui._pane.object is figure
+        assert gui.vis.pos == positions and gui.vis._trace_registry == registry
+        assert gui.vis._category_indices == categories and vars(gui.vis._cache_state) == cache
+        assert not calls["publish"] and not calls["object"]
+        with param.parameterized.discard_events(gui.vis): gui.vis.node_textfont = {"size": 14}
+        gui.update(rebuild=True)
+        assert len(calls["publish"]) == 1 and gui._pane.object is gui.vis.fig
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("stage", ["renderer_signal", "gui_signal", "final_layout"])
+def test_gui_full_build_late_failure_preserves_last_complete_candidate(dimension, stage, monkeypatch):
+    """Failure after base construction, while adding signal or final GUI layout, retains the prior complete view."""
+    gui = _review_controls_gui(dimension)
+    try:
+        figure, snapshot, positions = gui.vis.fig, gui.vis.fig.to_json(), dict(gui.vis.pos)
+        cache, history = vars(gui.vis._cache_state).copy(), {k: dict(v) for k, v in gui.vis._category_indices.items()}
+        calls = _observe_gui_updates(gui, monkeypatch)
+        target, name = (gui.vis, "_create_signal_traces") if stage == "renderer_signal" else ((gui, "_ensure_3d_uirevision") if stage == "final_layout" else (None, None))
+        def fail(*args, **kwargs): raise ValueError("injected late GUI failure")
+        if stage == "gui_signal":
+            def invalid_bars(*args, **kwargs):
+                import plotly.graph_objects as go
+                return [go.Scatter(marker={"size": -1}, _validate=False)]
+            monkeypatch.setattr("alg_graphs.graphvisualization_gui._signal_bar_traces", invalid_bars)
+        else: monkeypatch.setattr(target, name, fail)
+        gui.pos = {node: tuple(value + .2 for value in point) for node, point in gui.pos.items()}
+        with pytest.raises(ValueError): gui.update(rebuild=True)
+        assert gui.vis.fig is figure and figure.to_json() == snapshot and gui._pane.object is figure
+        assert gui.vis.pos == positions and vars(gui.vis._cache_state) == cache and gui.vis._category_indices == history
+        assert not calls["publish"]
+    finally: gui.close()
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("failure", [None, "body", "render"])
+def test_nested_gui_settings_wait_for_outer_render_commit(dimension, failure, monkeypatch):
+    """Nested settings load never publishes early and derived category/cache state rolls back on outer failure."""
+    gui = _history_arrow_gui(dimension)
+    try:
+        figure, snapshot = gui.vis.fig, gui.vis.fig.to_json()
+        cache, history = vars(gui.vis._cache_state).copy(), {k: dict(v) for k, v in gui.vis._category_indices.items()}
+        calls = _observe_gui_updates(gui, monkeypatch)
+        payload = json.loads(json.dumps(gui.save_settings()))
+        payload["vis"]["node_size"] = 24.
+        def run():
+            with gui.transaction():
+                with gui.transaction():
+                    gui.load_settings(payload)
+                    assert not calls["publish"] and gui._pane.object is figure
+                if failure == "body": raise ValueError("body failure")
+                if failure == "render":
+                    with param.parameterized.discard_events(gui.vis): gui.vis.node_textfont = {"size": -1}
+        if failure is None:
+            run()
+            assert len(calls["publish"]) == len(calls["object"]) == 1
+            assert gui.vis.fig is gui._pane.object and gui.vis.fig is not figure
+        else:
+            with pytest.raises(ValueError): run()
+            assert gui.vis.fig is figure and figure.to_json() == snapshot and gui._pane.object is figure
+            assert vars(gui.vis._cache_state) == cache and gui.vis._category_indices == history
+            assert not calls["publish"] and not calls["object"]
+            assert gui.vis.node_size == 24.
+            with param.parameterized.discard_events(gui.vis): gui.vis.node_textfont = {"size": 14}
+            gui.update(rebuild=True)
+            assert len(calls["publish"]) == 1
+    finally: gui.close()
+
+
+
+def test_failed_gui_transaction_cannot_revive_closed_renderer():
+    """Disposal inside a failing render boundary must not restore disposed figures, caches or geometry references."""
+    gui = _history_arrow_gui(3)
+    renderer = gui.vis
+    with pytest.raises(ValueError, match="closed inside"):
+        with gui.transaction():
+            gui.close()
+            raise ValueError("closed inside")
+    assert gui.closed and renderer.closed
+    assert renderer.fig is None and renderer._cache_state is None and renderer.pos is None
+    assert renderer.node_list == [] and renderer._category_indices == {}

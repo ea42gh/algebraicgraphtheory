@@ -70,7 +70,9 @@ with gui.transaction():
 A direct incompatible selector edit raises validation and keeps the last usable
 figure; the selected Param remains changed. Clear the payload or supply complete
 data for that selected domain to recover. General construction/Param rollback
-remains review step 7. The verification notebook supplies fixtures atomically
+is not promised: rendering retains the last complete figure and derived state,
+while inputs remain assigned. See the [commit policy](viewer-render-commit.md).
+The verification notebook supplies fixtures atomically
 and also exercises the displayed selector and independent enable controls.
 
 ## Compatibility and persistence

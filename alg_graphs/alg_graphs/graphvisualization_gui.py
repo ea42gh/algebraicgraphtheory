@@ -238,6 +238,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._pane = None
         self._gui_update_depth = 0
         self._gui_pending = set()
+        self._gui_publish_pending = False
         self._gui_updating = False
         self._gui_camera_revision = 0
         self._view_layout = None
@@ -2017,6 +2018,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def load_settings(self, settings_or_path):
         self._require_open()
+        with self.vis._atomic_render():
+            result = self._load_settings(settings_or_path)
+        self._publish_committed()
+        return result
+
+    def _load_settings(self, settings_or_path):
+        self._require_open()
         if isinstance(settings_or_path, (str, bytes, os.PathLike)):
             with open(settings_or_path, "r", encoding="utf-8") as f:
                 payload = json.load(f)
@@ -2791,17 +2799,30 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         """Coalesce GUI update requests; assignments are immediate, not rolled back."""
         self._require_open()
         previous = set(self._gui_pending)
-        self._gui_update_depth += 1
+        publication = self._gui_publish_pending
         try:
-            yield self
+            with self.vis._atomic_render():
+                self._gui_update_depth += 1
+                try:
+                    yield self
+                except BaseException:
+                    if not self.closed:
+                        self._gui_pending = previous
+                    raise
+                finally:
+                    self._gui_update_depth -= 1
+                if not self.closed and not self._gui_update_depth:
+                    self._flush_gui_updates()
         except BaseException:
-            if not self.closed:
-                self._gui_pending = previous
+            self._gui_publish_pending = publication
             raise
-        finally:
-            self._gui_update_depth -= 1
-        if not self.closed and not self._gui_update_depth:
-            self._flush_gui_updates()
+        self._publish_committed()
+
+    def _publish_committed(self):
+        if (not self.closed and self._gui_publish_pending and not self._gui_update_depth
+                and not getattr(self.vis, "_render_depth", 0)):
+            self._gui_publish_pending = False
+            self._publish_figure()
 
     def update(self, nodes=True, edges=True, arrows=True, signal=True, rebuild=False):
         """Publish renderer edits through the GUI owner, or queue them in a transaction."""
@@ -2826,23 +2847,25 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             suppressed = self._suppress_widget_callbacks
             self._suppress_widget_callbacks = True
             try:
-                if "full" in pending or getattr(self.vis, "fig", None) is None:
-                    self._build_figure()
-                else:
-                    palette_only = pending == {"node_palette"} and self.vis._update_node_palette()
-                    if not palette_only and pending.intersection({"nodes", "node_palette", "edges", "arrows", "signal"}):
-                        self.vis.update(nodes=bool(pending.intersection({"nodes", "node_palette"})), edges="edges" in pending,
-                                        arrows="arrows" in pending, signal="signal" in pending,
-                                        refresh=False)
-                    if "size" in pending:
-                        self.vis.fig_size = (int(self.height), int(self.width))
-                        self.vis.fig.update_layout(height=int(self.height), width=int(self.width))
-                    if self._is_3d_pos(self.pos):
-                        camera = self._normalize_camera(self.camera_params, use_default=False)
-                        if camera is not None:
-                            self.vis.camera_view = dict(camera)
-                            self._set_camera_on_figure(self.vis.fig, camera, uirevision=None)
-                self._publish_figure()
+                with self.vis._atomic_render():
+                    if "full" in pending or getattr(self.vis, "fig", None) is None:
+                        self._build_figure()
+                    else:
+                        palette_only = pending == {"node_palette"} and self.vis._update_node_palette()
+                        if not palette_only and pending.intersection({"nodes", "node_palette", "edges", "arrows", "signal"}):
+                            self.vis.update(nodes=bool(pending.intersection({"nodes", "node_palette"})), edges="edges" in pending,
+                                            arrows="arrows" in pending, signal="signal" in pending,
+                                            refresh=False)
+                        if "size" in pending:
+                            self.vis.fig_size = (int(self.height), int(self.width))
+                            self.vis._update_render_layout(height=int(self.height), width=int(self.width))
+                        if self._is_3d_pos(self.pos):
+                            camera = self._normalize_camera(self.camera_params, use_default=False)
+                            if camera is not None:
+                                self.vis.camera_view = dict(camera)
+                                self.vis._update_render_layout(scene=dict(camera=camera))
+                self._gui_publish_pending = True
+                self._publish_committed()
             finally:
                 self._gui_updating = self._rendering = False
                 self._suppress_widget_callbacks = suppressed or self.closed

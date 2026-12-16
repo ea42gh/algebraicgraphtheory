@@ -65,7 +65,9 @@ through the viewer and save again. Editing only the palette in a schema-2 JSON
 file causes a fingerprint mismatch. Removing the relevant history entry permits
 a fresh assignment for that channel; this intentionally forfeits its old color
 identities. Invalid metadata checks are performed before state changes; this is
-not a general rollback guarantee for every unrelated legacy style field.
+not a general input-undo guarantee. Rendering now protects the last complete
+figure and derived state even when a nested Plotly style fails; input assignments
+remain immediate. See the [render commit policy](viewer-render-commit.md).
 
 Runtime signal data is still excluded and cleared on settings load. Saved camera
 and dimension settings retain their existing policies. `close()` clears the
@@ -119,8 +121,8 @@ recognized field fails before export writes a file or load clears runtime data
 or changes active settings. Runtime and settings share one pure normalizer and
 bounds policy. Unknown keys retain the existing warning/ignore behavior and are
 excluded from the normalized save. General opacity feedback uses the effective
-spec when an imported partial settings file omits arrows entirely. Broader
-figure-construction rollback remains review step 7.
+spec when an imported partial settings file omits arrows entirely. Derived-state/figure commitment follows the
+[atomic rendering policy](viewer-render-commit.md); public inputs remain immediate.
 
 See the [arrow-settings notebook](../notebooks/viewer_review_step4_arrow_settings.ipynb)
 for rendered 2D geometry/style and 3D placement/cone-size verification.

@@ -42,8 +42,10 @@ Param type/bounds preflight uses the localized private `Parameter._validate`
 boundary. Displayed widget synchronization uses Panel's private `Param._widgets`
 mapping: `Param.widget()` constructs a fresh linked widget, so it cannot be used
 as a getter. Regression tests cover identity, callback counts and visible values;
-minimum/current dependency CI remains review step 10. This preflight is not a
-rollback guarantee for every nested Plotly style error (step 7).
+minimum/current dependency CI remains review step 10. Nested Plotly errors now
+retain the last complete figure and derived state
+through the [render commit boundary](viewer-render-commit.md); Param/input
+assignments themselves remain immediate.
 
 ## Complete persisted fields
 

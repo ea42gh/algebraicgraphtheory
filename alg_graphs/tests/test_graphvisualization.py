@@ -2078,3 +2078,177 @@ def test_position_dimension_metadata_rejects_nonempty_mismatch(dimension):
                               dimension=3 if dimension == 2 else 2)
         assert viewer.pos == positions and not viewer._is_3d
     finally: viewer.close()
+
+
+
+def _atomic_viewer(dimension):
+    graph = nx.DiGraph([("left", 17), (17, "right")])
+    pos = {node: (float(i), .2 * i, .1 * i)[:dimension] for i, node in enumerate(graph)}
+    view = GraphVisualization(graph, pos=pos, show_arrows=True)
+    view.create_figure()
+    view.set_signal([1., -2., 0.])
+    return view
+
+
+def _atomic_state(view):
+    return dict(figure=view.fig, json=view.fig.to_json(), traces=list(view.fig.data),
+        colors={key: dict(getattr(view, key)) for key in ("_color_inputs", "_color_channels", "_color_scales")},
+        categories={key: dict(value) for key, value in view._category_indices.items()},
+        cache=vars(view._cache_state).copy(), registry={key: list(value) for key, value in view._trace_registry.items()},
+        arrow=view.arrow_spec, pos=dict(view.pos))
+
+
+def _assert_atomic_state(view, before):
+    assert view.fig is before["figure"] and view.fig.to_json() == before["json"]
+    assert all(a is b for a, b in zip(view.fig.data, before["traces"])) and len(view.fig.data) == len(before["traces"])
+    for key, value in before["colors"].items():
+        assert getattr(view, key).keys() == value.keys()
+        assert all(getattr(view, key)[name] is old for name, old in value.items())
+    assert view._category_indices == before["categories"]
+    assert vars(view._cache_state) == before["cache"]
+    assert view._trace_registry == before["registry"] and view.arrow_spec == before["arrow"]
+    assert view.pos == before["pos"]
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("route", ["create", "update"])
+@pytest.mark.parametrize("attribute,bad,good", [("node_textfont", {"size": -1}, {"size": 14}),
+    ("node_textfont", {"size": [14, -1, 14]}, {"size": 14}), ("node_textfont", {"color": "bad-color"}, {"color": "black"}), ("node_textposition", "bad-position", "top center")])
+def test_render_validation_failure_preserves_figure_caches_and_retries(dimension, route, attribute, bad, good):
+    """Late Plotly validation cannot replace a figure or commit partially prepared cache/category/arrow state."""
+    view = _atomic_viewer(dimension)
+    try:
+        before = _atomic_state(view)
+        with param.parameterized.discard_events(view):
+            view.node_color_mode, view.node_color = "categorical", ["new-a", "new-b", "new-a"]
+            view.arrow_params = {"head_size": 2.4}
+            setattr(view, attribute, bad)
+        with pytest.raises(ValueError):
+            view.create_figure() if route == "create" else view.update()
+        _assert_atomic_state(view, before)
+        assert getattr(view, attribute) == bad
+        pane = view.refresh_display(return_pane=True)
+        assert pane.object is before["figure"]
+        assert view.fig.to_json() == before["json"]
+        with param.parameterized.discard_events(view): setattr(view, attribute, good)
+        view.update()
+        assert view._category_indices["node_color"] == {"new-a": 0, "new-b": 1}
+        assert view.arrow_spec["head_size"] == 2.4
+        assert view.fig.to_json() != before["json"]
+    finally: view.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("stage", ["nodes", "edges", "arrows", "signal", "layout"])
+def test_render_builder_failures_commit_no_partial_layers_or_registry(dimension, stage, monkeypatch):
+    """Failures at each construction stage retain prior figure/layers/cache state and permit a normal retry."""
+    view = _atomic_viewer(dimension)
+    try:
+        before = _atomic_state(view)
+        name = {"nodes": "_create_node_traces", "edges": "_create_edge_traces", "arrows": "_create_3d_arrows" if dimension == 3 else "_create_2d_arrows",
+                "signal": "_create_signal_traces", "layout": "_lock_3d_scene"}[stage]
+        original = getattr(view, name)
+        def fail(*args, **kwargs): raise ValueError("injected rendering failure")
+        monkeypatch.setattr(view, name, fail)
+        with pytest.raises(ValueError, match="injected"):
+            view.update()
+        _assert_atomic_state(view, before)
+        monkeypatch.setattr(view, name, original)
+        view.update()
+        assert view.fig.data and view._trace_registry["nodes"]
+    finally: view.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_first_construction_failure_keeps_figure_absent_and_retries(dimension):
+    """A first failed construction leaves no partial figure that refresh_display could expose."""
+    graph = nx.path_graph(2)
+    view = GraphVisualization(graph, pos={i: (float(i), .1, .2)[:dimension] for i in graph})
+    try:
+        view.node_textfont = {"size": -1}
+        with pytest.raises(ValueError): view.create_figure()
+        assert getattr(view, "fig", None) is None
+        view.node_textfont = {"size": 14}
+        assert view.refresh_display(return_pane=True).object is view.fig
+    finally: view.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_bad_layout_does_not_replace_valid_figure_or_render_metadata(dimension):
+    """Invalid figure dimensions fail after trace preparation without committing the candidate figure."""
+    view = _atomic_viewer(dimension)
+    try:
+        before = _atomic_state(view)
+        with pytest.raises(ValueError): view.create_figure(fig_size=(-1, 400))
+        _assert_atomic_state(view, before)
+        view.create_figure(fig_size=(400, 400))
+    finally: view.close()
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_linked_pane_only_observes_committed_partial_updates(dimension):
+    """The owned linked pane receives one complete update and no failed candidate or intermediate layer states."""
+    view = _atomic_viewer(dimension)
+    try:
+        pane = view.refresh_display(return_pane=True)
+        seen = []
+        pane.param.watch(lambda event: seen.append((view.fig.to_json(), dict(view._trace_registry))), "object")
+        before = view.fig.to_json()
+        view.node_textfont = {"size": -1}
+        with pytest.raises(ValueError): view.update()
+        assert not seen and view.fig.to_json() == before
+        view.node_textfont = {"size": 14}
+        view.update()
+        assert len(seen) == 1 and seen[0][0] == view.fig.to_json() and seen[0][1] == view._trace_registry
+        seen.clear()
+        view.update(refresh=True)
+        assert len(seen) == 1
+    finally: view.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_signal_color_validation_failure_restores_derived_state(dimension):
+    """Signal input assignments remain visible to the caller but failed style preparation commits no derived state."""
+    view = _atomic_viewer(dimension)
+    try:
+        before = _atomic_state(view)
+        view.signal_color_mode = "categorical"
+        view.signal_node_color = ["new-a", "new-b", "new-a"]
+        view.signal_edge_color = [[1.], [2.], [3.]]
+        with pytest.raises(ValueError): view.set_signal([2., -1., 0.])
+        _assert_atomic_state(view, before)
+        np.testing.assert_array_equal(view.signal_values, [2., -1., 0.])
+        view.signal_edge_color = "blue"
+        view.update()
+        assert view._category_indices["signal_node_color"] == {"new-a": 0, "new-b": 1}
+    finally: view.close()
+
+
+
+def test_atomic_render_failure_cannot_restore_disposed_state():
+    """An explicit close takes precedence over rollback of a pending renderer candidate."""
+    view = _atomic_viewer(3)
+    with pytest.raises(ValueError, match="closed inside"):
+        with view._atomic_render():
+            view.close()
+            raise ValueError("closed inside")
+    assert view.closed and view.fig is None and view._cache_state is None and view.pos is None
+    assert view.node_list == [] and view._category_indices == {}
+
+
+
+def test_render_commit_restores_owned_and_class_plotly_hook_boundaries():
+    """Transient hook suppression must restore instance callbacks and class fallback without adding self-reference shadows."""
+    view = _atomic_viewer(3)
+    names = ("_send_addTraces_msg", "_send_deleteTraces_msg", "_send_moveTraces_msg",
+             "_send_relayout_msg", "_send_restyle_msg", "_send_update_msg")
+    try:
+        initial = {name: vars(view.fig).get(name) for name in names}
+        view.update()
+        assert all(vars(view.fig).get(name) is original for name, original in initial.items())
+        view.refresh_display(return_pane=True)
+        linked = {name: vars(view.fig).get(name) for name in names}
+        view.update()
+        assert all(vars(view.fig).get(name) is original for name, original in linked.items())
+    finally: view.close()

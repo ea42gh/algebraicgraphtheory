@@ -23,7 +23,7 @@ packet. No additional unscoped render watcher is permitted.
 | 4 | R4: arrow patches lose effective settings | Persist a complete effective arrow specification, or a normalized cumulative representation, with deterministic loading independent of receiver history. | Successive patches survive JSON into fresh and previously edited receivers; actual 2D annotations and 3D cone sizing match; schema migration tested. | Complete; evidence below |
 | 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Complete; evidence below |
 | 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Complete; evidence below |
-| 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Planned |
+| 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Complete; evidence below |
 | 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Planned |
 | 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Planned |
 | 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Planned |
@@ -450,3 +450,76 @@ and state commitment on rendering failures. Compatibility/accessibility and
 performance/memory gates remain open; the overall rating stays **3/5** pending
 reassessment. Coordinate preflight/copying costs remain part of the later
 geometry/update profiling workload; no speed claim is made here.
+
+
+### Step 7 — completed 2026-12-16
+
+Full construction now builds/validates a local Plotly Figure before installing
+it. GUI full builds extend the same render boundary through position/style
+preparation, renderer signals, GUI bars and final GUI layout. Selected updates
+stage changed layers, annotations, numeric palette edits and layout, validating
+all candidates before mutating the existing figure. Partial success retains
+unaffected trace objects and point arrays rather than copying the whole Figure.
+
+A shared synchronous render-state boundary stages color/scale/input snapshots,
+bounded per-channel category histories and shallow cache/index metadata. It
+restores derived geometry, accepted arrow spec, caches/tokens, registry and
+figure reference on failure. Failed category assignments do not consume slots.
+Registry commitment follows the final layers, including signal/bar layers. A
+first failed construction leaves no partial figure for refresh to expose.
+Standalone position/signal style preparation uses the same boundary. Explicit
+close wins over rollback and cannot be undone by restoring disposed state.
+
+GUI transactions and nested settings loads defer publication through their
+outer render commit. Neither a body exception nor failed outer flush publishes
+a candidate. Public Params, explicit size arguments and accepted runtime input
+assignments remain immediate; settings retain their runtime-signal clearing
+policy. Correct those inputs and retry. The owned linked standalone Panel pane
+receives one complete successful partial update; transient Plotly message-hook
+suppression restores both installed callbacks and class fallback exactly. GUI
+panes keep their existing single publisher and link_figure=False contract.
+
+Verification:
+
+- **55 new regression cases** cover actual late Plotly font/style errors across
+  full and selected update routes in both dimensions; injected edge/node/arrow/
+  signal/layout construction failures; first construction, invalid figure-size
+  layout, GUI full/partial/settings and late signal/bar/final-layout errors;
+  figure/layer identity and serialized content, geometry, cache tokens, category
+  history and registry preservation; successful retry/refresh/export semantics;
+  linked-pane complete notification; signal style commitment; nested GUI/settings
+  success/body/render failures; disposal precedence; and exact Plotly hook
+  restoration. An isolated import of baseline f013a2b reproduced failures in
+  **all first 46 semantic cases**, after correcting initial test inputs that
+  Param rejected before rendering and a 3D symbol that intentionally falls back.
+- Final **1,261 Python tests pass on Windows and Linux**. Existing ownership,
+  trace-identity, structural benchmark and lifecycle checks pass. Both
+  JavaScript suites pass (**26 tests**). Existing Panel deprecation warnings
+  remain. The first broad run caught a candidate-first 3D range regression;
+  the lock helper now validates the explicit candidate even without an existing
+  figure, and all prior range tests pass.
+- All **25 source notebooks execute on Windows**. The final
+  [atomic-render notebook](../notebooks/viewer_review_step7_atomic_render.ipynb)
+  also executes in the container project kernel and was rerun on Windows after
+  the final nested-load/fixture changes. Source outputs are cleared and kernel
+  metadata remains portable. Windows emitted one native ZeroMQ socket diagnostic
+  (`signaler.cpp:345`, error 10038) while the environment notebook still completed;
+  it is recorded separately from notebook assertions. A targeted environment
+  rerun passes without that diagnostic. No notebook error outputs are hidden.
+- Live final-code/project-kernel checks in 2D and 3D exercise failure buttons for
+  full/partial/signal/layout paths, assert no publication on failure and one on
+  recovery, inspect retained complete graph/arrows/stems, and verify normal edge
+  width/arrow-scale controls afterward. A dragged 3D canvas keeps its view through
+  failure and recovery. The independent 2D view remains usable and unchanged by
+  3D failures. Final notebook cells also assert no premature publication inside
+  nested settings transactions before data resupply and one outer commit.
+
+The [render commit contract](viewer-render-commit.md) records precise state/input,
+publication and private-hook boundaries. Atomicity covers synchronous validation,
+not thread isolation, arbitrary user callable side effects, process/memory failure
+or external transport/callback errors after successful commit. Metadata/history
+copies and changed-layer staging have costs; no latency/memory improvement is
+claimed. Later performance gates must include them. Step 8 is next: truthful
+GUI bar legends. Step 9 (duplicate width preparation), dependency compatibility,
+accessibility and performance/memory gates remain open. The overall rating stays
+**3/5** until reassessment.

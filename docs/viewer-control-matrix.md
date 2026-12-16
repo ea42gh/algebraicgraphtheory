@@ -23,7 +23,7 @@ these exposed controls still use explicit `gui.update(...)`.
 | Node/edge signal enable, colorize, height/width, bars, specific palettes | Existing GUI signal watcher -> GUI owner, full build | GUI show_signal payload; base/derived presentation and separate GUI bar helper | Existing tests; visibility verified in step 1 |
 | GUI signal marker size / bar width | Existing GUI signal watcher -> GUI owner, full build | GUI bar endpoints and stems | Existing tests |
 | Generic signal display option / palette | One guarded signal normalizer -> existing GUI owner | Node-only presets; explicit specifics win one notification batch, sequential edits apply in order; ineffective specific state skips rendering | Step 2 verified; [contract](viewer-signal-presets.md) |
-| General layout/reset and dimension | Existing dependencies / owned dimension handler -> GUI owner | Base positions, dimensional controls and derived geometry | Step 6 verified: finite uniform positions, owned reset data, rejected layouts, empty dimension/control parity; general construction rollback pending |
+| General layout/reset and dimension | Existing dependencies / owned dimension handler -> GUI owner | Base positions, dimensional controls and derived geometry | Step 6 verified: finite uniform positions, owned reset data, rejected layouts, empty dimension/control parity; derived-state/render commitment protected by step 7 |
 | Nodes/Edges dedicated style widgets | Existing normalized handlers -> GUI owner, selected layers | Base graph node/edge/arrow styling | Existing tests; full dependency audit pending |
 | Camera sliders / SAVE / RESTORE / drag | Existing camera intent and pane relayout adapter | Explicit camera changes or adopted frontend camera; style refresh retains view | Existing Python/JavaScript/manual tests; automated browser gate pending |
 | Size/border/config controls | Existing size/config handlers -> GUI owner | Pane and figure dimensions/configuration | Existing tests; full persistence inventory pending |
@@ -52,3 +52,7 @@ Settings load clears both runtime signal stores; ordinary hiding retains them.
 The [settings inventory](viewer-settings-inventory.md) records all persisted fields,
 derived/runtime exclusions and shared conversion rules. Loading synchronizes the
 existing displayed controls; it never creates replacement linked Param widgets.
+
+Rendering failures retain the last complete figure and derived state; GUI/nested
+settings transactions publish after outer commitment. Public input assignments
+remain immediate. See the [commit contract](viewer-render-commit.md).

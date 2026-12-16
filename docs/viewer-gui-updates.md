@@ -247,3 +247,16 @@ candidate restores the previous dimension selection. Direct `gui.pos` assignment
 is checked on full refresh and can recover through valid data or Reset layout.
 See the [position contract](viewer-positions.md) and
 [verification notebook](../notebooks/viewer_review_step6_positions.ipynb).
+
+
+## Atomic render and publication boundary
+
+Full construction builds a candidate Figure through base layers, renderer
+signals, GUI bars and final layout. Partial updates stage changed layers/layout
+while retaining unrelated trace objects and arrays. Derived geometry, color/
+category histories, cache state and the layer registry commit only after valid
+rendering. GUI transactions and nested settings loads publish after their outer
+commit; failures publish nothing and keep the last complete pane object. Param
+and accepted runtime input assignments remain immediate and require correction
+before retry. See the [render commit contract](viewer-render-commit.md) and
+[verification notebook](../notebooks/viewer_review_step7_atomic_render.ipynb).

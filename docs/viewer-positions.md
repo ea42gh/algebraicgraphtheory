@@ -38,8 +38,9 @@ Only after successful position/geometry preparation does the renderer install
 its mapping, node/edge arrays, dimensional flag, bounds and edge-index cache,
 then invalidate position/edge traces. Standalone edge color/width preparation
 retains its existing behavior; review step 9 addresses repeated width work.
-Failures from unrelated style preparation or Plotly construction do not gain a
-general rollback guarantee here (step 7).
+The [render commit boundary](viewer-render-commit.md) now also protects derived
+geometry/state when later style preparation or Plotly construction fails;
+public Param/input assignments remain immediate.
 
 Use `modify_pos` followed by `update()` or `create_figure()` for supported basic
 renderer position changes. Editing the plain `renderer.pos` attribute directly
@@ -86,8 +87,8 @@ refresh checks its completeness, finite coordinates and match to the selected
 GUI dimension before changing renderer state. Invalid direct data stays assigned
 until corrected; restore a valid same-dimension mapping or use Reset layout to
 recover. Unlike constructor/dimension actions, a direct refresh does not silently
-project mismatched coordinate vectors. General Param/style assignment rollback
-remains a separate issue.
+project mismatched coordinate vectors. The render commit policy protects the last complete display and derived state;
+it deliberately does not undo public Param/style input assignments.
 
 GUI rebuilds pass explicit dimension metadata into renderer geometry preparation,
 so empty graphs cannot infer contradictory modes from `all([])` versus `any([])`.

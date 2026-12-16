@@ -23,6 +23,7 @@ from matplotlib.colors import CSS4_COLORS
 
 from .arrow_settings import resolve_arrow_spec
 from .graph_positions import prepare_positions
+from .render_commit import atomic_render, FigureEdits
 from .lifecycle import _Mounts
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
@@ -264,6 +265,12 @@ class GraphVisualization(pn.viewable.Viewer):
         return self._G
     # ----------------------------------------------------------------------
     def modify_pos(self, new_pos, *, dimension=None):
+        """Prepare geometry atomically; empty updates retain or explicitly select dimension."""
+        self._require_open()
+        with self._atomic_render():
+            return self._modify_pos(new_pos, dimension=dimension)
+
+    def _modify_pos(self, new_pos, *, dimension=None):
         """Validate owned position/geometry candidates before committing them.
 
         Nonempty input must have uniform finite real 2D or 3D coordinates.
@@ -306,8 +313,8 @@ class GraphVisualization(pn.viewable.Viewer):
         self._cache_state.invalidate_positions()
         self._set_edge_color()
         self._set_edge_width()
-        if getattr(self, "fig", None) is not None and self._is_3d:
-            self.fig.layout.scene.camera = self.camera_view
+        if getattr(self, "fig", None) is not None and self._is_3d and not getattr(self, "_render_depth", 0):
+            self._update_render_layout(scene=dict(camera=self.camera_view))
     # ----------------------------------------------------------------------
     def _node_position_arrays(self, new_pos):
         return self._data_cache.node_position_arrays(new_pos)
@@ -377,14 +384,15 @@ class GraphVisualization(pn.viewable.Viewer):
         self.signal_values = np.array(candidate, dtype=float, copy=True)
         self.signal_max_value = float(np.max(np.abs(self.signal_values), initial=0)) or 1.0
 
-        # Set visual properties for signal nodes and edges
-        self._set_signal_node_color()
-        self._set_signal_edge_color()
+        with self._atomic_render():
+            # Set visual properties for signal nodes and edges
+            self._set_signal_node_color()
+            self._set_signal_edge_color()
 
-        # Ensure visualization updates
-        self._cache_state.invalidate_signals()
-        if self._update_depth or getattr(self, "fig", None) is not None:
-            self.update(nodes=False, edges=False, arrows=False, signal=True)
+            # Ensure visualization updates
+            self._cache_state.invalidate_signals()
+            if self._update_depth or getattr(self, "fig", None) is not None:
+                self.update(nodes=False, edges=False, arrows=False, signal=True)
 
     # ----------------------------------------------------------------------
     @property
@@ -1457,60 +1465,74 @@ class GraphVisualization(pn.viewable.Viewer):
         if fig_size is not None:
             self.fig_size=fig_size
 
-        self._prepare_presentation()
-        self.fig = go.Figure()
+        with self._atomic_render():
+            self._prepare_presentation()
+            candidate = go.Figure()
 
-        edges = self._create_edge_traces()
-        if edges:
-            self.fig.add_traces( edges )
-        nodes = self._create_node_traces()
-        if nodes:
-            self.fig.add_traces( nodes )
+            edges = self._create_edge_traces()
+            if edges:
+                candidate.add_traces( edges )
+            nodes = self._create_node_traces()
+            if nodes:
+                candidate.add_traces( nodes )
 
-        if self.show_arrows and not (self.dense_graph_mode and self.dense_graph_hide_arrows):
-            if self._is_3d:
-                arrows = self._create_3d_arrows()
-                if arrows:
-                    self.fig.add_traces(arrows)
-            else:
-                arrows = self._create_2d_arrows()
-                if arrows:
-                    self.fig.update_layout(annotations=arrows)
+            if self.show_arrows and not (self.dense_graph_mode and self.dense_graph_hide_arrows):
+                if self._is_3d:
+                    arrows = self._create_3d_arrows()
+                    if arrows:
+                        candidate.add_traces(arrows)
+                else:
+                    arrows = self._create_2d_arrows()
+                    if arrows:
+                        candidate.update_layout(annotations=arrows)
 
-        layout_settings = dict(
-            showlegend    = False,
-            hovermode     = "closest",
-            margin        = dict(l = 0, r = 0, t = 0, b = 0),
-            plot_bgcolor  = "rgba(0,0,0,0)",
-            paper_bgcolor = "rgba(0,0,0,0)",
-            height        = self.fig_size[0],
-            width         = self.fig_size[1],
-        )
-
-        if self._is_3d:
-            layout_settings["scene"] = dict(
-                xaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
-                yaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
-                zaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
-                bgcolor="rgba(0,0,0,0)",
-                camera=self.camera_view if hasattr(self, "camera_view") else default_camera  #  Apply camera settings
+            layout_settings = dict(
+                showlegend    = False,
+                hovermode     = "closest",
+                margin        = dict(l = 0, r = 0, t = 0, b = 0),
+                plot_bgcolor  = "rgba(0,0,0,0)",
+                paper_bgcolor = "rgba(0,0,0,0)",
+                height        = self.fig_size[0],
+                width         = self.fig_size[1],
             )
-        else:
-            layout_settings["xaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
-            layout_settings["yaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
 
-        if not self.node_list:
-            # With no traces Plotly may fall back to Cartesian axes, even for
-            # a 3D layout intent. Empty graphs remain blank in either mode.
-            layout_settings["xaxis"] = dict(visible=False)
-            layout_settings["yaxis"] = dict(visible=False)
-        self.fig.update_layout(**layout_settings)
-        self._lock_3d_scene()
-        config = self._plotly_config()
-        if hasattr(self, "_plotly_pane") and self._plotly_pane is not None and config:
-            self._plotly_pane.config.update(config)
-        self._rebuild_trace_registry()
-        return self.fig
+            if self._is_3d:
+                layout_settings["scene"] = dict(
+                    xaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
+                    yaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
+                    zaxis=dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False),
+                    bgcolor="rgba(0,0,0,0)",
+                    camera=self.camera_view if hasattr(self, "camera_view") else default_camera  #  Apply camera settings
+                )
+            else:
+                layout_settings["xaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
+                layout_settings["yaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
+
+            if not self.node_list:
+                # With no traces Plotly may fall back to Cartesian axes, even for
+                # a 3D layout intent. Empty graphs remain blank in either mode.
+                layout_settings["xaxis"] = dict(visible=False)
+                layout_settings["yaxis"] = dict(visible=False)
+            candidate.update_layout(**layout_settings)
+            self._lock_3d_scene(figure=candidate)
+            self._plotly_config(figure=candidate)
+            self.fig = candidate
+            self._render_edits = None
+            return self.fig
+    def _atomic_render(self, *, suppress_linked_refresh=False):
+        return atomic_render(self, suppress_linked_refresh=suppress_linked_refresh)
+
+    def _figure_edits(self):
+        if self._render_edits is None:
+            self._render_edits = FigureEdits(self)
+        return self._render_edits
+
+    def _update_render_layout(self, **patch):
+        if getattr(self, "_render_depth", 0):
+            self._figure_edits().layout.append(patch)
+        else:
+            self.fig.update_layout(**patch)
+
     # ----------------------------------------------------------------------
     def _tag_traces(self, layer, traces):
         """Assign stable layer-slot IDs without consuming per-point customdata."""
@@ -1531,6 +1553,8 @@ class GraphVisualization(pn.viewable.Viewer):
             f"alg_graphs:{self._layer_owner}:arrows_2d:")
 
     def _rebuild_trace_registry(self):
+        if getattr(self, "_render_depth", 0):
+            return
         self._trace_registry = {
             key: [i for i, trace in enumerate(self.fig.data) if self._owns_trace(trace, key)]
             for key in ("nodes", "edges", "signal_nodes", "signal_edges", "arrows_3d", "gui_signal")
@@ -1538,6 +1562,9 @@ class GraphVisualization(pn.viewable.Viewer):
 
     def _replace_traces_by_key(self, key, new_traces):
         if getattr(self, "fig", None) is None:
+            return
+        if getattr(self, "_render_depth", 0):
+            self._figure_edits().layers[key] = list(new_traces or [])
             return
         # Inspect current metadata: callers can reorder traces between updates.
         self.fig.data = [t for t in self.fig.data if not self._owns_trace(t, key)]
@@ -1579,7 +1606,10 @@ class GraphVisualization(pn.viewable.Viewer):
                         for axis in ("xyz" if self._is_3d else "xy"))
         if not all(np.array_equal(a, b) for a, b in expected):
             return False
-        marker.colorscale = channel.palette.stops
+        if getattr(self, "_render_depth", 0):
+            self._figure_edits().palettes.append((trace, channel.palette.stops))
+        else:
+            marker.colorscale = channel.palette.stops
         return True
 
     @pn.depends(
@@ -1688,17 +1718,7 @@ class GraphVisualization(pn.viewable.Viewer):
                     round(float(self.self_loop_scale), 6),
                 )
 
-        # Remove old edge traces
-        self._replace_traces_by_key("edges", [])
-
-        # If edges are disabled, return early (prevents re-adding edges)
-        if not self.show_edges:
-            self._rebuild_trace_registry()
-            return
-
-        # Add updated edge traces to the figure
-        if edge_traces:
-            self.fig.add_traces(edge_traces)
+        self._replace_traces_by_key("edges", edge_traces if self.show_edges else [])
         self._rebuild_trace_registry()
 
     # ----------------------------------------------------------------------
@@ -1735,27 +1755,14 @@ class GraphVisualization(pn.viewable.Viewer):
             arrow_traces      = None
             arrow_annotations = None
 
-        self.fig.data = [trace for trace in self.fig.data if not self._owns_trace(trace, "arrows_3d")]
-
-        if hasattr(self.fig.layout, "annotations") and self.fig.layout.annotations:
-            self.fig.layout.annotations = [
-                annotation for annotation in self.fig.layout.annotations
-                if not self._owns_arrow_annotation(annotation)
-            ]
-            if not self.fig.layout.annotations:
-                self.fig.layout.annotations = None  # Remove annotations if empty
-
-        #  If arrows are disabled, return early
-        if not self.show_arrows:
-            self._rebuild_trace_registry()
-            return
-
-        if self._is_3d:
-            if arrow_traces:
-                self.fig.add_traces(arrow_traces)
+        self._replace_traces_by_key("arrows_3d", arrow_traces if self._is_3d and self.show_arrows else [])
+        annotations = [a for a in self.fig.layout.annotations or [] if not self._owns_arrow_annotation(a)]
+        if not self._is_3d and self.show_arrows and arrow_annotations:
+            annotations += arrow_annotations
+        if getattr(self, "_render_depth", 0):
+            self._figure_edits().annotations = annotations
         else:
-            if arrow_annotations:
-                self.fig.layout.annotations = list(self.fig.layout.annotations or []) + arrow_annotations
+            self.fig.layout.annotations = annotations
         self._lock_3d_scene()
         self._rebuild_trace_registry()
     # ----------------------------------------------------------------------
@@ -1809,19 +1816,8 @@ class GraphVisualization(pn.viewable.Viewer):
         if self.show_signal:
             signal_traces = self._create_signal_traces()
 
-        # Remove old signal traces
-        self._replace_traces_by_key(
-            "signal_nodes",
-            []
-        )
-        self._replace_traces_by_key(
-            "signal_edges",
-            []
-        )
-
-        # Add updated signal traces to the figure
-        if signal_traces and self.show_signal:
-            self.fig.add_traces(signal_traces)
+        for layer in ("signal_nodes", "signal_edges"):
+            self._replace_traces_by_key(layer, [t for t in signal_traces if self._owns_trace(t, layer)])
         self._cache_state.signal_trace_cache_key = cache_key
         self._rebuild_trace_registry()
 
@@ -1888,23 +1884,25 @@ class GraphVisualization(pn.viewable.Viewer):
         return self._apply_update(**requested)
 
     def _apply_update(self, nodes=True, edges=True, arrows=True, signal=True, refresh=False):
-        if signal and self.signal_values is not None:
-            self._set_signal_node_color()
-            self._set_signal_edge_color()
-        if not hasattr(self, "fig") or self.fig is None:
-            # Construction prepares every base layer once; avoid duplicate callable work.
-            self.create_figure()
-        else:
-            self._prepare_presentation(nodes=nodes, edges=edges, arrows=arrows)
-        if edges:
-            self._update_edges_only()
-        if nodes:
-            self._update_nodes_only()
-        if arrows:
-            self._update_arrows_only()
-        if signal:
-            self._update_signal_only()
-        self._lock_3d_scene()
+        with self._atomic_render(suppress_linked_refresh=refresh):
+            if signal and self.signal_values is not None:
+                self._set_signal_node_color()
+                self._set_signal_edge_color()
+            if not hasattr(self, "fig") or self.fig is None:
+                # Construction prepares every base layer once; avoid duplicate callable work.
+                self.create_figure()
+            else:
+                self._prepare_presentation(nodes=nodes, edges=edges, arrows=arrows)
+            if edges:
+                self._update_edges_only()
+            if nodes:
+                self._update_nodes_only()
+            if arrows:
+                self._update_arrows_only()
+            if signal:
+                self._update_signal_only()
+            self._lock_3d_scene()
+
         if refresh:
             self.refresh_display()
         return self.fig
@@ -1951,7 +1949,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 self._plotly_pane.config.update(config)
         return self._plotly_pane if return_pane else None
     # ----------------------------------------------------------------------
-    def _plotly_config(self):
+    def _plotly_config(self, figure=None):
         config = {}
         buttons_to_remove = []
         if not self.enable_lasso_select:
@@ -1960,16 +1958,21 @@ class GraphVisualization(pn.viewable.Viewer):
             buttons_to_remove.append("select2d")
         if buttons_to_remove:
             config["modeBarButtonsToRemove"] = buttons_to_remove
-            if "dragmode" not in self.fig.layout:
-                self.fig.update_layout(dragmode="pan")
+            target = self.fig if figure is None else figure
+            if "dragmode" not in target.layout:
+                if figure is None:
+                    self._update_render_layout(dragmode="pan")
+                else:
+                    target.update_layout(dragmode="pan")
         else:
             config["modeBarButtonsToRemove"] = []
         if isinstance(self.plotly_config, dict):
             config.update(self.plotly_config)
         return config
     # ----------------------------------------------------------------------
-    def _lock_3d_scene(self):
-        if not self._is_3d or not hasattr(self, "fig") or self.fig is None:
+    def _lock_3d_scene(self, figure=None):
+        target = getattr(self, "fig", None) if figure is None else figure
+        if not self._is_3d or target is None:
             return
         if not self.lock_scene_on_update:
             return
@@ -2013,7 +2016,8 @@ class GraphVisualization(pn.viewable.Viewer):
             pad = 0.04 * span
             return [lo - pad, hi + pad]
 
-        self.fig.update_layout(
+        update_layout = self._update_render_layout if figure is None else figure.update_layout
+        update_layout(
             uirevision="lock",
             scene=dict(
                 xaxis=dict(range=_pad_range(bbox["min_x"], bbox["max_x"])),
