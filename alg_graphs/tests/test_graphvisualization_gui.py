@@ -3246,3 +3246,186 @@ def test_settings_load_clears_both_runtime_signals_before_full_build(dimension):
         assert _review_owned_layers(gui, "signal_nodes")
     finally:
         gui.close()
+
+
+
+def _preset_gui(dimension=2, **params):
+    graph = nx.path_graph(["right", 17, "zero"])
+    pos = {node: (float(i), .2, .3)[:dimension] for i, node in enumerate(graph)}
+    return GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3, allow_signal=True,
+                                signal={"zero": 0., 17: -2., "right": 1.}, **params)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_generic_mode_widget_applies_node_presets_once(dimension, monkeypatch):
+    """The actual legacy mode dropdown switches rendered node colorization/bars and updates specific widgets."""
+    gui = _preset_gui(dimension)
+    try:
+        calls = _observe_gui_updates(gui, monkeypatch)
+        camera, positions, pane = dict(gui.camera_params), dict(gui.pos), gui._pane
+        mode = gui._tab_signal[0].widget("signal_display_option")
+        mode.value = "show_vertical_bars"
+        assert len(calls["build"]) == len(calls["publish"]) == 1
+        assert not gui.node_signal_colorize and gui.node_signal_vertical_bars
+        assert not gui._tab_signal_node.widget("node_signal_colorize").value
+        assert gui._tab_signal_node.widget("node_signal_vertical_bars").value
+        assert len(_review_owned_layers(gui, "gui_signal")) == 1
+        assert gui.vis._color_channels["node_color"].values.kind == "literal"
+        calls["publish"].clear()
+        mode.value = "colorize_node"
+        assert len(calls["publish"]) == 1
+        assert gui.node_signal_colorize and not gui.node_signal_vertical_bars
+        assert not _review_owned_layers(gui, "gui_signal")
+        node, = _review_owned_layers(gui, "nodes")
+        np.testing.assert_array_equal(node.marker.color, [1., -2., 0.])
+        assert gui.pos == positions and gui._pane is pane and gui.camera_params == camera
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("bars", [False, True])
+def test_generic_palette_widget_updates_node_palette_with_shared_tables(dimension, bars, monkeypatch):
+    """A node palette preset reaches numeric markers and bars while preserving independent edge palettes."""
+    from alg_graphs.color_scales import get_palette, palette_cache_info
+    gui = _preset_gui(dimension, node_signal_vertical_bars=bars, edge_signal_cmap="earth")
+    try:
+        expected = get_palette("hot")
+        before = palette_cache_info().misses
+        calls = _observe_gui_updates(gui, monkeypatch)
+        gui._tab_signal[0].widget("signal_cmap").value = "hot"
+        assert gui.node_signal_cmap == "hot" and gui.edge_signal_cmap == "earth"
+        assert gui._tab_signal_node.widget("node_signal_cmap").value == "hot"
+        assert len(calls["build"]) == len(calls["publish"]) == 1
+        node, = _review_owned_layers(gui, "nodes")
+        assert tuple(node.marker.colorscale) == expected.stops
+        assert gui.vis._color_channels["node_color"].palette is expected
+        assert palette_cache_info().misses == before
+        if bars:
+            assert _review_owned_layers(gui, "gui_signal")[0].marker.colorscale[0][1].lower().startswith("rgb")
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("specific,expected", [
+    ({"node_signal_colorize": True}, (True, True)),
+    ({"node_signal_vertical_bars": False}, (False, False)),
+    ({"node_signal_colorize": True, "node_signal_vertical_bars": False}, (True, False)),
+])
+def test_specific_mode_values_win_in_param_batches_even_when_unchanged(dimension, reverse, specific, expected, monkeypatch):
+    """Explicit specific assignments outrank generic presets within a batch, independent of order or equality."""
+    gui = _preset_gui(dimension)
+    try:
+        calls = _observe_gui_updates(gui, monkeypatch)
+        changes = {"signal_display_option": "show_vertical_bars", **specific}
+        if reverse: changes = dict(reversed(list(changes.items())))
+        gui.param.update(**changes)
+        assert (gui.node_signal_colorize, gui.node_signal_vertical_bars) == expected
+        assert len(calls["publish"]) == (0 if expected == (True, False) else 1)
+        assert bool(_review_owned_layers(gui, "gui_signal")) == expected[1]
+        assert gui.vis._color_channels["node_color"].values.kind == ("numeric" if expected[0] else "literal")
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_specific_palette_batch_precedence_skips_ineffective_rebuild(reverse, monkeypatch):
+    """A same-value specific palette beats a changed preset without rendering or resolving any palette."""
+    gui = _preset_gui()
+    try:
+        calls = _observe_gui_updates(gui, monkeypatch)
+        snapshot = gui.vis.fig.to_json()
+        def forbidden(*args, **kwargs): raise AssertionError("Ineffective preset resolved a palette")
+        monkeypatch.setattr("alg_graphs.color_scales.get_palette", forbidden)
+        changes = {"signal_cmap": "hot", "node_signal_cmap": "viridis"}
+        if reverse: changes = dict(reversed(list(changes.items())))
+        gui.param.update(**changes)
+        assert gui.signal_cmap == "hot" and gui.node_signal_cmap == "viridis"
+        assert not calls["publish"] and gui.vis.fig.to_json() == snapshot
+    finally: gui.close()
+
+
+def test_presets_reapply_same_value_and_sequential_transaction_uses_latest_intent(monkeypatch):
+    """Reapplying a preset restores its intent, while later specific edits remain authoritative."""
+    gui = _preset_gui()
+    try:
+        gui.node_signal_colorize = False
+        calls = _observe_gui_updates(gui, monkeypatch)
+        gui.signal_display_option = "colorize_node"
+        assert gui.node_signal_colorize and len(calls["publish"]) == 1
+        calls["publish"].clear()
+        with gui.transaction():
+            gui.signal_display_option = "show_vertical_bars"
+            gui.node_signal_colorize = True
+            with gui.transaction():
+                gui.signal_cmap = "hot"
+                gui.node_signal_cmap = "earth"
+        assert gui.node_signal_colorize and gui.node_signal_vertical_bars
+        assert gui.node_signal_cmap == "earth" and gui.signal_cmap == "hot"
+        assert len(calls["publish"]) == 1
+        gui.signal_cmap = "hot"
+        assert gui.node_signal_cmap == "hot"
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("specific", [False, True])
+def test_constructor_and_settings_normalize_presets_with_specific_precedence(specific):
+    """Constructor and legacy settings use the same preset policy; saved specific combinations survive reload."""
+    options = dict(signal_display_option="show_vertical_bars", signal_cmap="hot")
+    if specific: options.update(node_signal_colorize=True, node_signal_vertical_bars=False, node_signal_cmap="earth")
+    gui = _preset_gui(**options)
+    clone = _preset_gui()
+    try:
+        expected = (True, False, "earth") if specific else (False, True, "hot")
+        assert (gui.node_signal_colorize, gui.node_signal_vertical_bars, gui.node_signal_cmap) == expected
+        clone.load_settings({"schema_version": 1, "gui": options})
+        assert (clone.node_signal_colorize, clone.node_signal_vertical_bars, clone.node_signal_cmap) == expected
+        assert clone._tab_signal[0].widget("signal_display_option").value == "show_vertical_bars"
+        assert clone._tab_signal[0].widget("signal_cmap").value == "hot"
+        assert clone._tab_signal_node.widget("node_signal_cmap").value == expected[2]
+        clone.show_signal(dict(gui.signal))
+        assert bool(_review_owned_layers(clone, "gui_signal")) == expected[1]
+        clone.load_settings(json.loads(json.dumps(gui.save_settings())))
+        assert (clone.node_signal_colorize, clone.node_signal_vertical_bars, clone.node_signal_cmap) == expected
+    finally: gui.close(); clone.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_node_presets_do_not_change_edge_signal_options_or_colors(dimension):
+    """Historical node-only presets preserve the independent edge-signal presentation."""
+    gui = _preset_gui(dimension, edge_signal_enable=True, edge_signal_width=True, edge_signal_cmap="earth")
+    try:
+        gui.show_signal(dict(zip(gui.vis.edge_list, [1., 2.])))
+        before = [(t.line.color, t.line.width) for t in _review_owned_layers(gui, "edges") if t.mode == "lines"]
+        gui.param.update(signal_display_option="show_vertical_bars", signal_cmap="hot")
+        assert gui.node_signal_vertical_bars and gui.node_signal_cmap == "hot"
+        assert gui.edge_signal_enable and gui.edge_signal_width and gui.edge_signal_cmap == "earth"
+        assert [(t.line.color, t.line.width) for t in _review_owned_layers(gui, "edges") if t.mode == "lines"] == before
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_preset_failure_retry_hidden_state_and_close_are_owned(dimension, monkeypatch):
+    """Preset preparation can recover after validation failure and cannot revive closed or independent views."""
+    gui, other = _preset_gui(dimension), _preset_gui(dimension)
+    try:
+        calls = _observe_gui_updates(gui, monkeypatch)
+        snapshot, other_snapshot = gui.vis.fig.to_json(), other.vis.fig.to_json()
+        gui.signal = {"right": float("nan"), 17: 1., "zero": 0.}
+        with pytest.raises(ValueError): gui.signal_display_option = "show_vertical_bars"
+        assert not calls["publish"] and gui.vis.fig.to_json() == snapshot
+        gui.show_signal({"right": 1., 17: -2., "zero": 0.})
+        assert gui.node_signal_vertical_bars and not gui.node_signal_colorize
+        assert _review_owned_layers(gui, "gui_signal")
+        gui.vis.show_signal = False
+        gui.signal_display_option = "colorize_node"
+        assert not _review_owned_layers(gui, "gui_signal")
+        gui.vis.show_signal = True
+        assert gui.vis._color_channels["node_color"].values.kind == "numeric"
+        assert other.vis.fig.to_json() == other_snapshot
+        widget = gui._tab_signal[0].widget("signal_display_option")
+        gui.close()
+        calls["publish"].clear()
+        widget.value = "show_vertical_bars"
+        gui.signal_cmap = "hot"
+        assert not calls["publish"]
+    finally: gui.close(); other.close()

@@ -21,7 +21,7 @@ these exposed controls still use explicit `gui.update(...)`.
 | Signal height scalefactor | Same, signal | Renderer endpoint/stem displacement and locked bounds | Step 1 verified |
 | Node/edge signal enable, colorize, height/width, bars, specific palettes | Existing GUI signal watcher -> GUI owner, full build | GUI show_signal payload; base/derived presentation and separate GUI bar helper | Existing tests; visibility verified in step 1 |
 | GUI signal marker size / bar width | Existing GUI signal watcher -> GUI owner, full build | GUI bar endpoints and stems | Existing tests |
-| Generic signal display option / palette | Public compatibility Params | Semantics and precedence require step 2; currently ineffective | Pending R2 |
+| Generic signal display option / palette | One guarded signal normalizer -> existing GUI owner | Node-only presets; explicit specifics win one notification batch, sequential edits apply in order; ineffective specific state skips rendering | Step 2 verified; [contract](viewer-signal-presets.md) |
 | General layout/reset and dimension | Existing dependencies / owned dimension handler -> GUI owner | Base positions, dimensional controls and derived geometry | Existing regressions; broader empty/layout audit pending |
 | Nodes/Edges dedicated style widgets | Existing normalized handlers -> GUI owner, selected layers | Base graph node/edge/arrow styling | Existing tests; full dependency audit pending |
 | Camera sliders / SAVE / RESTORE / drag | Existing camera intent and pane relayout adapter | Explicit camera changes or adopted frontend camera; style refresh retains view | Existing Python/JavaScript/manual tests; automated browser gate pending |

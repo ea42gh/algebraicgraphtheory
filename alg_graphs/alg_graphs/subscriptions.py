@@ -94,8 +94,8 @@ class _Subscriptions:
                 return function(*args)
         return guarded
 
-    def watch(self, source, callback, parameters):
-        watcher = source.param.watch(self._guard(callback), parameters)
+    def watch(self, source, callback, parameters, *, onlychanged=True):
+        watcher = source.param.watch(self._guard(callback), parameters, onlychanged=onlychanged)
         self._disconnectors.append(lambda: source.param.unwatch(watcher))
         return watcher
 

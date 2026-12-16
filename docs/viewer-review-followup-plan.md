@@ -18,7 +18,7 @@ packet. No additional unscoped render watcher is permitted.
 | Step | Finding / goal | Implementation boundary | Acceptance evidence | Status |
 | --- | --- | --- | --- | --- |
 | 1 | R1: renderer-bound controls lack an update owner | Map every exposed Dense and renderer-signal Param to explicit dirty layers in the existing GUI owner. Define global signal visibility across GUI-derived presentation and renderer endpoint/stem layers. Keep runtime data while hidden. | Actual pn.Param widget actions in 2D/3D change actual traces and publish once; grouped edits coalesce; dense stride/labels/arrows/sizing and hide/show work; camera, independent viewers, unaffected layers and close remain correct. Notebook and live browser checks. | Complete; evidence below |
-| 2 | R2: generic signal mode/palette controls are no-ops | Decide and document compatibility-alias semantics, normalize intent once into node/edge presentation, preserve public Params and provide migration guidance for any deprecation. | Actual dropdown actions change bars/colorization/palette as specified; mixed generic/specific edits have deterministic precedence; one publication and no unnecessary palette resolution. | Planned |
+| 2 | R2: generic signal mode/palette controls are no-ops | Decide and document compatibility-alias semantics, normalize intent once into node/edge presentation, preserve public Params and provide migration guidance for any deprecation. | Actual dropdown actions change bars/colorization/palette as specified; mixed generic/specific edits have deterministic precedence; one publication and no unnecessary palette resolution. | Complete; evidence below |
 | 3 | R3: settings omit visible options | Establish a complete non-data persistence inventory with explicit exclusions and shared save/load conversion definitions. Include portable literal signal styles and Dense controls. | Table-driven round-trips into differently configured receivers preserve Params, widgets and rendered state after data supply; legacy/schema-2 compatibility and file/upload checks. | Planned |
 | 4 | R4: arrow patches lose effective settings | Persist a complete effective arrow specification, or a normalized cumulative representation, with deterministic loading independent of receiver history. | Successive patches survive JSON into fresh and previously edited receivers; actual 2D annotations and 3D cone sizing match; schema migration tested. | Planned |
 | 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Planned |
@@ -137,5 +137,61 @@ Verification:
 
 There is no new browser latency or memory improvement claim. The overall rating
 remains the review baseline **3/5**, pending the broader gates and reassessment.
-Steps 2–13 remain planned; the next implementation is the generic signal
-mode/palette compatibility policy (R2).
+Step 2 below completes the generic signal mode/palette compatibility policy.
+The other correction and quality gates remain planned.
+
+
+### Step 2 — completed 2026-12-16
+
+The historical generic controls now normalize node-only presets into the existing
+specific presentation fields. `colorize_node` enables node colorization and
+turns GUI bars off; `show_vertical_bars` does the reverse. The palette preset
+copies to `node_signal_cmap`. Widget labels identify this node scope. No public
+Param name, default or accepted value was removed, and no deprecation is needed.
+Edge enables/palettes/widths, node elevation, renderer endpoint/stem settings and
+global/Dense visibility remain independent. GUI bars retain their literal style
+and their legend correction remains step 8.
+
+Explicit specific fields win within one notification batch, including unchanged
+assignments and either keyword order. Sequential edits apply in order, and a
+same-value generic assignment can intentionally reapply its preset. Constructor
+kwargs and settings use that same precedence. Legacy generic-only settings now
+normalize; schema-2 custom combinations survive because explicit specifics win.
+The affected loaded widgets synchronize with the resulting state. The settings
+schema remains 2; the wider field inventory is still step 3. See the
+[preset contract](viewer-signal-presets.md) for examples and migration semantics.
+
+One guarded signal watcher requests the existing GUI transaction/flush owner.
+Its owned subscription observes unchanged assignments to preserve explicit-input
+precedence; other subscriptions retain their changed-only defaults. Normalizing
+specific values cannot recursively publish. Ineffective specific state skips
+rebuild, publication and palette resolution; effective changes use one existing
+full preparation and shared immutable palettes. No new per-node cache or browser
+protocol is introduced, and no new latency improvement is claimed.
+
+Verification:
+
+- **27 new regression cases** inspect actual mode/palette dropdown effects,
+  rendered numeric values/palette identity/bar layers, specific-widget feedback,
+  single publication, explicit same-value/batch-order precedence, sequential and
+  nested intent, no-op palette-resolution avoidance, constructor/legacy/settings
+  behavior, edge independence, validation/retry, hidden state and close/viewer
+  isolation. The initial run had **26 failures and one passing explicit-specific
+  constructor/settings case** on the preceding implementation.
+- Full **949 Python tests** pass on Windows and Linux; **26 JavaScript tests**
+  pass. Existing Panel deprecation warnings remain.
+- All **20 source notebooks** execute on Windows; ordered diagnostics contain
+  no assertion or traceback. The new
+  [preset notebook](../notebooks/viewer_review_step2_signal_presets.ipynb) also
+  executes in the container project kernel. Source outputs remain cleared with
+  portable Python metadata.
+- Live Jupyter/browser checks cover mode and palette dropdowns in 2D and 3D,
+  combined specific rendering, one counter increment per effective edit,
+  preservation through JSON reload, reapplication of selected presets, hidden
+  intent/restoration and independent edge palette state. A dragged 3D orientation
+  survives a palette change. Numeric trace/palette/bar assertions run through
+  the notebook's inspection controls after rendering settles.
+
+Steps 3–13 remain planned. Next is the complete non-data settings inventory and
+shared save/load conversions (R3). The overall rating remains the review baseline
+3/5 pending wider acceptance evidence and reassessment.

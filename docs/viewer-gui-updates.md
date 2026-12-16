@@ -186,3 +186,18 @@ camera intent. The owned subscriptions disconnect on close. See
 [review step 1](viewer-review-followup-plan.md#step-1--completed-2026-12-15) and
 its [verification notebook](../notebooks/viewer_review_step1_controls.ipynb).
 The other review corrections and quality gates remain planned.
+
+
+## Node signal presets
+
+The generic signal mode/palette Params now act as node-only compatibility
+presets. A single guarded signal watcher normalizes them into node colorization,
+bar and palette fields before requesting the existing GUI owner. Specific fields
+explicitly present in one notification batch win even when unchanged; sequential
+edits apply in order. Constructors and settings use that same precedence. Loaded
+preset/specific widgets are synchronized, while custom combinations remain valid.
+When effective specific state is unchanged, generic edits skip publication and
+palette resolution. The subscription's changed-only override is local to this
+signal watcher; lifecycle disposal remains owned. See the
+[preset contract](viewer-signal-presets.md) and
+[verification notebook](../notebooks/viewer_review_step2_signal_presets.ipynb).

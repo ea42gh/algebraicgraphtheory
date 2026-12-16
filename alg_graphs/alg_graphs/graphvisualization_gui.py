@@ -178,10 +178,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                                             doc='Maximum absolute node-signal displacement in layout units.')
     signal_display_option = param.Selector(objects=['colorize_node', 'show_vertical_bars'],
                                            default='colorize_node',
-                                           doc='Signal display mode.')
+                                           label='Node signal display preset',
+                                           doc='Node preset: colorization or bars; specific controls can combine them.')
     signal_cmap = param.Selector(objects=['viridis', 'hot', 'peach', 'reds_r', 'greys_r', 'blues_r',
                                            'greens_r', 'earth'], default='viridis',
-                                 doc='Colormap for signal visualization.')
+                                 label='Node signal palette preset',
+                                 doc='Apply this palette to node signals; edge palettes stay independent.')
     signal_marker_size = param.Number(3.5, bounds=(0, None), softbounds=(0, 30),
                                       doc='Marker size for signal visualization.')
     signal_bar_width = param.Number(2, bounds=(0, None), softbounds=(0, 20),
@@ -255,6 +257,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._loading_settings = False
         self._inhibit_render = False
         self._suppress_widget_callbacks = False
+        self._normalizing_signal_controls = False
         self._arrow_scale_default_2d = 1.0
         self._arrow_scale_default_3d = 1.0
         self.camera_debug = ""
@@ -268,6 +271,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
         self._rendering = False
         self._init_visualization()
+        self._normalize_signal_controls(set(params))
         self._build_gui()
         self._install_watchers()
         self._last_size = (int(self.height), int(self.width))
@@ -832,14 +836,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _install_owned_watchers(self):
         self._subscriptions.watch(self, self._on_dimension_change, "force_3d")
         # Signal controls have one request route; layout, size and camera use dependencies.
-        self._subscriptions.watch(self, lambda *_: self._bump_update(), [
+        self._subscriptions.watch(self, self._on_signal_control_change, [
             'allow_signal', 'signal_display_option', 'signal_cmap',
             'signal_marker_size', 'signal_bar_width',
             'signal_target',
             'node_signal_enable', 'node_signal_colorize', 'node_signal_vertical_bars', 'node_signal_height',
             'edge_signal_enable', 'edge_signal_colorize', 'edge_signal_width', 'edge_signal_width_scale',
             'node_signal_cmap', 'edge_signal_cmap', 'node_signal_height_scale',
-        ])
+        ], onlychanged=False)
         if not hasattr(self, '_cb_height'):
             self._cb_height = lambda attr, old, new: self._on_height_change_bk(attr, old, new)
             self._cb_width = lambda attr, old, new: self._on_width_change_bk(attr, old, new)
@@ -953,6 +957,47 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if hasattr(self, 'controls') and self.controls is not None:
             self.controls.height = int(self.height) + 32
             self.controls.width = 320
+
+    def _normalize_signal_controls(self, assigned):
+        """Apply node-only compatibility presets; explicit specific fields win a batch."""
+        updates = {}
+        if "signal_display_option" in assigned:
+            updates.update(node_signal_colorize=self.signal_display_option == "colorize_node",
+                           node_signal_vertical_bars=self.signal_display_option == "show_vertical_bars")
+        if "signal_cmap" in assigned:
+            updates["node_signal_cmap"] = self.signal_cmap
+        updates = {name: value for name, value in updates.items()
+                   if name not in assigned and getattr(self, name) != value}
+        self._normalizing_signal_controls = True
+        try:
+            self.param.update(**updates)
+        finally:
+            self._normalizing_signal_controls = False
+        return bool(updates)
+
+    def _on_signal_control_change(self, *events):
+        if self._normalizing_signal_controls or self._loading_settings:
+            return
+        # Observe unchanged assignments too: explicit specifics still outrank a preset.
+        with self.transaction():
+            normalized = self._normalize_signal_controls({event.name for event in events})
+            effective = any(event.name not in {"signal_display_option", "signal_cmap"}
+                            and (event.old != event.new or event.type == "triggered") for event in events)
+            if normalized or effective:
+                self._bump_update()
+
+    def _sync_signal_preset_widgets(self):
+        """Refresh loaded preset/specific widgets without reapplying generic intent."""
+        self._normalizing_signal_controls = True
+        try:
+            for name in ("signal_display_option", "signal_cmap", "node_signal_colorize",
+                         "node_signal_vertical_bars", "node_signal_cmap"):
+                pane = self._tab_signal[0] if name in {"signal_display_option", "signal_cmap"} else self._tab_signal_node
+                widget = pane.widget(name)
+                if widget.value != getattr(self, name):
+                    widget.value = getattr(self, name)
+        finally:
+            self._normalizing_signal_controls = False
 
     def _bump_update(self):
         if self.closed:
@@ -2269,6 +2314,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self.vis.separate_reciprocal_edges = bool(has_recip and curve_now > 0.0)
             except Exception:
                 pass
+            self._normalize_signal_controls(set(gui))
+            self._sync_signal_preset_widgets()
         finally:
             self._loading_settings = False
             self._inhibit_render = False
