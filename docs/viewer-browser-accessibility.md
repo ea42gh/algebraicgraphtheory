@@ -130,8 +130,13 @@ outputs. Existing dependency deprecation/kernel warnings remain visible.
 The first full Python runs each passed 1,308 cases and failed only the historical
 assertion requiring an unnamed settings upload. After requiring its meaningful
 name, both complete reruns pass without skips or relaxed assertions. Raw local
-logs and reports are under ignored `build/review/step11-*`. Hosted CI status is
-recorded after pushing the implementation.
+logs and reports are under ignored `build/review/step11-*`. After implementation commit `a4d891e` was pushed,
+[GitLab pipeline 3209654898](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3209654898)
+accepted the YAML (`yaml_errors=null`) and expanded both compatibility jobs,
+both browser jobs and the JavaScript job. All five failed before a runner
+started with `failure_reason=ci_quota_exceeded`; no hosted tests or artifacts
+were produced. Restore available quota or an eligible runner, then retry. No
+skip, allowed failure or pipeline suppression was introduced.
 
 ## Limits and next gates
 
