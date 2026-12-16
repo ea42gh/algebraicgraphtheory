@@ -45,8 +45,9 @@ numeric marker preservation, one publication for a control edit, JSON settings
 round-trips and idempotent cleanup. It does not use `PYTHONPATH` or modify
 `sys.path`; a checkout cannot mask missing wheel modules/assets/dependencies.
 
-Both jobs upload `build/compatibility/` (JUnit, installed versions and source/wheel
-smoke JSON) and built distributions even on failure. Raw notebook outputs stay
+Both jobs collect `build/compatibility/` (JUnit, installed versions and source/wheel
+smoke JSON) and built distributions even on execution failure. Failures before a
+runner starts cannot produce artifacts. Raw notebook outputs stay
 under ignored `build/executed/` and are not committed. The separate Node 22 job
 continues running both shipped JavaScript suites.
 
@@ -145,7 +146,15 @@ Local logs/reports are retained under ignored `build/review/step10-*`.
 Fresh wheel origins point into temporary virtual environments, separate from
 `/work/alg_graphs`; source and wheel report identical core dependency versions.
 Temporary local Jupyter servers and their loopback forwarder were stopped after
-browser checks. Hosted GitLab results must be checked separately; local container
-results are not described as a completed hosted run. The unauthenticated project
-API is readable, but the CI lint API returned HTTP 403; parsed CI contract tests
-and equivalent pinned-container commands provide the local validation.
+browser checks. The unauthenticated CI lint API returned HTTP 403; parsed CI
+contract tests and equivalent pinned-container commands provided pre-push checks.
+
+After code commit `3d9323f` was pushed, GitLab accepted the configuration
+(`yaml_errors=null`) and expanded both compatibility matrix jobs plus the
+JavaScript job in [pipeline 3209355848](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3209355848).
+All three failed before any runner started with `failure_reason=ci_quota_exceeded`.
+No hosted tests or package checks ran, and no hosted artifacts were produced.
+Local results above remain valid, but hosted compatibility execution is blocked
+by the project's CI quota. Restore available quota or an eligible runner, then
+retry the pipeline; no test skip, allowed failure or pipeline suppression was
+introduced to conceal this external failure.

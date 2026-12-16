@@ -26,7 +26,7 @@ packet. No additional unscoped render watcher is permitted.
 | 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Complete; evidence below |
 | 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Complete; evidence below |
 | 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Complete; evidence below |
-| 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Complete; evidence below |
+| 10 | Compatibility score | Add separate minimum/current Python/Panel/Param/Plotly CI environments and package/import smoke checks. Pin reproducible constraints for test environments without treating one environment as the full support range. | Supported-version jobs pass; private-hook boundaries and incompatibilities documented; source/wheel imports verified. | Implemented; local checks pass; hosted quota blocked |
 | 11 | Interaction and verification scores | Add automated browser workflows for actual controls, keyboard operation, associated labels, visible focus/errors, camera and settings; retain numerical checks independently. | All tabs and dimensions have a control-to-owner test map; no unnamed or keyboard-inoperable critical controls; error messages identify the offending input; screenshots/interaction assertions cover legends. | Planned |
 | 12 | Performance and memory score | Reprofile after correctness; optimize only measured costs. Keep exact style semantics, browser/source/export consistency and explicit opt-in approximation. Extend native/browser/GPU and long-run lifecycle accounting. | Reproducible warm p50/p95, defined teaching workload and hardware; target p95 <100 ms or documented supported exceptions; bounded traces/watchers/tasks/history and retained-memory trends. | Planned |
 | 13 | Maintainability and release audit | Extract cohesive helpers when they remove repeated state/conversion logic; audit legacy signal code and exception fallbacks; finish public API/migration and entry-point/settings matrices. | No API removals without migration; unchanged semantic/ownership tests; named compatibility fallbacks; clean package/docs/notebook checks and explicit remaining limitations. | Planned |
@@ -595,7 +595,7 @@ and memory work (12), and maintainability/release audit (13). The recorded
 3/5 rating is unchanged pending those broader release criteria.
 
 
-## Step 10 completed: minimum/current compatibility and package imports (2026-12-16)
+## Step 10 implemented: compatibility and package imports; hosted quota blocked (2026-12-16)
 
 The GitLab pipeline now has two required matrix jobs, with pinned official
 Python image digests and complete Linux dependency snapshots. Both install from
@@ -636,9 +636,14 @@ include installed versions, JUnit, smoke reports and distributions. The separate
 [Compatibility policy, private-hook inventory, reproduction and results](viewer-compatibility.md)
 record the constraints, exclusions and upstream failure evidence. These two
 endpoints do not prove every dependency combination, intermediate Python series,
-OS or frontend version. Hosted GitLab execution is separate from local results;
-unauthenticated CI lint returned HTTP 403, without blocking local validation.
+OS or frontend version. Unauthenticated CI lint returned HTTP 403. After pushing
+code commit `3d9323f`, GitLab accepted the configuration and created both matrix
+jobs and the JavaScript job in
+[pipeline 3209355848](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3209355848).
+Every job failed before a runner started with `ci_quota_exceeded`; hosted execution
+and its artifacts remain blocked. Retry once CI quota or an eligible runner is
+available. No skips or allowed failures were added to hide this limitation.
 
-Three steps remain: automated browser/accessibility coverage (11), further
+Three implementation steps remain, plus this external hosted-execution gate: automated browser/accessibility coverage (11), further
 performance and memory work (12), and maintainability/release audit (13). The
 recorded overall 3/5 rating remains pending those broader release criteria.
