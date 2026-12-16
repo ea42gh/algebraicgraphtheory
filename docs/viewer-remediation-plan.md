@@ -11,7 +11,7 @@ bounds remain unchanged. The review's historical evidence is not overwritten.
 | Order | Scope and intended contract | Acceptance | Status |
 | --- | --- | --- | --- |
 | 1 | R14: `allow_signal` gates GUI-owned signal overrides and bars at preparation time. Disabled signals remain stored; renderer `set_signal()` retains its separately documented `show_signal` gate. | Constructor/show/rebuild/toggle/settings histories agree; node/edge payloads and 2D/3D controls restore base styles and reapply retained payloads. | Complete; results below |
-| 2 | R15: normalize finite numeric colors without overflowing subtraction/span arithmetic; reject unrepresentable automatic domains before commitment. | Opposite finite extremes map to endpoints/midpoint; explicit limits clip correctly; centered/constant domains are finite or fail clearly; node/edge/signal/export agree and recovery works. | Pending |
+| 2 | R15: normalize finite numeric colors without overflowing subtraction/span arithmetic; reject unrepresentable automatic domains before commitment. | Opposite finite extremes map to endpoints/midpoint; explicit limits clip correctly; centered/constant domains are finite or fail clearly; node/edge/signal/export agree and recovery works. | Complete; results below |
 | 3 | R16: remove constructor mutation of Panel global throttling; select widget event semantics explicitly. | Both initial global settings survive multiple viewer lifetimes and failures; unrelated widgets remain usable; viewer controls still publish once and recover. | Pending |
 | 4 | R17: replace visible-label inference with explicit owned field-to-widget IDs; retain typed field provenance for color/scale errors. | Aliased labels and font subfields receive the correct error state/description; unrelated inputs do not; correction clears state; actual browser controls and notebook alerts verified. | Pending |
 | 5 | Release evidence: rerun supported endpoint checks, browser/notebook verification and available memory/performance probes; inspect hosted CI status. | Report exact workloads, environments and results; retain latency/GPU/platform exceptions. Quota/runner/billing changes require external action and are not represented as implemented fixes. | Pending |
@@ -38,3 +38,16 @@ remain independent. Two real Chromium checkbox/dimension workflows pass.
 `viewer_remediation.ipynb` executed in the running course container using the
 project kernel (both dimensions). Source outputs remain cleared. The control
 contract now explicitly says disabling retains runtime data and base styles.
+
+### Step 2 — finite color arithmetic and native Plotly interpolation
+
+Five of six new arithmetic cases failed before the fix (the narrow fixed-domain
+control already passed). All 62 color-pipeline cases now pass, including finite
+extremes, rejected unrepresentable domains, retained figure on failure and
+recovery. Two real Chromium upload workflows pass in 2D/3D; the 2D check inspects
+actual SVG fills. This exposed and fixed Plotly's own overflow: domains whose
+span overflows use normalized marker coordinates, explicit raw-domain tick labels,
+raw hover, preserved selection indices and exact `meta.raw_color_values` exports.
+Ordinary domains retain their existing raw numeric marker path. The cumulative
+notebook executes in the running course container. No numeric approximation,
+new global cache or blanket warning suppression was added.

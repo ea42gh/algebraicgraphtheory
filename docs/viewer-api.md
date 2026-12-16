@@ -94,3 +94,10 @@ rollback of arbitrary user callables, transport delivery guarantee or recovery
 from process/memory failure. Do not mutate/reenter the viewer from preparation
 callbacks. Numerical/color/position limits and the remaining compatibility,
 accessibility/performance release gates are in the [release audit](viewer-release-audit.md).
+
+For finite numeric color domains whose endpoint difference overflows, native
+Plotly markers use bounded normalized coordinates. Raw values remain in hover
+and `trace.meta.raw_color_values`; colorbar ticks show the raw domain and
+selection indices remain unchanged. Other domains keep raw `marker.color`.
+Unrepresentable automatic centered/constant domains raise before commitment;
+explicit finite increasing limits can be supplied instead.

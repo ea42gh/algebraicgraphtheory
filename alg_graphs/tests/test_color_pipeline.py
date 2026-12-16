@@ -292,3 +292,48 @@ def test_mixed_category_sequences_preserve_scalar_identity(container):
     values = resolve_values(container([12, 3.5, "12"]), ["right", 17, "zero"], default="missing", mode="categorical")
     assert values.values == (12, 3.5, "12")
     assert isinstance(values.values[0], (int, np.integer))
+
+@pytest.mark.parametrize('limits', [None, (-1e308, 1e308), (-1., 1.)])
+def test_finite_extreme_color_normalization(limits):
+    """Finite arithmetic extremes clip and interpolate without overflow or NaN."""
+    values = resolve_values(np.array([-1e308, 0., 1e308]), range(3), default='black')
+    with np.errstate(all='raise'):
+        channel = resolve_channel(values, ColorScale([[0, 'black'], [1, 'white']], limits))
+    np.testing.assert_array_equal(channel.normalized, [0., .5, 1.])
+    assert channel.colors == ('rgb(0,0,0)', 'rgb(127,127,127)', 'rgb(255,255,255)')
+    assert np.isfinite(channel.limits).all()
+    np.testing.assert_array_equal(channel.marker()['color'], channel.normalized if channel.uses_normalized_markers else values.numeric)
+
+
+@pytest.mark.parametrize('values,center', [([np.finfo(float).max]*3, None),
+    ([0., 1., 2.], np.finfo(float).max), ([-1e308, 1e308], 1e308)])
+def test_unrepresentable_auto_color_domains_fail_before_commit(values, center):
+    """Finite inputs cannot silently introduce infinite automatic color limits."""
+    with pytest.raises(ValueError, match='representable'):
+        ColorScale(center=center).domain(values)
+
+@pytest.mark.parametrize('dimension', [2, 3])
+def test_extreme_numeric_markers_preserve_raw_export_and_recovery(dimension):
+    """Browser-safe coordinates keep raw values/labels and validation failures retain the committed figure."""
+    from alg_graphs.graphvisualization_gui import GraphVisualizationGUI
+    graph = nx.path_graph(3)
+    gui = GraphVisualizationGUI(graph, pos={i:(float(i),0.,0.)[:dimension] for i in graph}, force_3d=dimension==3)
+    try:
+        gui.vis.node_color = np.array([-1e308, 0., 1e308])
+        gui.update(rebuild=True)
+        node = next(t for t in gui.vis.fig.data if t.meta['alg_graphs']['layer']=='nodes')
+        np.testing.assert_array_equal(node.marker.color,[0., .5, 1.])
+        assert node.meta['raw_color_values'] == [-1e308, 0., 1e308]
+        assert tuple(node.marker.colorbar.ticktext)==('-1e+308','0','1e+308')
+        assert '1e+308' in node.hovertext[2]
+        np.testing.assert_array_equal(node.customdata, [0,1,2])
+        committed = gui.vis.fig.to_json()
+        gui.vis.node_color = np.full(3,np.finfo(float).max)
+        with pytest.raises(ValueError,match='representable'):
+            gui.update(rebuild=True)
+        assert gui.vis.fig.to_json() == committed
+        gui.vis.node_color = np.array([0.,1.,2.])
+        gui.update(rebuild=True)
+        assert not gui.vis._color_channels['node_color'].uses_normalized_markers
+    finally:
+        gui.close()

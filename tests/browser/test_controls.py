@@ -401,3 +401,20 @@ def test_allow_signal_checkbox_restores_base_styles(viewer):
     tab(viewer, 'Signal')
     gate.check()
     wait_plot(viewer, "p => typeof p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes')?.marker.color !== 'string'")
+
+
+def test_extreme_numeric_colors_upload_and_recovery(viewer):
+    """Finite extremes preserve raw marker values and sampled edge colors in the browser."""
+    tab(viewer, 'General')
+    settings = {'schema_version':1, 'vis':{'node_color':[-1e308,0.,1e308],
+        'edge_color':[-1e308,0.,1e308], 'node_color_mode':'numeric', 'edge_color_mode':'numeric',
+        'node_clim':None, 'node_cmap':[[0,'black'],[1,'white']], 'edge_cmap':[[0,'black'],[1,'white']]}}
+    viewer.get_by_label('Load settings', exact=True).set_input_files({'name':'extremes.json',
+        'mimeType':'application/json','buffer':json.dumps(settings).encode()})
+    wait_plot(viewer, "p => p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes')?.meta?.raw_color_values?.[2]===1e308")
+    assert layers(viewer, 'nodes')[0]['marker']['color'] == [0., .5, 1.]
+    assert layers(viewer, 'nodes')[0]['meta']['raw_color_values'] == [-1e308, 0., 1e308]
+    assert {t['line']['color'].replace(' ', '') for t in layers(viewer, 'edges')} == {'rgb(0,0,0)','rgb(127,127,127)','rgb(255,255,255)'}
+    if diagnostics(viewer)['dimension']==2:
+        colors = plot(viewer).locator('.scatterlayer .trace .point').evaluate_all('es => es.map(e=>getComputedStyle(e).fill)')
+        assert 'rgb(0, 0, 0)' in colors and 'rgb(255, 255, 255)' in colors

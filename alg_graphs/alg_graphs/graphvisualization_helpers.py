@@ -61,19 +61,24 @@ class _PlotlyBuilder:
             labels.append(label)
         marker.update(size=np.asarray(sizes), symbol=symbol, opacity=viz.node_opacity if viz.show_nodes else 0,
                       line=dict(width=viz.node_line_width if viz.show_nodes else 0, color="black"))
-        marker["colorbar"] = dict(title=dict(text=viz.node_colorbar_title), x=1.02)
+        marker.setdefault("colorbar", {}).update(title=dict(text=viz.node_colorbar_title), x=1.02)
         hovertext = [str(node) for node in viz.node_list]
         hovertemplate = "%{hovertext}<extra></extra>"
         if channel.values.kind == "numeric":
             hovertemplate = "%{hovertext}<br>Value: %{marker.color}<extra></extra>"
         elif channel.values.kind == "categorical":
             hovertext = [f"{node}<br>Category: {category}" for node, category in zip(viz.node_list, channel.values.values)]
+        if channel.uses_normalized_markers:
+            hovertext = [f"{node}<br>Value: {value}" for node, value in zip(viz.node_list, channel.values.values)]
+            hovertemplate = "%{hovertext}<extra></extra>"
         args = dict(x=viz.node_x, y=viz.node_y, mode="markers+text" if show_labels else "markers",
                     marker=marker, text=labels if show_labels else None,
                     textposition=viz.node_textposition if show_labels else None,
                     textfont=viz.node_textfont if show_labels else None,
                     hovertext=np.asarray(hovertext), hovertemplate=hovertemplate,
                     customdata=np.arange(len(viz.node_list)), name="Nodes")
+        if channel.uses_normalized_markers:
+            args["meta"] = dict(raw_color_values=list(channel.values.values))
         if viz._is_3d:
             return [go.Scatter3d(z=viz.node_z, **args)]
         return [go.Scatter(**args)]
@@ -227,6 +232,8 @@ class _PlotlyBuilder:
                         text=[f"Node: {node}<br>Signal: {value:.3g}"
                               for node, value in zip(viz.node_list, values)],
                         showlegend=False, name="Signal Node markers")
+            if node_channel.uses_normalized_markers:
+                args["meta"] = dict(raw_color_values=list(node_channel.values.values))
             if viz._is_3d:
                 args["z"] = end_z
             endpoints.append(scatter(**args))
@@ -251,7 +258,7 @@ class _PlotlyBuilder:
                         and node_channel.palette == edge_channel.palette)
         if viz.signal_showscale and edge_channel.values.kind == "numeric" and not shared_scale:
             marker = edge_channel.marker(showscale=True, title=viz.signal_colorbar_title + " (stems)")
-            marker.update(color=list(edge_channel.limits), size=0)
+            marker.update(color=[marker["cmin"], marker["cmax"]], size=0)
             marker["colorbar"]["x"] = 1.5
             args = dict(x=[None, None], y=[None, None], mode="markers", marker=marker,
                         hoverinfo="skip", showlegend=False, name="Signal Edge color scale")

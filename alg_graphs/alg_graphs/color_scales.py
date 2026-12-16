@@ -184,12 +184,19 @@ class ColorScale:
         if self.center is not None:
             if not np.isfinite(self.center):
                 raise ValueError("Color center must be finite")
-            radius = max(abs(low - self.center), abs(high - self.center)) or 1.
-            return (float(self.center - radius), float(self.center + radius))
+            center = float(self.center)
+            radius = max(abs(low - center), abs(high - center)) or 1.
+            return self._finite_domain(center - radius, center + radius)
         if low == high:
             padding = max(abs(low) * 0.01, 1.)
-            return (low - padding, high + padding)
+            return self._finite_domain(low - padding, high + padding)
         return low, high
+
+    @staticmethod
+    def _finite_domain(low, high):
+        if not (np.isfinite(low) and np.isfinite(high) and low < high):
+            raise ValueError("Automatic color domain is not representable; supply finite increasing limits")
+        return float(low), float(high)
 
 
 @dataclass(frozen=True)
@@ -276,13 +283,25 @@ class ResolvedChannel:
             return self.palette.sample(self.normalized)
         return self.literal_colors
 
+    @cached_property
+    def uses_normalized_markers(self):
+        # Plotly's native color interpolation also subtracts domain endpoints.
+        return self.values.kind == "numeric" and not np.isfinite(self.limits[1] - self.limits[0])
+
     def marker(self, *, showscale=False, title="Value"):
         if self.values.kind != "numeric":
             color = self.colors[0] if self.colors and len(set(self.colors)) == 1 else list(self.colors)
             return {"color": color, "showscale": False}
-        return dict(color=self.values.numeric,
-                    colorscale=self.palette.stops, cmin=self.limits[0], cmax=self.limits[1],
-                    cauto=False, showscale=showscale, colorbar=dict(title=dict(text=title)))
+        colorbar = dict(title=dict(text=title))
+        if self.uses_normalized_markers:
+            low, high = self.limits
+            colorbar.update(tickmode="array", tickvals=[0., .5, 1.],
+                            ticktext=[f"{v:.6g}" for v in (low, low / 2 + high / 2, high)])
+        return dict(color=self.normalized if self.uses_normalized_markers else self.values.numeric,
+                    colorscale=self.palette.stops,
+                    cmin=0. if self.uses_normalized_markers else self.limits[0],
+                    cmax=1. if self.uses_normalized_markers else self.limits[1],
+                    cauto=False, showscale=showscale, colorbar=colorbar)
 
 
 def resolve_channel(values, scale, *, categories=None, previous=None, previous_scale=None):
@@ -298,7 +317,16 @@ def resolve_channel(values, scale, *, categories=None, previous=None, previous_s
             limits, normalized = previous.limits, previous.normalized
         else:
             limits = scale.domain(values.numeric)
-            normalized = np.clip((values.numeric - limits[0]) / (limits[1] - limits[0]), 0, 1)
+            # Clip before subtracting: out-of-range finite values must not overflow.
+            clipped = np.clip(values.numeric, *limits)
+            low, high = limits
+            span = high - low
+            if np.isfinite(span):
+                normalized = (clipped - low) / span
+            else:
+                # Only a domain crossing zero can overflow its finite endpoints.
+                normalized = (clipped / 2 - low / 2) / (high / 2 - low / 2)
+            normalized = np.clip(normalized, 0, 1)
             normalized.setflags(write=False)
         return ResolvedChannel(values, (), palette, limits, normalized)
     # A finite, stable category registry is owned by each renderer/channel.
