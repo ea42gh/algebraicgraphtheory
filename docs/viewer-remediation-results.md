@@ -126,3 +126,10 @@ available for inspection; committed notebook sources have cleared outputs.
 
 These checks establish the tested environments and routes. They do not close
 the hosted quota, physical GPU, latency, cross-engine or screen-reader gates.
+
+
+Final implementation commit `51e219a` is pushed. Its
+[pipeline 3210387285](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3210387285)
+failed all five jobs before runner startup with `ci_quota_exceeded`; each job's
+`started_at` is null. No hosted tests or artifacts were produced. This final
+status was verified after pushing the code, independently of local results.

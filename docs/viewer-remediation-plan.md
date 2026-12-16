@@ -148,3 +148,20 @@ copy is writable by the Jupyter user; host source outputs remain cleared.
 All six ordered implementation/evidence steps are complete. Hosted quota,
 physical-GPU allocation, target-hardware latency and broader platform/assistive-
 technology coverage remain the explicit release gates in the results document.
+
+
+## Pushed checkpoints
+
+| Checkpoint | Commit |
+| --- | --- |
+| Review and ordered plan | `0365159` |
+| 1 — signal gate | `897ff18` |
+| 2 — finite colors | `cd3286c` |
+| 3 — host policy and camera protocol | `905c6f8` |
+| 4 — owned validation identities | `41f5a91` (verification notes: `327267b`) |
+| 5 — release evidence and native RSS | `45099b8` |
+| 6 — widget compatibility and final checks | `51e219a` |
+
+The final code pipeline also remains quota-blocked; see the results document.
+Documentation-only evidence commits do not replace the tested implementation
+checkpoints or imply that unavailable external gates passed.
