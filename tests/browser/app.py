@@ -28,7 +28,7 @@ publications = [0]
 def report(event=None):
     if event is not None:
         publications[0] += 1
-    payload = dict(dimension=3 if gui.force_3d else 2, publications=publications[0],
+    payload = dict(global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
                    layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
                    node_size=gui.vis.node_size, edge_width=gui.vis.edge_width,
                    node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,

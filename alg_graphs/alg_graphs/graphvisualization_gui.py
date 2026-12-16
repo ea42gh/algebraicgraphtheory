@@ -152,7 +152,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             pn.extension(notifications=True)
         except Exception:
             pass
-        pn.config.throttled = True
         self.G = G
         self.pos = self._coerce_pos_dimension(pos)
         self.custom_pos = self._coerce_pos_dimension(pos) if pos is not None else None
@@ -791,12 +790,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._subscriptions.change(self._height_pane, 'value_throttled', self._cb_height)
             self._subscriptions.change(self._width_pane, 'value_throttled', self._cb_width)
         if hasattr(self, '_camera_r_widget'):
-            self._subscriptions.watch(self._camera_r_widget, self._on_camera_r_change, 'value')
-            self._subscriptions.watch(self._camera_az_widget, self._on_camera_az_change, 'value')
-            self._subscriptions.watch(self._camera_el_widget, self._on_camera_el_change, 'value')
-            self._subscriptions.watch(self._camera_r_widget, self._on_camera_r_drag, 'value')
-            self._subscriptions.watch(self._camera_az_widget, self._on_camera_az_drag, 'value')
-            self._subscriptions.watch(self._camera_el_widget, self._on_camera_el_drag, 'value')
+            for widget in (self._camera_r_widget, self._camera_az_widget, self._camera_el_widget):
+                self._subscriptions.watch(widget, self._on_camera_widget_change, ['value', 'value_throttled'])
         if hasattr(self, '_save_btn'):
             self._subscriptions.click(self._save_btn, self._on_save_button)
         if hasattr(self, '_restore_btn'):
@@ -907,6 +902,27 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         finally:
             self._normalizing_signal_controls = False
         return bool(updates)
+
+    def _on_camera_widget_change(self, *events):
+        # Frontend sliders commit on release; direct Python value assignment remains usable.
+        # Do not let browser rounding echoes of model synchronization move the camera.
+        frontend = self._handling_frontend_input()
+        preferred = "value_throttled" if frontend else "value"
+        event = next((e for e in events if e.name == preferred), None)
+        if event is None:
+            if frontend:
+                return
+            event = events[-1]
+        for widget, axis in ((self._camera_r_widget, "r"),
+                             (self._camera_az_widget, "az"),
+                             (self._camera_el_widget, "el")):
+            if event.obj is widget:
+                parameter = {"r": "camera_r", "az": "camera_azimuth", "el": "camera_elevation"}[axis]
+                if getattr(self, parameter) == event.new:
+                    return
+                getattr(self, f"_on_camera_{axis}_change")(event)
+                getattr(self, f"_on_camera_{axis}_drag")(event)
+                return
 
     def _on_signal_control_change(self, *events):
         if self._normalizing_signal_controls or self._loading_settings:
@@ -2354,6 +2370,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _get_live_pane_camera(self):
         if not hasattr(self, '_pane') or self._pane is None:
             return None
+        # The adapter publishes a settled native camera once per interaction.
+        latest = self._extract_camera_from_relayout(getattr(self._pane, "relayout_data", None))
+        if latest is not None:
+            return self._normalize_camera(latest, use_default=False)
         cam = None
         if hasattr(self._pane, '_figure') and self._pane._figure is not None:
             try:
@@ -2892,7 +2912,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._ignore_relayout = True
         try:
             if self._pane is None:
-                self._pane = CameraPreservingPlotly(self.vis.fig, config=config, link_figure=False)
+                self._pane = CameraPreservingPlotly(self.vis.fig, config=config, link_figure=False, camera_revision_only=True)
                 self._pane_subscriptions.watch(self._pane, self._on_relayout, "relayout_data")
             else:
                 if self._pane.config != config:

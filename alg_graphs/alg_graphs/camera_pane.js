@@ -29,7 +29,8 @@ for (const view of views) {
   if (view._alg_graphs_camera_layout || typeof view._layout_data !== "function" || !view.container) continue;
   const original_layout = view._layout_data;
   const original = original_layout.bind(view);
-  let requested = signature({camera: JSON.parse(initial_camera), revision: initial_revision});
+  const revisionOnly = typeof revision_camera !== "undefined" && revision_camera;
+  let requested = signature({camera: revisionOnly ? null : JSON.parse(initial_camera), revision: initial_revision});
   let live = null;
   let frame = null;
   const remember = () => {
@@ -41,7 +42,24 @@ for (const view of views) {
   const release = () => {
     remember();
     if (frame !== null) cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => { frame = null; remember(); });
+    let previous = signature(live), stable = 0, remaining = 60;
+    const settle = () => {
+      frame = null;
+      remember();
+      const current = signature(live);
+      stable = current === previous ? stable + 1 : 0;
+      previous = current;
+      // Camera inertia can outlive release by several frames. This is bounded
+      // interaction work, canceled on disposal; no permanent polling task.
+      if (stable < 3 && --remaining > 0) frame = requestAnimationFrame(settle);
+      else if (stable >= 3 && live) {
+        // Publish the final interaction once, so SAVE sees the same camera as
+        // the display even when Plotly's release payload preceded inertia.
+        view.model.relayout_data = {...(view.model.relayout_data ?? {}),
+                                   "scene.camera": structuredClone(live)};
+      }
+    };
+    frame = requestAnimationFrame(settle);
   };
   const events = ["mouseup", "pointerup", "wheel"];
   for (const event of events) view.container.addEventListener(event, release, true);
@@ -69,7 +87,7 @@ for (const view of views) {
   };
   view._layout_data = function() {
     const layout = original();
-    const input = signature({camera: layout.scene?.camera ?? null,
+    const input = signature({camera: revisionOnly ? null : layout.scene?.camera ?? null,
       revision: layout.scene?.uirevision ?? layout.uirevision ?? null});
     if (layout.scene && input === requested && live) {
       layout.scene.camera = structuredClone(live);

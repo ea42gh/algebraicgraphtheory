@@ -28,11 +28,13 @@ def _copy_json_containers(value):
 class CameraInitializer(pn.reactive.ReactiveHTML):
     target = param.ClassSelector(class_=Model)
     disposed = param.Boolean(default=False)
+    camera_revision_only = param.Boolean(default=False)
     _template = '<div id="camera_init"></div>'
     _scripts = {"after_layout": """
 const plot = data.target;
 if (!plot) return;
 const dispose_camera = data.disposed;
+const revision_camera = data.camera_revision_only;
 const plot_view = view.parent?._child_views?.get(plot);
 const initial_camera = JSON.stringify(plot.layout.scene?.camera ?? null);
 const initial_revision = plot.layout.scene?.uirevision ?? plot.layout.uirevision ?? null;
@@ -41,6 +43,7 @@ const plot = data.target;
 if (!plot) return;
 const plot_view = view.parent?._child_views?.get(plot);
 const dispose_camera = data.disposed;
+const revision_camera = data.camera_revision_only;
 const initial_camera = "null";
 const initial_revision = null;
 """ + _CAMERA_LAYOUT}
@@ -51,8 +54,11 @@ class CameraPreservingPlotly(pn.pane.Plotly):
 
     A zero-size lifecycle component initializes the view-owned adapter before
     interaction, including in notebook embeds without DocumentReady events.
-    No polling, global camera store or Python relayout delivery is required.
+    No permanent polling, global camera store or Python relayout delivery is required.
     """
+
+    camera_revision_only = param.Boolean(default=False)
+    _rename = {**pn.pane.Plotly._rename, "camera_revision_only": None}
 
     @classmethod
     def _plotly_json_wrapper(cls, figure):
@@ -104,7 +110,7 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         wrapper = Column(spacing=0, margin=0, sizing_mode=self.sizing_mode)
         root = root or wrapper
         model = super()._get_model(doc, root, wrapper, comm)
-        initializer = CameraInitializer(target=model, height=0, width=0, margin=0)
+        initializer = CameraInitializer(target=model, camera_revision_only=self.camera_revision_only, height=0, width=0, margin=0)
         bootstrap = initializer._get_model(doc, root, wrapper, comm)
         wrapper.children = [model, bootstrap]
         self._camera_initializers[root.ref["id"]] = initializer

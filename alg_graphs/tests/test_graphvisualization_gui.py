@@ -521,10 +521,11 @@ def test_load_settings_preserves_dict_colors_without_coercing_to_string():
 def test_load_settings_clears_stale_runtime_signal_so_node_color_restores():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
+    gui.allow_signal = True  # This rendering test explicitly enables GUI signal presentation.
     gui._node_color_widget.value = "#445566"
     payload = gui.save_settings()
 
-    gui2 = GraphVisualizationGUI(G, pos=pos)
+    gui2 = GraphVisualizationGUI(G, pos=pos, allow_signal=True)
     gui2.signal = {n: float(i + 1) for i, n in enumerate(gui2.G.nodes())}
     gui2.node_signal_enable = True
     gui2.node_signal_colorize = True
@@ -617,6 +618,7 @@ def test_save_load_settings_roundtrip_restores_reciprocal_and_node_edge_widget_s
 def test_edge_signal_widgets_affect_graph():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
+    gui.allow_signal = True  # This rendering test explicitly enables GUI signal presentation.
     edge_sig = {e: float(i + 1) for i, e in enumerate(gui.G.edges())}
 
     gui.signal = edge_sig
@@ -637,6 +639,7 @@ def test_edge_signal_widgets_affect_graph():
 def test_signal_widget_changes_update_displayed_graph():
     G, pos = _sample_graph()
     gui = GraphVisualizationGUI(G, pos=pos)
+    gui.allow_signal = True  # This rendering test explicitly enables GUI signal presentation.
     node_sig = {n: float(i + 1) for i, n in enumerate(gui.G.nodes())}
 
     gui.signal = node_sig
@@ -1338,6 +1341,7 @@ def test_gui_nested_transaction_unions_layers_and_publishes_once(monkeypatch):
 def test_signal_atomic_changes_build_once_and_view_reads_do_not_rebuild(monkeypatch):
     """Signal parameters have one watcher route instead of direct and reactive renders."""
     gui = _owned_gui(3)
+    gui.allow_signal = True  # This rendering test explicitly enables GUI signal presentation.
     gui.signal = {node: float(i) for i, node in enumerate(gui.G)}
     calls = _observe_gui_updates(gui, monkeypatch)
     pane, layout = gui._pane, gui.view()
@@ -4634,3 +4638,58 @@ def test_allow_signal_is_history_independent_gate(dimension, domain, constructor
         assert _review_owned_layers(gui, 'signal_nodes')
     finally:
         gui.close()
+
+@pytest.mark.parametrize('initial', [False, True])
+@pytest.mark.parametrize('invalid_positions', [False, True])
+def test_viewer_preserves_panel_global_throttling(initial, invalid_positions):
+    """Independent widgets and overlapping/failed viewer lifetimes preserve application policy."""
+    previous = pn.config.throttled
+    viewers = []
+    try:
+        pn.config.throttled = initial
+        unrelated = pn.widgets.FloatSlider(start=0,end=10,value=1)
+        graph = nx.path_graph(2)
+        pos = {0:(0.,0.),1:(1.,0.)}
+        viewers.append(GraphVisualizationGUI(graph,pos=pos))
+        if invalid_positions:
+            with pytest.raises(ValueError):
+                GraphVisualizationGUI(graph,pos={0:(float('nan'),0.),1:(1.,0.)})
+        else:
+            viewers.append(GraphVisualizationGUI(graph,pos=pos))
+        assert pn.config.throttled is initial
+        viewers[0].close()
+        assert pn.config.throttled is initial
+        # Panel's processing must still follow the host application's policy.
+        changed = unrelated._process_property_change({'value':7.})
+        assert ('value' in changed) is (not initial)
+        unrelated.value = 4.
+        assert unrelated.value == 4.
+    finally:
+        for gui in viewers: gui.close()
+        pn.config.throttled = previous
+
+
+def test_camera_widget_frontend_release_and_python_assignment(monkeypatch):
+    """Frontend rounding echoes are ignored; release and explicit Python edits still apply."""
+    gui = _preset_gui(3)
+    try:
+        calls = []
+        def changed(e):
+            calls.append(e.new)
+            with param.parameterized.discard_events(gui): gui.camera_r = e.new
+        monkeypatch.setattr(gui, '_on_camera_r_change', changed)
+        monkeypatch.setattr(gui, '_on_camera_r_drag', lambda e: None)
+        monkeypatch.setattr(gui, '_handling_frontend_input', lambda: True)
+        from types import SimpleNamespace
+        gui._on_camera_widget_change(SimpleNamespace(obj=gui._camera_r_widget,name='value',new=2.1))
+        assert calls == []
+        gui._on_camera_widget_change(SimpleNamespace(obj=gui._camera_r_widget,name='value_throttled',new=2.1))
+        assert calls == [2.1]
+        monkeypatch.setattr(gui, '_handling_frontend_input', lambda: False)
+        gui._camera_r_widget.value = 3.2
+        assert calls == [2.1,3.2]
+        monkeypatch.setattr(gui, '_handling_frontend_input', lambda: True)
+        with param.edit_constant(gui._camera_r_widget):
+            gui._camera_r_widget.param.update(value=4.2, value_throttled=4.2)
+        assert calls == [2.1,3.2,4.2]
+    finally: gui.close()

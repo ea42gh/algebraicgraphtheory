@@ -8,13 +8,13 @@ const initial = {up: {x: 0, y: 0, z: 1}, center: {x: 0, y: 0, z: 0},
   eye: {x: 1, y: 1, z: 0.8}, projection: {type: "orthographic"}};
 const dragged = {...initial, eye: {x: -2, y: 0.5, z: 1.7}};
 
-function fixture({legacy = false, threeD = true, available = true, direct = false} = {}) {
+function fixture({legacy = false, threeD = true, available = true, direct = false, revisionOnly = false} = {}) {
   const pending = new Map();
   let frame = 0;
   const context = vm.createContext({structuredClone,
     requestAnimationFrame: fn => {pending.set(++frame, fn); return frame;},
     cancelAnimationFrame: id => pending.delete(id)});
-  const run = vm.compileFunction(code, ["Bokeh", "plot", "initial_camera", "initial_revision", "plot_view", "dispose_camera"],
+  const run = vm.compileFunction(code, ["Bokeh", "plot", "initial_camera", "initial_revision", "plot_view", "dispose_camera", "revision_camera"],
     {parsingContext: context});
   const listeners = new Map();
   const state = {camera: structuredClone(initial), removed: 0, reads: 0};
@@ -29,7 +29,7 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const view = {model: plot, container, _layout_data: () => structuredClone(plot.layout),
     remove: () => ++state.removed};
   const Bokeh = {index: legacy ? {root: {children: () => [view]}} : {find: () => [view]}};
-  const install = () => run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined);
+  const install = () => run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined, false, revisionOnly);
   const emit = (event, payload) => {for (const fn of listeners.get(event) ?? []) fn(payload);};
   const flush = () => {const work = [...pending.values()]; pending.clear(); for (const fn of work) fn();};
   const dispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true);
@@ -181,4 +181,24 @@ test("late orbit camera events replace the release snapshot before a style redra
   assert.deepEqual(f.view._layout_data().scene.camera, settled);
   f.dispose();
   for (const callbacks of f.listeners.values()) assert.equal(callbacks.size, 0);
+});
+
+test('camera settling beyond the first frame is captured without a permanent task', () => {
+  const f=fixture();f.install();f.emit('pointerup');f.flush();
+  f.state.camera=dragged;f.flush();
+  assert.deepEqual(f.view._layout_data().scene.camera,dragged);
+  for(let i=0;i<5;i++) f.flush();
+  assert.equal(f.pending.size,0);
+  assert.deepEqual(f.view.model.relayout_data["scene.camera"],dragged);
+  f.dispose();
+});
+
+
+test('GUI passive camera adoption cannot override live state; explicit revision can', () => {
+  const f=fixture({revisionOnly:true});f.install();f.state.camera=dragged;f.emit('mouseup');f.flush();
+  f.plot.layout.scene.camera={...initial,eye:{x:1.9,y:.2,z:.3}};
+  assert.deepEqual(f.view._layout_data().scene.camera,dragged);
+  f.plot.layout.scene.uirevision='command-1';
+  assert.deepEqual(f.view._layout_data().scene.camera,f.plot.layout.scene.camera);
+  f.dispose();
 });

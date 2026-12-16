@@ -418,3 +418,14 @@ def test_extreme_numeric_colors_upload_and_recovery(viewer):
     if diagnostics(viewer)['dimension']==2:
         colors = plot(viewer).locator('.scatterlayer .trace .point').evaluate_all('es => es.map(e=>getComputedStyle(e).fill)')
         assert 'rgb(0, 0, 0)' in colors and 'rgb(255, 255, 255)' in colors
+
+
+def test_viewer_controls_leave_host_throttling_unchanged(viewer):
+    """Construction leaves the host default intact while numeric commits still publish once."""
+    assert diagnostics(viewer)['global_throttled'] is False
+    tab(viewer, 'Nodes')
+    before = diagnostics(viewer)['publications']
+    number(viewer, 'Node size', 24)
+    wait_state(viewer, 'node_size', 24)
+    assert diagnostics(viewer)['publications'] == before + 1
+    assert diagnostics(viewer)['global_throttled'] is False

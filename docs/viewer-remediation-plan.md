@@ -12,7 +12,7 @@ bounds remain unchanged. The review's historical evidence is not overwritten.
 | --- | --- | --- | --- |
 | 1 | R14: `allow_signal` gates GUI-owned signal overrides and bars at preparation time. Disabled signals remain stored; renderer `set_signal()` retains its separately documented `show_signal` gate. | Constructor/show/rebuild/toggle/settings histories agree; node/edge payloads and 2D/3D controls restore base styles and reapply retained payloads. | Complete; results below |
 | 2 | R15: normalize finite numeric colors without overflowing subtraction/span arithmetic; reject unrepresentable automatic domains before commitment. | Opposite finite extremes map to endpoints/midpoint; explicit limits clip correctly; centered/constant domains are finite or fail clearly; node/edge/signal/export agree and recovery works. | Complete; results below |
-| 3 | R16: remove constructor mutation of Panel global throttling; select widget event semantics explicitly. | Both initial global settings survive multiple viewer lifetimes and failures; unrelated widgets remain usable; viewer controls still publish once and recover. | Pending |
+| 3 | R16: remove constructor mutation of Panel global throttling; select widget event semantics explicitly. | Both initial global settings survive multiple viewer lifetimes and failures; unrelated widgets remain usable; viewer controls still publish once and recover. | Complete; results below |
 | 4 | R17: replace visible-label inference with explicit owned field-to-widget IDs; retain typed field provenance for color/scale errors. | Aliased labels and font subfields receive the correct error state/description; unrelated inputs do not; correction clears state; actual browser controls and notebook alerts verified. | Pending |
 | 5 | Release evidence: rerun supported endpoint checks, browser/notebook verification and available memory/performance probes; inspect hosted CI status. | Report exact workloads, environments and results; retain latency/GPU/platform exceptions. Quota/runner/billing changes require external action and are not represented as implemented fixes. | Pending |
 | 6 | Maintenance: centralize Panel widget label compatibility and repeated synchronization where justified; retain narrowly scoped private adapters and failure policies. | Minimum/current label compatibility, stable identity, ownership/publication and disposal regressions pass; warning reduction is measured without blanket suppression; notebook/browser controls remain functional. | Pending |
@@ -51,3 +51,27 @@ raw hover, preserved selection indices and exact `meta.raw_color_values` exports
 Ordinary domains retain their existing raw numeric marker path. The cumulative
 notebook executes in the running course container. No numeric approximation,
 new global cache or blanket warning suppression was added.
+
+### Step 3 — local throttling and verified camera commits
+
+The two false-host-policy regressions failed before the fix; all four initial
+policy/failed-construction combinations now pass. Constructor global mutation
+was removed. Existing Param controls retain their explicit throttled links;
+camera sliders consume frontend release batches once and still support direct
+Python value assignment. Unrelated widget processing retains the host policy.
+
+Browser verification exposed a separate first-drag drift on the previous commit
+as well: passive Python camera adoption was treated as an explicit command, and
+SAVE could read a pre-settling snapshot. The GUI pane now uses explicit revisions
+to distinguish commands from passive adoption; standalone panes retain their
+existing camera/dictionary contract. A bounded interaction-only frame sequence
+(maximum 60 frames, ending after three stable frames) captures and publishes the
+settled camera once. Disposal cancels its pending frame. SAVE reads that settled
+snapshot. No permanent task or global camera store was introduced.
+
+Verification: 28 selected Python camera/global-policy/history cases, 21 shipped
+camera JavaScript cases and 12 real Chromium numeric/Dense/camera/global-policy
+cases pass. The notebook executes all three cumulative sections in the course
+kernel. A broader run exposed four older rendering tests that implicitly relied
+on the broken disabled gate; their fixtures now explicitly enable signals, with
+all original rendered-output assertions retained, and those four cases pass.
