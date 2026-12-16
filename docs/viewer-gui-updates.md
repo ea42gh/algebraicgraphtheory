@@ -150,3 +150,15 @@ subscription is removed by `close()`.
 
 See [correctness step 8](viewer-correctness-plan.md#step-8--completed-2026-12-15)
 and the [dimension notebook](../notebooks/viewer_correctness_dimensions.ipynb).
+
+
+## Category-history settings
+
+Schema 2 settings preserve ordered category slots per renderer channel, including
+categories absent from the current input. Save snapshots categorical values in
+entity order without mutating runtime registries. Load validates history and
+palette compatibility before installing replacement registries and publishing
+through the existing owner. Schema 1/versionless files migrate in current entity
+order. Normal updates do not serialize or fingerprint colors. See the
+[settings guide](viewer-settings.md) and
+[category-settings notebook](../notebooks/viewer_correctness_category_settings.ipynb).

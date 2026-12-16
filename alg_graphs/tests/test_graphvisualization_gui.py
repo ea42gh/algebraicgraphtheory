@@ -378,7 +378,7 @@ def test_settings_buttons_use_fileselector_and_fileinput():
     gui = GraphVisualizationGUI(G, pos=pos)
     raw = gui._settings_download_callback().getvalue()
     payload = json.loads(raw.decode("utf-8"))
-    assert payload.get("schema_version") == 1
+    assert payload.get("schema_version") == 2
 
     gui._settings_load_widget.filename = "uploaded.json"
     gui._settings_load_widget.value = raw
@@ -551,7 +551,7 @@ def test_save_load_settings_roundtrip_restores_controls(tmp_path):
     settings_path = tmp_path / "gui_settings.json"
     saved = gui.save_settings(str(settings_path))
     assert settings_path.exists()
-    assert saved.get("schema_version") == 1
+    assert saved.get("schema_version") == 2
 
     with open(settings_path, "r", encoding="utf-8") as f:
         payload = json.load(f)
@@ -2753,3 +2753,241 @@ def test_same_dimension_assignment_and_closed_dimension_edits_do_not_publish(mon
     gui.close()
     gui.force_3d = True
     assert calls == []
+
+
+
+def _category_settings_viewer(dimension=2):
+    graph = nx.path_graph(["right", 17, "zero"])
+    pos = {node: (float(i), .2, .3)[:dimension] for i, node in enumerate(graph)}
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3)
+    with gui.transaction():
+        gui.vis.param.update(node_color_mode="categorical", edge_color_mode="categorical",
+                             node_cmap="plotly:Safe", edge_cmap="plotly:Safe",
+                             node_color=["old", "keep", "old"], edge_color=["gone", "stay"])
+        gui.update(rebuild=True)
+    with gui.transaction():
+        gui.vis.param.update(node_color=["keep", "new", "keep"], edge_color=["stay", "next"])
+        gui.update(rebuild=True)
+    return gui
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_category_settings_json_roundtrip_preserves_history_and_rendered_colors(dimension, monkeypatch):
+    """Hidden categories keep their slots across JSON load, new categories and dimensional changes."""
+    gui = _category_settings_viewer(dimension)
+    clone = GraphVisualizationGUI(gui.G, pos=gui.pos, force_3d=dimension == 3)
+    try:
+        expected = {a: tuple(gui.vis._color_channels[a].colors) for a in ("node_color", "edge_color")}
+        payload = json.loads(json.dumps(gui.save_settings(), allow_nan=False))
+        assert payload["schema_version"] == 2
+        assert payload["category_history"]["node_color"]["categories"] == ["old", "keep", "new"]
+        publications=[]
+        publish=clone._publish_figure
+        monkeypatch.setattr(clone, "_publish_figure", lambda: (publications.append(True), publish())[-1])
+        clone.load_settings(payload)
+        assert len(publications) == 1
+        for attr, colors in expected.items():
+            assert tuple(clone.vis._color_channels[attr].colors) == colors
+            assert clone.vis._category_indices[attr] == gui.vis._category_indices[attr]
+        node_trace = next(t for t in clone.vis.fig.data if clone.vis._owns_trace(t, "nodes"))
+        assert list(node_trace.marker.color) == list(expected["node_color"])
+        assert {t.line.color for t in clone.vis.fig.data if clone.vis._owns_trace(t, "edges") and t.mode == "lines"} == set(expected["edge_color"])
+        with clone.transaction():
+            clone.vis.node_color = ["new", "fresh", "old"]
+            clone.force_3d = not clone.force_3d
+        assert clone.vis._category_indices["node_color"] == {"old": 0, "keep": 1, "new": 2, "fresh": 3}
+        assert clone.vis._get_node_color("zero") == gui.vis._color_channels["node_color"].palette.stops[0][1]
+        assert "fresh" not in gui.vis._category_indices["node_color"]
+    finally:
+        gui.close()
+        clone.close()
+
+
+@pytest.mark.parametrize("legacy_version", [None, 1])
+def test_legacy_category_settings_reset_history_deterministically(legacy_version):
+    """Legacy settings lack history and migrate in current entity order, independent of receiver state."""
+    gui = _category_settings_viewer()
+    clone = _category_settings_viewer()
+    try:
+        payload = json.loads(json.dumps(gui.save_settings()))
+        payload.pop("category_history", None)
+        if legacy_version is None: payload.pop("schema_version", None)
+        else: payload["schema_version"] = legacy_version
+        clone.load_settings(payload)
+        assert clone.vis._category_indices["node_color"] == {"keep": 0, "new": 1}
+        assert clone.vis._category_indices["edge_color"] == {"stay": 0, "next": 1}
+        assert "old" not in clone.vis._category_indices["node_color"]
+        assert clone.save_settings()["schema_version"] == 2
+    finally:
+        gui.close()
+        clone.close()
+
+
+@pytest.mark.parametrize("channel", ["node_color", "edge_color", "signal_node_color", "signal_edge_color"])
+def test_category_settings_snapshot_numpy_mappings_and_signal_channels(channel):
+    """Categorical inputs are portable ordered snapshots; tuple edges never become JSON keys."""
+    gui = _category_settings_viewer()
+    clone = GraphVisualizationGUI(gui.G, pos=gui.pos)
+    try:
+        prefix = "signal" if channel.startswith("signal") else channel.split("_")[0]
+        entities = gui.vis.edge_list if channel == "edge_color" else gui.vis.node_list
+        values = [np.int64(12), np.float64(3.5), "12"][:len(entities)]
+        source = dict(zip(entities, values))
+        gui.vis.param.update(**{prefix+"_color_mode": "categorical", prefix+"_cmap": "plotly:Safe", channel: source})
+        gui.vis.signal_values = np.ones(3)
+        gui.vis.refresh_color_values(channel, reset_categories=True)
+        before = dict(gui.vis._category_indices[channel])
+        payload = json.loads(json.dumps(gui.save_settings(), allow_nan=False))
+        assert payload["vis"][channel] == [12, 3.5, "12"][:len(entities)]
+        clone.load_settings(payload)
+        clone.vis.signal_values = np.ones(3)
+        clone.vis.refresh_color_values(channel)
+        assert clone.vis._category_indices[channel] == before
+        assert clone.vis._color_channels[channel].colors == gui.vis._color_channels[channel].colors
+        assert isinstance(payload["category_history"][channel]["categories"][0], int)
+    finally:
+        gui.close()
+        clone.close()
+
+
+@pytest.mark.parametrize("invalid_version", [0, 3, 1.5, True, "2"])
+def test_invalid_settings_version_preserves_current_view(invalid_version):
+    """Unsupported schemas fail before changing Params, signals, history or the displayed figure."""
+    gui = _category_settings_viewer()
+    try:
+        gui.allow_signal = True
+        signal = {"right": 1., 17: -2., "zero": 0.}
+        gui.show_signal(signal)
+        before, figure = gui.save_settings(), gui.vis.fig
+        payload = dict(before, schema_version=invalid_version)
+        with pytest.raises(ValueError, match="schema_version"):
+            gui.load_settings(payload)
+        assert gui.save_settings() == before and gui.vis.fig is figure and gui.signal is signal
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize("defect", ["not_mapping", "unknown_channel", "not_entry", "unknown_field", "not_list", "none", "nonscalar", "nonfinite", "duplicate", "bool_collision", "fingerprint", "capacity", "missing_history"])
+def test_invalid_category_history_rejected_before_application(defect):
+    """Malformed registries and incompatible palettes cannot partially apply a settings load."""
+    gui = _category_settings_viewer()
+    try:
+        before, figure = gui.save_settings(), gui.vis.fig
+        payload = json.loads(json.dumps(before))
+        history = payload.setdefault("category_history", {"node_color": {"categories": ["old", "keep", "new"], "palette": "absent"}})
+        entry = history["node_color"]
+        if defect == "not_mapping": payload["category_history"] = []
+        elif defect == "unknown_channel": history["other"] = entry
+        elif defect == "not_entry": history["node_color"] = []
+        elif defect == "unknown_field": entry["slots"] = [0, 1, 2]
+        elif defect == "not_list": entry["categories"] = {"old": 0}
+        elif defect == "none": entry["categories"] = [None]
+        elif defect == "nonscalar": entry["categories"] = [["old"]]
+        elif defect == "nonfinite": entry["categories"] = [float("nan")]
+        elif defect == "duplicate": entry["categories"] = ["old", "old"]
+        elif defect == "bool_collision": entry["categories"] = [1, True]
+        elif defect == "fingerprint": entry["palette"] = "0" * 64
+        elif defect == "capacity": entry["categories"] = list(range(100))
+        else: payload.pop("category_history")
+        payload["gui"]["force_3d"] = True
+        with pytest.raises(ValueError, match="category_history"):
+            gui.load_settings(payload)
+        assert gui.save_settings() == before and gui.vis.fig is figure and not gui.force_3d
+    finally:
+        gui.close()
+
+
+def test_saved_category_palette_change_requires_compatible_history():
+    """A different palette cannot silently remap previously saved category colors."""
+    gui = _category_settings_viewer()
+    try:
+        payload = json.loads(json.dumps(gui.save_settings()))
+        payload["vis"]["node_cmap"] = "plotly:Pastel"
+        with pytest.raises(ValueError, match="palette"):
+            gui.load_settings(payload)
+    finally:
+        gui.close()
+
+
+
+def test_category_settings_save_snapshots_base_inputs_without_mutating_active_overrides():
+    """Saving under numeric GUI signal overrides keeps categorical base styles and private history."""
+    gui = _category_settings_viewer()
+    clone = GraphVisualizationGUI(gui.G, pos=gui.pos)
+    try:
+        gui.allow_signal = True
+        gui.show_signal({"right": 1., 17: -2., "zero": 0.})
+        assert gui.vis._color_channels["node_color"].values.kind == "numeric"
+        gui.vis.node_color = lambda node: "later" if node == 17 else "keep"
+        history = {key: dict(value) for key, value in gui.vis._category_indices.items()}
+        payload = json.loads(json.dumps(gui.save_settings()))
+        assert gui.vis._category_indices == history
+        assert payload["vis"]["node_color"] == ["keep", "later", "keep"]
+        clone.load_settings(payload)
+        assert clone.signal is None
+        assert clone.vis._category_indices["node_color"] == {"old": 0, "keep": 1, "new": 2, "later": 3}
+        assert clone.vis._color_channels["node_color"].values.kind == "categorical"
+        assert gui.vis._color_channels["node_color"].values.kind == "numeric"
+    finally:
+        gui.close()
+        clone.close()
+
+
+def test_category_settings_reset_and_inactive_history_roundtrip():
+    """Inactive registries survive reload; explicit category reset removes old assignments."""
+    gui = _category_settings_viewer()
+    clone = GraphVisualizationGUI(gui.G, pos=gui.pos)
+    try:
+        gui.vis.node_color_mode = "literal"
+        gui.vis.node_color = "red"
+        gui.update(rebuild=True)
+        payload = json.loads(json.dumps(gui.save_settings()))
+        clone.load_settings(payload)
+        assert clone.vis._category_indices["node_color"] == {"old": 0, "keep": 1, "new": 2}
+        clone.vis.node_color_mode = "categorical"
+        clone.vis.node_color = ["new", "keep", "new"]
+        clone.vis.refresh_color_values("node_color", reset_categories=True)
+        reset = clone.save_settings()
+        assert reset["category_history"]["node_color"]["categories"] == ["new", "keep"]
+        assert gui.vis._category_indices["node_color"] == {"old": 0, "keep": 1, "new": 2}
+    finally:
+        gui.close()
+        clone.close()
+
+
+
+def test_category_settings_file_and_upload_roundtrip(tmp_path):
+    """Filesystem and FileInput routes preserve the same categorical colors as in-memory JSON."""
+    gui = _category_settings_viewer()
+    clone = GraphVisualizationGUI(gui.G, pos=gui.pos)
+    try:
+        path = tmp_path / "viewer.json"
+        gui.save_settings(path)
+        clone.load_settings(path)
+        assert clone.vis._color_channels["node_color"].colors == gui.vis._color_channels["node_color"].colors
+        clone.vis.node_color = ["new", "new", "new"]
+        clone.update(rebuild=True)
+        clone._settings_load_widget.filename = "viewer.json"
+        clone._settings_load_widget.value = gui._settings_download_callback().getvalue()
+        assert clone.vis._color_channels["node_color"].colors == gui.vis._color_channels["node_color"].colors
+        assert clone._help_message_pane.visible is False
+    finally:
+        gui.close()
+        clone.close()
+
+
+@pytest.mark.parametrize("palette", ["PLOTLY:safe", [[0., "red"], [.5, "green"], [1., "blue"]]])
+def test_category_settings_named_alias_and_custom_palette_roundtrip(palette):
+    """Fingerprints use canonical palette content and accept JSON custom stop lists."""
+    gui = _category_settings_viewer()
+    clone = GraphVisualizationGUI(gui.G, pos=gui.pos)
+    try:
+        gui.vis.node_cmap = palette
+        gui.update(rebuild=True)
+        payload = json.loads(json.dumps(gui.save_settings()))
+        if isinstance(palette, str): payload["vis"]["node_cmap"] = "plotly:Safe"
+        clone.load_settings(payload)
+        assert clone.vis._color_channels["node_color"].colors == gui.vis._color_channels["node_color"].colors
+    finally:
+        gui.close()
+        clone.close()

@@ -99,9 +99,10 @@ figure intact and identifies the offending channel.
 The existing GUI's palette selectors use the partial-update path. Numeric marker
 validation compares raw arrays, bounds and palette stops instead of comparing a
 number against an RGB string, avoiding spurious full renders. New scale options
-round-trip through the GUI settings dictionary. Arbitrary callable inputs and
-non-JSON dictionary keys remain outside the portable settings contract; schema
-versioning and comprehensive migration are tracked in the quality roadmap.
+round-trip through the GUI settings dictionary. [Schema 2 settings](viewer-settings.md)
+now preserve category history and snapshot categorical mappings, arrays and
+callable results in explicit entity order. Noncategorical arbitrary callables and
+non-JSON dictionary keys retain their previous serialization limitations.
 
 ## Verification
 

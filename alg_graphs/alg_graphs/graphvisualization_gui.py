@@ -19,6 +19,7 @@ except Exception:  # pragma: no cover
 from .lifecycle import _LifecycleRow, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
+from .viewer_settings import export_color_settings, validate_color_settings
 from .graphvisualization import GraphVisualization
 from .assign_colors_and_sizes import compute_edge_width
 
@@ -1912,8 +1913,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _settings_dict(self):
         vis = getattr(self, "vis", None)
-        return {
-            "schema_version": 1,
+        payload = {
+            "schema_version": 2,
             "gui": {
                 "height": int(self.height),
                 "width": int(self.width),
@@ -1978,6 +1979,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             },
         }
 
+        inputs, history = export_color_settings(vis)
+        payload["vis"].update(inputs)
+        payload["category_history"] = history
+        return payload
+
     def _settings_download_callback(self):
         payload = self._settings_dict()
         return io.BytesIO(json.dumps(payload, indent=2).encode("utf-8"))
@@ -2001,8 +2007,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         else:
             raise TypeError("settings_or_path must be a dict or a filesystem path.")
 
-        gui = dict(payload.get("gui", {}) or {})
-        vis = dict(payload.get("vis", {}) or {})
+        version = payload.get("schema_version", 1)
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError("Unsupported settings schema_version; expected 1 or 2")
+        if not isinstance(payload.get("gui", {}), dict) or not isinstance(payload.get("vis", {}), dict):
+            raise ValueError("Settings gui and vis must be mappings")
+        gui = dict(payload.get("gui", {}))
+        vis = dict(payload.get("vis", {}))
+        # Legacy files intentionally migrate from current entity order, not receiver history.
+        history = payload.get("category_history") if version == 2 else {}
+        registries = validate_color_settings(self.vis, vis, history)
         self._trace(
             f"load_settings start force3d={gui.get('force_3d', None)} "
             f"vis.node_color={vis.get('node_color', None)} vis.edge_color={vis.get('edge_color', None)} "
@@ -2122,6 +2136,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                         self.vis.node_color = vis["node_color"]
                     if "edge_color" in vis and vis["edge_color"] is not None:
                         self.vis.edge_color = vis["edge_color"]
+                    for attribute in ("signal_node_color", "signal_edge_color"):
+                        if attribute in vis:
+                            setattr(self.vis, attribute, vis[attribute])
                     if "arrow_params" in vis and isinstance(vis["arrow_params"], dict):
                         self.vis.arrow_params = dict(vis["arrow_params"])
                     if "node_textfont" in vis and isinstance(vis["node_textfont"], dict):
@@ -2231,6 +2248,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._suppress_widget_callbacks = False
             self._suppress_camera_slider_events = False
 
+        self.vis._category_indices = registries
+        self.vis._color_inputs.clear()
+        self.vis._color_channels.clear()
+        self.vis._color_scales.clear()
         self._sync_node_symbol_ui_state()
         self._sync_camera_ui_state()
         self._sync_display_control_state_from_vis()

@@ -5,6 +5,9 @@ for the nine reproduced review findings. Historical milestone evidence remains
 valid for its tested scope; it does not establish feature completeness. Complete
 these acceptance checks before further browser-latency optimization.
 
+All nine corrective implementations are now complete, with evidence below.
+The compatibility, accessibility and performance release gates remain open.
+
 ## Delivery sequence
 
 | Step | Review finding | Implementation | Acceptance evidence | Status |
@@ -17,7 +20,7 @@ these acceptance checks before further browser-latency optimization.
 | 6 | Public figure construction uses stale size/width caches | Resolve selected presentation inputs in a consistent preparation stage before constructing traces. Preserve documented lazy signal behavior and the public constructor/create_figure entry points. | Inspect actual marker sizes and edge widths for kwargs and prior Param edits; cover scalar/mapping/array/callable inputs, repeated construction and invalid-input recovery. | Complete; evidence below |
 | 7 | Node signal height controls do nothing | Define elevation as a derived presentation offset with documented scale/normalization and 2D behavior. Apply it through the signal preparation owner without changing caller positions; restore on disable/removal. | Signed/zero signals and height scale affect rendered positions as documented; graph arrays stay aligned; dimensional transitions, bars and settings agree. | Complete; evidence below |
 | 8 | Python force_3d differs from GUI transition | Route Param, button and settings changes through one dimension-transition owner inside the existing transaction boundary. Preserve dimension-specific defaults and camera semantics. | Direct assignment, button and settings produce matching positions, scatter/scatter3d types and control state; one publication per transition; repeated toggles preserve signal identity and camera policy. | Complete; evidence below |
-| 9 | Settings round-trip reassigns category colors | Persist ordered category-to-slot assignments per channel in versioned settings. Validate registry/palette compatibility before applying; explicitly migrate older settings without history. | JSON round-trip after category additions/removals retains exact colors, including node/edge channels; malformed/future schemas fail clearly; legacy settings have deterministic migration tests. | Pending |
+| 9 | Settings round-trip reassigns category colors | Persist ordered category-to-slot assignments per channel in versioned settings. Validate registry/palette compatibility before applying; explicitly migrate older settings without history. | JSON round-trip after category additions/removals retains exact colors, including node/edge channels; malformed/future schemas fail clearly; legacy settings have deterministic migration tests. | Complete; evidence below |
 
 Step 2 establishes the base/derived presentation boundary used by step 7.
 Steps 3 and 4 share the renderer invalidation owner. Step 9 follows the style and
@@ -83,8 +86,7 @@ specified in the follow-up signal work.
   The 3D example uses compact positions and an angled camera. Individual
   control interactions were checked after rendering settled.
 
-Step 9 and the broader compatibility/accessibility/performance release gates
-remain pending. Step 1 itself only corrected signal bars; the later steps below
+The broader compatibility/accessibility/performance release gates remain pending. Step 1 itself only corrected signal bars; the later steps below
 restore base signal styles and implement node elevation.
 
 
@@ -400,9 +402,8 @@ Verification:
   the graph. Edges/arrows and independent stems remain displayed after updates.
   These checks do not establish direct `force_3d` Param parity (step 8).
 
-Two corrective steps remain: a shared dimension-transition owner (step 8) and
-categorical-history settings persistence (step 9). Broader release gates remain
-open as listed above.
+At completion of step 7, the remaining corrective work was steps 8 and 9;
+both are completed below. Broader release gates remain open as listed above.
 
 
 ### Step 8 — completed 2026-12-15
@@ -442,5 +443,66 @@ Verification:
   scatter/scatter3d and controls agree, and a dragged 3D orientation returns
   after Python projection/lifting. Source outputs are cleared.
 
-The remaining corrective implementation is category-history settings (step 9).
-Compatibility, accessibility and performance release gates remain open.
+Step 9 below completes the category-history settings correction. Compatibility,
+accessibility and performance release gates remain open.
+
+
+### Step 9 — completed 2026-12-15
+
+GUI settings now write schema 2 with ordered per-channel category histories and
+canonical palette fingerprints. Slot order includes categories no longer shown.
+Node, edge, signal-endpoint and signal-stem registries remain independent and
+renderer-owned. Categorical inputs become portable ordered snapshots, including
+NumPy scalars, mapping values and callable results; graph identities, positions
+and functions themselves are not serialized. Mixed numeric/string sequences now
+retain scalar identities rather than being promoted to NumPy strings.
+
+Load validates schema, history shape/keys/scalars/duplicates, palette fingerprint
+and combined category capacity before applying settings or clearing signals.
+It replaces registries, invalidates owned resolved snapshots and lets the existing
+GUI owner publish once. Inactive histories survive; explicit category resets
+still intentionally reassign slots. Schema 1 and versionless files migrate with
+fresh registries in current entity order, independent of receiver history. They
+cannot recover historical assignments absent from the source file. Unsupported
+versions fail before application. See the [schema/migration guide](viewer-settings.md)
+for palette-editing and partial-validation boundaries.
+
+Performance/ownership: save/load copy histories and snapshot current categorical
+values in linear time. Fingerprinting is bounded by the palette's maximum 4096
+stops and runs only on explicit save/load. The normal update path keeps the
+existing immutable palette cache and bounded per-viewer registries; no JSON work,
+render watcher, shared registry or retained callable is added. Close still clears
+the owned histories. This is not a measured latency claim.
+
+Verification:
+
+- **35 new cases** cover exact rendered node/edge colors in both dimensions;
+  hidden/new category slots, dimension changes and viewer isolation; all four
+  channel histories; NumPy/mapping snapshots and integer/string distinction;
+  base categorical styles under active numeric GUI signal overrides; inactive
+  history and explicit reset; path/download/upload routes; custom palettes and
+  canonical aliases; deterministic legacy migration; malformed metadata and
+  future/noninteger versions preserving current display/state. The initial
+  27 settings cases all failed before implementation. Two mixed-list/tuple
+  probes separately reproduced NumPy string promotion; an object-array probe
+  already passed. Five further cases cover snapshot/reset and file/palette routes.
+- **869 Python tests** and **26 JavaScript tests** pass on Windows. The affected
+  GUI/color suites pass **312 cases** in Linux. Existing Panel deprecation
+  warnings remain.
+- All **18 source notebooks** execute on Windows; the new
+  [category-settings notebook](../notebooks/viewer_correctness_category_settings.ipynb)
+  also executes in the container project kernel. The full Windows run emitted
+  the previously observed native ZeroMQ socket assertion near the performance
+  notebook despite completing every notebook without a Python traceback. This
+  diagnostic is retained in the review log, rather than treated as a clean run.
+  The affected performance notebook and new settings notebook were rerun with
+  ordered logging; both completed without an assertion or traceback. Source
+  outputs remain cleared, with portable Python metadata.
+- Live Jupyter/browser checks verify category additions, hidden-category returns,
+  exact-color reload, palette-mismatch rejection without display replacement,
+  Python dimension changes, and ordinary Nodes/Edges palette edits followed by
+  restoration of the saved palette and colors in 2D and 3D.
+
+No corrective steps remain in this nine-finding queue. The cross-cutting release
+gates above remain open; this completion does not certify dependency ranges,
+keyboard/focus accessibility or the browser p95/memory targets.

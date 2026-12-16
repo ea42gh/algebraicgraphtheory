@@ -283,3 +283,12 @@ def test_gui_settings_roundtrip_preserves_new_scale_options():
 def test_bad_renderer_colors_report_the_channel(values):
     with pytest.raises(ValueError, match="node_color"):
         GraphVisualization(nx.path_graph(3), node_color=values)
+
+
+@pytest.mark.parametrize("container", [list, tuple, lambda values: np.array(values, dtype=object)], ids=["list", "tuple", "object-array"])
+def test_mixed_category_sequences_preserve_scalar_identity(container):
+    """Numeric and string categories must remain distinct through ordered sequence resolution."""
+    from alg_graphs.color_scales import resolve_values
+    values = resolve_values(container([12, 3.5, "12"]), ["right", 17, "zero"], default="missing", mode="categorical")
+    assert values.values == (12, 3.5, "12")
+    assert isinstance(values.values[0], (int, np.integer))

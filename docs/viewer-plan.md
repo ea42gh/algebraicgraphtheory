@@ -2,7 +2,9 @@
 
 The active corrective queue is the [viewer correctness plan](viewer-correctness-plan.md),
 covering the nine findings from the review of `056c2f4`. Functional acceptance
-checks take priority over additional latency optimization.
+checks take priority over additional latency optimization. All nine corrections
+are implemented and verified; the cross-cutting compatibility, accessibility
+and performance release gates remain open.
 
 Continue development from remote `current` at `47a006f`. This version already
 contains `GraphVisualizationGUI`, cache helpers, dense rendering controls,

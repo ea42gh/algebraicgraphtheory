@@ -224,7 +224,7 @@ def resolve_values(source, entities, *, default, domain="node", directed=False, 
     elif isinstance(source, (np.ndarray, list, tuple)):
         array = np.asarray(source)
         if array.shape == (len(entities),):
-            values = list(array)
+            values = list(source)
         elif array.ndim == 2 and array.shape[0] == len(entities) and array.shape[1] in (3, 4):
             values = list(array)
             mode = "literal" if mode == "auto" else mode
