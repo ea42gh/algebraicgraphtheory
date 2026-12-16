@@ -233,3 +233,17 @@ remain distinct. Domain and payload changes can share one GUI transaction;
 channel enables and the renderer endpoint/stem API remain independent. See the
 [domain contract](viewer-signal-domains.md) and
 [verification notebook](../notebooks/viewer_review_step5_signal_domains.ipynb).
+
+
+## Finite positions and empty dimension intent
+
+Shared coordinate validation now runs before GUI coercion/layout assignment and
+before renderer position/geometry commit. Valid uniform 2D/3D inputs are copied;
+invalid z values cannot disappear during projection. Full GUI builds pass
+explicit dimension metadata, including empty graphs. Empty views stay blank,
+and `force_3d`, renderer dimension, camera availability, box selection and symbol
+controls agree. A failed layout preserves active positions; a failed dimensional
+candidate restores the previous dimension selection. Direct `gui.pos` assignment
+is checked on full refresh and can recover through valid data or Reset layout.
+See the [position contract](viewer-positions.md) and
+[verification notebook](../notebooks/viewer_review_step6_positions.ipynb).

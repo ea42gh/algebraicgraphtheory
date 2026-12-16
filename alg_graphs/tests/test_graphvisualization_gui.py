@@ -4069,3 +4069,107 @@ def test_signal_constructor_and_manual_refresh_apply_same_domain_validation():
         gui.vis.show_signal = True
         np.testing.assert_array_equal(gui.vis._color_channels["edge_color"].values.numeric, [3.])
     finally: gui.close()
+
+
+
+@pytest.mark.parametrize("force_3d", [False, True])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), 1 + 0j, "1", None, True])
+def test_gui_position_constructor_validates_before_padding_or_projection(force_3d, bad):
+    """GUI dimension coercion never hides invalid coordinates, including a discarded z component."""
+    graph = nx.path_graph(["left", 17])
+    with pytest.raises(ValueError, match="pos"):
+        GraphVisualizationGUI(graph, pos={"left": (0., 0., 0.), 17: (1., .2, bad)}, force_3d=force_3d)
+
+
+@pytest.mark.parametrize("force_3d", [False, True])
+def test_gui_rejects_mixed_position_dimensions_before_coercion(force_3d):
+    """Mixed 2D/3D inputs fail instead of silently padding or discarding selected coordinates."""
+    with pytest.raises(ValueError, match="pos"):
+        GraphVisualizationGUI(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0., 0.)}, force_3d=force_3d)
+
+
+@pytest.mark.parametrize("force_3d", [False, True])
+def test_invalid_layout_keeps_gui_positions_renderer_geometry_and_figure(force_3d):
+    """A layout result is a validated candidate before replacing active GUI positions or renderer geometry."""
+    gui = GraphVisualizationGUI(nx.path_graph(2), pos={0: (0., 0.), 1: (1., .2)}, force_3d=force_3d)
+    try:
+        positions, renderer_pos, figure, snapshot = dict(gui.pos), dict(gui.vis.pos), gui.vis.fig, gui.vis.fig.to_json()
+        token = gui.vis._cache_state.position_token
+        def invalid_layout(graph): return {0: (0., 0.), 1: (float("nan"), 0.)}
+        with param.parameterized.discard_events(gui):
+            gui.param.layout.objects = [*gui.param.layout.objects, invalid_layout]
+        with pytest.raises(ValueError, match="pos"): gui.layout = invalid_layout
+        assert gui.pos == positions and gui.vis.pos == renderer_pos
+        assert gui.vis.fig is figure and gui.vis.fig.to_json() == snapshot
+        assert gui.vis._cache_state.position_token == token
+        gui.custom_layout()
+        assert gui.pos == positions
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("force_3d", [False, True])
+@pytest.mark.parametrize("route", ["button", "parameter", "settings"])
+@pytest.mark.parametrize("positions", [None, {}])
+def test_empty_gui_dimension_controls_settings_and_renderer_agree(force_3d, route, positions, monkeypatch):
+    """Empty views have coherent controls, renderer dimension, selection config and stable pane across transitions."""
+    gui = GraphVisualizationGUI(nx.Graph(), pos=positions, force_3d=force_3d)
+    try:
+        pane, layout = gui._pane, gui.view()
+        for desired in [force_3d, not force_3d, force_3d]:
+            calls = _observe_gui_updates(gui, monkeypatch)
+            if desired != gui.force_3d:
+                if route == "button": gui._force3d_button.clicks += 1
+                elif route == "parameter": gui.force_3d = desired
+                else: gui.load_settings({"gui": {"force_3d": desired}})
+                assert len(calls["publish"]) == 1
+            assert gui.force_3d == gui.vis._is_3d == gui._is_3d_pos(gui.pos) == desired
+            assert gui.vis.enable_box_select == (not desired)
+            assert ("Box Select" not in gui._pane.config.get("modeBarButtonsToRemove", [])) or desired
+            assert gui._force3d_button.name == ("Switch to 2D" if desired else "Switch to 3D")
+            assert gui._pane is pane and gui.view() is layout
+            assert gui.pos == gui.vis.pos == {}
+            assert ("triangle-up" in gui._node_symbol_widget.options) == (not desired)
+            assert gui._camera_r_widget.disabled == (not desired)
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_invalid_direct_gui_positions_refresh_preserves_renderer_then_recovers(dimension):
+    """Direct attribute assignment is checked at refresh without replacing active renderer geometry or figure."""
+    gui = _history_arrow_gui(dimension)
+    try:
+        good, rendered, figure, snapshot = dict(gui.pos), dict(gui.vis.pos), gui.vis.fig, gui.vis.fig.to_json()
+        token = gui.vis._cache_state.position_token
+        gui.pos = dict(good)
+        gui.pos[17] = (1., float("nan"), 0.)[:dimension]
+        with pytest.raises(ValueError, match="pos"): gui.update(rebuild=True)
+        assert gui.vis.pos == rendered and gui.vis.fig is figure and gui.vis.fig.to_json() == snapshot
+        assert gui.vis._cache_state.position_token == token
+        gui.pos = good
+        gui.update(rebuild=True)
+        assert gui.vis.pos == rendered
+    finally: gui.close()
+
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_gui_owns_reset_positions_and_recovers_invalid_dimension_candidate(dimension):
+    """Caller edits cannot corrupt reset geometry, and a rejected dimension candidate restores the dimension Param."""
+    graph = nx.empty_graph(["isolate", ("tuple", 17)])
+    incoming = {"isolate": np.array([0., .2, .3]), ("tuple", 17): np.array([1., .3, .4])}
+    gui = GraphVisualizationGUI(graph, pos=incoming, force_3d=dimension == 3)
+    try:
+        initial = dict(gui.pos)
+        incoming["isolate"][0] = float("nan")
+        gui.custom_layout()
+        assert gui.pos == initial and gui.vis.pos == initial
+        assert all(t.type == ("scatter3d" if dimension == 3 else "scatter") for t in gui.vis.fig.data)
+        snapshot = gui.vis.fig.to_json()
+        gui.pos = dict(initial)
+        gui.pos["isolate"] = (0., float("nan"), 0.)[:dimension]
+        with pytest.raises(ValueError, match="pos"): gui.force_3d = not gui.force_3d
+        assert gui.force_3d == gui.vis._is_3d == (dimension == 3)
+        assert gui.vis.fig.to_json() == snapshot
+        gui.custom_layout()
+        assert gui.pos == initial
+    finally: gui.close()

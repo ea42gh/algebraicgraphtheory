@@ -180,7 +180,10 @@ Existing `node` and `edge` values are honored explicitly; see the
 Graph/model objects, positions, graph labels/order, GUI/renderer signal payloads,
 computed signal bounds, layer handles, caches, palette objects, subscriptions,
 lifecycle flags and telemetry remain runtime state. The non-Param renderer
-`fig_size` is derived from GUI width/height. `enable_box_select` is derived from
+`fig_size` is derived from GUI width/height. Renderer constructor
+`position_dimension` and geometry-operation `dimension` are coordinate metadata,
+not persistent Params; GUI `force_3d` stores dimension intent even for an empty
+graph. See the [position policy](viewer-positions.md). `enable_box_select` is derived from
 dimension; lasso/config policy is persisted separately. Transient selection and
 camera action events are not replayed. A settings file is not a graph archive.
 

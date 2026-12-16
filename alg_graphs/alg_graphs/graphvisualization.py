@@ -7,6 +7,7 @@ except Exception as _plotly_import_error:  # pragma: no cover - environment spec
     go = None
 from uuid import uuid4
 import warnings
+import math
 import types
 from contextlib import contextmanager
 from collections.abc import Callable, Mapping
@@ -21,6 +22,7 @@ import colorsys
 from matplotlib.colors import CSS4_COLORS
 
 from .arrow_settings import resolve_arrow_spec
+from .graph_positions import prepare_positions
 from .lifecycle import _Mounts
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
@@ -88,11 +90,7 @@ class _GraphDataCache:
         edge_y = np.column_stack([ys, yt, nan_col]).astype(np.float64).ravel()
         edge_z = np.column_stack([zs, zt, nan_col]).astype(np.float64).ravel()
 
-        edge_lengths = np.sqrt(
-            (xs - xt) ** 2 +
-            (ys - yt) ** 2 +
-            (zs - zt) ** 2
-        )
+        edge_lengths = np.hypot(np.hypot(xs - xt, ys - yt), zs - zt)
         return edge_x, edge_y, edge_z, edge_lengths
 
     def compute_bbox(self, node_x, node_y, node_z, is_3d):
@@ -204,13 +202,14 @@ class GraphVisualization(pn.viewable.Viewer):
     }, doc="Camera settings for 3D mode.")
 
     # ======================================================================
-    def __init__(self, G, pos=None, fig_size=(400,400), **params):
+    def __init__(self, G, pos=None, fig_size=(400,400), *, position_dimension=None, **params):
         """
         Initializes the GraphVisualization class.
 
         Args:
             G (nx.Graph): The input graph.
             pos (dict, optional): Node positions as {node: (x, y) or (x, y, z)}.
+            position_dimension (int, optional): Explicit 2D/3D metadata, including empty graphs.
             **params: Additional visualization parameters.
         """
         self._closed = False
@@ -246,8 +245,10 @@ class GraphVisualization(pn.viewable.Viewer):
             self._pending_update = None
 
             if pos is None:
-                pos = nx.spring_layout(G, dim=3)  # Default to 3D layout
-            self.modify_pos(pos)
+                position_dimension = 3 if position_dimension is None else position_dimension
+                prepare_positions([], {}, dimension=position_dimension)
+                pos = nx.spring_layout(G, dim=position_dimension)
+            self.modify_pos(pos, dimension=position_dimension)
 
             #self.edge_width_cmap   = plt.cm.Blues  # Default to identity mapping
             self._set_node_color()
@@ -262,79 +263,51 @@ class GraphVisualization(pn.viewable.Viewer):
         """Returns the internal graph object."""
         return self._G
     # ----------------------------------------------------------------------
-    def modify_pos(self, new_pos):
-        """
-        Updates node positions and precomputes coordinate arrays for efficient rendering.
+    def modify_pos(self, new_pos, *, dimension=None):
+        """Validate owned position/geometry candidates before committing them.
 
-        - Validates input to ensure all nodes have positions.
-        - Detects whether the graph is 2D or 3D.
-        - Caches node and edge positions (`self.node_x`, `self.edge_x`, etc.).
-        - Precomputes edge colors (`_set_edge_color()`) and edge widths (`_set_edge_width()`).
-        - Arrow specifications are resolved by explicit figure construction/update.
-
-        Args:
-            new_pos (dict): Node positions as `{node: (x, y)}` for 2D or `{node: (x, y, z)}` for 3D.
-
-        Raises:
-            Warning: If `new_pos` is invalid or missing nodes.
+        Nonempty input must have uniform finite real 2D or 3D coordinates.
+        Empty input retains the current dimension (initial explicit {} is 2D),
+        unless dimension=2 or 3 is supplied. This prepares geometry; call update
+        or create_figure to publish. Invalid candidates raise ValueError.
         """
         self._require_open()
-        if not self._validate_pos(new_pos):
-            warnings.warn("Invalid pos dictionary. Must be {node_id: position} for all nodes.")
-            return
+        positions, xyz, is_3d = prepare_positions(
+            self.node_list, new_pos, dimension=dimension,
+            empty_dimension=3 if getattr(self, "_is_3d", False) else 2)
+        # Candidate edge indexing must not mutate active caches if arithmetic fails.
+        candidate_cache = _GraphDataCache(self.node_list, self.edge_list, self.node_index)
+        candidate_cache._edge_indices = self._data_cache._edge_indices
+        node_x, node_y, node_z = xyz[:, 0], xyz[:, 1], xyz[:, 2]
+        try:
+            with np.errstate(over="raise", invalid="raise"):
+                edge_x, edge_y, edge_z, edge_lengths = candidate_cache.edge_position_arrays(
+                    node_x, node_y, node_z, is_3d)
+                bounds = candidate_cache.compute_bbox(node_x, node_y, node_z, is_3d)
+                extent = math.hypot(*(float(bounds[f"max_{axis}"] - bounds[f"min_{axis}"]) for axis in "xyz"))
+                span = max(1e-9, extent)
+                nonzero = edge_lengths[edge_lengths > 1e-12] if edge_lengths is not None else np.array([])
+                if len(nonzero):
+                    largest = float(np.max(nonzero))
+                    average = largest * float(np.mean(nonzero / largest))
+                else:
+                    average = max(extent * .1, 1.0)
+                if not math.isfinite(span) or not math.isfinite(average):
+                    raise ValueError("position extent is not representable as finite geometry")
+        except (FloatingPointError, OverflowError, ValueError) as error:
+            raise ValueError(f"invalid position geometry: {error}") from error
 
-        # Store new positions
-        self.pos       = new_pos
+        self.pos, self._is_3d = positions, is_3d
+        self.node_x, self.node_y, self.node_z = node_x, node_y, node_z
+        self.edge_x, self.edge_y, self.edge_z = edge_x, edge_y, edge_z
+        self.graph_bbox, self._arrow_scene_base_span, self.avg_edge_length = bounds, span, average
+        self._data_cache._edge_indices = candidate_cache._edge_indices
         self._invalidate_edge_trace_cache()
         self._cache_state.invalidate_positions()
-
-        # Detect 2D vs. 3D layout
-        self._is_3d = any(len(pos) == 3 for pos in new_pos.values())
-
-        # Precompute node positions
-        self.node_x, self.node_y, self.node_z = self._data_cache.node_position_arrays(new_pos)
-
-        # Precompute edge positions
-        self.edge_x, self.edge_y, self.edge_z, edge_lengths = self._data_cache.edge_position_arrays(
-            self.node_x, self.node_y, self.node_z, self._is_3d
-        )
-
-        self.graph_bbox = self._data_cache.compute_bbox(self.node_x, self.node_y, self.node_z, self._is_3d)
-        self._arrow_scene_base_span = max(
-            1e-9,
-            float(np.linalg.norm([
-                self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
-                self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
-                self.graph_bbox["max_z"] - self.graph_bbox["min_z"],
-            ]))
-        )
-        # Cache average non-zero edge length (self-loops are zero-length in pos-space).
-        if edge_lengths is not None and len(edge_lengths):
-            nonzero = edge_lengths[edge_lengths > 1e-12]
-            if len(nonzero):
-                self.avg_edge_length = float(np.mean(nonzero))
-            else:
-                extent = np.linalg.norm([
-                    self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
-                    self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
-                    self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
-                ])
-                self.avg_edge_length = max(float(extent) * 0.1, 1.0)
-        else:
-            extent = np.linalg.norm([
-                self.graph_bbox["max_x"] - self.graph_bbox["min_x"],
-                self.graph_bbox["max_y"] - self.graph_bbox["min_y"],
-                self.graph_bbox["max_z"] - self.graph_bbox["min_z"]
-            ])
-            self.avg_edge_length = max(float(extent) * 0.1, 1.0)
-
-        self._set_edge_color()  # Precompute edge colors (OGV method)
-        self._set_edge_width()  # Precompute edge widths (missing in last version, restoring it)
-
-        if hasattr(self, "fig") and self.fig is not None and self._is_3d:
-            if "scene" not in self.fig.layout:
-                self.fig.layout["scene"] = {}
-            self.fig.layout["scene"]["camera"] = self.camera_view
+        self._set_edge_color()
+        self._set_edge_width()
+        if getattr(self, "fig", None) is not None and self._is_3d:
+            self.fig.layout.scene.camera = self.camera_view
     # ----------------------------------------------------------------------
     def _node_position_arrays(self, new_pos):
         return self._data_cache.node_position_arrays(new_pos)
@@ -433,15 +406,10 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             bool: True if pos is valid, False otherwise.
         """
-        if not isinstance(pos, dict):
+        try:
+            prepare_positions(self.node_list, pos)
+        except ValueError:
             return False
-
-        if set(pos.keys()) != set(self.node_list):
-            return False
-
-        if not all(isinstance(p, (tuple, list, np.ndarray)) and len(p) in (2, 3) for p in pos.values()):
-            return False
-
         return True
     # ----------------------------------------------------------------------
     def _cache_array_attribute(self, attribute_name):
@@ -1531,6 +1499,11 @@ class GraphVisualization(pn.viewable.Viewer):
             layout_settings["xaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
             layout_settings["yaxis"] = dict(visible=False, showgrid=False, zeroline=False, showline=False, showticklabels=False)
 
+        if not self.node_list:
+            # With no traces Plotly may fall back to Cartesian axes, even for
+            # a 3D layout intent. Empty graphs remain blank in either mode.
+            layout_settings["xaxis"] = dict(visible=False)
+            layout_settings["yaxis"] = dict(visible=False)
         self.fig.update_layout(**layout_settings)
         self._lock_3d_scene()
         config = self._plotly_config()

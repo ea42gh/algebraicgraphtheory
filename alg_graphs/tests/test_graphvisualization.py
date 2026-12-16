@@ -1947,3 +1947,134 @@ def test_dense_stride_selects_matching_arrow_geometry(dimension, stride):
         assert actual == pytest.approx(expected)
     finally:
         viewer.close()
+
+
+
+_POSITION_BAD_SCALARS = [float("nan"), float("inf"), -float("inf"), 1 + 0j, "1", None, True, [0.]]
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("bad", _POSITION_BAD_SCALARS)
+@pytest.mark.parametrize("entry", ["constructor", "modify"])
+def test_positions_reject_nonfinite_nonreal_scalars_before_geometry_commit(dimension, bad, entry):
+    """Invalid coordinates cannot replace positions, geometry/cache state or the last valid figure."""
+    graph = nx.path_graph(["left", 17])
+    good = {"left": (0., 0., 0.)[:dimension], 17: (1., .2, .3)[:dimension]}
+    invalid = dict(good)
+    invalid[17] = (bad, .2, .3)[:dimension]
+    if entry == "constructor":
+        with pytest.raises(ValueError, match="pos"):
+            GraphVisualization(graph, pos=invalid)
+        return
+    viewer = GraphVisualization(graph, pos=good)
+    try:
+        viewer.create_figure()
+        figure, snapshot, positions = viewer.fig, viewer.fig.to_json(), dict(viewer.pos)
+        arrays = [getattr(viewer, name) for name in ("node_x", "node_y", "node_z", "edge_x", "edge_y", "edge_z")]
+        state = vars(viewer._cache_state).copy()
+        edge_cache, indices, bounds = viewer._edge_traces_cache, viewer._data_cache._edge_indices, dict(viewer.graph_bbox)
+        with pytest.raises(ValueError, match="pos"):
+            viewer.modify_pos(invalid)
+        assert viewer.fig is figure and viewer.fig.to_json() == snapshot and viewer.pos == positions
+        assert all(getattr(viewer, name) is array for name, array in zip(("node_x", "node_y", "node_z", "edge_x", "edge_y", "edge_z"), arrays))
+        assert vars(viewer._cache_state) == state and viewer.graph_bbox == bounds
+        assert viewer._edge_traces_cache is edge_cache and viewer._data_cache._edge_indices is indices
+        viewer.modify_pos({node: tuple(value + .2 for value in point) for node, point in good.items()})
+        viewer.update()
+        assert np.isfinite(viewer.node_x).all()
+    finally: viewer.close()
+
+
+@pytest.mark.parametrize("invalid", [[], {0: (0., 0.)}, {0: (0., 0.), 1: (1., 0.), 2: (2., 0.)},
+    {0: (0., 0.), 1: (1., 0., 0.)}, {0: np.zeros((2, 1)), 1: (1., 0.)},
+    {0: (0.,), 1: (1., 0.)}, {0: 0., 1: (1., 0.)}])
+def test_position_mapping_and_dimension_validation_rejects_malformed_candidates(invalid):
+    """Positions must exactly cover graph nodes with uniform one-dimensional coordinate vectors."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    try:
+        before, token = dict(viewer.pos), viewer._cache_state.position_token
+        with pytest.raises(ValueError, match="pos"): viewer.modify_pos(invalid)
+        assert viewer.pos == before and viewer._cache_state.position_token == token
+    finally: viewer.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_positions_are_owned_and_keep_explicit_node_order(dimension):
+    """Accepted mutable coordinate inputs are copied so later caller edits cannot desynchronize geometry and positions."""
+    graph = nx.Graph()
+    graph.add_nodes_from([("tuple", 17), "left", 9])
+    graph.add_edge(("tuple", 17), "left")
+    arrays = {node: np.array((float(i), .2, .3)[:dimension]) for i, node in enumerate(graph)}
+    viewer = GraphVisualization(graph, pos=arrays)
+    try:
+        original = dict(viewer.pos)
+        arrays[("tuple", 17)][0] = 100.
+        arrays["left"] = np.zeros(dimension)
+        assert viewer.pos == original
+        np.testing.assert_array_equal(viewer.node_x, [0., 1., 2.])
+        assert all(isinstance(point, tuple) for point in viewer.pos.values())
+    finally: viewer.close()
+
+
+@pytest.mark.parametrize("pos,dimension,expected", [({}, None, 2), (None, None, 3), ({}, 2, 2), ({}, 3, 3)])
+def test_empty_renderer_has_explicit_initial_dimension_policy(pos, dimension, expected):
+    """Empty explicit positions default to 2D; default layout is 3D; an explicit position_dimension overrides ambiguity."""
+    options = {} if dimension is None else {"position_dimension": dimension}
+    viewer = GraphVisualization(nx.Graph(), pos=pos, **options)
+    try:
+        viewer.create_figure()
+        assert viewer._is_3d == (expected == 3)
+        assert viewer.pos == {} and viewer.node_x.shape == viewer.edge_x.shape == (0,)
+        assert viewer.fig.layout.xaxis.visible is False and viewer.fig.layout.yaxis.visible is False
+        assert bool(viewer.fig.layout.scene.to_plotly_json()) == (expected == 3)
+        assert all(np.isfinite(value) for value in viewer.graph_bbox.values())
+    finally: viewer.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_empty_renderer_modify_retains_or_explicitly_changes_dimension(dimension):
+    """An empty update retains renderer dimension unless the caller explicitly requests a dimensional transition."""
+    viewer = GraphVisualization(nx.Graph(), pos={}, position_dimension=dimension)
+    try:
+        viewer.modify_pos({})
+        assert viewer._is_3d == (dimension == 3)
+        other = 2 if dimension == 3 else 3
+        viewer.modify_pos({}, dimension=other)
+        viewer.create_figure()
+        assert viewer._is_3d == (other == 3)
+        with pytest.raises(ValueError, match="dimension"): viewer.modify_pos({}, dimension=4)
+        assert viewer._is_3d == (other == 3)
+    finally: viewer.close()
+
+
+def test_position_overflow_rejects_candidate_before_committing_geometry():
+    """Finite coordinates with an unrepresentable edge displacement cannot poison active geometry with infinities."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    try:
+        before, token = dict(viewer.pos), viewer._cache_state.position_token
+        with pytest.raises(ValueError, match="pos"):
+            viewer.modify_pos({0: (-1e308, 0.), 1: (1e308, 0.)})
+        assert viewer.pos == before and viewer._cache_state.position_token == token
+    finally: viewer.close()
+
+
+
+@pytest.mark.parametrize("dimension", [True, 2., "3", 4])
+@pytest.mark.parametrize("pos", [None, {}])
+def test_invalid_position_dimension_metadata_fails_clearly_before_layout(dimension, pos):
+    """Explicit dimension metadata must be an integer 2 or 3, including default-layout construction."""
+    with pytest.raises(ValueError, match="dimension"):
+        GraphVisualization(nx.Graph(), pos=pos, position_dimension=dimension)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_position_dimension_metadata_rejects_nonempty_mismatch(dimension):
+    """Explicit metadata cannot disagree with coordinate lengths or alter the active renderer after rejection."""
+    viewer = GraphVisualization(nx.path_graph(2), pos={0: (0., 0.), 1: (1., 0.)})
+    try:
+        positions = dict(viewer.pos)
+        with pytest.raises(ValueError, match="dimension"):
+            viewer.modify_pos({0: (0., 0., 0.)[:dimension], 1: (1., 0., 0.)[:dimension]},
+                              dimension=3 if dimension == 2 else 2)
+        assert viewer.pos == positions and not viewer._is_3d
+    finally: viewer.close()

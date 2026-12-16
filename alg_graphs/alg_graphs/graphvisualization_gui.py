@@ -17,6 +17,7 @@ except Exception:  # pragma: no cover
     go = None
 
 from .lifecycle import _LifecycleRow, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
+from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
@@ -287,6 +288,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.vis = GraphVisualization(
             self.G,
             pos=self.pos,
+            position_dimension=3 if self.force_3d else 2,
             fig_size=(self.height, self.width),
         )
         self._prewarm_3d()
@@ -942,8 +944,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._watchers_installed = False
 
     def _is_3d_pos(self, pos):
-        if pos is None:
-            return False
+        if not pos:
+            return bool(self.force_3d)
         return all(len(v) == 3 for v in pos.values())
 
     def _has_reciprocal_edges_in_graph(self):
@@ -2255,14 +2257,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if pos is None:
             return None
         use_3d = self.force_3d if force_3d is None else bool(force_3d)
-        lens = {len(v) for v in pos.values()}
+        owned, _, is_3d = prepare_positions(self.G.nodes(), pos)
         if use_3d:
-            if lens == {2}:
-                return self._pos2d_to_3d(pos)
-            return pos
-        if lens == {3}:
-            return self._pos3d_to_2d(pos)
-        return self._pos3d_to_2d(pos)
+            return owned if is_3d else self._pos2d_to_3d(owned)
+        return self._pos3d_to_2d(owned) if is_3d else owned
 
     @param.depends('reset_layout', watch=True)
     def custom_layout(self):
@@ -2281,8 +2279,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _change_layout(self):
         if getattr(self, "_loading_settings", False):
             return
-        pos2d = self.layout(self.G)
-        self.pos = self._pos2d_to_3d(pos2d) if self.force_3d else pos2d
+        candidate = self._coerce_pos_dimension(self.layout(self.G))
+        self.pos = candidate
         self._refresh_controls()
         self._render()
 
@@ -2292,10 +2290,17 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _toggle_dimension(self, value=None, event=None, render=True):
         """Prepare one coherent dimensional transition before the update owner flushes."""
         desired = bool(value) if value is not None else (event.new if event is not None else self.force_3d)
+        previous = bool(event.old) if event is not None else bool(self.force_3d)
+        try:
+            candidate = self._coerce_pos_dimension(self.pos, force_3d=desired)
+        except ValueError:
+            with param.parameterized.discard_events(self):
+                self.force_3d = previous
+            raise
         with self.transaction():
             with param.parameterized.discard_events(self):
                 self.force_3d = bool(desired)
-            self.pos = self._coerce_pos_dimension(self.pos, force_3d=desired)
+            self.pos = candidate
             self._sync_camera_ui_state()
             target_scale = self._arrow_scale_default_3d if desired else self._arrow_scale_default_2d
             target_scale = max(0.0, float(target_scale))
@@ -2892,6 +2897,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return overrides, traces, positions
 
     def _build_figure(self):
+        prepare_positions(self.G.nodes(), self.pos, dimension=3 if self.force_3d else 2)
         overrides, signal_traces, positions = self._signal_presentation()
         self.vis._presentation_overrides = overrides
         self._sync_effective_box_select()
@@ -2901,7 +2907,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self.vis.fig_size = size_now
             self.vis.camera_view = self.camera_params
             if positions is not None:
-                self.vis.modify_pos(positions)
+                self.vis.modify_pos(positions, dimension=3 if self.force_3d else 2)
 
         self.vis.create_figure()
         # Basic construction is lazy about signals; a GUI rebuild preserves active layers.

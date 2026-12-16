@@ -22,7 +22,7 @@ packet. No additional unscoped render watcher is permitted.
 | 3 | R3: settings omit visible options | Establish a complete non-data persistence inventory with explicit exclusions and shared save/load conversion definitions. Include portable literal signal styles and Dense controls. | Table-driven round-trips into differently configured receivers preserve Params, widgets and rendered state after data supply; legacy/schema-2 compatibility and file/upload checks. | Complete; evidence below |
 | 4 | R4: arrow patches lose effective settings | Persist a complete effective arrow specification, or a normalized cumulative representation, with deterministic loading independent of receiver history. | Successive patches survive JSON into fresh and previously edited receivers; actual 2D annotations and 3D cone sizing match; schema migration tested. | Complete; evidence below |
 | 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Complete; evidence below |
-| 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Planned |
+| 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Complete; evidence below |
 | 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Planned |
 | 8 | R5: GUI bars show an unrelated continuous scale | Suppress scales for literal colors or route aligned numeric endpoint data and explicit limits through the shared color pipeline. | No misleading colorbar for constant-color bars; negative/zero/constant data, gaps and raw hover agree in 2D/3D and live browser display. | Planned |
 | 9 | R9: repeated edge-width preparation | Separate geometry preparation from presentation resolution or pass a prepared snapshot into full construction; preserve standalone modify_pos behavior deliberately. | Callable counts per node and edge across constructors, GUI rebuilds and recovery; rerun affected full-update benchmarks with matched workloads and no concurrent heavy work. | Planned |
@@ -377,3 +377,76 @@ assignment-versus-display policy. General rollback remains step 7. Step 6 is
 next: finite real position validation and empty-graph dimensional policy.
 Compatibility/accessibility/performance gates remain open, and the overall
 rating stays **3/5** pending reassessment.
+
+
+### Step 6 — completed 2026-12-16
+
+A shared position candidate helper validates exact node coverage, uniform 2D/3D
+vectors and finite real numeric scalars, then creates owned float tuples/XYZ
+arrays in graph node order. Booleans, numeric strings, complex coordinates,
+nested/nonscalar values and mixed dimensions are rejected. GUI coercion validates
+before padding or projection, including any z coordinate that would otherwise
+be discarded. Caller mutations cannot corrupt stored/reset coordinate copies.
+
+The basic renderer prepares candidate node/edge arrays, edge indices, bounds,
+scene span and average edge length before committing position state or cache
+invalidation. Unrepresentable derived geometry fails before commit. Stable
+hypot/scaled-mean calculations avoid unnecessary squared-distance overflow.
+Existing edge-style preparation semantics remain intact; general style/figure
+construction rollback is still step 7, and duplicate width work is still step 9.
+Malformed renderer position updates now raise clear ValueError rather than the
+old warning/return behavior. The private Boolean validation probe delegates to
+the shared rules.
+
+Empty dimensions are explicit: standalone `pos={}` starts in 2D, omitted renderer
+positions retain the historical 3D default-layout intent, and the new
+`position_dimension=2/3` constructor keyword makes intent explicit. Empty
+`modify_pos({})` retains the active dimension; `dimension=2/3` changes it.
+Nonempty explicit metadata must match coordinate vector lengths. GUI force_3d
+remains authoritative, including empty graphs, and is passed explicitly into
+renderer construction/geometry. Empty views contain no fake graph traces and
+hide fallback Cartesian axes. A selected 3D empty view stores scene/camera
+intent; there is no geometry to realize or rotate in WebGL.
+
+GUI layout/reset and dimensional candidates validate before acceptance; rejected
+layouts preserve GUI/renderer geometry, and rejected dimensional candidates
+restore the previous force_3d selection. Full refresh checks direct gui.pos
+assignments before renderer mutation; invalid direct data stays assigned until
+replaced or reset, consistent with the documented ordinary-attribute policy.
+No new Param, render watcher or subscription is introduced. Settings still
+exclude position data; GUI force_3d persists empty dimension intent.
+
+Verification:
+
+- **90 new regression cases** cover constructor/modify rejection for NaN/Inf,
+  complex/text/bool/nested values, malformed mappings/shapes, exact node coverage,
+  mixed dimensions, owned NumPy/mapping inputs and heterogeneous node order;
+  unchanged array/cache/index/figure state plus valid recovery; derived-overflow
+  rejection; explicit/default empty renderer dimensions and transitions; invalid
+  dimension metadata; GUI validation before projection; rejected layouts and
+  dimension candidates; owned reset geometry with isolates; direct full-refresh
+  recovery; and empty GUI button/Param/settings transitions from both modes
+  with explicit or omitted positions. The initial 72-case run reproduced
+  **71 failures** before implementation.
+- Final **1,206 Python tests pass on Windows and Linux**. Both JavaScript suites
+  pass (**26 tests**). Existing Panel deprecation warnings remain.
+- All **24 source notebooks execute on Windows** without assertion or traceback
+  diagnostics. The new
+  [position notebook](../notebooks/viewer_review_step6_positions.ipynb) also
+  executes in the container project kernel. Source outputs are cleared and
+  kernel metadata remains portable.
+- Live browser checks cover populated 2D/3D views with an isolate, rejection of
+  NaN positions and invalid layout candidates, valid fixed layout selection,
+  reset, and actual dimensional buttons with coherent node trace geometry.
+  Both empty views switch each way while staying blank, with one publication
+  per transition. Actual Nodes tabs restrict/restore symbols by dimension;
+  Camera SAVE/RESTORE controls are disabled in empty 2D and enabled in empty 3D.
+  Empty layout/reset operations retain the selected dimension, and independent
+  populated views remain unchanged.
+
+See the [position contract](viewer-positions.md) for precise API, ownership,
+compatibility and recovery boundaries. Step 7 is next: atomic figure construction
+and state commitment on rendering failures. Compatibility/accessibility and
+performance/memory gates remain open; the overall rating stays **3/5** pending
+reassessment. Coordinate preflight/copying costs remain part of the later
+geometry/update profiling workload; no speed claim is made here.
