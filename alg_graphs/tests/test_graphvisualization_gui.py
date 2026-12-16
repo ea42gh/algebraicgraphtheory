@@ -3687,3 +3687,194 @@ def test_settings_sync_reuses_displayed_widgets_and_subscriptions(dimension):
             assert [dict(pane._widgets) for pane in panes] == widgets
             assert [len(pane._internal_callbacks) for pane in panes] == callbacks
     finally: gui.close()
+
+
+
+def _history_arrow_gui(dimension):
+    graph = nx.DiGraph([("left", 17)])
+    gui = GraphVisualizationGUI(graph, pos={"left": (0., 0., 0.)[:dimension],
+                                           17: (1., .2, .3)[:dimension]}, force_3d=dimension == 3)
+    gui._edge_show_arrows_widget.value = True
+    return gui
+
+
+def _apply_arrow_patch(gui, patch):
+    with gui.transaction():
+        gui.vis.arrow_params = patch
+        gui.update(nodes=False, edges=False, arrows=True, signal=False)
+
+
+def _arrow_render_signature(gui, dimension):
+    if dimension == 2:
+        return [{key: value for key, value in a.to_plotly_json().items() if key != "templateitemname"}
+                for a in gui.vis.fig.layout.annotations if gui.vis._owns_arrow_annotation(a)]
+    return [{key: (list(value) if isinstance(value, np.ndarray) else value)
+             for key, value in trace.to_plotly_json().items() if key not in {"meta", "uid"}}
+            for trace in gui.vis.fig.data if gui.vis._owns_trace(trace, "arrows_3d")]
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("edited_receiver", [False, True])
+def test_effective_arrow_settings_survive_successive_patches_and_receiver_history(dimension, edited_receiver, monkeypatch):
+    """Saving the effective six-field specification preserves rendered arrows after multiple disjoint patches."""
+    source, target = _history_arrow_gui(dimension), _history_arrow_gui(dimension)
+    try:
+        _apply_arrow_patch(source, {"offset_fraction": .73, "head_size": 2.4, "style": 5})
+        _apply_arrow_patch(source, {"shaft_length": .11, "arrow_width": 2.3})
+        _apply_arrow_patch(source, {"arrow_opacity": .35})
+        assert source.vis.arrow_params == {"arrow_opacity": .35}
+        if edited_receiver:
+            _apply_arrow_patch(target, {"offset_fraction": .2, "head_size": .5, "style": 1,
+                                        "shaft_length": .01, "arrow_width": .2, "arrow_opacity": .9})
+        payload = json.loads(json.dumps(source.save_settings(), allow_nan=False))
+        assert payload["vis"]["arrow_params"] == source.vis.arrow_spec
+        source_spec, source_render = source.vis.arrow_spec, _arrow_render_signature(source, dimension)
+        calls = _observe_gui_updates(target, monkeypatch)
+        target.load_settings(payload)
+        assert len(calls["publish"]) == 1
+        assert target.vis.arrow_spec == source_spec
+        assert _arrow_render_signature(target, dimension) == source_render
+        assert target._arrow_opacity_widget.value == .35
+        _apply_arrow_patch(target, {"arrow_opacity": .6})
+        assert target.vis.arrow_spec == dict(source_spec, arrow_opacity=.6)
+        assert source.vis.arrow_spec == source_spec
+        assert target.save_settings()["vis"]["arrow_params"] == target.vis.arrow_spec
+        payload["vis"]["arrow_params"]["head_size"] = 8.
+        assert source.vis.arrow_spec["head_size"] == target.vis.arrow_spec["head_size"] == 2.4
+    finally: source.close(); target.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("version", [None, 1, 2])
+@pytest.mark.parametrize("patch", [{}, {"arrow_opacity": .4}])
+def test_legacy_arrow_patches_load_against_defaults_independently_of_receiver(dimension, version, patch):
+    """Old partial/empty patches reset omitted arrow fields to defaults; saving migration emits a complete spec."""
+    target, expected = _history_arrow_gui(dimension), _history_arrow_gui(dimension)
+    try:
+        _apply_arrow_patch(target, {"offset_fraction": .2, "head_size": 4., "style": 8,
+                                    "shaft_length": .2, "arrow_width": 4., "arrow_opacity": .8})
+        _apply_arrow_patch(expected, patch)
+        payload = {"vis": {"arrow_params": dict(patch)}}
+        if version is not None: payload["schema_version"] = version
+        if version == 2: payload["category_history"] = {}
+        target.load_settings(payload)
+        assert target.vis.arrow_spec == expected.vis.arrow_spec
+        assert _arrow_render_signature(target, dimension) == _arrow_render_signature(expected, dimension)
+        assert target._arrow_opacity_widget.value == expected.vis.arrow_spec["arrow_opacity"]
+        assert target.save_settings()["vis"]["arrow_params"] == expected.vis.arrow_spec
+    finally: target.close(); expected.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_omitted_arrow_settings_retain_effective_receiver_state(dimension):
+    """A partial settings file without the arrow field retains all cumulative arrow choices."""
+    gui = _history_arrow_gui(dimension)
+    try:
+        _apply_arrow_patch(gui, {"arrow_opacity": .4})
+        _apply_arrow_patch(gui, {"head_size": 2.8, "offset_fraction": .65})
+        spec, rendered = gui.vis.arrow_spec, _arrow_render_signature(gui, dimension)
+        gui.load_settings({"vis": {"node_size": 20.}})
+        assert gui.vis.arrow_spec == spec and _arrow_render_signature(gui, dimension) == rendered
+        assert gui._arrow_opacity_widget.value == .4
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("patch", [{"style": True}, {"style": 9}, {"head_size": .1},
+    {"arrow_opacity": float("nan")}, {"offset_fraction": 1.1}, {"shaft_length": -1.},
+    {"arrow_width": "2"}, None, [], "invalid"])
+def test_arrow_settings_preflight_rejects_bad_patch_before_active_state_changes(patch):
+    """Malformed arrow settings fail before clearing signals, changing fields or installing a candidate spec."""
+    gui = _history_arrow_gui(3)
+    try:
+        gui.vis.set_signal([1., -2.])
+        snapshot, spec, signal = gui.vis.fig.to_json(), gui.vis.arrow_spec, gui.vis.signal_values
+        before = gui.save_settings()
+        with pytest.raises(ValueError, match="arrow_params"):
+            gui.load_settings({"gui": {"width": 550}, "vis": {"arrow_params": patch}})
+        assert gui.vis.fig.to_json() == snapshot and gui.vis.arrow_spec == spec
+        assert gui.vis.signal_values is signal and gui.save_settings() == before
+    finally: gui.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_arrow_cumulative_settings_file_and_upload_routes(dimension, tmp_path):
+    """Filesystem and General download/upload restore cumulative arrow appearance into an edited receiver."""
+    source, target = _history_arrow_gui(dimension), _history_arrow_gui(dimension)
+    try:
+        _apply_arrow_patch(source, {"offset_fraction": .7, "head_size": 2.2})
+        source._arrow_opacity_widget.value = .45
+        path = tmp_path / "cumulative-arrows.json"
+        source.save_settings(path)
+        _apply_arrow_patch(target, {"head_size": 4., "arrow_width": 5.})
+        target.load_settings(path)
+        assert target.vis.arrow_spec == source.vis.arrow_spec
+        assert _arrow_render_signature(target, dimension) == _arrow_render_signature(source, dimension)
+        _apply_arrow_patch(target, {"head_size": 6.})
+        target._settings_load_widget.value = source._settings_download_callback().getvalue()
+        assert target.vis.arrow_spec == source.vis.arrow_spec
+        assert _arrow_render_signature(target, dimension) == _arrow_render_signature(source, dimension)
+    finally: source.close(); target.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_runtime_empty_arrow_patch_keeps_history_but_settings_empty_patch_resets(dimension):
+    """The public runtime patch API stays cumulative while loading an explicit empty patch means defaults."""
+    gui, default = _history_arrow_gui(dimension), _history_arrow_gui(dimension)
+    try:
+        _apply_arrow_patch(gui, {"head_size": 2.5, "arrow_opacity": .42})
+        spec = gui.vis.arrow_spec
+        _apply_arrow_patch(gui, {})
+        assert gui.vis.arrow_spec == spec
+        assert gui.save_settings()["vis"]["arrow_params"] == spec
+        gui.load_settings({"vis": {"arrow_params": {}}})
+        assert gui.vis.arrow_spec == default.vis.arrow_spec
+        assert _arrow_render_signature(gui, dimension) == _arrow_render_signature(default, dimension)
+    finally: gui.close(); default.close()
+
+
+def test_arrow_settings_ignore_unknown_patch_keys_and_export_only_effective_fields():
+    """Unknown runtime arrow keys retain warning/ignore compatibility and do not enter normalized snapshots."""
+    gui = _history_arrow_gui(2)
+    try:
+        with pytest.warns(UserWarning, match="Ignoring invalid arrow parameters"):
+            _apply_arrow_patch(gui, {"old_unknown": 10., "head_size": 2.})
+        with pytest.warns(UserWarning, match="Ignoring invalid arrow parameters"):
+            payload = gui.save_settings()
+        assert "old_unknown" not in payload["vis"]["arrow_params"]
+        with pytest.warns(UserWarning, match="Ignoring invalid arrow parameters"):
+            gui.load_settings({"vis": {"arrow_params": {"old_unknown": 10., "arrow_opacity": .5}}})
+        assert gui.vis.arrow_spec["head_size"] == 1.5 and gui.vis.arrow_spec["arrow_opacity"] == .5
+    finally: gui.close()
+
+
+
+def test_arrow_save_includes_deferred_patch_without_mutating_active_spec_or_figure():
+    """Export combines committed history with a valid unrendered public patch without publishing or committing it."""
+    gui = _history_arrow_gui(2)
+    try:
+        _apply_arrow_patch(gui, {"head_size": 2.4, "offset_fraction": .73})
+        spec, figure = gui.vis.arrow_spec, gui.vis.fig.to_json()
+        with param.parameterized.discard_events(gui.vis):
+            gui.vis.arrow_params = {"arrow_opacity": .35}
+        payload = gui.save_settings()
+        assert payload["vis"]["arrow_params"] == dict(spec, arrow_opacity=.35)
+        assert gui.vis.arrow_spec == spec and gui.vis.fig.to_json() == figure
+        assert gui.vis.arrow_params == {"arrow_opacity": .35}
+    finally: gui.close()
+
+
+def test_invalid_deferred_arrow_save_preserves_existing_file_and_effective_state(tmp_path):
+    """An invalid pending patch cannot overwrite a settings file or silently replace the last usable arrow spec."""
+    gui = _history_arrow_gui(3)
+    try:
+        _apply_arrow_patch(gui, {"head_size": 2.4})
+        spec, figure = gui.vis.arrow_spec, gui.vis.fig.to_json()
+        path = tmp_path / "arrows.json"
+        path.write_text("existing settings", encoding="utf-8")
+        with param.parameterized.discard_events(gui.vis):
+            gui.vis.arrow_params = {"head_size": float("inf")}
+        with pytest.raises(ValueError, match="arrow_params"):
+            gui.save_settings(path)
+        assert path.read_text(encoding="utf-8") == "existing settings"
+        assert gui.vis.arrow_spec == spec and gui.vis.fig.to_json() == figure
+    finally: gui.close()

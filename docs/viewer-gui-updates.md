@@ -211,7 +211,12 @@ interaction configuration and the registered layout choice. Typed conversions
 and category history validate before runtime signal clearing. Loading updates
 existing displayed Param widgets under the GUI load guard, preserves positions
 when restoring a layout name, and publishes once. It does not construct extra
-linked widgets or grow their callback ledger. Effective cumulative arrow history
-remains review step 4. See the
+linked widgets or grow their callback ledger. See the
 [settings notebook](../notebooks/viewer_review_step3_settings.ipynb) and
 [step 3 evidence](viewer-review-followup-plan.md#step-3--completed-2026-12-16).
+
+Arrow settings export the complete effective specification; import normalizes
+legacy partial patches against defaults independently of receiver history.
+An absent arrow field retains receiver choices. Runtime patch semantics remain
+cumulative. See the [arrow settings contract](viewer-settings.md#cumulative-arrow-settings)
+and [arrow notebook](../notebooks/viewer_review_step4_arrow_settings.ipynb).

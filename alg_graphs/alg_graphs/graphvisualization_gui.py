@@ -2169,7 +2169,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._set_widget_value_silent(getattr(self, "_edge_width_widget", None), round(float(self._as_float(vis.get("edge_width", getattr(self.vis, "edge_width", 2.0)), 2.0)), 2))
             self._set_widget_value_silent(getattr(self, "_edge_opacity_widget", None), round(float(self._as_float(vis.get("edge_opacity", getattr(self.vis, "edge_opacity", 0.8)), 0.8)), 2))
             self._set_widget_value_silent(getattr(self, "_arrow_scale_widget", None), round(float(self._as_float(vis.get("arrow_scale_factor", getattr(self.vis, "arrow_scale_factor", 1.0)), 1.0)), 2))
-            arrow_params = vis.get("arrow_params", getattr(self.vis, "arrow_params", {}))
+            arrow_params = vis.get("arrow_params", self.vis.arrow_spec)
             arrow_opacity = 1.0
             if isinstance(arrow_params, dict):
                 arrow_opacity = float(self._as_float(arrow_params.get("arrow_opacity", 1.0), 1.0))

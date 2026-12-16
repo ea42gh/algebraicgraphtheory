@@ -72,6 +72,50 @@ and dimension settings retain their existing policies. `close()` clears the
 renderer-owned registries; no shared registry or per-update serialization cache
 was added.
 
+## Cumulative arrow settings
+
+Schema 2 now writes all six effective arrow fields into `vis.arrow_params`,
+rather than only the latest public patch. No new schema version is necessary:
+older readers already accept a dictionary containing all six known keys. Runtime
+`vis.arrow_params = {...}` remains a cumulative patch API; neither export nor
+validation mutates that public patch or the accumulated specification.
+
+| Field | Default | Applies to |
+| --- | ---: | --- |
+| `offset_fraction` | 0.52 | 2D placement and 3D cone placement |
+| `style` | 3 | 2D Plotly arrowhead style, integer 0–8 |
+| `head_size` | 1.5 | 2D arrowhead size and 3D cone sizing |
+| `shaft_length` | 0.06 | 2D annotation shaft length |
+| `arrow_width` | 1.0 | 2D annotation width |
+| `arrow_opacity` | 1.0 | 2D annotations and 3D cones |
+
+For example, applying `{"head_size": 2.4, "offset_fraction": 0.73}` and then
+`{"arrow_opacity": 0.35}` saves all three choices plus the remaining defaults.
+Loading overwrites all six effective fields, giving the same appearance in a
+fresh receiver or one with an unrelated patch history. `arrow_scale_factor`,
+automatic sizing and 3D screen normalization remain separate persisted fields.
+The six-field specification preserves 2D-only choices while viewing in 3D.
+
+Migration applies equally to versionless, schema-1 and schema-2 files. If
+`arrow_params` is present, a partial dictionary fills omitted fields from the
+listed defaults, never from receiver history. An explicitly empty dictionary
+therefore resets arrows to defaults on load. If the field is absent, cumulative
+receiver settings are retained. Historical files containing only the last patch
+cannot recover earlier choices that were never saved; migration is deterministic
+rather than an attempted reconstruction. The next save writes a complete spec.
+
+Export includes accumulated accepted state plus the current public patch, so a
+valid patch assigned under deferred rendering is included too. A malformed
+recognized field fails before export writes a file or load clears runtime data
+or changes active settings. Runtime and settings share one pure normalizer and
+bounds policy. Unknown keys retain the existing warning/ignore behavior and are
+excluded from the normalized save. General opacity feedback uses the effective
+spec when an imported partial settings file omits arrows entirely. Broader
+figure-construction rollback remains review step 7.
+
+See the [arrow-settings notebook](../notebooks/viewer_review_step4_arrow_settings.ipynb)
+for rendered 2D geometry/style and 3D placement/cone-size verification.
+
 ## Performance and verification
 
 Serialization, ordered categorical snapshots and fingerprints run only during

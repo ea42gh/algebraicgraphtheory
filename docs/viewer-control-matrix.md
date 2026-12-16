@@ -26,7 +26,7 @@ these exposed controls still use explicit `gui.update(...)`.
 | Nodes/Edges dedicated style widgets | Existing normalized handlers -> GUI owner, selected layers | Base graph node/edge/arrow styling | Existing tests; full dependency audit pending |
 | Camera sliders / SAVE / RESTORE / drag | Existing camera intent and pane relayout adapter | Explicit camera changes or adopted frontend camera; style refresh retains view | Existing Python/JavaScript/manual tests; automated browser gate pending |
 | Size/border/config controls | Existing size/config handlers -> GUI owner | Pane and figure dimensions/configuration | Existing tests; full persistence inventory pending |
-| Settings download/upload | Existing save/load pipeline -> GUI owner | Schema 2 category history and complete explicit non-data inventory; shared typed conversions | R3 complete; R4 resolved-arrow history pending |
+| Settings download/upload | Existing save/load pipeline -> GUI owner | Schema 2 category history and complete explicit non-data inventory; shared typed conversions | R3/R4 complete; effective arrow snapshot independent of receiver history |
 
 `GraphVisualization.set_signal` and GUI `show_signal` remain separate public
 APIs with their existing normalization. Renderer endpoints and stems are indexed

@@ -49,8 +49,8 @@ rollback guarantee for every nested Plotly style error (step 7).
 
 Each row lists the exact key and its conversion. `parameter` uses the common
 JSON/Param policy above; `color` additionally preserves legacy Python mapping
-loads. `dimension`, `pixels`, `layout`, `mapping` and nullable legacy aliases use
-the special rules above. GUI camera persistence continues the existing
+loads. `dimension`, `pixels`, `layout`, `mapping`, `arrows` and nullable legacy
+aliases use the special rules above. GUI camera persistence continues the existing
 up/center/eye normalization; no new projection policy is introduced.
 
 ### GUI (`gui`)
@@ -148,14 +148,16 @@ up/center/eye normalization; no new projection policy is introduced.
 | `signal_edge_scalefactor` | `parameter` |
 | `signal_showscale` | `parameter` |
 | `show_signal` | `parameter` |
-| `arrow_params` | `parameter` |
+| `arrow_params` | `arrows` |
 | `display_border` | `optional_bool` |
 | `display_border_color` | `optional_str` |
 | `display_border_width` | `optional_number` |
 
-`arrow_params` currently saves its public patch dictionary. Resolving cumulative
-arrow history independently of the receiving viewer is explicitly step 4, not a
-claim of this inventory change.
+`arrows` saves a complete effective six-field specification using the shared
+runtime normalizer. Import fills omitted legacy arrow fields from defaults,
+independently of receiver history. An absent arrow field retains receiver state;
+an explicit empty dictionary resets to defaults on load. Runtime patches remain
+cumulative. See the [arrow contract](viewer-settings.md#cumulative-arrow-settings).
 
 ## Explicit exclusions
 

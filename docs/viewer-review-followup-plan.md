@@ -20,7 +20,7 @@ packet. No additional unscoped render watcher is permitted.
 | 1 | R1: renderer-bound controls lack an update owner | Map every exposed Dense and renderer-signal Param to explicit dirty layers in the existing GUI owner. Define global signal visibility across GUI-derived presentation and renderer endpoint/stem layers. Keep runtime data while hidden. | Actual pn.Param widget actions in 2D/3D change actual traces and publish once; grouped edits coalesce; dense stride/labels/arrows/sizing and hide/show work; camera, independent viewers, unaffected layers and close remain correct. Notebook and live browser checks. | Complete; evidence below |
 | 2 | R2: generic signal mode/palette controls are no-ops | Decide and document compatibility-alias semantics, normalize intent once into node/edge presentation, preserve public Params and provide migration guidance for any deprecation. | Actual dropdown actions change bars/colorization/palette as specified; mixed generic/specific edits have deterministic precedence; one publication and no unnecessary palette resolution. | Complete; evidence below |
 | 3 | R3: settings omit visible options | Establish a complete non-data persistence inventory with explicit exclusions and shared save/load conversion definitions. Include portable literal signal styles and Dense controls. | Table-driven round-trips into differently configured receivers preserve Params, widgets and rendered state after data supply; legacy/schema-2 compatibility and file/upload checks. | Complete; evidence below |
-| 4 | R4: arrow patches lose effective settings | Persist a complete effective arrow specification, or a normalized cumulative representation, with deterministic loading independent of receiver history. | Successive patches survive JSON into fresh and previously edited receivers; actual 2D annotations and 3D cone sizing match; schema migration tested. | Planned |
+| 4 | R4: arrow patches lose effective settings | Persist a complete effective arrow specification, or a normalized cumulative representation, with deterministic loading independent of receiver history. | Successive patches survive JSON into fresh and previously edited receivers; actual 2D annotations and 3D cone sizing match; schema migration tested. | Complete; evidence below |
 | 5 | R6: explicit signal domains ignored | Honor an explicit domain with documented legacy/automatic inference; canonicalize undirected keys without conflating directed reciprocal edges or tuple node labels. | Colliding node/edge-shaped keys, reversed undirected keys, complete payload validation and independent channel enables in Python, notebook and browser. | Planned |
 | 6 | R7: invalid positions corrupt active state | Validate finite real candidate coordinates and dimensional policy before storing positions/caches. Define empty-graph dimensional behavior. | NaN/Inf/complex/nonnumeric/mixed dimensions fail before active geometry changes; valid recovery, isolates and empty 2D/3D graphs agree with controls. | Planned |
 | 7 | R8: failed construction commits partial figures | Build and validate a candidate figure before committing figure/registry/cache state; keep assignment-versus-rollback policy explicit. | Failures in node, edge, arrow, signal and layout validation preserve figure identity and layers; refresh/export and subsequent recovery remain correct. | Planned |
@@ -258,3 +258,55 @@ Step 4 remains next: persist effective cumulative arrow settings independently
 of receiver patch history. Nested Plotly construction rollback and broader
 compatibility/accessibility gates also remain open. The overall rating remains
 **3/5** pending reassessment against the plan's quality gates.
+
+
+### Step 4 — completed 2026-12-16
+
+A pure arrow-spec normalizer now owns the six supported defaults and validation
+rules for both runtime patch preparation and settings conversion. Runtime
+`arrow_params` assignments remain cumulative. Save combines accepted accumulated
+state with the current public patch into a complete six-field snapshot without
+mutating either. All file/dictionary/download/upload routes use that conversion.
+Load normalizes a present arrow dictionary against defaults, independently of
+receiver history. The normalized full dictionary then replaces all six effective
+choices through the existing GUI update owner and one publication.
+
+Schema 2 is retained: older readers already accept a complete known-key patch.
+Versionless/schema-1/schema-2 partial arrow dictionaries fill missing fields from
+defaults, because historical files cannot recover earlier patches that were
+never saved. An explicit empty dictionary resets to defaults on load, while an
+omitted field retains the receiving viewer's cumulative choices. Runtime empty
+patches continue retaining their history. Unknown keys keep warning/ignore
+compatibility and do not enter normalized snapshots. Recognized invalid arrow
+fields fail before runtime signals or active settings are changed. Opacity
+feedback reads effective state when an imported partial file omits arrows.
+
+Verification:
+
+- **35 new regression cases** cover successive disjoint patches into fresh and
+  previously edited receivers in both dimensions, complete JSON export, exact
+  annotation/cone comparisons, opacity widget feedback, subsequent patches,
+  copy isolation, partial/empty/absent field migration across all three accepted
+  schema forms, filesystem/download/upload routes, unknown keys, deferred
+  valid/invalid export and malformed scalar/container preflight. The initial
+  27-case run reproduced **24 failures** before implementation.
+- Final **1,046 Python tests pass on Windows and Linux**; both JavaScript suites
+  pass (**26 tests**). Existing Panel deprecation warnings remain.
+- All **22 source notebooks execute on Windows** without assertion or traceback.
+  The new [arrow-settings notebook](../notebooks/viewer_review_step4_arrow_settings.ipynb)
+  also executes in the container project kernel. Source outputs are cleared and
+  kernel metadata remains portable.
+- Live browser checks in both dimensions disturb complete receiver arrow state,
+  restore the cumulative snapshot and inspect actual Edge controls and arrows.
+  The 2D annotation restores offset 0.73, head size 2.4, width 2.3, style 5 and
+  opacity 0.35. Hiding via the actual Show arrows checkbox and restoring settings
+  shows the arrow again. The 3D cone restores the same offset/head factor with
+  sizeref 0.040820 for the fixed fixture. Actual opacity edits and later
+  opacity-only patches preserve placement and sizing; checking the independent
+  2D viewer after 3D edits confirms isolation. Notebook assertions independently
+  check annotation coordinates/shaft/style and cone coordinates/size formula.
+
+Step 5 is next: explicit signal domains and canonical undirected keys. General
+figure-construction rollback, compatibility/accessibility and measured
+performance gates remain open. The overall rating remains **3/5** until a
+reassessment against those gates.

@@ -20,6 +20,7 @@ import colorcet as cc
 import colorsys
 from matplotlib.colors import CSS4_COLORS
 
+from .arrow_settings import resolve_arrow_spec
 from .lifecycle import _Mounts
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
@@ -217,14 +218,7 @@ class GraphVisualization(pn.viewable.Viewer):
         with param.parameterized.discard_events(self):
             self.fig_size=fig_size
 
-            self._arrow_spec = {
-                "offset_fraction": 0.52,  # Fractional Position along edge (0=start, 1=end)
-                "style": 3,               # Arrowhead style
-                "head_size": 1.5,         # Arrowhead scale
-                "shaft_length": 0.06,     # Shaft extension beyond arrowhead (2D only)
-                "arrow_width":  1.0,      # shaft and arrow thickness
-                "arrow_opacity": 1.0      # arrow opacity for 2D/3D arrows
-            }
+            self._arrow_spec = resolve_arrow_spec({})
             # Internal normalization so a single arrow_scale_factor has similar visual effect in 2D and 3D.
             self._arrow_scale_norm_2d = 1.0
             self._arrow_scale_norm_3d = 1.0
@@ -427,26 +421,7 @@ class GraphVisualization(pn.viewable.Viewer):
     # ----------------------------------------------------------------------
     def _process_arrow_spec(self):
         """Validate a patch atomically; the explicit update owner calls this."""
-        limits = {"offset_fraction": (0.0, 1.0), "head_size": (0.3, None),
-                  "shaft_length": (0.0, None), "arrow_width": (0.1, None),
-                  "arrow_opacity": (0.0, 1.0)}
-        candidate = dict(self._arrow_spec)
-        for key, value in self.arrow_params.items():
-            if key == "style":
-                if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or not 0 <= value <= 8:
-                    raise ValueError("arrow_params style must be an integer from 0 to 8")
-                candidate[key] = int(value)
-            elif key in limits:
-                lower, upper = limits[key]
-                if (isinstance(value, (bool, np.bool_)) or not isinstance(value, Real)
-                        or not np.isfinite(value) or value < lower or (upper is not None and value > upper)):
-                    domain = f"[{lower}, {upper}]" if upper is not None else f">= {lower}"
-                    raise ValueError(f"arrow_params {key} must be a finite number in {domain}")
-                candidate[key] = float(value)
-        invalid_keys = set(self.arrow_params) - (set(limits) | {"style"})
-        if invalid_keys:
-            warnings.warn(f"Ignoring invalid arrow parameters: {invalid_keys}")
-        self._arrow_spec = candidate
+        self._arrow_spec = resolve_arrow_spec(self.arrow_params, self._arrow_spec)
     # ----------------------------------------------------------------------
     def _validate_pos(self, pos):
         """

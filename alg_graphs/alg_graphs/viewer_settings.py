@@ -8,6 +8,7 @@ from numbers import Integral, Real
 import numpy as np
 import param
 
+from .arrow_settings import resolve_arrow_spec
 from .color_scales import get_palette, resolve_values
 
 
@@ -127,6 +128,7 @@ signal_node_scalefactor signal_height_scalefactor signal_edge_scalefactor signal
 show_signal arrow_params
 """.split(), "parameter")
 VIS_SETTINGS_FIELDS.update(**dict.fromkeys(_CHANNELS, "color"))
+VIS_SETTINGS_FIELDS.update(arrow_params="arrows")
 VIS_SETTINGS_FIELDS.update(node_size="dimension", edge_width="dimension",
                            display_border="optional_bool", display_border_color="optional_str",
                            display_border_width="optional_number")
@@ -167,6 +169,10 @@ def _json_value(value):
 
 
 def _convert_setting(owner, name, value, kind, exporting):
+    if kind == "arrows":
+        # Export includes accumulated accepted state plus the current public patch.
+        # Import always fills omitted legacy fields from defaults, never the receiver.
+        value = resolve_arrow_spec(value, owner.arrow_spec if exporting else None)
     if kind == "layout":
         layouts = {layout.__name__: layout for layout in owner.param.layout.objects}
         if exporting:
