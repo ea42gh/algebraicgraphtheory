@@ -4596,3 +4596,41 @@ def test_gui_signal_helper_imports_preserve_graph_order_signed_geometry_and_lega
         assert coordinates[3*i:3*i+2] == pytest.approx((base, base + [-2., 0., 3.][i]/3.))
         assert coordinates[3*i+2] is None
     assert bars.marker.showscale is False
+
+@pytest.mark.parametrize('dimension', [2, 3])
+@pytest.mark.parametrize('domain', ['node', 'edge'])
+@pytest.mark.parametrize('constructor_signal', [False, True])
+def test_allow_signal_is_history_independent_gate(dimension, domain, constructor_signal):
+    """Disabled GUI payloads never leak through rebuilds and toggles retain data/base styles."""
+    graph = nx.path_graph(['first', 17, 'last'])
+    pos = {n: (float(i), .2, .3)[:dimension] for i, n in enumerate(graph)}
+    entities = list(graph) if domain == 'node' else list(graph.edges())
+    payload = dict(zip(entities, range(1, len(entities) + 1)))
+    gui = GraphVisualizationGUI(graph, pos=pos, force_3d=dimension == 3,
+        signal=payload if constructor_signal else None, signal_target=domain,
+        edge_signal_enable=True, edge_signal_width=True, node_signal_height=True,
+        node_signal_vertical_bars=True)
+    try:
+        if not constructor_signal:
+            gui.show_signal(payload)
+        gui.update(rebuild=True)
+        assert gui.vis._presentation_overrides == {}
+        assert not _review_owned_layers(gui, 'gui_signal')
+        gui.allow_signal = True
+        assert gui.vis._presentation_overrides
+        gui.allow_signal = False
+        assert gui.vis._presentation_overrides == {}
+        assert gui.signal == payload
+        assert not _review_owned_layers(gui, 'gui_signal')
+        saved = gui.save_settings()
+        gui.load_settings(saved)
+        gui.show_signal(payload)
+        gui.update(rebuild=True)
+        assert gui.vis._presentation_overrides == {}
+        gui.allow_signal = True
+        assert gui.vis._presentation_overrides
+        gui.vis.set_signal([1., 2., 3.])
+        gui.allow_signal = False
+        assert _review_owned_layers(gui, 'signal_nodes')
+    finally:
+        gui.close()

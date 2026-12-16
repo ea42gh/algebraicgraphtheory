@@ -86,3 +86,5 @@ Param failure. It reports a named persistent error and preserves the display;
 unexpected exceptions propagate once. Existing numeric widget rounding/clamping
 remains intentional. Raw renderer API assignments and private helper probes have
 different entry boundaries; see the [API/migration matrix](viewer-api.md).
+
+`allow_signal` gates only GUI signal overrides/bars at preparation; disabling retains its payload and restores base styles. Renderer `set_signal()` endpoints/stems use their separate `show_signal` gate.

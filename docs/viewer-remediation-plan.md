@@ -10,7 +10,7 @@ bounds remain unchanged. The review's historical evidence is not overwritten.
 
 | Order | Scope and intended contract | Acceptance | Status |
 | --- | --- | --- | --- |
-| 1 | R14: `allow_signal` gates GUI-owned signal overrides and bars at preparation time. Disabled signals remain stored; renderer `set_signal()` retains its separately documented `show_signal` gate. | Constructor/show/rebuild/toggle/settings histories agree; node/edge payloads and 2D/3D controls restore base styles and reapply retained payloads. | Pending |
+| 1 | R14: `allow_signal` gates GUI-owned signal overrides and bars at preparation time. Disabled signals remain stored; renderer `set_signal()` retains its separately documented `show_signal` gate. | Constructor/show/rebuild/toggle/settings histories agree; node/edge payloads and 2D/3D controls restore base styles and reapply retained payloads. | Complete; results below |
 | 2 | R15: normalize finite numeric colors without overflowing subtraction/span arithmetic; reject unrepresentable automatic domains before commitment. | Opposite finite extremes map to endpoints/midpoint; explicit limits clip correctly; centered/constant domains are finite or fail clearly; node/edge/signal/export agree and recovery works. | Pending |
 | 3 | R16: remove constructor mutation of Panel global throttling; select widget event semantics explicitly. | Both initial global settings survive multiple viewer lifetimes and failures; unrelated widgets remain usable; viewer controls still publish once and recover. | Pending |
 | 4 | R17: replace visible-label inference with explicit owned field-to-widget IDs; retain typed field provenance for color/scale errors. | Aliased labels and font subfields receive the correct error state/description; unrelated inputs do not; correction clears state; actual browser controls and notebook alerts verified. | Pending |
@@ -28,3 +28,13 @@ only after the new behavior and relevant release gates have evidence.
 
 Planning baseline: code `7fb75fb`; review baseline 1,338 Python and 33 JavaScript
 tests passed. New regressions must expose the reviewed defects before fixes.
+
+### Step 1 — signal gate
+
+Eight new node/edge, 2D/3D, constructor/runtime history regressions failed on
+the baseline and pass after gating `_signal_presentation`. Disabled payloads
+survive rebuilds, settings restoration and re-enablement; renderer endpoints
+remain independent. Two real Chromium checkbox/dimension workflows pass.
+`viewer_remediation.ipynb` executed in the running course container using the
+project kernel (both dimensions). Source outputs remain cleared. The control
+contract now explicitly says disabling retains runtime data and base styles.

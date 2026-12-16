@@ -387,3 +387,17 @@ def test_base_style_assignment_routes_survive_signal_recovery_and_settings_round
     wait_state(viewer, 'publications', before + 3)
     assert layers(viewer, 'nodes')[0]['marker']['opacity'] == .4
     assert all(t['opacity'] == .35 for t in layers(viewer, 'edges'))
+
+
+def test_allow_signal_checkbox_restores_base_styles(viewer):
+    """The real GUI gate survives unrelated rebuilds and restores the retained signal."""
+    tab(viewer, 'Signal')
+    gate = viewer.get_by_label('Allow signal', exact=True)
+    gate.uncheck()
+    wait_plot(viewer, "p => p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes')?.marker.color === 'rgb(173,216,230)'")
+    tab(viewer, 'General')
+    viewer.get_by_role('button', name='Switch to 3D' if diagnostics(viewer)['dimension']==2 else 'Switch to 2D', exact=True).click()
+    wait_plot(viewer, "p => p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes')?.marker.color === 'rgb(173,216,230)'")
+    tab(viewer, 'Signal')
+    gate.check()
+    wait_plot(viewer, "p => typeof p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes')?.marker.color !== 'string'")

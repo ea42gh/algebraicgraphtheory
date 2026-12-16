@@ -86,7 +86,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     force_3d = param.Boolean(default=False,
                              doc='Force 3D view by adding z=0 to node positions; disable for true 2D.')
 
-    allow_signal = param.Boolean(False, doc='Enable signal visualization controls.')
+    allow_signal = param.Boolean(False, doc='Render stored GUI signals; disabling retains their data and base styles.')
     signal_target = param.Selector(objects=['auto', 'node', 'edge'], default='auto', label='Signal domain',
                                    doc='Select a complete node or edge mapping explicitly, or infer its domain automatically.')
     node_signal_enable = param.Boolean(True, doc='Enable node-signal rendering.')
@@ -2818,7 +2818,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         """Prepare reversible overrides; public renderer Params remain base styles."""
         overrides, traces, positions = {}, None, self.pos
         resolved = resolve_signal_payload(self.G, self.signal, self.signal_target)
-        if resolved is None:
+        if resolved is None or not self.allow_signal:
             return overrides, traces, positions
         prefix, entities, values = resolved
         if not self.vis.show_signal or (self.vis.dense_graph_mode and self.vis.dense_graph_hide_signal):
