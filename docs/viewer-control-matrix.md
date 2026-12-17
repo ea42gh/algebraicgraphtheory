@@ -96,3 +96,14 @@ command / sequence provenance; reusable pane wrappers survive parent composition
 closed mutable defaults are detached; public scalar styles project into controls;
 settings NumPy values and final arrow sizing validate representability. Camera
 radius uses a scaled norm. See the [boundary plan and results](viewer-boundary-plan.md).
+
+
+R33–R38 refine the interaction contract: uniform edge replacement also changes
+interpretation; owned initializer counters survive dynamic view/model recreation;
+projection suppresses only the source widget's feedback and queues semantic
+observer updates through the existing owner. Opaque CSS literals share the
+renderer parser; alpha/category inputs require explicit uniform replacement.
+Finite extreme edge signals map into bounded widths, and generated arrow/curve/
+loop/range overflow retains the last valid display with a named control alert.
+See [results](viewer-interaction-plan.md) and the separate remaining native-slider
+commit limitation in the [quality assessment](viewer-interaction-quality.md).

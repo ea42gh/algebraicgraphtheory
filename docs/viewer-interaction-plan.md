@@ -132,3 +132,65 @@ publication, associate the inline error with the control, and recover finite
 nonzero cone vectors. The cumulative notebook executes all six sections, checking
 1e160 backend direction numerically and using 1e6 for the interactive GPU display.
 No claim is made about WebGL rendering throughout float64's range.
+
+
+## Implementation commits and next quality work
+
+| Work | Pushed commit |
+| --- | --- |
+| Ordered plan | `a1c3625` |
+| Step 1 / R33 | `36f44b4` |
+| Step 2 / R34 | `2eef740` |
+| Step 3 / R35 | `c242be3` |
+| Step 4 / R36 | `9027a1e` |
+| Step 5 / R37 | `f0370e2` |
+| Step 6 / R38 | `d10cc69` |
+
+The [quality assessment and prioritized roadmap](viewer-interaction-quality.md)
+explains the post-remediation ratings, remaining native slider commit issue,
+maintenance work with the best expected value, and external/hardware release
+gates. The prior 3.5/5 review remains historical evidence; an increase is based on
+demonstrated behavior rather than automatically closing a checklist.
+
+
+## Final verification — 2026-12-16
+
+All six steps were implemented in order with their own regression, notebook,
+actual-browser check, result record and commit/push. Final checks use implementation
+`d10cc69d322fb508ec78cd5e311fc1a9b539f4dc` with unchanged dependency ranges.
+
+| Environment/check | Final result |
+| --- | --- |
+| Windows Python 3.14.2; Panel 1.11.2 / Param 2.5 / Plotly 6.9 | Complete `tests alg_graphs/tests`: 1,491 passed, 4,039 warnings, 186.84 s |
+| Current Linux ARM64 Python 3.15.3; Panel 1.11.2 / Param 2.5 / Plotly 7.2 | Complete Python suite: 1,491 passed, 4,035 warnings, 133.02 s |
+| Minimum Linux ARM64 Python 3.11.18; Panel 1.7.5 / Param 2.1 / Plotly 5.24 | Complete Python suite: 1,491 passed, 13 warnings, 230.53 s |
+| All shipped JavaScript suites | 42 passed; zero skipped |
+| Current Chromium complete browser suite | 126 passed, 1 warning, 381.13 s |
+| Minimum Chromium complete browser suite | 126 passed, 1 warning, 419.00 s |
+| Both endpoints: complete notebook queue | All 33 notebooks executed; template validated; source outputs remain cleared |
+| Both endpoints: fresh source/wheel distributions and isolated package smoke | Passed editable/source and isolated wheel imports, assets, 2D/3D models and cleanup |
+| Original independent review Python probes | All 11 pass unchanged (previously all failed) |
+| Running course project kernel | All six interaction notebook sections executed successfully using `graph-gsp-colors` |
+
+Raw logs, distributions, smoke JSON and executed copies remain ignored under
+`build/interactions/` and the containers' `build/` directories. Dependency/kernel
+warnings are retained/reported rather than hidden with new skips. Browser checks
+use software Chromium/WebGL; the timing above describes correctness-suite duration,
+not a matched latency benchmark. No new performance/memory improvement is claimed.
+
+The running course snapshot's existing Python/JavaScript modules were checked
+against known repository blobs before updating its installed source; independent
+source edits were not overwritten. The new notebook is available at
+`/home/jovyan/GSP_course/notebooks/viewer_interactions.ipynb`. Its executed copy is
+under that container's `build/executed/`. Use the existing project kernel and
+restart an already-running kernel to load updated modules; existing user kernels
+were not interrupted. The original host workspace remains untouched. Temporary
+minimum/current/proxy containers are returned to their initial stopped state;
+the course container remains running.
+
+[Hosted pipeline 3210864891](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3210864891)
+for the final implementation SHA above reports all five required jobs failed
+before execution with `ci_quota_exceeded`. This is a hosted quota block, not a
+passing pipeline or an executed test failure. No billing, runner, dependency,
+allowed-failure or skip changes bypass it. The final docs-only commit records
+these observed results and the [4/5 assessment](viewer-interaction-quality.md).

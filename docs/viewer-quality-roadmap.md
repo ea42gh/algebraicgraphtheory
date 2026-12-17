@@ -1,5 +1,9 @@
 # Viewer quality roadmap
 
+The latest [interaction fixes](viewer-interaction-plan.md) and
+[post-remediation quality assessment](viewer-interaction-quality.md) supersede the
+active-queue pointers below; earlier milestones remain historical evidence.
+
 The active queue is now the [review follow-up and quality plan](viewer-review-followup-plan.md)
 for `ad98f9e`, with the [control ownership matrix](viewer-control-matrix.md).
 The earlier correction/milestone records below remain historical evidence.
