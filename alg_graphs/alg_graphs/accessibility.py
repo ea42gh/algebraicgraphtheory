@@ -1,6 +1,7 @@
 """Per-view frontend semantics for Panel controls; no global DOM hooks."""
 from importlib.resources import files
 from weakref import ref
+import re
 import panel as pn
 import param
 from .lifecycle import _LifecycleRow, _dispose_initializer
@@ -78,14 +79,38 @@ class _AccessibleViewerRow(_LifecycleRow):
 
     def __init__(self, owner, *objects, **params):
         self._accessibility_initializers = {}
+        self._accessibility_watchers = {}
+        weak_row = ref(self)
+        def changed(event):
+            row = weak_row()
+            if row is not None:
+                row._refresh_accessibility()
+        self._accessibility_changed = changed
         self._accessibility_service = AccessibilityInitializer(height=0, width=0, margin=0)
         self._accessibility_service._row = ref(self)
         super().__init__(owner, *objects, self._accessibility_service, **params)
 
+    def _sync_accessibility_watchers(self, owner):
+        targets = {}
+        for component in owner.controls.select():
+            if isinstance(component, pn.widgets.Widget):
+                targets[component] = 'label' if 'label' in component.param else 'name'
+            elif isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
+                targets[component] = 'objects'
+        for component in list(self._accessibility_watchers):
+            if component not in targets:
+                self._accessibility_watchers.pop(component)()
+        for component, field in targets.items():
+            if component not in self._accessibility_watchers:
+                watcher = component.param.watch(self._accessibility_changed, field)
+                self._accessibility_watchers[component] = (
+                    lambda component=component, watcher=watcher: component.param.unwatch(watcher))
+
     def _refresh_accessibility(self):
         owner = self._mounts.owner()
-        if owner is None:
+        if owner is None or owner.closed:
             return
+        self._sync_accessibility_watchers(owner)
         labels, fields, color_entries = {}, {}, {}
         # A Panel child can have several mounted models. Each frontend service
         # walks only its parent view; the shared ID registry includes live roots.
@@ -93,10 +118,12 @@ class _AccessibleViewerRow(_LifecycleRow):
             for widget in owner.controls.select(pn.widgets.Widget):
                 entry = widget._models.get(root_id)
                 label = get_widget_label(widget)
+                if isinstance(widget, pn.widgets.LiteralInput):
+                    # Panel decorates validation state onto the visible title.
+                    label = re.sub(r" \((?:invalid|wrong type)\)$", "", label)
                 if entry is not None and label:
                     labels[entry[0].id] = str(label)
-            labels[owner._height_widget.id] = "Height"
-            labels[owner._width_widget.id] = "Width"
+            # Raw Bokeh sliders use their live frontend title, not a cached label.
             for field, attr in {"node_color":"_node_color_widget", "edge_color":"_edge_color_widget",
                                 "node_textfont.color":"_node_textfont_color_widget"}.items():
                 picker = getattr(owner, attr)._models.get(root_id)
@@ -119,6 +146,9 @@ class _AccessibleViewerRow(_LifecycleRow):
         for key in keys:
             self._accessibility_initializers.pop(key, None)
         if not self._accessibility_initializers:
+            for disconnect in self._accessibility_watchers.values():
+                disconnect()
+            self._accessibility_watchers.clear()
             _dispose_initializer(self._accessibility_service)
         super()._cleanup(root)
         if self._accessibility_initializers:

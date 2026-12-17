@@ -171,3 +171,10 @@ before changing accepted signal state. Fully unmasked NumPy MaskedArray vectors
 are treated as complete finite data and copied. Hidden masked storage never
 participates in normalization; correct the sample vector and call update to
 publish valid recovery.
+
+
+Mounted controls keep accessible names synchronized with their current labels.
+Literal validation decorations are separate status/error semantics. Raw Bokeh
+sliders use live model titles; direct Bokeh edits in a notebook require Panel's
+public pn.io.push_notebook utility, as for other direct model updates. Owned label,
+model-title and active-tab subscriptions are released on retirement or disposal.

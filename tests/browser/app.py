@@ -25,6 +25,12 @@ if 'remediation' in pn.state.session_args:
             gui.vis.set_signal([2.,4.,6.])
             gui.update()
             payload = dict(rejected_and_preserved=preserved,recovered=gui.vis.signal_values.tolist())
+        elif mode == 'r51':
+            from alg_graphs.widget_compat import set_widget_label, displayed_param_widgets
+            set_widget_label(gui._node_size_widget,'Radius (mm)')
+            set_widget_label(displayed_param_widgets(gui.tab_signal_vis)['signal_node_color'],'Stem tint')
+            gui._height_widget.title='Plot height (px)'
+            payload = dict(renamed=True)
         else:
             raise ValueError('Unknown remediation mode')
         result.object = '<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'

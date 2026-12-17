@@ -4453,7 +4453,12 @@ def test_accessibility_mounts_name_all_widgets_and_release_initializers(dimensio
     root = layout.get_root(Document())
     initializer = layout._accessibility_initializers[root.ref["id"]]
     assert "Load settings" in initializer.labels.values()
-    assert {"Height", "Width", "Show nodes", "Node size"}.issubset(set(initializer.labels.values()))
+    assert {"Show nodes", "Node size"}.issubset(set(initializer.labels.values()))
+    assert (gui._height_widget.title, gui._width_widget.title) == ("Height", "Width")
+    assert initializer.fields["height"] == [gui._height_widget.id]
+    assert initializer.fields["width"] == [gui._width_widget.id]
+    assert gui._height_widget.id not in initializer.labels
+    assert gui._width_widget.id not in initializer.labels
     gui.close(); gui.close()
     assert initializer.disposed and not layout._accessibility_initializers
 
@@ -5687,3 +5692,82 @@ def test_all_tab_viewports_follow_shared_height_without_rebuilding_controls(heig
     gui.load_settings({'gui': {'height': 100}})
     assert all(pane.height == 100 for pane in panes)
     gui.close()
+
+
+@pytest.mark.parametrize('route',['number','literal'])
+def test_accessibility_live_labels_preserve_semantics_and_release_subscriptions(route):
+    """R51: live names follow labels, while invalid markers stay separate."""
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import set_widget_label, displayed_param_widgets
+    graph,pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph,pos=pos)
+    row = gui.view()
+    root = row.get_root(Document())
+    widget = gui._node_size_widget if route=='number' else displayed_param_widgets(gui.tab_signal_vis)['signal_node_color']
+    key = 'label' if 'label' in widget.param else 'name'
+    calls=[]
+    external=widget.param.watch(lambda event:calls.append(event.new),key)
+    try:
+        set_widget_label(widget,'Renamed control')
+        model=widget._models[root.id][0]
+        assert row._accessibility_service.labels[model.id] == 'Renamed control'
+        if route=='literal':
+            changes=widget._process_property_change({'value':'not-a-literal'})
+            widget.param.update(**changes)
+            assert row._accessibility_service.labels[model.id] == 'Renamed control'
+            changes=widget._process_property_change({'value':"'red'"})
+            widget.param.update(**changes)
+            assert row._accessibility_service.labels[model.id] == 'Renamed control'
+        gui.close()
+        labels=dict(row._accessibility_service.labels)
+        set_widget_label(widget,'After close')
+        assert calls[-1] == 'After close'
+        assert row._accessibility_service.labels == labels
+        assert not row._accessibility_watchers
+    finally:
+        widget.param.unwatch(external)
+        gui.close()
+
+
+def test_accessibility_label_ownership_tracks_added_and_retired_controls():
+    """R51: mounted control mutations release only owned label subscriptions."""
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import make_widget,set_widget_label
+    graph,pos=_sample_graph()
+    gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();root=row.get_root(Document())
+    extra=make_widget(pn.widgets.TextInput,'Extra control')
+    gui.controls.append(('Extra',pn.Column(extra)))
+    try:
+        model=extra._models[root.id][0]
+        set_widget_label(extra,'Extra renamed')
+        assert row._accessibility_service.labels[model.id] == 'Extra renamed'
+        gui.controls.pop(-1)
+        assert extra not in row._accessibility_watchers
+        assert model.id not in row._accessibility_service.labels
+    finally:
+        gui.close()
+
+
+def test_accessibility_raw_slider_title_updates_preserve_caller_handlers():
+    """R51: raw Bokeh slider titles have the same owned label lifecycle."""
+    from bokeh.document import Document
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();row.get_root(Document())
+    slider=gui._height_widget
+    calls=[]
+    def external(attr,old,new):calls.append(new)
+    slider.on_change('title',external)
+    try:
+        slider.title='Plot height (px)'
+        assert slider.id not in row._accessibility_service.labels
+        assert slider.title=='Plot height (px)'
+        gui.close()
+        labels=dict(row._accessibility_service.labels)
+        slider.title='After close'
+        assert calls==['Plot height (px)','After close']
+        assert row._accessibility_service.labels==labels
+        assert not row._accessibility_watchers
+    finally:
+        slider.remove_on_change('title',external)
+        gui.close()

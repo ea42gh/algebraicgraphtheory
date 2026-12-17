@@ -43,4 +43,25 @@ Chromium and WebKit, and execution of the cleared remediation notebook. The live
 browser checks rejection, retained state, recovery and responsive remaining
 controls. Raw evidence: build/quality/r50-*.
 
-Pending: R51, R52, R53, R54, R55.
+### R51 — complete
+
+Mounted rows own label and control-tree subscriptions. Renaming does not rebuild
+widgets; added/retired controls update their own label registry and release only
+owned subscriptions. LiteralInput validation suffixes remain status text rather
+than becoming semantic names. Raw Bokeh sliders use their live frontend titles,
+with owned model-title signals, avoiding stale Height/Width overrides and notebook
+document-hold dependencies. Direct Bokeh notebook edits use pn.io.push_notebook.
+
+The shared signal ledger now owns active/title subscriptions and cancels any
+pending owned frame before immediate reconciliation. A new frame regression failed
+before that adjustment. Four Python regressions fail against the preceding
+accessibility implementation; 13 accessibility JavaScript tests pass. Each pinned
+stack passes 54 focused Python cases, 16 selected cases in each browser (renaming,
+validation, all tab inventories), and notebook execution. The final frame change
+was additionally checked with renamed controls in both engines and the notebook
+on each stack. Caller handlers survive cleanup, retired widgets release handles,
+and no polling, delay-based assertion or global DOM listener was introduced.
+Raw results: build/quality/r51-* (including the notebook failure that led to live
+native titles rather than a cached backend override).
+
+Pending: R52, R53, R54, R55.

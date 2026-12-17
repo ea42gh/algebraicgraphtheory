@@ -1306,3 +1306,28 @@ def test_masked_signal_rejection_and_live_recovery(viewer,viewer_url):
     expect(state).to_contain_text('"recovered": [2.0, 4.0, 6.0]')
     viewer.get_by_role('tab',name='Nodes',exact=True).click()
     expect(viewer.get_by_label('Node size',exact=True)).to_be_visible()
+
+
+def test_renamed_control_names_match_visible_labels_and_preserve_editing(viewer,viewer_url):
+    """R51: live semantic names survive literal validation and recovery."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r51&dimension={dimension}')
+    plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    viewer.get_by_role('tab',name='Nodes',exact=True).click()
+    field=viewer.get_by_label('Radius (mm)',exact=True)
+    expect(viewer.get_by_text('Radius (mm)',exact=True)).to_be_visible()
+    field.fill('23');field.press('Tab')
+    wait_plot(viewer,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===23:Array.from(s).length===3&&Array.from(s).every(v=>v===23)}")
+    viewer.get_by_role('tab',name='Signal',exact=True).click()
+    literal=viewer.get_by_label('Stem tint',exact=True)
+    literal.fill('not-a-literal');literal.press('Tab')
+    expect(viewer.get_by_text('Stem tint (invalid)',exact=True)).to_be_visible()
+    expect(literal).to_have_attribute('aria-invalid','true')
+    literal.fill("'red'");literal.press('Tab')
+    expect(literal).not_to_have_attribute('aria-invalid','true')
+    expect(viewer.get_by_text('Stem tint',exact=True)).to_be_visible()
+    viewer.get_by_role('tab',name='General',exact=True).click()
+    slider=viewer.get_by_label('Plot height (px)',exact=True)
+    slider.press('Home')
+    wait_plot(viewer, 'p=>p.layout.height===100')

@@ -6,7 +6,14 @@ let disposed = false;
 let frame = null;
 const roots = new Set();
 const listeners = new Map();
-const tabSignals = new Map();
+const modelSignals = new Map();
+const observeSignal = (model, signal) => {
+  if (!signal) return;
+  const signals = modelSignals.get(model) ?? new Set();
+  if (!signals.has(signal)) {
+    signal.connect(schedule); signals.add(signal); modelSignals.set(model, signals);
+  }
+};
 const supplementalColors = new Map();
 const restoreColor = input => {
   const previous = supplementalColors.get(input);
@@ -90,14 +97,15 @@ const observe = root => {
   listeners.set(root, {sheet, keydown, click});
 };
 const reconcile = () => {
+  if (frame !== null) cancelAnimationFrame(frame);
   frame = null;
   if (disposed) return;
   const all = views();
   const liveModels = new Set(all.map(current => current.model));
-  for (const [model, signal] of tabSignals) {
+  for (const [model, signals] of modelSignals) {
     if (!liveModels.has(model)) {
-      signal.disconnect(schedule);
-      tabSignals.delete(model);
+      for (const signal of signals) signal.disconnect(schedule);
+      modelSignals.delete(model);
     }
   }
   const pairedColors = new Set();
@@ -122,6 +130,8 @@ const reconcile = () => {
   for (const current of all) {
     const root = rootOf(current);
     if (typeof root?.querySelector !== "function") continue;
+    if (typeof current.model?.title === "string")
+      observeSignal(current.model, current.model.properties?.title?.change);
     const label = data.labels[current.model?.id] ?? current.model?.title ?? "";
     const inputs = [...root.querySelectorAll(focusable)];
     const literalInvalid = /\(invalid\)|\(wrong type\)/i.test(String(current.model?.title ?? ""));
@@ -168,11 +178,7 @@ const reconcile = () => {
     const headers = root.querySelector('.bk-headers-wrapper, .bk-headers, .bk-header');
     const tabs = headers ? [...headers.querySelectorAll('.bk-tab')] : [];
     if (tabs.length && current.model?.tabs) {
-      if (!tabSignals.has(current.model)) {
-        const signal = current.model.properties.active.change;
-        signal.connect(schedule);
-        tabSignals.set(current.model, signal);
-      }
+      observeSignal(current.model, current.model.properties.active.change);
       headers.setAttribute("role", "tablist");
       headers.setAttribute("aria-label", "Viewer controls");
       root._gvTabs = {tabs, model: current.model};
@@ -225,8 +231,9 @@ state.dispose = () => {
     sheet.remove(); delete root._gvTabs;
   }
   for (const input of supplementalColors.keys()) restoreColor(input);
-  for (const signal of tabSignals.values()) signal.disconnect(schedule);
-  tabSignals.clear(); listeners.clear(); roots.clear();
+  for (const signals of modelSignals.values())
+    for (const signal of signals) signal.disconnect(schedule);
+  modelSignals.clear(); listeners.clear(); roots.clear();
 };
 state.reconcile = reconcile;
 reconcile();

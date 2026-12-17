@@ -209,3 +209,27 @@ test('retired tab models disconnect their active signal and reinstallation owns 
   signal.emit();assert.equal(f.frames.size,0);
   f.state.dispose();
 });
+
+
+test('live model titles drive uncached slider labels with owned signal disposal',()=>{
+  const f=setup(), child=f.owner.children()[0];
+  const signal={listeners:new Set(),connect(fn){this.listeners.add(fn);},disconnect(fn){this.listeners.delete(fn);},emit(){for(const fn of this.listeners)fn();}};
+  child.model.title='Height';child.model.properties={title:{change:signal}};
+  f.owner.children=()=>[child,f.tabsView];delete f.context.data.labels.size;
+  f.state.reconcile();
+  assert.equal(f.input.attrs['aria-label'],'Height');
+  const external=()=>{};signal.connect(external);
+  child.model.title='Plot height (px)';signal.emit();
+  const render=[...f.frames.values()][0];f.frames.clear();render();
+  assert.equal(f.input.attrs['aria-label'],'Plot height (px)');
+  f.state.dispose();assert.deepEqual([...signal.listeners],[external]);
+});
+
+
+test('immediate label reconciliation cancels an already scheduled owned frame',()=>{
+  const f=setup();f.observers[0].fn();
+  assert.equal(f.frames.size,1);
+  f.state.reconcile();
+  assert.equal(f.frames.size,0);
+  f.state.dispose();assert.equal(f.frames.size,0);
+});
