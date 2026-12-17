@@ -4796,3 +4796,29 @@ def test_custom_palette_reselection_and_bounded_load_history(dimension, layer):
             assert len(widget.options) <= baseline + 1
     finally:
         gui.close()
+
+
+@pytest.mark.parametrize('history', ['prior_snapshot', 'rejected_late_event'])
+def test_save_camera_uses_accepted_command_not_raw_transport(history):
+    """R19: rejected or older pane events cannot override the accepted SAVE pose."""
+    gui = _owned_gui(3)
+    old = gui._normalize_camera({'eye': {'x': 1.8, 'y': 0., 'z': 0.}})
+    try:
+        gui._pane.relayout_data = {'scene.camera': old}
+        gui.camera_r = 4.
+        expected = gui._normalize_camera(gui.camera_params)
+        if history == 'rejected_late_event':
+            gui._pane.relayout_data = {'scene.camera': dict(old, eye={'x': 1.7, 'y': 0., 'z': 0.})}
+        assert gui.camera_params == expected
+        gui._on_save_button()
+        assert gui._saved_camera_params == expected
+        gui.camera_r = 5.
+        gui._on_restore_button()
+        assert gui.camera_params == expected
+        gui._ignore_foreign_camera_relayout_until = gui._ignore_relayout_until = 0.
+        old = dict(old, eye={'x': 1.6, 'y': 0., 'z': 0.})
+        gui._pane.relayout_data = {'scene.camera': old}
+        gui._on_save_button()
+        assert gui._saved_camera_params == old
+    finally:
+        gui.close()

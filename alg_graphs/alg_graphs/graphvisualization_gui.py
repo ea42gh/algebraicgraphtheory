@@ -2382,10 +2382,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _get_live_pane_camera(self):
         if not hasattr(self, '_pane') or self._pane is None:
             return None
-        # The adapter publishes a settled native camera once per interaction.
-        latest = self._extract_camera_from_relayout(getattr(self._pane, "relayout_data", None))
-        if latest is not None:
-            return self._normalize_camera(latest, use_default=False)
+        # Commands and accepted relayouts share this state. Raw relayout_data can
+        # contain older/rejected transport events and is never a SAVE authority.
+        accepted = self._normalize_camera(getattr(self, 'camera_params', None), use_default=False)
+        if accepted is not None:
+            return accepted
         cam = None
         if hasattr(self._pane, '_figure') and self._pane._figure is not None:
             try:

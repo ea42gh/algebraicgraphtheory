@@ -482,3 +482,17 @@ def test_custom_palette_settings_reselection_keeps_typed_values(viewer, layer, t
         wait_plot(viewer, "p => p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.colorscale?.some(stop=>stop[1].replaceAll(' ','')==='rgb(255,0,0)')")
     else:
         wait_plot(viewer, "p => p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges').some(t=>t.line?.color?.replaceAll(' ','')==='rgb(255,0,0)')")
+
+
+def test_save_restore_after_rejected_late_camera_event(viewer):
+    """R19: seeded late transport cannot defeat real SAVE/RESTORE controls."""
+    viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).click()
+    wait_state(viewer, 'dimension', 3)
+    tab(viewer, 'Camera')
+    wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")
+    viewer.get_by_role('button', name='SAVE', exact=True).click()
+    expect(viewer.get_by_role('button', name='SAVED', exact=True)).to_be_visible()
+    viewer.get_by_label('Camera r', exact=True).press('ArrowRight')
+    wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)>1e-3")
+    viewer.get_by_role('button', name='RESTORE', exact=True).click()
+    wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")

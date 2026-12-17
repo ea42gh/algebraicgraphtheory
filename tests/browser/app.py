@@ -46,5 +46,14 @@ def cleanup(context, gui=gui, watcher=watcher):
     gui._pane.param.unwatch(watcher) if gui._pane is not None else None
     gui.close()
 pn.state.curdoc.on_session_destroyed(cleanup)
-pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), state,
+def command_and_stale(event):
+    if not gui.force_3d:
+        gui._on_force3d_button()
+    gui.camera_r = 4.
+    gui._arm_camera_relayout_guard(1., reason='test late transport')
+    gui._pane.relayout_data = {'scene.camera': gui._normalize_camera({'eye': {'x': 1.8, 'y': 0., 'z': 0.}})}
+
+camera_history = pn.widgets.Button(name='Command camera then reject stale event')
+camera_history.on_click(command_and_stale)
+pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, state,
           sizing_mode="stretch_width").servable(title="Graph viewer verification")

@@ -36,3 +36,13 @@ Panel model synchronization active (discarding all Param events did not).
 Four real Chromium upload/named/custom/rendered-color cases pass. The cumulative
 `viewer_followup.ipynb` executes in the current Linux container, with source
 outputs cleared. Browser checks use canonical RGB output, not original CSS names.
+
+### Step 2 — R19 complete
+
+Both prior-snapshot/rejected-event regressions failed before the fix. SAVE now
+reads normalized accepted `camera_params`, shared by explicit commands and
+accepted relayouts, before figure fallbacks. Raw pane events cannot bypass guards.
+All 34 selected camera/SAVE/relayout Python cases pass, including subsequent
+accepted-drag recovery. Two real Chromium cases seed a late transport event then
+exercise actual SAVE/slider/RESTORE controls and inspect native radius 4.
+The cumulative notebook executes successfully in the current Linux container.
