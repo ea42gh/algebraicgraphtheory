@@ -55,3 +55,12 @@ isolated wheel package smoke checks pass. The cumulative notebook and existing
 lifecycle/accessibility notebooks execute. A notebook initially attempted to remount
 a closed pane; it now displays the retained caller legend instead, keeping the
 terminal API contract. No caller parent is emptied or patched globally.
+
+### Step 3 — R28 complete
+
+Four renderer/GUI × 2D/3D default-isolation regressions failed before the fix.
+Cleanup now deep-copies the small Param defaults instead of exposing the class
+objects. Seventeen selected close/collection cases pass. Both Chromium fresh-view
+checks render the original font after closed dictionaries are mutated and remain
+editable. The cumulative notebook executes successfully, checking identities and
+future defaults without changing global class state.

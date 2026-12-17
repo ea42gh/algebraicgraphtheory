@@ -12,6 +12,16 @@ if pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
     remove = pn.widgets.Button(name='Remove renderer legend')
     edit = pn.widgets.Button(name='Publish renderer edit')
     close = pn.widgets.Button(name='Close renderer')
+    recreate = pn.widgets.Button(name='Recreate after closed edits')
+    def recreate_after_close(event):
+        global renderer
+        renderer.close()
+        renderer.node_textfont['size'] = 77
+        renderer.arrow_params['style'] = 5
+        renderer = GraphVisualization(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},fig_size=(500,620))
+        renderer.node_size = 26.
+        host[0] = renderer.view()
+    recreate.on_click(recreate_after_close)
     append.on_click(lambda event: host.append(pn.pane.Markdown('Renderer application legend')))
     replace.on_click(lambda event: host.__setitem__(-1,pn.pane.Markdown('Replacement renderer legend')))
     remove.on_click(lambda event: host.pop(-1))
@@ -21,7 +31,7 @@ if pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
     edit.on_click(publish)
     close.on_click(lambda event: renderer.close())
     pn.state.curdoc.on_session_destroyed(lambda context: renderer.close())
-    pn.Column(pn.Row(append,replace,remove,edit,close),host).servable()
+    pn.Column(pn.Row(append,replace,remove,edit,close,recreate),host).servable()
 else:
     """Local, seeded integration fixture using the production viewer and controls."""
     import json

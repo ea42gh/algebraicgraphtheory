@@ -11,6 +11,7 @@ import warnings
 import math
 import types
 from contextlib import contextmanager
+from copy import deepcopy
 from collections.abc import Callable, Mapping
 from numbers import Real
 import panel as pn
@@ -1944,4 +1945,4 @@ class GraphVisualization(pn.viewable.Viewer):
         with param.parameterized.discard_events(self):
             for name in ("node_color", "edge_color", "node_size", "edge_width", "node_text",
                          "node_textfont", "signal_node_color", "signal_edge_color", "arrow_params", "plotly_config"):
-                setattr(self, name, type(self).param[name].default)
+                setattr(self, name, deepcopy(type(self).param[name].default))

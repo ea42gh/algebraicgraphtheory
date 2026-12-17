@@ -646,3 +646,15 @@ def test_standalone_composed_close_preserves_host_content(page,viewer_url,dimens
     expect(plot(page)).to_have_count(0)
     page.get_by_role('button',name='Close renderer',exact=True).click()
     expect(page.get_by_text('Renderer application legend',exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_closed_mutable_styles_do_not_pollute_fresh_browser_view(page,viewer_url,dimension):
+    """R28: public dictionaries on a closed renderer cannot restyle a later view."""
+    page.goto(f'{viewer_url}?standalone=1&dimension={dimension}')
+    plot(page).wait_for()
+    page.get_by_role('button',name='Recreate after closed edits',exact=True).click()
+    wait_plot(page,"p => Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===26)")
+    assert layers(page,'nodes')[0]['textfont']['size']==14
+    page.get_by_role('button',name='Publish renderer edit',exact=True).click()
+    wait_plot(page,"p => Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===24)")

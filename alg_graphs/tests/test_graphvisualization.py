@@ -2531,3 +2531,33 @@ def test_camera_pane_reusable_wrapper_survives_parent_composition(dimension):
         assert wrapper.children == []
         assert parent.objects[0] is pane
     finally:viz.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('owner_kind',['renderer','gui'])
+def test_closed_mutable_inputs_cannot_change_defaults_or_future_viewers(dimension,owner_kind):
+    """R28: reset dictionaries remain instance-owned after terminal disposal."""
+    from copy import deepcopy
+    from alg_graphs import GraphVisualizationGUI
+    graph=nx.path_graph(3);pos={i:(float(i),0.,.2)[:dimension] for i in graph}
+    defaults={name:GraphVisualization.param[name].default for name in ['node_textfont','arrow_params']}
+    before=deepcopy(defaults)
+    owner=GraphVisualization(graph,pos=pos) if owner_kind=='renderer' else GraphVisualizationGUI(graph,pos=pos,force_3d=dimension==3)
+    viz=owner if owner_kind=='renderer' else owner.vis
+    fresh=None
+    try:
+        owner.close();owner.close()
+        assert viz.node_textfont is not defaults['node_textfont']
+        assert viz.arrow_params is not defaults['arrow_params']
+        viz.node_textfont['size']=77
+        viz.arrow_params['style']=5
+        fresh=GraphVisualizationGUI(graph,pos=pos,force_3d=dimension==3)
+        assert fresh.vis.node_textfont == before['node_textfont']
+        assert fresh.vis.arrow_params == before['arrow_params']
+        assert fresh.vis.arrow_spec['style']==3
+        assert fresh._node_textfont_size_widget.value==14
+        assert defaults==before
+    finally:
+        owner.close()
+        if fresh is not None:fresh.close()
+        for name,value in defaults.items():value.clear();value.update(before[name])
