@@ -208,3 +208,24 @@ def test_normalize_values_with_failing_equalizer():
     # The function should fall back to normalizing the raw values
     expected = {'a': 0.0, 'b': 0.375, 'c': 1.0}  # Normalized without transformation
     assert result == expected
+
+
+@pytest.mark.parametrize('samples,low,high,expected',[
+    ([-1e308,0.,1e308],.5,6.,[.5,3.25,6.]),
+    ([-1.,0.,1.],-1e308,1e308,[-1e308,0.,1e308]),
+    ([2.,2.],1e308,1e308,[1e308,1e308]),
+    ([],.5,6.,[]),([-2.,0.,2.],.5,6.,[.5,3.25,6.])])
+def test_normalization_keeps_representable_extreme_domains_bounded(samples,low,high,expected):
+    """R37: finite bounded interpolation must not overflow intermediate subtraction/sums."""
+    result=normalize_values(dict(enumerate(samples)),low,high)
+    assert list(result.values())==pytest.approx(expected)
+    assert all(math.isfinite(value) for value in result.values())
+
+
+@pytest.mark.parametrize('samples,low,high,scale',[
+    ([1.,float('nan')],.5,6.,1.),([1.,float('inf')],.5,6.,1.),
+    ([1.,2.],.5,float('inf'),1.),([1.,2.],1e308,1e308,2.)])
+def test_normalization_rejects_nonfinite_inputs_or_unrepresentable_results(samples,low,high,scale):
+    """R37: invalid dimensions fail explicitly before renderer commitment."""
+    with pytest.raises(ValueError,match='finite'):
+        normalize_values(dict(enumerate(samples)),low,high,scale_factor=scale)

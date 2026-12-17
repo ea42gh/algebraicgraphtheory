@@ -868,3 +868,13 @@ def test_scalar_category_requires_uniform_color_action(viewer,layer):
     picker=viewer.get_by_label(layer.title()+' color',exact=True);expect(picker).to_be_disabled()
     viewer.get_by_role('button',name='Use uniform '+layer+' color',exact=True).click()
     expect(picker).to_be_enabled();expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+
+
+
+def test_finite_extreme_edge_signal_width_controls_remain_editable(viewer):
+    """R37: the actual signal control maps opposite finite extremes into bounded line widths."""
+    viewer.get_by_role('button',name='Prepare extreme edge signal',exact=True).click()
+    wait_plot(viewer,"p=>JSON.stringify(p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').map(t=>t.line.width).sort((a,b)=>a-b))==='[0.5,3.25,6]'")
+    tab(viewer,'Signal');viewer.get_by_label('Edge signal width scale',exact=True).press('End')
+    wait_plot(viewer,"p=>JSON.stringify(p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').map(t=>t.line.width).sort((a,b)=>a-b))==='[0.5,60.25,120]'")
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)

@@ -101,3 +101,16 @@ names. Thirty-nine selected Python cases pass, including source retention and
 following edits; sixteen actual Chromium upload/picker/action workflows pass.
 The cumulative notebook executes successfully. Public APIs and palette cache
 ownership/bounds remain unchanged; the API guide records these semantics.
+
+
+### Step 5 — R37 complete
+
+Nine overflow/nonfinite/recovery regressions failed before the fix; two ordinary /
+empty reference cases already passed. Shared normalization keeps its filtering,
+equalizer-warning, empty and constant policies while using scaled ratios when
+endpoint subtraction overflows, safe midpoint/interpolation arithmetic and finite
+result validation. Thirteen selected helper/GUI cases pass, including native
+finite extremes, opposite output bounds and failed-scale recovery. Two Chromium
+workflows render widths [.5,3.25,6] and use the native Signal slider's keyboard End
+command to obtain [.5,60.25,120]. The cumulative notebook executes both dimensions.
+No color/palette/cache ownership or public signatures changed.

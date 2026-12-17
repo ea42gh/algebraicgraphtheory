@@ -170,10 +170,16 @@ else:
                     gui.vis.node_size=23.;gui.update()
             finally:widget.param.unwatch(handle)
         action.on_click(project_link);linked_actions.append(action)
+    extreme_widths=pn.widgets.Button(name='Prepare extreme edge signal')
+    def prepare_extreme_widths(event):
+        with gui.transaction():
+            gui.param.update(allow_signal=True,signal_target='edge',edge_signal_enable=True,edge_signal_width=True)
+            gui.show_signal(dict(zip(gui.vis.edge_list,[-1e308,0.,1e308])))
+    extreme_widths.on_click(prepare_extreme_widths)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, wide_settings, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, extreme_widths, wide_settings, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

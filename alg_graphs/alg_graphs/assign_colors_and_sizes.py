@@ -80,16 +80,39 @@ def normalize_values(value_dict: dict, min_value, max_value, scale_factor=1.0, e
             warnings.warn(f"Equalizer function failed: {e}. Using raw values.")
             filtered_values = original_values  # Revert to original values
 
-    v_min, v_max = min(filtered_values.values()), max(filtered_values.values())
+    message = "Normalization requires finite real values and finite representable results"
+    try:
+        parameters = (min_value,max_value,scale_factor)
+        if any(not isinstance(value,Real) for value in (*filtered_values.values(),*parameters)):
+            raise ValueError(message)
+        filtered_values = {key:float(value) for key,value in filtered_values.items()}
+        low,high,scale = map(float,parameters)
+        if not all(math.isfinite(value) for value in (*filtered_values.values(),low,high,scale)):
+            raise ValueError(message)
+    except (TypeError,ValueError,OverflowError) as error:
+        raise ValueError(message) from error
 
-    # If all values are the same, return a uniform value
-    if v_max == v_min:
-        uniform_value = (min_value + max_value) / 2  # Compute midpoint
-        return {key: uniform_value * scale_factor for key in value_dict}  # Apply scale after
+    def scaled(value):
+        result = value*scale
+        if not math.isfinite(result):
+            raise ValueError(message)
+        return result
 
-    # Normalize values
-    normalize = lambda v: ((v - v_min) / (v_max - v_min)) * (max_value - min_value) + min_value
-    return {key: normalize(value) * scale_factor for key, value in filtered_values.items()}
+    v_min,v_max = min(filtered_values.values()),max(filtered_values.values())
+    if v_min == v_max:
+        total = low+high
+        midpoint = total/2 if math.isfinite(total) else low/2+high/2
+        return {key:scaled(midpoint) for key in value_dict}
+
+    span = v_max-v_min
+    output_span = high-low
+    def normalize(value):
+        fraction = ((value-v_min)/span if math.isfinite(span) else
+                    (value/2-v_min/2)/(v_max/2-v_min/2))
+        mapped = (fraction*output_span+low if math.isfinite(output_span) else
+                  (1-fraction)*low+fraction*high)
+        return scaled(mapped)
+    return {key:normalize(value) for key,value in filtered_values.items()}
 # -------------------------------------------------------------------------------------------------
 def compute_node_size(value_dict:dict, min_size=5, max_size=20, scale_factor=1.0, equalizer=None):
     return normalize_values(value_dict, min_size, max_size, scale_factor, equalizer)

@@ -5281,3 +5281,22 @@ def test_scalar_categories_never_masquerade_as_editable_literal_colors(dimension
         gui._uniform_color_buttons[layer+'_color'].clicks+=1
         assert getattr(gui.vis,layer+'_color_mode')=='auto' and not widget.disabled
     finally:gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_extreme_finite_edge_signal_widths_and_failed_scale_recovery(dimension):
+    """R37: finite signal extremes map to bounded widths and invalid scales retain display."""
+    gui=_owned_gui(dimension)
+    try:
+        gui.param.update(allow_signal=True,edge_signal_enable=True,edge_signal_width=True,signal_target='edge')
+        gui.show_signal(dict(zip(gui.vis.edge_list,[-1e308,0.,1e308])))
+        widths=sorted(t.line.width for t in gui.vis.fig.data if gui.vis._owns_trace(t,'edges') and t.mode=='lines')
+        assert widths==pytest.approx([.5,3.25,6.])
+        before=gui.vis.fig.to_json()
+        with pytest.raises(ValueError,match='finite'):
+            gui.edge_signal_width_scale=1e308
+        assert gui.vis.fig.to_json()==before
+        gui.edge_signal_width_scale=2.
+        widths=sorted(t.line.width for t in gui.vis.fig.data if gui.vis._owns_trace(t,'edges') and t.mode=='lines')
+        assert widths==pytest.approx([.5,6.25,12.])
+    finally:gui.close()
