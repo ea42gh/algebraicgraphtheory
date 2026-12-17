@@ -111,7 +111,7 @@ def detach_param_pane(pane):
 def cleanup_components(components, roots):
     for component in components:
         if isinstance(component, pn.pane.Plotly):
-            for model, _ in component._models.values():
+            for model, _ in getattr(component, "_plot_models", component._models).values():
                 for source in model.data_sources:
                     source.data = {}
                 model.update(data_sources=[], data=[], layout={})

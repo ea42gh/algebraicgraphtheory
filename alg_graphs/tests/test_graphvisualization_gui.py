@@ -4965,7 +4965,7 @@ def test_camera_interaction_provenance_distinguishes_new_drag_from_stale_event(h
     from bokeh.document import Document
     gui = _owned_gui(3)
     root = gui.view().get_root(Document())
-    model = gui._pane._models[root.id][0]
+    model = gui._pane._plot_models[root.id][0]
     try:
         gui.camera_r = 4.
         command = gui._normalize_camera(gui.camera_params)

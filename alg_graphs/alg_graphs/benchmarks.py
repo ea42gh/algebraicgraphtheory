@@ -466,7 +466,7 @@ class BrowserProbe(pn.reactive.ReactiveHTML):
         if root is None:
             raise RuntimeError("Place the benchmark probe after its GUI in a Panel layout")
         with param.parameterized.discard_events(self):
-            self.target = self._pane._models[root.ref["id"]][0]
+            self.target = self._pane._plot_models[root.ref["id"]][0]
         return super()._get_model(doc, root, parent, comm)
 
 

@@ -626,3 +626,23 @@ def test_save_captures_real_drag_immediately_after_explicit_command(viewer):
     wait_plot(viewer, "(p,b) => ['eye','center','up'].every(k=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera()[k][j]-b[k][j])<1e-6))",dragged)
     tab(viewer,'Nodes');number(viewer,'Node size',19);wait_state(viewer,'node_size',19)
     assert coordinates(camera(viewer)) == pytest.approx(coordinates(dragged),abs=1e-6)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_standalone_composed_close_preserves_host_content(page,viewer_url,dimension):
+    """R27: parent edits keep the pane service and close removes its plot/toolbar."""
+    page.goto(f'{viewer_url}?standalone=1&dimension={dimension}')
+    plot(page).wait_for()
+    page.get_by_role('button',name='Append renderer legend',exact=True).click()
+    expect(page.get_by_text('Renderer application legend',exact=True)).to_be_visible()
+    page.get_by_role('button',name='Replace renderer legend',exact=True).click()
+    expect(page.get_by_text('Replacement renderer legend',exact=True)).to_be_visible()
+    page.get_by_role('button',name='Remove renderer legend',exact=True).click()
+    expect(page.get_by_text('Replacement renderer legend',exact=True)).to_have_count(0)
+    page.get_by_role('button',name='Append renderer legend',exact=True).click()
+    page.get_by_role('button',name='Publish renderer edit',exact=True).click()
+    wait_plot(page,"p => Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===24)")
+    page.get_by_role('button',name='Close renderer',exact=True).click()
+    expect(plot(page)).to_have_count(0)
+    page.get_by_role('button',name='Close renderer',exact=True).click()
+    expect(page.get_by_text('Renderer application legend',exact=True)).to_be_visible()

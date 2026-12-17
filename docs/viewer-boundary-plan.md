@@ -41,3 +41,17 @@ All 38 selected camera/SAVE/relayout Python cases and 24 camera JavaScript cases
 pass. Six Chromium first-drag/stale-event/rapid genuine-drag workflows pass, with
 the rapid test also checking RESTORE and a following style edit. The cumulative
 boundary notebook executes in the current Linux container. Source outputs cleared.
+
+### Step 2 — R27 complete
+
+Both reusable-wrapper regressions failed on the previous implementation. Panel's
+model cache now stores the returned wrapper; a separate explicit inner-model map
+routes Plotly updates, relayout, benchmark targeting and dispatch cleanup. Private
+model-inspection tests were updated to inspect that inner model, retaining their
+original data/array assertions. Eighty-two selected Windows pane/mount/lifecycle
+cases pass. Minimum passes 37 selected Python cases and four browser cases;
+current passes six composition/first-drag/rapid-drag browser cases. Both source /
+isolated wheel package smoke checks pass. The cumulative notebook and existing
+lifecycle/accessibility notebooks execute. A notebook initially attempted to remount
+a closed pane; it now displays the retained caller legend instead, keeping the
+terminal API contract. No caller parent is emptied or patched globally.

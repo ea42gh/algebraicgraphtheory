@@ -99,6 +99,7 @@ class CameraPreservingPlotly(pn.pane.Plotly):
     def __init__(self, object=None, **params):
         self._camera_initializers = {}
         self._camera_wrappers = {}
+        self._plot_models = {}
         self._disposed = False
         self._figure_links = []
         self._mounts = _Mounts()
@@ -115,25 +116,44 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         wrapper.children = [model, bootstrap]
         self._camera_initializers[root.ref["id"]] = initializer
         self._camera_wrappers[root.ref["id"]] = wrapper
+        self._plot_models[root.ref["id"]] = (model, wrapper)
+        # Panel must reuse exactly the component returned to the parent. Plotly
+        # events/data belong to the inner model and are routed at these boundaries.
+        self._models[root.ref["id"]] = (wrapper, parent)
         self._mounts.add(root, doc, self)
         return wrapper
+
+    def _update(self, ref, model):
+        inner = self._plot_models.get(ref, (model, None))[0]
+        super()._update(ref, inner)
+
+    def _update_model(self, events, msg, root, model, doc, comm):
+        inner = self._plot_models.get(root.ref['id'], (model, None))[0]
+        super()._update_model(events, msg, root, inner, doc, comm)
+        wrapper = self._camera_wrappers.get(root.ref['id'])
+        if wrapper is not None:
+            wrapper.update(**{key: value for key, value in msg.items() if key in {'visible', 'sizing_mode'}})
 
     def _send_relayout_msg(self, relayout_data, source_view_id=None):
         if self._disposed:
             return
         if self.link_figure:
             return super()._send_relayout_msg(relayout_data, source_view_id)
-        for ref, (model, _) in self._models.copy().items():
+        for ref, (model, _) in self._plot_models.copy().items():
             self._apply_update([], {"relayout": dict(relayout_data)}, model, ref)
 
     def _cleanup(self, root=None):
         keys = list(self._camera_initializers) if root is None else [root.ref["id"]]
         for key in keys:
-            model = self._models.get(key, (None,))[0]
+            model = self._plot_models.pop(key, (None,))[0]
             if model is not None:
                 for source in model.data_sources:
                     source.data = {}
                 model.update(data_sources=[], data=[], layout={})
+                # Panel's normal cleanup clears the cached wrapper. Release the
+                # corresponding inner-model dispatch callbacks as well.
+                model._callbacks.clear()
+                model._event_callbacks.clear()
             wrapper = self._camera_wrappers.pop(key, None)
             if wrapper is not None:
                 for child in wrapper.children[1:]:

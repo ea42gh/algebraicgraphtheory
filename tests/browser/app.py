@@ -1,92 +1,117 @@
-"""Local, seeded integration fixture using the production viewer and controls."""
-import json
-from html import escape
-import networkx as nx
-import numpy as np
 import panel as pn
-from alg_graphs import GraphVisualizationGUI
+if pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
+    import networkx as nx
+    from alg_graphs import GraphVisualization
+    pn.extension('plotly')
+    dimension = int(pn.state.session_args.get('dimension',[b'3'])[0])
+    renderer = GraphVisualization(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},fig_size=(500,620))
+    pane = renderer.view()
+    host = pn.Column(pane)
+    append = pn.widgets.Button(name='Append renderer legend')
+    replace = pn.widgets.Button(name='Replace renderer legend')
+    remove = pn.widgets.Button(name='Remove renderer legend')
+    edit = pn.widgets.Button(name='Publish renderer edit')
+    close = pn.widgets.Button(name='Close renderer')
+    append.on_click(lambda event: host.append(pn.pane.Markdown('Renderer application legend')))
+    replace.on_click(lambda event: host.__setitem__(-1,pn.pane.Markdown('Replacement renderer legend')))
+    remove.on_click(lambda event: host.pop(-1))
+    def publish(event):
+        renderer.node_size = 24.
+        renderer.update(nodes=True,edges=False,arrows=False,signal=False,refresh=True)
+    edit.on_click(publish)
+    close.on_click(lambda event: renderer.close())
+    pn.state.curdoc.on_session_destroyed(lambda context: renderer.close())
+    pn.Column(pn.Row(append,replace,remove,edit,close),host).servable()
+else:
+    """Local, seeded integration fixture using the production viewer and controls."""
+    import json
+    from html import escape
+    import networkx as nx
+    import numpy as np
+    import panel as pn
+    from alg_graphs import GraphVisualizationGUI
 
-host_notifications = pn.state.session_args.get('notifications', [b'1'])[0] != b'0'
-pn.extension("plotly", notifications=host_notifications)
-dimension = int(pn.state.session_args.get("dimension", [b"2"])[0])
-graph = nx.DiGraph()
-nodes = ["left", 17, ("tuple", 0)]
-graph.add_nodes_from(nodes)
-graph.add_edges_from([(nodes[0], nodes[1]), (nodes[1], nodes[2]), (nodes[2], nodes[0])])
-positions = {node: (float(i), float(i % 2), .2 * i)[:dimension] for i, node in enumerate(nodes)}
-gui = GraphVisualizationGUI(graph, pos=positions, force_3d=dimension == 3,
-                            width=620, height=500, allow_signal=True,
-                            node_signal_colorize=True)
-gui.show_signal(dict(zip(nodes, [-2., 0., 3.])))
-with gui.transaction():
-    gui.vis.set_signal([-2., 0., 3.])
-    gui.vis.node_showscale = True
-    gui.vis.node_clim = (-3., 3.)
-    gui.vis.node_colorbar_title = "Node signal (V)"
-    gui.update(rebuild=True)
-# Test-only seeded backend alerts exercise identity routing where native inputs clamp.
-error_field = pn.state.session_args.get("error_field", [b""])[0].decode()
-if error_field in {"node_opacity", "node_line_width", "node_textfont.size", "node_textfont.family"}:
-    gui._notify_help("Rejected test value for " + error_field, error=True, field=error_field)
-state = pn.pane.HTML("")
-publications = [0]
-def report(event=None):
-    if event is not None:
-        publications[0] += 1
-    payload = dict(global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
-                   layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
-                   node_size=gui.vis.node_size, edge_width=gui.vis.edge_width,
-                   node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
-                   show_signal=gui.vis.show_signal, show_arrows=gui.vis.show_arrows,
-                   dense_graph_mode=gui.vis.dense_graph_mode,
-                   dense_graph_edge_stride=gui.vis.dense_graph_edge_stride)
-    state.object = '<details><summary>Test diagnostics</summary><pre data-viewer-state>' + escape(json.dumps(payload)) + '</pre></details>'
-report()
-watcher = gui._pane.param.watch(report, "object")
-def cleanup(context, gui=gui, watcher=watcher):
-    gui._pane.param.unwatch(watcher) if gui._pane is not None else None
-    gui.close()
-pn.state.curdoc.on_session_destroyed(cleanup)
-def command_and_stale(event):
-    if not gui.force_3d:
-        gui._on_force3d_button()
-    gui.camera_r = 4.
-    gui._arm_camera_relayout_guard(1., reason='test late transport')
-    gui._pane.relayout_data = {'scene.camera': gui._normalize_camera({'eye': {'x': 1.8, 'y': 0., 'z': 0.}})}
+    host_notifications = pn.state.session_args.get('notifications', [b'1'])[0] != b'0'
+    pn.extension("plotly", notifications=host_notifications)
+    dimension = int(pn.state.session_args.get("dimension", [b"2"])[0])
+    graph = nx.DiGraph()
+    nodes = ["left", 17, ("tuple", 0)]
+    graph.add_nodes_from(nodes)
+    graph.add_edges_from([(nodes[0], nodes[1]), (nodes[1], nodes[2]), (nodes[2], nodes[0])])
+    positions = {node: (float(i), float(i % 2), .2 * i)[:dimension] for i, node in enumerate(nodes)}
+    gui = GraphVisualizationGUI(graph, pos=positions, force_3d=dimension == 3,
+                                width=620, height=500, allow_signal=True,
+                                node_signal_colorize=True)
+    gui.show_signal(dict(zip(nodes, [-2., 0., 3.])))
+    with gui.transaction():
+        gui.vis.set_signal([-2., 0., 3.])
+        gui.vis.node_showscale = True
+        gui.vis.node_clim = (-3., 3.)
+        gui.vis.node_colorbar_title = "Node signal (V)"
+        gui.update(rebuild=True)
+    # Test-only seeded backend alerts exercise identity routing where native inputs clamp.
+    error_field = pn.state.session_args.get("error_field", [b""])[0].decode()
+    if error_field in {"node_opacity", "node_line_width", "node_textfont.size", "node_textfont.family"}:
+        gui._notify_help("Rejected test value for " + error_field, error=True, field=error_field)
+    state = pn.pane.HTML("")
+    publications = [0]
+    def report(event=None):
+        if event is not None:
+            publications[0] += 1
+        payload = dict(global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
+                       layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
+                       node_size=gui.vis.node_size, edge_width=gui.vis.edge_width,
+                       node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
+                       show_signal=gui.vis.show_signal, show_arrows=gui.vis.show_arrows,
+                       dense_graph_mode=gui.vis.dense_graph_mode,
+                       dense_graph_edge_stride=gui.vis.dense_graph_edge_stride)
+        state.object = '<details><summary>Test diagnostics</summary><pre data-viewer-state>' + escape(json.dumps(payload)) + '</pre></details>'
+    report()
+    watcher = gui._pane.param.watch(report, "object")
+    def cleanup(context, gui=gui, watcher=watcher):
+        gui._pane.param.unwatch(watcher) if gui._pane is not None else None
+        gui.close()
+    pn.state.curdoc.on_session_destroyed(cleanup)
+    def command_and_stale(event):
+        if not gui.force_3d:
+            gui._on_force3d_button()
+        gui.camera_r = 4.
+        gui._arm_camera_relayout_guard(1., reason='test late transport')
+        gui._pane.relayout_data = {'scene.camera': gui._normalize_camera({'eye': {'x': 1.8, 'y': 0., 'z': 0.}})}
 
-camera_history = pn.widgets.Button(name='Command camera then reject stale event')
-camera_history.on_click(command_and_stale)
-param_save = pn.widgets.Button(name='Param SAVE')
-param_restore = pn.widgets.Button(name='Param RESTORE')
-param_save.on_click(lambda event: gui.param.trigger('SAVE'))
-param_restore.on_click(lambda event: gui.param.trigger('RESTORE'))
-reject_wide = pn.widgets.Button(name='Reject wide signal')
-def reject_wide_signal(event):
-    with np.errstate(over='ignore'):
-        candidate = np.array(['1e400']*len(nodes), dtype=np.longdouble)
-    try:
-        gui.vis.set_signal(candidate)
-    except ValueError as error:
-        gui._notify_help(str(error), error=True, field='signal_values')
-reject_wide.on_click(reject_wide_signal)
-font_actions = []
-for field, value in [('color','bad-color'), ('size',-3), ('family',{})]:
-    action = pn.widgets.Button(name='Batch invalid font ' + field)
-    def invalid_font(event, field=field, value=value):
-        with gui.transaction():
+    camera_history = pn.widgets.Button(name='Command camera then reject stale event')
+    camera_history.on_click(command_and_stale)
+    param_save = pn.widgets.Button(name='Param SAVE')
+    param_restore = pn.widgets.Button(name='Param RESTORE')
+    param_save.on_click(lambda event: gui.param.trigger('SAVE'))
+    param_restore.on_click(lambda event: gui.param.trigger('RESTORE'))
+    reject_wide = pn.widgets.Button(name='Reject wide signal')
+    def reject_wide_signal(event):
+        with np.errstate(over='ignore'):
+            candidate = np.array(['1e400']*len(nodes), dtype=np.longdouble)
+        try:
+            gui.vis.set_signal(candidate)
+        except ValueError as error:
+            gui._notify_help(str(error), error=True, field='signal_values')
+    reject_wide.on_click(reject_wide_signal)
+    font_actions = []
+    for field, value in [('color','bad-color'), ('size',-3), ('family',{})]:
+        action = pn.widgets.Button(name='Batch invalid font ' + field)
+        def invalid_font(event, field=field, value=value):
             with gui.transaction():
-                gui.vis.node_textfont = {field:value}
-                gui.update(nodes=True, edges=False, arrows=False, signal=False)
-    action.on_click(invalid_font)
-    font_actions.append(action)
-legend = pn.pane.Markdown('Application legend')
-append_legend = pn.widgets.Button(name='Append application legend')
-replace_legend = pn.widgets.Button(name='Replace application legend')
-remove_legend = pn.widgets.Button(name='Remove application legend')
-append_legend.on_click(lambda event: gui.view().append(legend))
-def replace_application_legend(event):
-    gui.view()[-1] = pn.pane.Markdown('Replacement legend')
-replace_legend.on_click(replace_application_legend)
-remove_legend.on_click(lambda event: gui.view().pop(-1))
-pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, state,
-          sizing_mode="stretch_width").servable(title="Graph viewer verification")
+                with gui.transaction():
+                    gui.vis.node_textfont = {field:value}
+                    gui.update(nodes=True, edges=False, arrows=False, signal=False)
+        action.on_click(invalid_font)
+        font_actions.append(action)
+    legend = pn.pane.Markdown('Application legend')
+    append_legend = pn.widgets.Button(name='Append application legend')
+    replace_legend = pn.widgets.Button(name='Replace application legend')
+    remove_legend = pn.widgets.Button(name='Remove application legend')
+    append_legend.on_click(lambda event: gui.view().append(legend))
+    def replace_application_legend(event):
+        gui.view()[-1] = pn.pane.Markdown('Replacement legend')
+    replace_legend.on_click(replace_application_legend)
+    remove_legend.on_click(lambda event: gui.view().pop(-1))
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, state,
+              sizing_mode="stretch_width").servable(title="Graph viewer verification")

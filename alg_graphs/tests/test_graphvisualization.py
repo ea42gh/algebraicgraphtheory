@@ -1201,7 +1201,7 @@ def test_renderer_camera_pane_installs_view_owned_callbacks():
     assert bootstrap.data.target is model
     assert bootstrap.height == 0 and bootstrap.width == 0
     assert bootstrap.scripts["after_layout"]
-    assert pane._models[root.ref["id"]][0] is model
+    assert pane._plot_models[root.ref["id"]][0] is model
     pane._cleanup(root)
     assert not pane._camera_initializers
 
@@ -1523,7 +1523,7 @@ def test_edge_array_updates_preserve_curve_loop_gaps_and_panel_buffers(dimension
         from alg_graphs.camera_pane import CameraPreservingPlotly
         pane = CameraPreservingPlotly(viewer.fig, link_figure=False)
         root = pane.get_root(Document())
-        model = pane._models[root.ref["id"]][0]
+        model = pane._plot_models[root.ref["id"]][0]
         for index, trace in enumerate(viewer.fig.data):
             if viewer._owns_trace(trace, "edges"):
                 for axis in "xyz"[:dimension]:
@@ -1548,7 +1548,7 @@ def test_palette_publication_sends_no_unchanged_nan_separated_geometry(dimension
     events = []
     doc.on_change(events.append)
     try:
-        model = gui._pane._models[root.ref["id"]][0]
+        model = gui._pane._plot_models[root.ref["id"]][0]
         for cmap in ["hot", "viridis"]:
             events.clear()
             gui._node_cmap_widget.value = cmap
@@ -2508,3 +2508,26 @@ def test_signal_float64_representability_precedes_commit(dimension, dtype):
         np.testing.assert_array_equal(viz.signal_values, [3.,2.,1.])
     finally:
         viz.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_camera_pane_reusable_wrapper_survives_parent_composition(dimension):
+    """R27: the cached pane model is its owned reusable wrapper through parent edits."""
+    from bokeh.document import Document
+    graph=nx.path_graph(3)
+    viz=GraphVisualization(graph,pos={i:(float(i),0.,.2)[:dimension] for i in graph})
+    pane=viz.view();parent=pn.Column(pane);root=parent.get_root(Document())
+    wrapper=parent._models[root.id][0].children[0]
+    try:
+        assert pane._models[root.id][0] is wrapper
+        for i in range(3):
+            parent.append(pn.pane.Markdown('Application legend'))
+            assert root.children[0] is wrapper
+            assert pane._camera_initializers[root.id]._models[root.id][0] in root.references()
+            parent[-1]=pn.pane.Markdown('Replacement legend')
+            parent.pop(-1)
+        viz.node_size=24.;viz.update(refresh=True)
+        viz.close();viz.close()
+        assert wrapper.children == []
+        assert parent.objects[0] is pane
+    finally:viz.close()

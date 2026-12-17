@@ -2739,7 +2739,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         provenance = payload.get('_alg_graphs_camera')
         trusted = False
         if provenance is not None:
-            models = {model.id for model, _ in self._pane._models.values()} if self._pane is not None else set()
+            models = {model.id for model, _ in self._pane._plot_models.values()} if self._pane is not None else set()
             self._camera_interactions = {key: value for key, value in self._camera_interactions.items() if key in models}
             if not isinstance(provenance, dict):
                 return
