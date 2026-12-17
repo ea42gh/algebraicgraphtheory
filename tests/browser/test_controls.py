@@ -557,3 +557,25 @@ def test_wide_signal_rejection_preserves_display_and_control_recovery(viewer):
     wait_state(viewer, 'node_size', 25)
     expect(viewer.locator('[data-gv-error]')).to_have_count(0)
     assert all(value == 25 for value in layers(viewer, 'nodes')[0]['marker']['size'])
+
+
+@pytest.mark.parametrize('field,label', [('color','Text color'), ('size','Text size'), ('family','Font family')])
+def test_real_deferred_font_error_targets_owned_control_and_recovers(viewer, field, label):
+    """R24: real batched Plotly rejection provides provenance to the mounted input."""
+    tab(viewer, 'Nodes')
+    before = diagnostics(viewer)['publications']
+    viewer.get_by_role('button', name='Batch invalid font ' + field, exact=True).press('Enter')
+    alert = viewer.locator('[data-gv-error]')
+    expect(alert).to_have_attribute('data-gv-field', 'node_textfont.' + field)
+    control = viewer.get_by_label(label, exact=True).first
+    expect(control).to_have_attribute('aria-invalid', 'true')
+    expect(control).to_have_attribute('aria-description', __import__('re').compile('node_textfont'))
+    assert diagnostics(viewer)['publications'] == before
+    if field == 'color':
+        control.fill('#ff0000'); control.press('Tab')
+    elif field == 'size':
+        number(viewer, label, 18)
+    else:
+        control.select_option(label='Helvetica')
+    expect(alert).to_have_count(0)
+    expect(control).not_to_have_attribute('aria-invalid', 'true')

@@ -27,6 +27,29 @@ class _CacheState:
         self.signal_trace_cache_token += 1
         self.signal_trace_cache_key = None
 
+class _FontValidationError(ValueError):
+    """Renderer provenance survives GUI batching and direct public assignments."""
+
+    def __init__(self, field, message):
+        self.field = field
+        super().__init__(f"{field}: {message}")
+
+
+def _raise_font_error(font_type, value, original):
+    # Only inspect fonts on an existing render failure. The successful update
+    # path pays no extra Plotly object construction or repeated validation.
+    try:
+        font_type(value)
+    except (TypeError, ValueError) as error:
+        for field, item in value.items():
+            try:
+                font_type(**{field: item})
+            except (TypeError, ValueError):
+                identity = f'node_textfont.{field}' if field in {'color', 'size', 'family'} else 'node_textfont'
+                raise _FontValidationError(identity, str(error)) from original
+        raise _FontValidationError('node_textfont', str(error)) from original
+
+
 class _PlotlyBuilder:
     def __init__(self, viz):
         self.viz = viz
@@ -79,9 +102,15 @@ class _PlotlyBuilder:
                     customdata=np.arange(len(viz.node_list)), name="Nodes")
         if channel.uses_normalized_markers:
             args["meta"] = dict(raw_color_values=list(channel.values.values))
-        if viz._is_3d:
-            return [go.Scatter3d(z=viz.node_z, **args)]
-        return [go.Scatter(**args)]
+        try:
+            if viz._is_3d:
+                return [go.Scatter3d(z=viz.node_z, **args)]
+            return [go.Scatter(**args)]
+        except (TypeError, ValueError) as error:
+            if show_labels:
+                _raise_font_error(go.scatter3d.Textfont if viz._is_3d else go.scatter.Textfont,
+                                  viz.node_textfont, error)
+            raise
 
     def create_edge_traces(self):
         viz = self.viz

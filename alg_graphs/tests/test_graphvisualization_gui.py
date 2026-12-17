@@ -4876,3 +4876,51 @@ def test_accessibility_initializer_is_owned_across_public_row_mutations(dimensio
     finally:
         gui.close()
     assert initializer.disposed and not row._accessibility_initializers
+
+
+@pytest.mark.parametrize('dimension', [2,3])
+@pytest.mark.parametrize('field,value', [('color','bad-color'), ('size',-3), ('family',{})])
+@pytest.mark.parametrize('history', ['public', 'nested'])
+def test_deferred_font_validation_retains_structured_field(dimension, field, value, history):
+    """R24: rendering errors retain provenance after public/nested transaction scopes."""
+    gui = _owned_gui(dimension)
+    before = gui.vis.fig.to_json()
+    try:
+        with pytest.raises(ValueError) as captured:
+            with gui.transaction():
+                if history == 'nested':
+                    with gui.transaction():
+                        gui.vis.node_textfont = {field:value}
+                        gui.update(nodes=True, edges=False, arrows=False, signal=False)
+                else:
+                    gui.vis.node_textfont = {field:value}
+                    gui.update(nodes=True, edges=False, arrows=False, signal=False)
+        assert getattr(captured.value, 'field', None) == 'node_textfont.' + field
+        assert f'data-gv-field="node_textfont.{field}"' in gui._help_message_pane.object
+        assert gui.vis.fig.to_json() == before
+        gui.vis.node_textfont = {'color':'black', 'size':14, 'family':'Arial'}
+        gui.update(nodes=True, edges=False, arrows=False, signal=False)
+        assert not gui._help_message_pane.visible
+    finally:
+        gui.close()
+
+
+@pytest.mark.parametrize('dimension', [2,3])
+def test_batched_font_helper_and_multiple_invalid_properties_recover(dimension):
+    """R24: helper scopes and multiple failures use render-time identities, then clear."""
+    gui = _owned_gui(dimension)
+    try:
+        with pytest.raises(ValueError) as captured:
+            with gui.transaction():
+                gui._update_node_textfont(color='bad-color')
+        assert captured.value.field == 'node_textfont.color'
+        with pytest.raises(ValueError) as captured:
+            with gui.transaction():
+                gui.vis.node_textfont = {'color':'bad-color', 'size':-3}
+                gui.update()
+        assert captured.value.field in {'node_textfont.color', 'node_textfont.size'}
+        gui.vis.node_textfont = {'color':'black', 'size':14}
+        gui.update()
+        assert not gui._help_message_pane.visible
+    finally:
+        gui.close()

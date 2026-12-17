@@ -89,3 +89,16 @@ Six selected Windows signal cases and all four Linux representability cases pass
 no platform skips were added. Two Chromium backend-wide-input cases retain actual
 traces/publication counts on failure and recover through a real node-size edit.
 The cumulative notebook executes successfully in the current Linux container.
+
+### Step 7 — R24 complete
+
+The new public/deferred font cases reproduced missing provenance before the fix.
+The builder now attaches typed font subfield errors on failed trace construction,
+using Plotly validators rather than parsing exception text. Successful rendering
+performs no extra font validation/construction. Native helper normalization is
+preserved; nested invalid-size coverage uses direct public assignments.
+Fifteen selected Python cases pass, covering color/size/family, public/nested
+transactions, scoped helpers, multiple invalid properties and recovery. Six real
+Chromium cases invoke actual batched Plotly validation, verify the input's invalid
+state/description and recover using the corresponding control. These are not
+seeded alert messages. The cumulative notebook executes successfully.

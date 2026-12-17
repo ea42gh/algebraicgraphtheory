@@ -68,6 +68,16 @@ def reject_wide_signal(event):
     except ValueError as error:
         gui._notify_help(str(error), error=True, field='signal_values')
 reject_wide.on_click(reject_wide_signal)
+font_actions = []
+for field, value in [('color','bad-color'), ('size',-3), ('family',{})]:
+    action = pn.widgets.Button(name='Batch invalid font ' + field)
+    def invalid_font(event, field=field, value=value):
+        with gui.transaction():
+            with gui.transaction():
+                gui.vis.node_textfont = {field:value}
+                gui.update(nodes=True, edges=False, arrows=False, signal=False)
+    action.on_click(invalid_font)
+    font_actions.append(action)
 legend = pn.pane.Markdown('Application legend')
 append_legend = pn.widgets.Button(name='Append application legend')
 replace_legend = pn.widgets.Button(name='Replace application legend')
@@ -77,5 +87,5 @@ def replace_application_legend(event):
     gui.view()[-1] = pn.pane.Markdown('Replacement legend')
 replace_legend.on_click(replace_application_legend)
 remove_legend.on_click(lambda event: gui.view().pop(-1))
-pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, state,
+pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, state,
           sizing_mode="stretch_width").servable(title="Graph viewer verification")
