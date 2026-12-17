@@ -5131,3 +5131,33 @@ def test_unrepresentable_camera_norm_rejects_before_adoption_and_recovers():
         gui.load_settings({'gui':{'camera_params':{'eye':{'x':2.,'y':1.,'z':1.}}}})
         assert gui.camera_r==pytest.approx(np.sqrt(6.))
     finally:gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('mode',['numeric','categorical'])
+def test_uniform_edge_action_commits_mode_color_and_arrows_once(dimension,mode,monkeypatch):
+    """R33: replace data colors uniformly without interpreting the picker as data."""
+    gui=_owned_gui(dimension)
+    try:
+        gui.vis.show_arrows=True
+        source=np.arange(len(gui.vis.edge_list),dtype=float) if mode=='numeric' else ['A','B','A']
+        gui.vis.edge_color_mode=mode;gui.vis.edge_color=source;gui.update()
+        history={k:dict(v) for k,v in gui.vis._category_indices.items()}
+        calls=_observe_gui_updates(gui,monkeypatch)
+        gui._uniform_color_buttons['edge_color'].clicks+=1
+        assert gui.vis.edge_color_mode=='auto' and not gui._edge_color_widget.disabled
+        assert not gui._uniform_color_buttons['edge_color'].visible
+        assert len(calls['object'])==1 and gui.vis._category_indices==history
+        for selected,expected in [('#a9a9a9','rgb(169,169,169)'),('#ff0000','rgb(255,0,0)')]:
+            if selected!='#a9a9a9':gui._edge_color_widget.value=selected
+            lines=[t for t in gui.vis.fig.data if gui.vis._owns_trace(t,'edges') and t.mode=='lines']
+            assert lines and all(t.line.color==expected for t in lines)
+            if dimension==2:
+                assert gui.vis.fig.layout.annotations and all(a.arrowcolor==expected for a in gui.vis.fig.layout.annotations)
+            else:
+                cones=[t for t in gui.vis.fig.data if t.type=='cone']
+                assert cones and all(t.colorscale[0][1]==expected for t in cones)
+        assert len(calls['object'])==2
+        payload=gui.save_settings();gui.load_settings(payload)
+        assert gui.vis.edge_color_mode=='auto' and gui._edge_color_widget.value=='#ff0000'
+    finally:gui.close()

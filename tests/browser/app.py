@@ -71,7 +71,7 @@ else:
         payload = dict(global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
                        layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
                        node_size=(np.asarray(gui.vis.node_size,dtype=float).tolist() if isinstance(gui.vis.node_size,np.ndarray) else gui.vis.node_size), edge_width=gui.vis.edge_width,
-                       node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
+                       edge_color_mode=gui.vis.edge_color_mode, node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
                        show_signal=gui.vis.show_signal, show_arrows=gui.vis.show_arrows,
                        dense_graph_mode=gui.vis.dense_graph_mode,
                        dense_graph_edge_stride=gui.vis.dense_graph_edge_stride)
@@ -142,7 +142,16 @@ else:
         gui.vis.node_color_mode = 'numeric'
         gui.vis.node_textfont = {'color':['red','green','blue'],'size':[12.,14.,16.],'family':['Arial','Verdana','Arial']}
         gui.update(nodes=True,edges=False,arrows=False,signal=False)
+    edge_actions=[]
+    for mode in ('numeric','categorical'):
+        action=pn.widgets.Button(name='Prepare '+mode+' edge source')
+        def prepare_edge(event,mode=mode):
+            gui.vis.edge_color_mode=mode
+            gui.vis.edge_color=np.arange(len(gui.vis.edge_list),dtype=float) if mode=='numeric' else ['A','B','A']
+            gui.vis.show_arrows=True
+            gui.update(nodes=False,edges=True,arrows=True,signal=False)
+        action.on_click(prepare_edge);edge_actions.append(action)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, wide_settings, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, wide_settings, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

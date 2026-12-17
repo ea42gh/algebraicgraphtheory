@@ -39,3 +39,14 @@ stronger release evidence than local correctness tests alone.
 ## Results
 
 Implementation results will be appended after each verified step.
+
+
+### Step 1 — R33 complete
+
+All four numeric/categorical × 2D/3D regressions failed before the fix. Edge picker
+replacement now switches interpretation to auto before the existing owned update,
+matching node behavior. Six selected Python cases pass, covering category-history
+retention, exact edge/arrow colors, settings recovery and single publication.
+Four actual Chromium mode/picker/arrow workflows pass; the new cumulative
+interaction notebook executes both dimensions and modes. No history is reset and
+no extra publication route is introduced.

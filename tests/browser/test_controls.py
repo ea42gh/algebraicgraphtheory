@@ -748,3 +748,23 @@ def test_invalid_camera_norm_upload_preserves_plot_and_normal_controls_recover(v
     wait_plot(viewer,"p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-Math.sqrt(6))<1e-6")
     viewer.get_by_role('button',name='SAVE',exact=True).click()
     expect(viewer.get_by_role('button',name='SAVED',exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize('mode',['numeric','categorical'])
+def test_uniform_edge_action_replaces_data_mode_and_updates_arrows(viewer,mode):
+    """R33: actual uniform/picker actions replace interpretation and update both layers once."""
+    viewer.get_by_role('button',name='Prepare '+mode+' edge source',exact=True).click()
+    wait_state(viewer,'edge_color_mode',mode);tab(viewer,'Edges')
+    before=diagnostics(viewer)['publications']
+    viewer.get_by_role('button',name='Use uniform edge color',exact=True).click()
+    wait_state(viewer,'edge_color_mode','auto')
+    expect(viewer.get_by_label('Edge color',exact=True)).to_be_enabled()
+    assert diagnostics(viewer)['publications']==before+1
+    field=viewer.get_by_label('Edge color',exact=True);field.fill('#ff0000');field.press('Tab')
+    wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.color==='rgb(255,0,0)')")
+    assert diagnostics(viewer)['publications']==before+2
+    if diagnostics(viewer)['dimension']==3:
+        wait_plot(viewer,"p=>p.data.some(t=>t.type==='cone')&&p.data.filter(t=>t.type==='cone').every(t=>t.colorscale[0][1]==='rgb(255,0,0)')")
+    else:
+        wait_plot(viewer,"p=>p.layout.annotations?.length>0&&p.layout.annotations.every(a=>a.arrowcolor==='rgb(255,0,0)')")
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)

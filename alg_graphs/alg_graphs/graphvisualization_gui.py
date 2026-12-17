@@ -1608,6 +1608,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if bool(getattr(self, "_suppress_widget_callbacks", False)):
             return
         new_val = event.new if hasattr(event, "new") else self._edge_color_widget.value
+        self.vis.edge_color_mode = "auto"
         self._set_edge_vis_attr("edge_color", str(new_val))
         self._trace(f"edge_color_after vis={getattr(self.vis, 'edge_color', None)} widget={getattr(self._edge_color_widget, 'value', None)}")
 
