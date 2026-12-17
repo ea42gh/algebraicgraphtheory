@@ -29,9 +29,11 @@ class CameraInitializer(pn.reactive.ReactiveHTML):
     target = param.ClassSelector(class_=Model)
     disposed = param.Boolean(default=False)
     camera_revision_only = param.Boolean(default=False)
+    camera_sequence = param.Integer(default=0, bounds=(0, None))
     _template = '<div id="camera_init"></div>'
     _scripts = {"after_layout": """
 const plot = data.target;
+const sequence_state = data;
 if (!plot) return;
 const dispose_camera = data.disposed;
 const revision_camera = data.camera_revision_only;
@@ -40,6 +42,7 @@ const initial_camera = JSON.stringify(plot.layout.scene?.camera ?? null);
 const initial_revision = plot.layout.scene?.uirevision ?? plot.layout.uirevision ?? null;
 """ + _CAMERA_LAYOUT, "disposed": """
 const plot = data.target;
+const sequence_state = data;
 if (!plot) return;
 const plot_view = view.parent?._child_views?.get(plot);
 const dispose_camera = data.disposed;

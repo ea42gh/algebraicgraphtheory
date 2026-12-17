@@ -5161,3 +5161,38 @@ def test_uniform_edge_action_commits_mode_color_and_arrows_once(dimension,mode,m
         payload=gui.save_settings();gui.load_settings(payload)
         assert gui.vis.edge_color_mode=='auto' and gui._edge_color_widget.value=='#ff0000'
     finally:gui.close()
+
+
+def test_camera_sequence_ledgers_remain_owned_across_independent_mount_cleanup():
+    """R34: each live model owns its sequence; detached models cannot replay into survivors."""
+    from bokeh.document import Document
+    gui=_owned_gui(3);layout=gui.view();roots=[layout.get_root(Document()) for _ in range(2)]
+    a,b=[gui._pane._plot_models[root.id][0].id for root in roots]
+    try:
+        cam=gui._normalize_camera({'eye':{'x':-2.,'y':1.,'z':1.}})
+        def send(source,sequence,camera):
+            gui._pane.relayout_data={'scene.camera':camera,'_alg_graphs_camera':{'source':source,'sequence':sequence,'revision':f'gui-camera-{gui._gui_camera_revision}'}}
+        send(a,5,cam);assert gui.camera_params==cam
+        layout._cleanup(roots[0]);assert not gui.closed
+        other=gui._normalize_camera({'eye':{'x':1.,'y':-2.,'z':1.}})
+        send(b,1,other);assert gui.camera_params==other and gui._camera_interactions=={b:1}
+        send(a,6,cam);assert gui.camera_params==other
+        send(b,1,cam);assert gui.camera_params==other
+    finally:gui.close()
+
+
+def test_identical_settled_camera_acknowledgement_preserves_save_feedback():
+    """R34: a later sequence with the identical accepted camera is not a new edit."""
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import get_widget_label
+    gui=_owned_gui(3);root=gui.view().get_root(Document())
+    model=gui._pane._plot_models[root.id][0]
+    try:
+        cam=gui._normalize_camera(gui.camera_params)
+        gui.param.trigger('SAVE')
+        gui._pane.relayout_data={'scene.camera':cam,'_alg_graphs_camera':{'source':model.id,'sequence':1,'revision':f'gui-camera-{gui._gui_camera_revision}'}}
+        assert get_widget_label(gui._save_btn)=='SAVED'
+        changed=gui._normalize_camera({'eye':{'x':-2.,'y':1.,'z':1.}})
+        gui._pane.relayout_data={'scene.camera':changed,'_alg_graphs_camera':{'source':model.id,'sequence':2,'revision':f'gui-camera-{gui._gui_camera_revision}'}}
+        assert get_widget_label(gui._save_btn)=='SAVE'
+    finally:gui.close()

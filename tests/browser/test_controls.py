@@ -1,5 +1,6 @@
 """Real controls, keyboard and accessibility checks; run with --ui."""
 import json
+import math
 import re
 from pathlib import Path
 import pytest
@@ -607,10 +608,7 @@ def test_save_captures_real_drag_immediately_after_explicit_command(viewer):
     tab(viewer,'Camera')
     # Start with a real keyboard command, then drag immediately.
     plot(viewer).locator('canvas').first.wait_for()
-    radius=viewer.get_by_label('Camera r',exact=True)
-    radius.press('ArrowRight')
-    expected_radius=float(radius.get_attribute('aria-valuenow'))
-    wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6",expected_radius)
+    radius=_increment_camera_radius(viewer)
     before=camera(viewer)
     bounds=plot(viewer).locator('canvas').first.bounding_box()
     x,y=bounds['x']+bounds['width']*.45,bounds['y']+bounds['height']*.5
@@ -618,6 +616,7 @@ def test_save_captures_real_drag_immediately_after_explicit_command(viewer):
     viewer.mouse.move(x+60,y-35,steps=3);viewer.mouse.up()
     wait_plot(viewer, "(p,b) => ['x','y','z'].some(k=>Math.abs(p._fullLayout.scene._scene.getCamera().eye[k]-b.eye[k])>1e-4)",before)
     dragged=plot(viewer).evaluate("""p=>new Promise(resolve=>{let previous=null,stable=0;const f=()=>{const c=p._fullLayout.scene._scene.getCamera(),s=JSON.stringify(c);stable=s===previous?stable+1:0;previous=s;if(stable>=3)resolve(c);else requestAnimationFrame(f)};requestAnimationFrame(f)})""")
+    _wait_accepted_camera(viewer,dragged)
     viewer.get_by_role('button',name='SAVE',exact=True).click()
     expect(viewer.get_by_role('button',name='SAVED',exact=True)).to_be_visible()
     radius.press('ArrowRight')
@@ -768,3 +767,50 @@ def test_uniform_edge_action_replaces_data_mode_and_updates_arrows(viewer,mode):
     else:
         wait_plot(viewer,"p=>p.layout.annotations?.length>0&&p.layout.annotations.every(a=>a.arrowcolor==='rgb(255,0,0)')")
     expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+
+
+def _settled_pointer_drag(page):
+    canvas=plot(page).locator('canvas').first;canvas.wait_for()
+    b=canvas.bounding_box();x,y=b['x']+b['width']*.45,b['y']+b['height']*.5
+    page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+60,y-35,steps=4);page.mouse.up()
+    return plot(page).evaluate("""p=>new Promise(resolve=>{let previous=null,stable=0;const f=()=>{const c=p._fullLayout.scene._scene.getCamera(),s=JSON.stringify(c);stable=s===previous?stable+1:0;previous=s;if(stable>=5)resolve(c);else requestAnimationFrame(f)};requestAnimationFrame(f)})""")
+
+
+def _wait_diagnostics(page,predicate,arg=None):
+    page.wait_for_function("arg=>{const walk=root=>{const e=root.querySelector('[data-viewer-state]');if(e)return JSON.parse(e.textContent);for(const n of root.querySelectorAll('*')){if(n.shadowRoot){const d=walk(n.shadowRoot);if(d)return d;}}};const d=walk(document);return d&&("+predicate+")(d,arg);}",arg=arg)
+
+
+def _wait_accepted_camera(page,expected,after=0):
+    _wait_diagnostics(page,"(d,[b,after])=>Math.max(0,...Object.values(d.camera_interactions))>after&&['eye','up','center'].every(k=>['x','y','z'].every(j=>Math.abs(d.accepted_camera[k][j]-b[k][j])<1e-6))",[expected,after])
+
+
+def _increment_camera_radius(page,key='ArrowRight'):
+    previous=math.hypot(*camera(page)['eye'].values())
+    radius=page.get_by_label('Camera r',exact=True);radius.press(key)
+    _wait_diagnostics(page,"(d,r)=>Math.abs(Math.hypot(...Object.values(d.accepted_camera.eye))-r)>1e-4",previous)
+    expected=math.hypot(*diagnostics(page)['accepted_camera']['eye'].values())
+    wait_plot(page,"(p,r)=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6",expected)
+    return radius
+
+
+def test_dynamic_host_tabs_retain_camera_sequence_save_and_style_history(page,viewer_url):
+    """R34: first genuine drag after repeated view recreation retains SAVE authority."""
+    page.set_default_timeout(10000)
+    page.goto(viewer_url+'?dimension=3&dynamic=1');plot(page).wait_for();tab(page,'Camera')
+    dragged=_settled_pointer_drag(page);_wait_accepted_camera(page,dragged)
+    ledger=diagnostics(page)['camera_interactions'];assert len(ledger)==1
+    source,previous=next(iter(ledger.items()))
+    for _ in range(2):
+        page.locator('.bk-tab').filter(has_text='Away').click();plot(page).wait_for(state='hidden')
+        page.locator('.bk-tab').filter(has_text='Viewer').click();plot(page).wait_for();tab(page,'Camera')
+        radius=_increment_camera_radius(page,'ArrowRight' if _==0 else 'ArrowLeft')
+        dragged=_settled_pointer_drag(page);_wait_accepted_camera(page,dragged,after=previous)
+        assert diagnostics(page)['camera_interactions'][source]>previous
+        previous=diagnostics(page)['camera_interactions'][source]
+        page.get_by_role('button',name='SAVE',exact=True).click()
+        radius.press('ArrowRight')
+        wait_plot(page,"(p,b)=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-Math.hypot(...Object.values(b.eye)))>1e-4",dragged)
+        page.get_by_role('button',name='RESTORE',exact=True).click()
+        wait_plot(page,"(p,b)=>['eye','up','center'].every(k=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera()[k][j]-b[k][j])<1e-6))",dragged)
+        tab(page,'Nodes');number(page,'Node size',19+_);wait_state(page,'node_size',19+_)
+        assert coordinates(camera(page))==pytest.approx(coordinates(dragged),abs=1e-6)

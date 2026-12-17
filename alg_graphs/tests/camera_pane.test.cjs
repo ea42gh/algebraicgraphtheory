@@ -14,10 +14,10 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const context = vm.createContext({structuredClone,
     requestAnimationFrame: fn => {pending.set(++frame, fn); return frame;},
     cancelAnimationFrame: id => pending.delete(id)});
-  const run = vm.compileFunction(code, ["Bokeh", "plot", "initial_camera", "initial_revision", "plot_view", "dispose_camera", "revision_camera"],
+  const run = vm.compileFunction(code, ["Bokeh", "plot", "initial_camera", "initial_revision", "plot_view", "dispose_camera", "revision_camera", "sequence_state"],
     {parsingContext: context});
   const listeners = new Map();
-  const state = {camera: structuredClone(initial), removed: 0, reads: 0};
+  const state = {camera: structuredClone(initial), removed: 0, reads: 0, camera_sequence: 0};
   const container = {
     _fullLayout: available ? {scene: {_scene: {getCamera() {state.reads++; return state.camera;}}}} : {},
     on(event, fn) {this.addEventListener(event, fn);},
@@ -29,10 +29,10 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const view = {model: plot, container, _layout_data: () => structuredClone(plot.layout),
     remove: () => ++state.removed};
   const Bokeh = {index: legacy ? {root: {children: () => [view]}} : {find: () => [view]}};
-  const install = () => run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined, false, revisionOnly);
+  const install = () => run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined, false, revisionOnly, state);
   const emit = (event, payload) => {for (const fn of listeners.get(event) ?? []) fn(payload);};
   const flush = () => {const work = [...pending.values()]; pending.clear(); for (const fn of work) fn();};
-  const dispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true);
+  const dispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true, false, state);
   return {plot, view, state, listeners, pending, Bokeh, install, dispose, emit, flush};
 }
 
@@ -235,4 +235,40 @@ test('settled real interactions carry source revision and monotonic intent', () 
   assert.deepEqual(JSON.parse(JSON.stringify(f.plot.relayout_data._alg_graphs_camera)), {source:'plot-one', revision:'lock', sequence:1});
   f.emit('pointerdown'); f.emit('pointerup'); for(let i=0;i<4;i++) f.flush();
   assert.equal(f.plot.relayout_data._alg_graphs_camera.sequence,2);
+});
+
+
+test('camera sequence survives view disposal and reinstallation for the same model', () => {
+  const f=fixture({revisionOnly:true});f.plot.id='retained-model';f.install();
+  for(let i=0;i<3;i++){f.emit('pointerdown');f.state.camera=dragged;f.emit('pointerup');for(let j=0;j<4;j++)f.flush();}
+  const previous=f.plot.relayout_data._alg_graphs_camera.sequence;
+  f.dispose();assert.equal(f.pending.size,0);
+  for(const callbacks of f.listeners.values())assert.equal(callbacks.size,0);
+  f.install();f.emit('pointerdown');f.emit('pointerup');for(let j=0;j<4;j++)f.flush();
+  assert.equal(f.plot.relayout_data._alg_graphs_camera.sequence,previous+1);
+  f.dispose();
+});
+
+test('two views of one model allocate distinct sequences without sharing listeners', () => {
+  const a=fixture({direct:true,revisionOnly:true}),b=fixture({direct:true,revisionOnly:true});
+  a.plot.id='shared-model';b.view.model=a.plot;a.install();b.install();
+  a.emit('pointerdown');a.state.camera=dragged;a.emit('pointerup');for(let j=0;j<4;j++)a.flush();
+  const previous=a.plot.relayout_data._alg_graphs_camera.sequence;
+  b.emit('pointerdown');b.state.camera=dragged;b.emit('pointerup');for(let j=0;j<4;j++)b.flush();
+  assert.equal(a.plot.relayout_data._alg_graphs_camera.sequence,previous+1);
+  a.dispose();assert.equal(a.pending.size,0);
+  b.emit('pointerdown');b.emit('pointerup');for(let j=0;j<4;j++)b.flush();
+  assert.equal(a.plot.relayout_data._alg_graphs_camera.sequence,previous+2);
+  b.dispose();
+});
+
+
+test('owned initializer restores the sequence after the JS model is recreated', () => {
+  const f=fixture({revisionOnly:true});f.install();
+  f.emit('pointerdown');f.state.camera=dragged;f.emit('pointerup');for(let j=0;j<4;j++)f.flush();
+  const previous=f.plot.relayout_data._alg_graphs_camera.sequence;
+  f.dispose();delete f.plot._alg_graphs_camera_sequence;f.install();
+  f.emit('pointerdown');f.emit('pointerup');for(let j=0;j<4;j++)f.flush();
+  assert.equal(f.plot.relayout_data._alg_graphs_camera.sequence,previous+1);
+  assert.equal(f.state.camera_sequence,previous+1);f.dispose();
 });

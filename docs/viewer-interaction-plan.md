@@ -50,3 +50,26 @@ retention, exact edge/arrow colors, settings recovery and single publication.
 Four actual Chromium mode/picker/arrow workflows pass; the new cumulative
 interaction notebook executes both dimensions and modes. No history is reset and
 no extra publication route is introduced.
+
+
+### Step 2 — R34 complete
+
+The two initial JavaScript remount/shared-view regressions failed before the fix;
+the suite now has 27 passing camera cases, including full JS model recreation.
+Interaction counters live in the per-mount synchronized initializer and a shared
+live-model allocator; removal only releases view listeners/frames. This covers
+minimum Bokeh recreating JS models as well as current Bokeh retaining them. Replay
+and command-revision checks remain intact. Eight selected Python cases pass,
+including independent mount cleanup and an identical late acknowledgement that
+must not clear SAVED feedback (the latter also failed before its fix).
+Both minimum/current stacks pass three actual camera workflows: first drag in
+both entry dimensions and two dynamic-tab remount/SAVE/RESTORE/style histories.
+Both execute the cumulative notebook. Browser waits follow accepted interaction
+metadata and current diagnostics rather than stale HTML handles/animation alone.
+
+A separate pre-existing native slider limit was exposed: after backend RESTORE,
+a keyboard release at exactly the old `value_throttled` value can emit no new
+commit because Bokeh retains that previous release value. Repeated remount checks
+use genuine opposite-direction commands, and do not claim to resolve that
+separate event-protocol issue. It remains explicit in the final rating priorities;
+no read-only Bokeh property bypass or live-drag render workaround was added.

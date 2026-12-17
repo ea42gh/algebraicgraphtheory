@@ -2777,7 +2777,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if now < self._ignore_relayout_until and self._camera_close(cam, self.camera_params):
             self._trace("relayout ignored (self-trigger)")
             return
-        self._reset_save_feedback()
+        if cam != self.camera_params:
+            self._reset_save_feedback()
         self._adopt_camera(cam, sync_sliders=True, write_back=False)
         eye = cam['eye']
         self._trace(f"relayout cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")

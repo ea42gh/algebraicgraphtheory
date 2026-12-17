@@ -68,7 +68,7 @@ else:
     def report(event=None):
         if event is not None:
             publications[0] += 1
-        payload = dict(global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
+        payload = dict(accepted_camera=gui.camera_params, camera_interactions=dict(gui._camera_interactions), last_relayout=gui._pane.relayout_data, global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
                        layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
                        node_size=(np.asarray(gui.vis.node_size,dtype=float).tolist() if isinstance(gui.vis.node_size,np.ndarray) else gui.vis.node_size), edge_width=gui.vis.edge_width,
                        edge_color_mode=gui.vis.edge_color_mode, node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
@@ -78,6 +78,8 @@ else:
         state.object = '<details><summary>Test diagnostics</summary><pre data-viewer-state>' + escape(json.dumps(payload)) + '</pre></details>'
     report()
     watcher = gui._pane.param.watch(report, "object")
+    gui._pane.param.watch(lambda event: report(), "relayout_data")
+    gui.param.watch(lambda event: report(), "camera_r")
     def cleanup(context, gui=gui, watcher=watcher):
         gui._pane.param.unwatch(watcher) if gui._pane is not None else None
         gui.close()
@@ -153,5 +155,8 @@ else:
         action.on_click(prepare_edge);edge_actions.append(action)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, wide_settings, state,
+    display=gui.view()
+    if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
+        display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, wide_settings, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

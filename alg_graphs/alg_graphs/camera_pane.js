@@ -34,9 +34,15 @@ for (const view of views) {
   let live = null;
   let frame = null;
   let generation = 0;
-  let sequence = 0, intent = null;
+  let intent = null;
   const begin = () => {
-    intent = {source: view.model.id, sequence: ++sequence,
+    // Synchronize the owned initializer counter: older Bokeh versions recreate
+    // the JS model as well as its views when returning to a dynamic tab.
+    const sequence = Math.max(sequence_state.camera_sequence,
+      view.model._alg_graphs_camera_sequence ?? 0) + 1;
+    sequence_state.camera_sequence = sequence;
+    view.model._alg_graphs_camera_sequence = sequence;
+    intent = {source: view.model.id, sequence,
       revision: view.container.layout?.scene?.uirevision ??
         view.model.layout.scene?.uirevision ?? view.model.layout.uirevision ?? initial_revision};
   };
