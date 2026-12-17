@@ -49,6 +49,17 @@ def _canonical_cmap_name(name):
     return aliases.get(text.lower(), text)
 
 
+def _palette_options(value):
+    """Curated names plus one current custom value; labels never encode data."""
+    names = ['viridis', 'hot', 'peach', 'reds_r', 'greys_r', 'blues_r', 'greens_r', 'earth']
+    if isinstance(value, str):
+        names.append(value)
+    options = {name: name for name in sorted(set(names), key=str.lower)}
+    if not isinstance(value, str):
+        options['Custom palette'] = value
+    return options
+
+
 class GraphVisualizationGUI(pn.viewable.Viewer):
     _slider_bar_color = "#7CB342"
     _settings_css_installed = False
@@ -458,14 +469,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 pass
 
             node_color_default = self._node_color_to_hex(getattr(gv, "node_color", "rgb(173,216,230)"))
-            node_cmap_default = str(getattr(gv, "node_cmap", "Plasma"))
-            self._node_cmap_options = [
-                "viridis", "hot", "peach", "reds_r", "greys_r", "blues_r",
-                "greens_r", "earth"
-            ]
-            if node_cmap_default not in self._node_cmap_options:
-                self._node_cmap_options.append(node_cmap_default)
-            self._node_cmap_options = sorted(set(self._node_cmap_options), key=str.lower)
+            node_cmap_default = getattr(gv, "node_cmap", "Plasma")
+            self._node_cmap_options = _palette_options(node_cmap_default)
             self._node_color_widget = make_widget(pn.widgets.ColorPicker, "Node color", value=node_color_default, width=80)
             self._node_cmap_widget = make_widget(pn.widgets.Select,
                 "Node cmap",
@@ -608,14 +613,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._sync_node_symbol_ui_state()
 
             edge_color_default = self._node_color_to_hex(getattr(gv, "edge_color", "rgb(169,169,169)"))
-            edge_cmap_default = str(getattr(gv, "edge_cmap", "Viridis"))
-            self._edge_cmap_options = [
-                "viridis", "hot", "peach", "reds_r", "greys_r", "blues_r",
-                "greens_r", "earth"
-            ]
-            if edge_cmap_default not in self._edge_cmap_options:
-                self._edge_cmap_options.append(edge_cmap_default)
-            self._edge_cmap_options = sorted(set(self._edge_cmap_options), key=str.lower)
+            edge_cmap_default = getattr(gv, "edge_cmap", "Viridis")
+            self._edge_cmap_options = _palette_options(edge_cmap_default)
             self._edge_show_widget = make_widget(pn.widgets.Checkbox, "Show edges", value=bool(getattr(gv, "show_edges", True)))
             self._edge_show_arrows_widget = make_widget(pn.widgets.Checkbox, "Show arrows", value=show_arrows_default)
             self._edge_color_widget = make_widget(pn.widgets.ColorPicker, "Edge color", value=edge_color_default, width=95)
@@ -1416,7 +1415,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _on_node_cmap_change(self, event):
         new_val = event.new if hasattr(event, "new") else self._node_cmap_widget.value
-        self._set_node_vis_attr("node_cmap", str(new_val))
+        self._set_node_vis_attr("node_cmap", new_val)
 
     def _on_show_nodes_change(self, event):
         new_val = event.new if hasattr(event, "new") else self._node_show_widget.value
@@ -1605,7 +1604,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _on_edge_cmap_change(self, event):
         new_val = event.new if hasattr(event, "new") else self._edge_cmap_widget.value
-        self._set_edge_vis_attr("edge_cmap", str(new_val))
+        self._set_edge_vis_attr("edge_cmap", new_val)
 
     def _on_edge_width_change(self, event):
         resolved = self._resolve_numeric_change(
@@ -1934,19 +1933,29 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             except Exception:
                 pass
 
+    def _set_palette_value_silent(self, widget, value):
+        previous = self._suppress_widget_callbacks
+        self._suppress_widget_callbacks = True
+        try:
+            widget.param.update(options=_palette_options(value), value=value)
+        finally:
+            self._suppress_widget_callbacks = previous
+
     def _set_select_value_silent(self, widget, value):
         if widget is None:
             return
+        # Free-form font families have one current extra choice, not a history.
+        if not hasattr(widget, '_settings_base_options'):
+            widget._settings_base_options = tuple(widget.options)
+        options = list(widget._settings_base_options)
+        if value not in options:
+            options.append(value)
+        previous = self._suppress_widget_callbacks
+        self._suppress_widget_callbacks = True
         try:
-            options = list(getattr(widget, "options", []))
-            if options and value not in options:
-                options.append(value)
-                options = sorted(set(options), key=str.lower)
-                with param.parameterized.discard_events(widget):
-                    widget.options = options
-        except Exception:
-            pass
-        self._set_widget_value_silent(widget, value)
+            widget.param.update(options=options, value=value)
+        finally:
+            self._suppress_widget_callbacks = previous
 
     def _settings_dict(self):
         inputs, history = export_color_settings(self.vis)
@@ -2073,7 +2082,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
             # Sync widget state from loaded vis/gui values.
             self._set_widget_value_silent(getattr(self, "_node_color_widget", None), self._node_color_to_hex(vis.get("node_color", getattr(self.vis, "node_color", "#add8e6"))))
-            self._set_select_value_silent(getattr(self, "_node_cmap_widget", None), str(vis.get("node_cmap", getattr(self.vis, "node_cmap", "viridis"))))
+            self._set_palette_value_silent(self._node_cmap_widget, vis.get("node_cmap", getattr(self.vis, "node_cmap", "viridis")))
             self._set_widget_value_silent(getattr(self, "_node_show_widget", None), bool(vis.get("show_nodes", getattr(self.vis, "show_nodes", True))))
             self._set_widget_value_silent(getattr(self, "_node_show_labels_widget", None), bool(vis.get("show_node_labels", getattr(self.vis, "show_node_labels", True))))
             self._set_widget_value_silent(getattr(self, "_node_size_widget", None), round(float(self._as_float(vis.get("node_size", getattr(self.vis, "node_size", 15.0)), 15.0)), 2))
@@ -2129,7 +2138,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._set_widget_value_silent(getattr(self, "_edge_show_widget", None), bool(vis.get("show_edges", getattr(self.vis, "show_edges", True))))
             self._set_show_arrows_widget_values(bool(vis.get("show_arrows", getattr(self.vis, "show_arrows", False))))
             self._set_widget_value_silent(getattr(self, "_edge_color_widget", None), self._node_color_to_hex(vis.get("edge_color", getattr(self.vis, "edge_color", "#a9a9a9"))))
-            self._set_select_value_silent(getattr(self, "_edge_cmap_widget", None), str(vis.get("edge_cmap", getattr(self.vis, "edge_cmap", "viridis"))))
+            self._set_palette_value_silent(self._edge_cmap_widget, vis.get("edge_cmap", getattr(self.vis, "edge_cmap", "viridis")))
             self._set_widget_value_silent(getattr(self, "_edge_width_widget", None), round(float(self._as_float(vis.get("edge_width", getattr(self.vis, "edge_width", 2.0)), 2.0)), 2))
             self._set_widget_value_silent(getattr(self, "_edge_opacity_widget", None), round(float(self._as_float(vis.get("edge_opacity", getattr(self.vis, "edge_opacity", 0.8)), 0.8)), 2))
             self._set_widget_value_silent(getattr(self, "_arrow_scale_widget", None), round(float(self._as_float(vis.get("arrow_scale_factor", getattr(self.vis, "arrow_scale_factor", 1.0)), 1.0)), 2))

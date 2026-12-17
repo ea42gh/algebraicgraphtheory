@@ -457,3 +457,28 @@ def test_backend_error_identity_matches_aliased_control(viewer, viewer_url, fiel
     wait_state(viewer,'node_size',22)
     expect(control).not_to_have_attribute('aria-invalid','true')
     assert control.get_attribute('aria-description') is None
+
+
+@pytest.mark.parametrize('layer,tab_name', [('node', 'Nodes'), ('edge', 'Edges')])
+def test_custom_palette_settings_reselection_keeps_typed_values(viewer, layer, tab_name):
+    """R18: upload then named/custom selection renders without invalid palette strings."""
+    tab(viewer, 'General')
+    settings = {'schema_version': 1, 'vis': {}}
+    palette = [[0., 'black'], [.5, 'red'], [1., 'white']]
+    settings['vis'][layer + '_cmap'] = palette
+    settings['vis'][layer + '_color'] = [0., 1., 2.]
+    settings['vis'][layer + '_color_mode'] = 'numeric'
+    viewer.get_by_label('Load settings', exact=True).set_input_files(
+        {'name': 'custom.json', 'mimeType': 'application/json', 'buffer': json.dumps(settings).encode()})
+    if layer == 'node':
+        wait_plot(viewer, "p => Array.isArray(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.colorscale)")
+    tab(viewer, tab_name)
+    select = viewer.get_by_label(layer.title() + ' cmap', exact=True)
+    expect(select.locator('option:checked')).to_have_text('Custom palette')
+    select.select_option(label='hot')
+    select.select_option(label='Custom palette')
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+    if layer == 'node':
+        wait_plot(viewer, "p => p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.colorscale?.some(stop=>stop[1].replaceAll(' ','')==='rgb(255,0,0)')")
+    else:
+        wait_plot(viewer, "p => p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges').some(t=>t.line?.color?.replaceAll(' ','')==='rgb(255,0,0)')")

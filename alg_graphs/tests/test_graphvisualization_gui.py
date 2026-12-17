@@ -4771,3 +4771,28 @@ def test_widget_labels_and_settings_sync_are_warning_free_and_stable(dimension):
             gui.close()
             if root is not None: doc.remove_root(root)
     assert not [w for w in seen if 'Widget.name is deprecated' in str(w.message)]
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("layer", ["node", "edge"])
+def test_custom_palette_reselection_and_bounded_load_history(dimension, layer):
+    """R18: typed palettes survive actual selectors without retaining load history."""
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos={n: (*p, .2)[:dimension] for n,p in pos.items()}, force_3d=dimension == 3)
+    try:
+        settings = gui.save_settings()
+        settings['vis'][layer + '_color'] = list(range(len(graph) if layer == 'node' else graph.number_of_edges()))
+        widget = getattr(gui, '_' + layer + '_cmap_widget')
+        baseline = len(widget.options)
+        for i in range(12):
+            palette = [[0., 'black'], [.5, f'rgb({i},20,30)'], [1., 'white']]
+            settings['vis'][layer + '_cmap'] = palette
+            gui.load_settings(settings)
+            custom = widget.value
+            assert custom == palette
+            widget.value = 'hot'
+            widget.value = custom
+            assert getattr(gui.vis, layer + '_cmap') == palette
+            assert len(widget.options) <= baseline + 1
+    finally:
+        gui.close()

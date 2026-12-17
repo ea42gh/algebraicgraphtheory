@@ -26,3 +26,13 @@ queue does not change billing, dependencies, licenses or release status.
 ## Results
 
 Pending implementation. Record exact checks and limitations per step below.
+
+### Step 1 — R18 complete
+
+Four new node/edge × 2D/3D regressions failed before the fix. Nine selected
+palette Python tests now pass. Typed Select dictionaries retain one custom slot;
+font-family extras also replace their current slot. Callback suppression leaves
+Panel model synchronization active (discarding all Param events did not).
+Four real Chromium upload/named/custom/rendered-color cases pass. The cumulative
+`viewer_followup.ipynb` executes in the current Linux container, with source
+outputs cleared. Browser checks use canonical RGB output, not original CSS names.
