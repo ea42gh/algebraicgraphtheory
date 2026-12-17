@@ -2561,3 +2561,29 @@ def test_closed_mutable_inputs_cannot_change_defaults_or_future_viewers(dimensio
         owner.close()
         if fresh is not None:fresh.close()
         for name,value in defaults.items():value.clear();value.update(before[name])
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('kind',['conversion','product'])
+def test_arrow_conversion_and_derived_overflow_preserve_committed_state(dimension,kind):
+    """R31: no Inf arrow spec/sizes or null exports may commit; recovery remains usable."""
+    graph=nx.DiGraph([(0,1),(1,2)])
+    viz=GraphVisualization(graph,pos={i:(float(i),0.,.2)[:dimension] for i in graph},show_arrows=True)
+    try:
+        viz.create_figure()
+        before=viz.fig.to_json();spec=viz.arrow_spec
+        sizing=getattr(viz,'_last_3d_arrow_sizing',None)
+        with np.errstate(over='ignore'):
+            value=np.longdouble('1e400') if kind=='conversion' else 1e308
+        viz.arrow_params={'head_size':value}
+        viz.arrow_scale_factor=200. if kind=='product' else 1.
+        with pytest.raises(ValueError,match='finite'):
+            viz.update()
+        assert viz.fig.to_json()==before and viz.arrow_spec==spec
+        assert getattr(viz,'_last_3d_arrow_sizing',None)==sizing
+        viz.arrow_params={'head_size':1.5};viz.arrow_scale_factor=1.
+        viz.update()
+        assert viz.arrow_spec['head_size']==1.5
+        if dimension==3:assert np.isfinite(viz._last_3d_arrow_sizing['cone_sizeref'])
+        else:assert all(np.isfinite(a.arrowsize) for a in viz.fig.layout.annotations)
+    finally:viz.close()

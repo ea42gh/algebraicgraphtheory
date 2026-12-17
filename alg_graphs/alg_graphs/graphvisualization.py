@@ -23,7 +23,7 @@ import colorcet as cc
 import colorsys
 from matplotlib.colors import CSS4_COLORS
 
-from .arrow_settings import resolve_arrow_spec
+from .arrow_settings import resolve_arrow_spec, validate_arrow_sizing
 from .graph_positions import prepare_positions
 from .render_commit import atomic_render, FigureEdits
 from .lifecycle import _Mounts
@@ -1111,6 +1111,7 @@ class GraphVisualization(pn.viewable.Viewer):
         """
         if not self.show_arrows:
             return []
+        validate_arrow_sizing(float(self.arrow_scale_factor))
         if float(self.arrow_scale_factor) <= 0.0:
             return []
 
@@ -1128,6 +1129,7 @@ class GraphVisualization(pn.viewable.Viewer):
         head_size = max(0.3, head_size * scale_factor)
         shaft_length *= scale_factor
         arrow_width = max(0.1, arrow_width * scale_factor)
+        validate_arrow_sizing(raw_scale, effective_scale, scale_factor, head_size, shaft_length, arrow_width)
 
         #  Batch fetch all edge colors (arrowhead matches edge color)
         edge_colors = {edge: self._get_edge_color(edge) for edge in self.edge_list}

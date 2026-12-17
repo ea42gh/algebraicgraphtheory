@@ -1,6 +1,7 @@
 """Pure arrow-spec normalization shared by runtime patches and settings snapshots."""
 
 import warnings
+import math
 from numbers import Real
 from types import MappingProxyType
 
@@ -36,12 +37,24 @@ def resolve_arrow_spec(patch, base=None):
             candidate[key] = int(value)
         elif key in _LIMITS:
             lower, upper = _LIMITS[key]
-            if (isinstance(value, (bool, np.bool_)) or not isinstance(value, Real)
-                    or not np.isfinite(value) or value < lower or (upper is not None and value > upper)):
-                domain = f"[{lower}, {upper}]" if upper is not None else f">= {lower}"
-                raise ValueError(f"arrow_params {key} must be a finite number in {domain}")
-            candidate[key] = float(value)
+            domain = f"[{lower}, {upper}]" if upper is not None else f">= {lower}"
+            message = f"arrow_params {key} must be a finite float in {domain}"
+            if isinstance(value, (bool, np.bool_)) or not isinstance(value, Real):
+                raise ValueError(message)
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError(message) from error
+            if not math.isfinite(number) or value < lower or (upper is not None and value > upper):
+                raise ValueError(message)
+            candidate[key] = number
     invalid_keys = set(patch) - DEFAULT_ARROW_SPEC.keys()
     if invalid_keys:
         warnings.warn(f"Ignoring invalid arrow parameters: {invalid_keys}")
     return candidate
+
+
+def validate_arrow_sizing(*values):
+    """Reject nonfinite derived sizes before Plotly accepts and exports nulls."""
+    if not all(math.isfinite(value) for value in values):
+        raise ValueError('arrow_scale_factor: rendered arrow sizing must remain finite; reduce size or scale')

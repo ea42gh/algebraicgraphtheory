@@ -708,3 +708,23 @@ def test_wider_numpy_settings_download_and_upload_roundtrip(viewer):
     viewer.get_by_label('Load settings',exact=True).set_input_files({'name':'wide.json','mimeType':'application/json','buffer':json.dumps(payload).encode()})
     wait_plot(viewer,"p => Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).join(',')==='12,14,16'")
     tab(viewer,'Nodes');expect(viewer.get_by_label('Node size',exact=True)).to_have_value('')
+
+
+def test_arrow_overflow_upload_retains_display_and_recovers(viewer):
+    """R31: actual rendering failure keeps the last plot and valid upload restores arrows."""
+    tab(viewer,'General')
+    before=diagnostics(viewer)['publications']
+    settings={'vis':{'show_arrows':True,'arrow_params':{'head_size':1e308},'arrow_scale_factor':200.}}
+    upload=viewer.get_by_label('Load settings',exact=True)
+    upload.set_input_files({'name':'overflow.json','mimeType':'application/json','buffer':json.dumps(settings).encode()})
+    expect(viewer.locator('[data-gv-error]')).to_contain_text('finite')
+    assert diagnostics(viewer)['publications']==before
+    assert layers(viewer,'nodes')
+    settings['vis']['arrow_params']={'head_size':1.5}
+    settings['vis']['arrow_scale_factor']=1.
+    upload.set_input_files({'name':'valid-arrows.json','mimeType':'application/json','buffer':json.dumps(settings).encode()})
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+    if diagnostics(viewer)['dimension']==3:
+        wait_plot(viewer,"p => p.data.some(t=>t.type==='cone'&&Number.isFinite(t.sizeref))")
+    else:
+        wait_plot(viewer,"p => p.layout.annotations?.length>0 && p.layout.annotations.every(a=>Number.isFinite(a.arrowsize))")

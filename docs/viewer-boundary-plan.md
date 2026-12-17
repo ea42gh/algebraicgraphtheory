@@ -94,3 +94,14 @@ notebook and two real Chromium wider NumPy download/edit/upload cases pass in
 current Linux, exercising the wider dtype implementation. Existing files are
 preserved on preflight failure. Test diagnostics now serialize numeric size
 arrays explicitly rather than raising from their unrelated JSON observer.
+
+### Step 6 — R31 complete
+
+Both ordinary finite-product cases failed on Windows; all four conversion/product
+cases failed on wider-float Linux before the fix. Canonical arrow patches now
+validate the converted float. Shared finite-sizing checks run before 2D annotations,
+3D sizing diagnostics or cones can commit; normal formulas remain unchanged.
+Seventy selected arrow tests pass on Windows and all four overflow/recovery cases
+pass on current Linux. Two Chromium invalid/valid upload workflows retain the
+last display on failure and restore actual finite arrows. The cumulative notebook
+executes both dimensions, retaining figure/spec on overflow and rendering recovery.

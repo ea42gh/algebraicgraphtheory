@@ -1,6 +1,7 @@
 import numpy as np
 import warnings
 from collections import defaultdict
+from .arrow_settings import validate_arrow_sizing
 
 class _CacheState:
     def __init__(self):
@@ -306,6 +307,7 @@ class _PlotlyBuilder:
             except Exception:
                 pass
             return []
+        validate_arrow_sizing(float(viz.arrow_scale_factor))
         if float(getattr(viz, "arrow_scale_factor", 1.0)) <= 0.0:
             try:
                 viz._last_3d_arrow_sizing = {"enabled": False, "reason": "scale_le_zero"}
@@ -332,6 +334,7 @@ class _PlotlyBuilder:
         effective_scale = 0.03 * max(0.0, float(scale_factor))
         vector_scale = 0.03 * base_len
         cone_sizeref = 0.8 * base_len * effective_scale * (viz._arrow_spec["head_size"] / 1.5)
+        validate_arrow_sizing(scale_factor, base_len, effective_scale, vector_scale, cone_sizeref)
         try:
             viz._last_3d_arrow_sizing = {
                 "enabled": True,
