@@ -20,6 +20,7 @@ from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
+from .slider_commits import _CameraSliderCommits
 from .accessibility import _AccessibleViewerRow
 from .widget_compat import StyleFloatInput, make_widget, set_widget_label, displayed_param_widgets
 from html import escape
@@ -177,6 +178,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._gui_updating = False
         self._gui_camera_revision = 0
         self._camera_interactions = {}
+        self._camera_slider_interactions = {}
+        self._camera_slider_epoch = 0
+        self._committing_camera_slider = False
         self._view_layout = None
         self._rendering = False
         self._ignore_relayout = False
@@ -404,6 +408,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._save_btn_default_name = self._save_btn.name
         self._save_btn_default_type = self._save_btn.button_type
         self._restore_btn = make_widget(pn.widgets.Button, "RESTORE", button_type="default")
+        self._camera_slider_commits = _CameraSliderCommits(self)
         self._tab_camera = pn.Column(
             self._camera_note,
             pn.Row(
@@ -415,6 +420,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._camera_az_pane,
             self._camera_el_pane,
             self._camera_bridge,
+            self._camera_slider_commits,
         )
 
         # GraphVisualization parameter tabs (full parity)
@@ -912,25 +918,48 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._normalizing_signal_controls = False
         return bool(updates)
 
-    def _on_camera_widget_change(self, *events):
-        # Frontend sliders commit on release; direct Python value assignment remains usable.
-        # Do not let browser rounding echoes of model synchronization move the camera.
-        frontend = self._handling_frontend_input()
-        preferred = "value_throttled" if frontend else "value"
-        event = next((e for e in events if e.name == preferred), None)
-        if event is None:
-            if frontend:
-                return
-            event = events[-1]
-        for widget, axis in ((self._camera_r_widget, "r"),
-                             (self._camera_az_widget, "az"),
-                             (self._camera_el_widget, "el")):
+    def _camera_widgets(self):
+        return {'r':self._camera_r_widget,'az':self._camera_az_widget,'el':self._camera_el_widget}
+
+    def _on_camera_slider_commit(self,event):
+        if self.closed or not self.force_3d:return
+        payload=event.new
+        if not isinstance(payload,dict):return
+        models={entry[0].id:(axis,widget) for axis,widget in self._camera_widgets().items()
+                for entry in widget._models.values()}
+        self._camera_slider_interactions={key:value for key,value in self._camera_slider_interactions.items() if key in models}
+        source,sequence=payload.get('source'),payload.get('sequence')
+        if (not isinstance(source,str) or source not in models or source not in getattr(event.obj,'targets',{}) or type(sequence) is not int
+                or sequence<=self._camera_slider_interactions.get(source,0)
+                or type(payload.get('revision')) is not int or payload['revision']!=self._camera_slider_epoch):return
+        value=payload.get('value')
+        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):return
+        axis,widget=models[source]
+        if widget.disabled:return
+        parameter={'r':'camera_r','az':'camera_azimuth','el':'camera_elevation'}[axis]
+        self.param[parameter]._validate(value)
+        self._camera_slider_interactions[source]=sequence
+        if getattr(self,parameter)==value:return
+        from types import SimpleNamespace
+        self._committing_camera_slider=True
+        try:
+            getattr(self,f'_on_camera_{axis}_change')(SimpleNamespace(new=value))
+        finally:
+            self._committing_camera_slider=False
+        if not self.closed:
+            with projecting_widget(self,widget):widget.value=value
+
+    def _on_camera_widget_change(self,*events):
+        # Frontend commits arrive through native gesture identity; numeric value
+        # echoes/throttled properties cannot distinguish repeated user releases.
+        if self._handling_frontend_input():return
+        event=next((event for event in events if event.name=='value'),None)
+        if event is None:return
+        for axis,widget in self._camera_widgets().items():
             if event.obj is widget:
-                parameter = {"r": "camera_r", "az": "camera_azimuth", "el": "camera_elevation"}[axis]
-                if getattr(self, parameter) == event.new:
-                    return
-                getattr(self, f"_on_camera_{axis}_change")(event)
-                getattr(self, f"_on_camera_{axis}_drag")(event)
+                parameter={'r':'camera_r','az':'camera_azimuth','el':'camera_elevation'}[axis]
+                if getattr(self,parameter)!=event.new:
+                    getattr(self,f'_on_camera_{axis}_change')(event)
                 return
 
     def _on_signal_control_change(self, *events):
@@ -2171,6 +2200,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._sync_display_control_state_from_vis()
         self._trace("load_settings pre_render")
         self._gui_camera_revision += 1
+        self._invalidate_camera_slider_gestures()
         self._render()
         self._trace("load_settings end")
         return payload
@@ -2257,6 +2287,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             with param.parameterized.discard_events(self):
                 self.force_3d = previous
             raise
+        if desired!=previous:self._invalidate_camera_slider_gestures()
         with self.transaction():
             with param.parameterized.discard_events(self):
                 self.force_3d = bool(desired)
@@ -2443,6 +2474,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if self._pane is None:
             return False
         self._gui_camera_revision += 1
+        self._camera_slider_commits.set_revision(self._camera_slider_epoch)
         self.vis.fig.update_layout(scene_uirevision=f"gui-camera-{self._gui_camera_revision}")
         payload = self._camera_relayout_payload(camera)
         payload["scene.uirevision"] = f"gui-camera-{self._gui_camera_revision}"
@@ -2484,9 +2516,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._sync_camera_sliders_from_params()
         return cam
 
+    def _invalidate_camera_slider_gestures(self):
+        if self._committing_camera_slider:return
+        self._camera_slider_epoch+=1
+        service=getattr(self,'_camera_slider_commits',None)
+        if service is not None:service.set_revision(self._camera_slider_epoch)
+
     def _apply_camera(self, camera, sync_sliders=False):
         if not self._is_3d_pos(self.pos):
             return False
+        self._invalidate_camera_slider_gestures()
         cam = self._adopt_camera(camera, sync_sliders=sync_sliders, write_back=True)
         if getattr(self, '_rendering', False):
             self._pending_render = True
@@ -2753,7 +2792,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if now < self._ignore_relayout_until and self._camera_close(cam, self.camera_params):
             self._trace("relayout ignored (self-trigger)")
             return
-        if cam != self.camera_params:
+        if not self._camera_close(cam,self.camera_params):
+            self._invalidate_camera_slider_gestures()
             self._reset_save_feedback()
         self._adopt_camera(cam, sync_sliders=True, write_back=False)
         eye = cam['eye']
@@ -2930,6 +2970,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         """The single GUI owner of complete figure publication and pane settings."""
         if self.closed:
             return
+        self._camera_slider_commits.set_revision(self._camera_slider_epoch)
         self._sync_effective_box_select()
         self._sync_display_control_state_from_vis()
         sync_style_controls(self)
@@ -3126,6 +3167,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._suppress_widget_callbacks = True
         self._gui_pending.clear()
         self._camera_interactions.clear()
+        self._camera_slider_interactions.clear()
+        self._camera_slider_commits.close()
         self._pending_render = False
         self._disconnect_watchers()
         unwatch_all(self._dependency_watchers)

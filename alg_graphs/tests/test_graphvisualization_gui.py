@@ -4684,14 +4684,14 @@ def test_camera_widget_frontend_release_and_python_assignment(monkeypatch):
         gui._on_camera_widget_change(SimpleNamespace(obj=gui._camera_r_widget,name='value',new=2.1))
         assert calls == []
         gui._on_camera_widget_change(SimpleNamespace(obj=gui._camera_r_widget,name='value_throttled',new=2.1))
-        assert calls == [2.1]
+        assert calls == []
         monkeypatch.setattr(gui, '_handling_frontend_input', lambda: False)
         gui._camera_r_widget.value = 3.2
-        assert calls == [2.1,3.2]
+        assert calls == [3.2]
         monkeypatch.setattr(gui, '_handling_frontend_input', lambda: True)
         with param.edit_constant(gui._camera_r_widget):
             gui._camera_r_widget.param.update(value=4.2, value_throttled=4.2)
-        assert calls == [2.1,3.2,4.2]
+        assert calls == [3.2]
     finally: gui.close()
 
 @pytest.mark.parametrize('attribute,bad', [('node_cmap','missing-palette'),('node_clim',(2.,1.)),('node_color_center',float('inf'))])
@@ -5299,4 +5299,47 @@ def test_extreme_finite_edge_signal_widths_and_failed_scale_recovery(dimension):
         gui.edge_signal_width_scale=2.
         widths=sorted(t.line.width for t in gui.vis.fig.data if gui.vis._owns_trace(t,'edges') and t.mode=='lines')
         assert widths==pytest.approx([.5,6.25,12.])
+    finally:gui.close()
+
+
+@pytest.mark.parametrize('history',['repeat','rapid','stale','replay','foreign','disabled'])
+def test_owned_slider_release_identity_and_external_presentation_epoch(history):
+    """Q1: release identity is distinct from numeric echoes and command presentation changes."""
+    from bokeh.document import Document
+    gui=_owned_gui(3);root=gui.view().get_root(Document())
+    initializer=gui._camera_slider_commits._initializers[root.id]
+    source=gui._camera_r_widget._models[root.id][0].id
+    try:
+        gui.camera_r=2.;gui.param.trigger('SAVE')
+        epoch=gui._camera_slider_epoch
+        def send(sequence,value,revision=None,source_id=source):
+            initializer.commit={'source':source_id,'sequence':sequence,'revision':gui._camera_slider_epoch if revision is None else revision,'value':value}
+        send(1,2.1);assert gui.camera_r==2.1 and gui._camera_r_widget.value==2.1
+        if history=='rapid':
+            send(2,2.2,epoch);send(3,2.3,epoch);assert gui.camera_r==2.3
+        elif history=='repeat':
+            gui.param.trigger('RESTORE');assert gui.camera_r==pytest.approx(2.)
+            send(2,2.1);assert gui.camera_r==2.1
+        elif history=='stale':
+            gui.param.trigger('RESTORE');send(2,3.,epoch);assert gui.camera_r==pytest.approx(2.)
+        elif history=='replay':send(1,3.);assert gui.camera_r==2.1
+        elif history=='foreign':send(2,3.,source_id='foreign');assert gui.camera_r==2.1
+        else:
+            gui._camera_r_widget.disabled=True;send(2,3.);assert gui.camera_r==2.1
+    finally:gui.close()
+
+
+def test_slider_commit_service_releases_each_mount_without_changing_widget_identity():
+    """Q1: native widgets stay reusable and each root owns/detaches its commit subscription."""
+    from bokeh.document import Document
+    gui=_owned_gui(3);layout=gui.view();roots=[layout.get_root(Document()) for _ in range(2)]
+    service=gui._camera_slider_commits
+    first,second=[service._initializers[root.id] for root in roots]
+    try:
+        assert len(first.targets)==len(second.targets)==3 and set(first.targets).isdisjoint(second.targets)
+        layout._cleanup(roots[0]);assert not gui.closed and first.disposed
+        assert roots[0].id not in service._initializers and roots[1].id in service._initializers
+        assert gui._camera_r_widget._models[roots[1].id][0].id in second.targets
+        gui.close();gui.close()
+        assert second.disposed and not service._models and not service._subscriptions
     finally:gui.close()

@@ -41,6 +41,8 @@ else:
     import panel as pn
     from alg_graphs import GraphVisualizationGUI
 
+    if 'throttled' in pn.state.session_args:
+        pn.config.throttled = pn.state.session_args['throttled'][0] == b'1'
     host_notifications = pn.state.session_args.get('notifications', [b'1'])[0] != b'0'
     pn.extension("plotly", notifications=host_notifications)
     dimension = int(pn.state.session_args.get("dimension", [b"2"])[0])

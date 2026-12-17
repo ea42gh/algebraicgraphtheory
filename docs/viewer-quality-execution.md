@@ -42,3 +42,38 @@ are documented rather than disguised as an unrelated rewrite.
 ## Results
 
 Results follow as each block completes.
+
+
+### Block 1 — native slider commit identity
+
+The repeat-target RESTORE browser regression failed on the baseline with host
+throttling both off/on. Panel documents `value_throttled` as release-updated;
+Bokeh's public `ValueSubmit` is text-input-only. The existing native noUiSlider
+has a documented user `change` event distinct from programmatic `set`, with
+namespaced event ownership. The adapter binds that interface, preserving native
+widgets, IDs, rendering and global configuration. It never writes read-only
+release properties, replaces widget methods or adds an overlay control.
+
+Each mount owns its initializer, synchronized sequence, source IDs, handlers and
+observer; cleanup unsubscribes only its namespace and releases detached roots.
+An external presentation epoch rejects obsolete gestures while slider commands
+retain their own rapid release stream. Python edits remain supported, and the
+canonical numeric widget value is synchronized even with host throttling enabled.
+Thirty-six selected Python ownership/replay/close cases and seven new shipped
+JavaScript protocol/disposal cases pass. Both pinned endpoints pass nine real
+keyboard/pointer/rapid/repeat/remount workflows and execute the new quality
+notebook. Ordinary camera/SAVE and unrelated native handlers remain covered.
+Final complete queues and package smoke follow the remaining blocks.
+
+Sources: [Panel slider](https://panel.holoviz.org/reference/widgets/FloatSlider.html),
+[Bokeh ValueSubmit](https://docs.bokeh.org/en/3.5.2/_modules/bokeh/events.html),
+[native noUiSlider event contract](https://refreshless.com/nouislider/events-callbacks/).
+
+
+Panel preflight flags three existing browser-fixture helpers for multiple
+`gui.vis` assignments. They edit renderer inputs, then call the existing atomic
+GUI owner, rather than issuing independent widget/pane redraws. Exact publication
+regressions cover these routes; no global throttling or extra render owner was
+introduced to satisfy a syntax-only lint. The Windows root browser extra was
+installed with existing dependencies constrained for native target-browser work;
+core dependency ranges/pins were not changed.

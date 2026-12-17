@@ -96,3 +96,12 @@ settings registry/exclusions aligned when adding entry points or Params. Preserv
 old public import paths during cohesive extractions; give compatibility fallbacks
 names and semantic failure/recovery tests. A passing local queue is not a green
 hosted pipeline, a license decision or a production-release certification.
+
+
+Camera slider commit changes also require
+`node --test alg_graphs/tests/slider_commits.test.cjs` and the repeated target /
+restore, keyboard/pointer, global-throttling and remount browser histories. The
+adapter listens to native user `change` events, never read-only property writes
+or programmatic `set` notifications. Native widget IDs and per-root ownership
+must remain stable; presentation epochs must not invalidate rapid releases from
+their own ongoing keyboard sequence.

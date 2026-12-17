@@ -895,3 +895,60 @@ def test_geometry_controls_reject_overflow_keep_plot_and_recover(page,viewer_url
     expect(page.locator('[data-gv-error]')).to_have_count(0)
     expect(field).not_to_have_attribute('aria-invalid','true')
     wait_plot(page,predicate);assert diagnostics(page)['publications']==before+1
+
+
+@pytest.mark.parametrize('throttled',[0,1])
+def test_repeated_camera_slider_target_after_restore_is_a_new_commit(page,viewer_url,throttled):
+    """Q1: a numeric target already released before RESTORE must commit again."""
+    page.set_default_timeout(10000)
+    page.goto(viewer_url+f'?dimension=3&throttled={throttled}');plot(page).wait_for();tab(page,'Camera')
+    saved=camera(page);page.get_by_role('button',name='SAVE',exact=True).click()
+    radius=_increment_camera_radius(page)
+    target=math.hypot(*camera(page)['eye'].values())
+    page.get_by_role('button',name='RESTORE',exact=True).click()
+    wait_plot(page,"(p,c)=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-Math.hypot(...Object.values(c.eye)))<1e-6",saved)
+    radius.press('ArrowRight')
+    wait_plot(page,"(p,r)=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6",target)
+    assert diagnostics(page)['global_throttled'] is bool(throttled)
+
+
+@pytest.mark.parametrize('throttled',[0,1])
+def test_pointer_slider_release_repeats_target_without_live_camera_updates(page,viewer_url,throttled):
+    """Q1: pointer release, not live movement, commits an identical target after RESTORE."""
+    page.set_default_timeout(10000);page.goto(viewer_url+f'?dimension=3&throttled={throttled}')
+    plot(page).wait_for();tab(page,'Camera');saved=camera(page)
+    page.get_by_role('button',name='SAVE',exact=True).click()
+    slider=page.get_by_label('Camera r',exact=True)
+    bounds=slider.evaluate("e=>{const r=e.closest('.noUi-target').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}}")
+    def drag():
+        handle=slider.bounding_box();page.mouse.move(handle['x']+handle['width']/2,handle['y']+handle['height']/2)
+        page.mouse.down();page.mouse.move(bounds['x']+.3*bounds['width'],bounds['y']+bounds['height']/2,steps=4)
+        assert coordinates(camera(page))==pytest.approx(coordinates(saved),abs=1e-6)
+        page.mouse.up()
+    drag();wait_plot(page,"p=>Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))>4")
+    target=camera(page)
+    page.get_by_role('button',name='RESTORE',exact=True).click()
+    wait_plot(page,"(p,c)=>['eye','up','center'].every(k=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera()[k][j]-c[k][j])<1e-6))",saved)
+    drag();wait_plot(page,"(p,c)=>['eye','up','center'].every(k=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera()[k][j]-c[k][j])<1e-6))",target)
+
+
+@pytest.mark.parametrize('throttled',[0,1])
+def test_rapid_slider_keys_do_not_invalidate_their_own_release_stream(page,viewer_url,throttled):
+    """Q1: back-to-back keys retain the final target despite asynchronous command acknowledgements."""
+    page.goto(viewer_url+f'?dimension=3&throttled={throttled}');plot(page).wait_for();tab(page,'Camera')
+    radius=page.get_by_label('Camera r',exact=True);before=math.hypot(*camera(page)['eye'].values())
+    radius.press('ArrowRight');radius.press('ArrowRight');radius.press('ArrowRight')
+    wait_plot(page,"(p,r)=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-(r+.3))<1e-6",before)
+
+
+@pytest.mark.parametrize('label',['Camera azimuth','Camera elevation'])
+def test_angular_slider_repeated_target_after_restore(page,viewer_url,label):
+    """Q1: azimuth/elevation retain the same native release contract as radius."""
+    page.goto(viewer_url+'?dimension=3');plot(page).wait_for();tab(page,'Camera');saved=camera(page)
+    page.get_by_role('button',name='SAVE',exact=True).click();slider=page.get_by_label(label,exact=True)
+    slider.press('ArrowRight')
+    wait_plot(page,"(p,c)=>['x','y','z'].some(j=>Math.abs(p._fullLayout.scene._scene.getCamera().eye[j]-c.eye[j])>1e-4)",saved)
+    target=camera(page);page.get_by_role('button',name='RESTORE',exact=True).click()
+    wait_plot(page,"(p,c)=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera().eye[j]-c.eye[j])<1e-6)",saved)
+    slider.press('ArrowRight')
+    wait_plot(page,"(p,c)=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera().eye[j]-c.eye[j])<1e-6)",target)
