@@ -5196,3 +5196,48 @@ def test_identical_settled_camera_acknowledgement_preserves_save_feedback():
         gui._pane.relayout_data={'scene.camera':changed,'_alg_graphs_camera':{'source':model.id,'sequence':2,'revision':f'gui-camera-{gui._gui_camera_revision}'}}
         assert get_widget_label(gui._save_btn)=='SAVE'
     finally:gui.close()
+
+
+@pytest.mark.parametrize('target',['renderer','gui','other_widget'])
+@pytest.mark.parametrize('nested',[False,True])
+def test_projection_observers_keep_semantic_update_routes(target,nested,monkeypatch):
+    """R35: suppress projected feedback only; observers retain automatic update ownership."""
+    from contextlib import nullcontext
+    gui=_owned_gui();widget=gui._node_size_widget
+    try:
+        if target=='renderer':gui.vis.dense_graph_mode=True
+        calls=_observe_gui_updates(gui,monkeypatch)
+        seen=[]
+        def changed(event):
+            seen.append(event.new)
+            if event.new!=21.:return
+            with gui.transaction() if nested else nullcontext():
+                if target=='renderer':gui.vis.dense_graph_node_size=4.
+                elif target=='gui':gui.force_3d=True
+                else:gui._edge_width_widget.value=9.
+        watcher=widget.param.watch(changed,'value')
+        with gui.transaction():
+            gui.vis.node_size=21.;gui.update()
+        node=next(t for t in gui.vis.fig.data if gui.vis._owns_trace(t,'nodes'))
+        if target=='renderer':np.testing.assert_array_equal(node.marker.size,[4.,4.,4.])
+        elif target=='gui':assert node.type=='scatter3d' and all(len(p)==3 for p in gui.pos.values())
+        else:
+            assert gui.vis.edge_width==gui._edge_width_widget.value==9.
+            assert all(t.line.width==9. for t in gui.vis.fig.data if gui.vis._owns_trace(t,'edges') and t.mode=='lines')
+        assert seen==[21.] and len(calls['object'])==2 and not gui._gui_pending
+        assert getattr(gui,'_projecting_widget',None) is None
+    finally:
+        if 'watcher' in locals():widget.param.unwatch(watcher)
+        gui.close()
+
+
+def test_projection_observer_can_close_without_republishing_or_retaining_sources():
+    """R35: closing from an external observer leaves no projection or owned callback active."""
+    gui=_owned_gui();widget=gui._node_size_widget
+    watcher=widget.param.watch(lambda e:gui.close(),'value')
+    try:
+        gui.vis.node_size=21.;gui.update()
+        assert gui.closed and not gui._gui_pending and not gui._subscriptions._disconnectors
+        assert getattr(gui,'_projecting_widget',None) is None
+        assert gui._suppress_widget_callbacks
+    finally:widget.param.unwatch(watcher);gui.close()

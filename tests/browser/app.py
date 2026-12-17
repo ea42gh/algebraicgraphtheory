@@ -73,7 +73,7 @@ else:
                        node_size=(np.asarray(gui.vis.node_size,dtype=float).tolist() if isinstance(gui.vis.node_size,np.ndarray) else gui.vis.node_size), edge_width=gui.vis.edge_width,
                        edge_color_mode=gui.vis.edge_color_mode, node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
                        show_signal=gui.vis.show_signal, show_arrows=gui.vis.show_arrows,
-                       dense_graph_mode=gui.vis.dense_graph_mode,
+                       dense_graph_mode=gui.vis.dense_graph_mode, dense_graph_node_size=gui.vis.dense_graph_node_size,
                        dense_graph_edge_stride=gui.vis.dense_graph_edge_stride)
         state.object = '<details><summary>Test diagnostics</summary><pre data-viewer-state>' + escape(json.dumps(payload)) + '</pre></details>'
     report()
@@ -153,10 +153,27 @@ else:
             gui.vis.show_arrows=True
             gui.update(nodes=False,edges=True,arrows=True,signal=False)
         action.on_click(prepare_edge);edge_actions.append(action)
+    linked_actions=[]
+    for target in ('renderer','gui','other widget'):
+        action=pn.widgets.Button(name='Project linked '+target)
+        def project_link(event,target=target):
+            if target=='renderer':gui.vis.dense_graph_mode=True
+            widget=gui._node_size_widget
+            def observed(event):
+                if event.new!=23.:return
+                if target=='renderer':gui.vis.dense_graph_node_size=4.
+                elif target=='gui':gui.force_3d=not gui.force_3d
+                else:gui._edge_width_widget.value=9.
+            handle=widget.param.watch(observed,'value')
+            try:
+                with gui.transaction():
+                    gui.vis.node_size=23.;gui.update()
+            finally:widget.param.unwatch(handle)
+        action.on_click(project_link);linked_actions.append(action)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, wide_settings, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, wide_settings, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

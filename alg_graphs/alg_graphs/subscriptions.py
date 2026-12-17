@@ -81,13 +81,16 @@ class _Subscriptions:
         self._callbacks = []
         self._owner = ref(owner) if owner is not None else None
 
-    def _guard(self, callback):
+    def _guard(self, callback, source=None):
         self._callbacks.append(callback)
         weak_callback = WeakMethod(callback) if getattr(callback, "__self__", None) is not None else ref(callback)
         weak_owner = self._owner
+        source_id = id(source) if source is not None else None
         def guarded(*args):
             owner = weak_owner() if weak_owner is not None else None
-            if weak_owner is not None and (owner is None or owner.closed or getattr(owner, "_syncing_style_controls", False)):
+            if weak_owner is not None and (owner is None or owner.closed):
+                return
+            if owner is not None and source_id is not None and source_id == getattr(owner, "_projecting_widget", None):
                 return
             function = weak_callback()
             if function is not None:
@@ -95,17 +98,17 @@ class _Subscriptions:
         return guarded
 
     def watch(self, source, callback, parameters, *, onlychanged=True):
-        watcher = source.param.watch(self._guard(callback), parameters, onlychanged=onlychanged)
+        watcher = source.param.watch(self._guard(callback, source), parameters, onlychanged=onlychanged)
         self._disconnectors.append(lambda: source.param.unwatch(watcher))
         return watcher
 
     def click(self, button, callback):
-        watcher = button.on_click(self._guard(callback))
+        watcher = button.on_click(self._guard(callback, button))
         self._disconnectors.append(lambda: button.param.unwatch(watcher))
         return watcher
 
     def change(self, pane, attribute, callback):
-        guarded = self._guard(callback)
+        guarded = self._guard(callback, pane.object)
         def changed(attr, old, new):
             return guarded(attr, old, new)
         self._disconnectors.append(pane.watch_change(attribute, changed))

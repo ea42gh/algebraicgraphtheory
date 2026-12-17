@@ -73,3 +73,18 @@ commit because Bokeh retains that previous release value. Repeated remount check
 use genuine opposite-direction commands, and do not claim to resolve that
 separate event-protocol issue. It remains explicit in the final rating priorities;
 no read-only Bokeh property bypass or live-drag render workaround was added.
+
+
+### Step 3 — R35 complete
+
+All six automatic-renderer/GUI/other-widget × nested/unbatched observer cases
+failed before the fix; close-from-observer already passed and remains covered.
+Projection now scopes owned feedback suppression to the exact source widget,
+with nested scope restoration and no retained widget references. Semantic updates
+remain queued through the original GUI owner, including publication after an
+outer transaction. Publication itself stays busy so observer updates cannot
+reenter halfway through a stale control snapshot. Shared silent scalar/palette/
+select helpers use the same source scope. External observers and Panel links
+remain active. Forty-two selected projection/style/ownership/close tests pass;
+six real Chromium linked-control/dimension/dense workflows pass with exact bounded
+publication counts, and the cumulative notebook executes successfully.

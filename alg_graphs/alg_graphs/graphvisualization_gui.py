@@ -28,7 +28,7 @@ from .viewer_settings import (export_color_settings, validate_color_settings, ex
                               decode_settings_fields, GUI_SETTINGS_FIELDS, VIS_SETTINGS_FIELDS)
 from .graphvisualization import GraphVisualization
 from .assign_colors_and_sizes import compute_edge_width
-from .gui_styles import install_style_actions, sync_style_controls
+from .gui_styles import install_style_actions, sync_style_controls, projecting_widget
 from .gui_signals import graph_signal, _graph_signal, _signal_geometry, _signal_bar_traces
 
 
@@ -1206,12 +1206,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return wid
 
     def _set_control_value(self, widget, value):
-        previous = self._suppress_widget_callbacks
-        self._suppress_widget_callbacks = True
-        try:
+        with projecting_widget(self,widget):
             widget.value = value
-        finally:
-            self._suppress_widget_callbacks = previous
 
     def _set_renderer_control(self, attr_name, value, *, field=None, **dirty):
         """Assign once, report Param validation, then request the existing owner.
@@ -1944,12 +1940,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 pass
 
     def _set_palette_value_silent(self, widget, value):
-        previous = self._suppress_widget_callbacks
-        self._suppress_widget_callbacks = True
-        try:
+        with projecting_widget(self,widget):
             widget.param.update(options=_palette_options(value), value=value)
-        finally:
-            self._suppress_widget_callbacks = previous
 
     def _set_select_value_silent(self, widget, value):
         if widget is None:
@@ -1960,12 +1952,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         options = list(widget._settings_base_options)
         if value not in options:
             options.append(value)
-        previous = self._suppress_widget_callbacks
-        self._suppress_widget_callbacks = True
-        try:
+        with projecting_widget(self,widget):
             widget.param.update(options=options, value=value)
-        finally:
-            self._suppress_widget_callbacks = previous
 
     def _settings_dict(self):
         inputs, history = export_color_settings(self.vis)
@@ -2819,7 +2807,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if (not self.closed and self._gui_publish_pending and not self._gui_update_depth
                 and not getattr(self.vis, "_render_depth", 0)):
             self._gui_publish_pending = False
-            self._publish_figure()
+            busy = self._gui_updating
+            self._gui_updating = True
+            try:
+                self._publish_figure()
+            finally:
+                self._gui_updating = busy
+            if not busy:
+                self._flush_gui_updates()
 
     def update(self, nodes=True, edges=True, arrows=True, signal=True, rebuild=False):
         """Publish renderer edits through the GUI owner, or queue them in a transaction."""

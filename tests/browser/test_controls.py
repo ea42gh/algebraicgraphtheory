@@ -814,3 +814,22 @@ def test_dynamic_host_tabs_retain_camera_sequence_save_and_style_history(page,vi
         wait_plot(page,"(p,b)=>['eye','up','center'].every(k=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera()[k][j]-b[k][j])<1e-6))",dragged)
         tab(page,'Nodes');number(page,'Node size',19+_);wait_state(page,'node_size',19+_)
         assert coordinates(camera(page))==pytest.approx(coordinates(dragged),abs=1e-6)
+
+
+@pytest.mark.parametrize('target',['renderer','gui','other widget'])
+def test_linked_projection_observers_update_actual_controls_and_layers(viewer,target):
+    """R35: externally linked changes survive owned projection and finish coherently."""
+    before=diagnostics(viewer);viewer.get_by_role('button',name='Project linked '+target,exact=True).click()
+    if target=='renderer':
+        wait_state(viewer,'dense_graph_node_size',4.)
+        wait_plot(viewer,"p=>Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===4)")
+    elif target=='gui':
+        wait_state(viewer,'dimension',5-before['dimension'])
+        expected='scatter3d' if before['dimension']==2 else 'scatter'
+        wait_plot(viewer,"(p,t)=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').type===t",expected)
+    else:
+        wait_state(viewer,'edge_width',9.);tab(viewer,'Edges')
+        assert float(viewer.get_by_label('Edge width',exact=True).input_value())==9.
+        wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.width===9)")
+    assert diagnostics(viewer)['publications']==before['publications']+(3 if target=='renderer' else 2)
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)

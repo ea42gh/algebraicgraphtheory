@@ -1,5 +1,6 @@
 """Canonical renderer-to-control projection; never resolve data callables here."""
 from numbers import Real
+from contextlib import contextmanager
 import numpy as np
 import panel as pn
 from .widget_compat import make_widget
@@ -26,6 +27,21 @@ def install_style_actions(owner):
     owner.tab_edges.append(owner._uniform_color_buttons['edge_color'])
 
 
+@contextmanager
+def projecting_widget(owner,widget):
+    """Suppress this widget's owned feedback, retaining other semantic events."""
+    previous=getattr(owner,'_projecting_widget',None)
+    owner._projecting_widget=id(widget)
+    try:
+        yield
+    finally:
+        owner._projecting_widget=previous
+
+
+def _project(owner,widget,**changes):
+    with projecting_widget(owner,widget):
+        widget.param.update(**changes)
+
 def sync_style_controls(owner):
     """Project committed base inputs, not signal-derived presentation overrides.
 
@@ -36,7 +52,7 @@ def sync_style_controls(owner):
     vis = owner.vis
     font = vis.node_textfont if isinstance(vis.node_textfont, dict) else {}
     previous = owner._suppress_widget_callbacks
-    owner._syncing_style_controls = owner._suppress_widget_callbacks = True
+    owner._suppress_widget_callbacks = False
     try:
         values = {name:getattr(vis,name) for name in _NUMBERS}
         values['node_textfont.size'] = font.get('size')
@@ -47,7 +63,7 @@ def sync_style_controls(owner):
             if widget is None:continue
             scalar = isinstance(value, Real) and not isinstance(value, (bool, np.bool_))
             placeholder = '' if scalar else ('Automatic' if value is None else 'Multiple values') + ' (enter a uniform value)'
-            widget.param.update(value=float(value) if scalar else None, placeholder=placeholder)
+            _project(owner,widget,value=float(value) if scalar else None,placeholder=placeholder)
         for field, attr in _COLORS.items():
             if owner.closed:return
             value = font.get('color') if field.startswith('node_textfont') else getattr(vis,field)
@@ -55,7 +71,7 @@ def sync_style_controls(owner):
             literal = isinstance(value,str)
             changes = {'disabled':not literal}
             if literal:changes['value'] = owner._node_color_to_hex(value)
-            widget.param.update(**changes)
+            _project(owner,widget,**changes)
             if owner.closed:return
             owner._uniform_color_buttons[field].visible = not literal
         for layer in ('node','edge'):
@@ -70,18 +86,17 @@ def sync_style_controls(owner):
         if isinstance(family,str):
             options = {name:name for name in owner._node_textfont_family_options}
             options[family] = family
-            widget.param.update(options=options,value=family)
+            _project(owner,widget,options=options,value=family)
         else:
             options = {name:name for name in owner._node_textfont_family_options}
             options['Automatic' if family is None else 'Multiple values'] = None
-            widget.param.update(options=options,value=None)
+            _project(owner,widget,options=options,value=None)
         for field, attr in {'show_nodes':'_node_show_widget', 'show_node_labels':'_node_show_labels_widget',
                             'show_edges':'_edge_show_widget', 'show_arrows':'_edge_show_arrows_widget'}.items():
             if owner.closed:return
-            getattr(owner,attr).value = getattr(vis,field)
+            _project(owner,getattr(owner,attr),value=getattr(vis,field))
         if not owner.closed:
-            owner._node_symbol_widget.value = owner._sanitize_node_symbol(vis.node_symbol)
+            _project(owner,owner._node_symbol_widget,value=owner._sanitize_node_symbol(vis.node_symbol))
             owner._set_select_value_silent(owner._node_textposition_widget,vis.node_textposition)
     finally:
-        owner._syncing_style_controls = False
         owner._suppress_widget_callbacks = previous or owner.closed
