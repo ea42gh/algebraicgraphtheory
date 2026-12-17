@@ -774,6 +774,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         callback(None)
 
     def _install_owned_watchers(self):
+        for field, callback in {'node_color':self._on_node_color_change,
+                                'edge_color':self._on_edge_color_change,
+                                'node_textfont.color':self._on_node_textfont_color_change}.items():
+            self._subscriptions.watch(self._color_text_widgets[field], callback, 'value')
         self._subscriptions.watch(self, self._on_dimension_change, "force_3d")
         # Signal controls have one request route; layout, size and camera use dependencies.
         self._subscriptions.watch(self, self._on_signal_control_change, [

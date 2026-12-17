@@ -4,7 +4,7 @@ from contextlib import contextmanager
 import numpy as np
 import panel as pn
 import param
-from .widget_compat import make_widget
+from .widget_compat import make_widget, get_widget_label
 from .color_scales import literal_color_picker
 
 _NUMBERS = {
@@ -19,6 +19,20 @@ _COLORS = {'node_color':'_node_color_widget', 'edge_color':'_edge_color_widget',
 
 
 def install_style_actions(owner):
+    owner._color_text_widgets = {}
+    for field, attr in _COLORS.items():
+        picker = getattr(owner, attr)
+        entry = make_widget(pn.widgets.TextInput, get_widget_label(picker) + " hex",
+                            value=picker.value, placeholder="#rrggbb", width=140)
+        owner._color_text_widgets[field] = entry
+    # Keep the original picker/palette row inside the fixed-width sidebar.
+    for tab, row, entries in (
+        (owner.tab_nodes, owner._node_color_row,
+         [owner._color_text_widgets['node_color'], owner._color_text_widgets['node_textfont.color']]),
+        (owner.tab_edges, owner._edge_color_row, [owner._color_text_widgets['edge_color']]),
+    ):
+        index = list(tab).index(row)
+        tab[index] = pn.Column(row, pn.Row(*entries, margin=0), margin=0)
     owner._uniform_color_buttons = {}
     for field in _COLORS:
         label = 'text' if field.startswith('node_textfont') else field.split('_')[0]
@@ -79,6 +93,8 @@ def sync_style_controls(owner):
             changes = {'disabled':not literal}
             if rgb is not None:changes['value'] = rgb
             _project(owner,widget,**changes)
+            if owner.closed:return
+            _project(owner,owner._color_text_widgets[field],**changes)
             if owner.closed:return
             owner._uniform_color_buttons[field].visible = not literal
         for layer in ('node','edge'):

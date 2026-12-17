@@ -112,3 +112,10 @@ matrix expands to seven required jobs. Both pinned Python suites pass, while
 broader native/WebKit checks and attempted speech capture expose explicit
 remaining acceptance blockers. R42 is not unconditionally resolved and this
 evidence does not justify increasing the release rating.
+
+
+R43 follow-up: [the keyboard/focus repair](viewer-r43-keyboard-focus.md) addresses
+the measured WebKit color-picker traversal and native focus-width failures with
+paired text routes and stronger visible focus. Final endpoint evidence and exact
+coverage are in that report. Hosted execution, spoken accessibility and the
+other R42 limitations remain separate; this repair alone is not release approval.

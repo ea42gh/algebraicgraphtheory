@@ -4723,7 +4723,14 @@ def test_accessibility_fields_use_actual_owned_model_ids():
             assert fields['node_opacity'] == [gui._node_opacity_widget._models[root.ref['id']][0].id]
             assert fields['node_line_width'] == [gui._node_line_width_widget._models[root.ref['id']][0].id]
             assert fields['Load settings'] == [gui._settings_load_widget._models[root.ref['id']][0].id]
-            assert len(fields['node_textfont']) == 3
+            for field, attr in {'node_color':'_node_color_widget', 'edge_color':'_edge_color_widget',
+                                'node_textfont.color':'_node_textfont_color_widget'}.items():
+                picker_id=getattr(gui,attr)._models[root.ref['id']][0].id
+                entry_id=gui._color_text_widgets[field]._models[root.ref['id']][0].id
+                assert set(fields[field])=={picker_id,entry_id}
+                assert gui.view()._accessibility_service.color_entries[picker_id]==entry_id
+            assert len(fields['node_textfont']) == 4
+            assert gui._color_text_widgets['node_textfont.color']._models[root.ref['id']][0].id in fields['node_textfont.color']
             assert fields['node_textfont.size'] == [gui._node_textfont_size_widget._models[root.ref['id']][0].id]
             mappings.append({identity for values in fields.values() for identity in values})
         assert mappings[0].isdisjoint(mappings[1])
@@ -5554,3 +5561,42 @@ def test_style_projection_batches_observers_without_snapshotting_unrelated_param
     assert observed==[([('value',2.),('placeholder','new')],2.,'new')]*2
     assert snapshots==[] and updates==[]
     assert owner._projecting_widget is None
+
+
+@pytest.mark.parametrize('field,attr',[('node_color','_node_color_widget'),('edge_color','_edge_color_widget'),('node_textfont.color','_node_textfont_color_widget')])
+def test_keyboard_color_entry_shares_projection_settings_and_disposal(field,attr):
+    graph,pos=_sample_graph()
+    gui=GraphVisualizationGUI(graph,pos=pos)
+    entry=gui._color_text_widgets[field]
+    picker=getattr(gui,attr)
+    calls=[]
+    pane=gui._pane
+    handle=pane.param.watch(lambda e:calls.append(e.new),'object')
+    try:
+        entry.value='#ff0000'
+        assert picker.value.lower()=='#ff0000'
+        assert len(calls)==1
+        saved=gui.save_settings()
+        picker.value='#008000'
+        assert entry.value.lower()=='#008000'
+        assert len(calls)==2
+        gui.load_settings(saved)
+        assert entry.value.lower()==picker.value.lower()=='#ff0000'
+        count=len(gui.vis.edge_list) if field=='edge_color' else len(graph)
+        values=['red' if i%2==0 else 'blue' for i in range(count)]
+        if field=='node_textfont.color':
+            gui.vis.node_textfont={**gui.vis.node_textfont,'color':values}
+        else:
+            setattr(gui.vis,field,values)
+        gui.update()
+        assert entry.disabled and picker.disabled
+        from types import SimpleNamespace
+        gui._on_uniform_color(SimpleNamespace(obj=gui._uniform_color_buttons[field]))
+        assert not entry.disabled and not picker.disabled
+        gui.close();gui.close()
+        count=len(calls)
+        entry.value='#0000ff'
+        assert len(calls)==count and picker.value.lower()=='#ff0000'
+    finally:
+        pane.param.unwatch(handle)
+        gui.close()

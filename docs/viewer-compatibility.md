@@ -169,3 +169,10 @@ Python/dependency endpoint (seven required jobs total). See the
 Linux WPE and native Windows/Adreno observations, known failing checks and the
 hosted quota blocker. WebKit/WPE is not a Safari/macOS certification. Local passes
 do not replace hosted jobs and no additional supported platform is certified here.
+
+
+R43 adds keyboard text equivalents for native color picking and a stronger
+focus outline across both pinned endpoints. The [R43 report](viewer-r43-keyboard-focus.md)
+records WebKit/WPE, native Edge, notebook and regression results, with no browser
+version sniff or forced focus emulation. Hosted execution and actual spoken
+accessibility remain independently unverified gates.

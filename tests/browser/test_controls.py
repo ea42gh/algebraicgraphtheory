@@ -25,7 +25,7 @@ def test_tab_has_no_wcag_a_aa_violations(viewer, tab, request):
 
     panel = viewer.get_by_role('tabpanel').filter(visible=True)
     expect(panel).to_have_count(1)
-    critical = panel.locator('input:visible:not([type=hidden]):not(:disabled), select:visible:not(:disabled), textarea:visible:not(:disabled), button:visible:not(:disabled):not(.bk-spin-btn), [role=slider]:visible:not([aria-disabled=true])')
+    critical = panel.locator('input:visible:not([type=hidden]):not([aria-hidden=true]):not(:disabled), select:visible:not(:disabled), textarea:visible:not(:disabled), button:visible:not(:disabled):not(.bk-spin-btn), [role=slider]:visible:not([aria-disabled=true])')
     total = critical.count()
     assert total > 0, f'No controls audited in {tab}'
     critical.evaluate_all("es => es.forEach((e,i)=>e.dataset.gvTestFocus=String(i))")
@@ -1057,3 +1057,52 @@ def test_primary_actions_have_sufficient_text_contrast(viewer):
         assert actions, f"No primary action checked in {tab}"
         for action in actions:
             assert contrast(action) >= 4.5
+
+
+@pytest.mark.parametrize('tab_name,label,layer',[('Nodes','Node color','nodes'),('Nodes','Text color','nodes'),('Edges','Edge color','edges')])
+def test_keyboard_color_entry_is_the_complete_accessible_edit_route(viewer,tab_name,label,layer):
+    tab(viewer,tab_name)
+    picker=viewer.get_by_label(label,exact=True)
+    entry=viewer.get_by_label(label+' hex',exact=True)
+    expect(picker).to_have_attribute('aria-hidden','true')
+    expect(picker).to_have_attribute('tabindex','-1')
+    assert entry.get_attribute('aria-hidden') is None
+    # Traverse from the actual tab stop; do not programmatically focus the entry.
+    viewer.get_by_role('tab',name=tab_name,exact=True).focus()
+    for _ in range(40):
+        viewer.keyboard.press('Tab')
+        if entry.evaluate("e=>e.getRootNode().activeElement===e"):
+            break
+    expect(entry).to_be_focused()
+    assert entry.evaluate("e=>{const s=getComputedStyle(e);return e.matches(':focus-visible')&&s.outlineStyle==='solid'&&parseFloat(s.outlineWidth)>=2}")
+    before=diagnostics(viewer)['publications']
+    entry.fill('#ff0000');entry.press('Tab')
+    wait_state(viewer,'publications',before+1)
+    expect(picker).to_have_value('#ff0000')
+    predicate=("p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').textfont.color==='#ff0000'" if label=='Text color' else
+               "p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.color==='rgb(255,0,0)')" if layer=='edges' else
+               "p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.color==='rgb(255,0,0)'")
+    if label=='Node color':
+        # Fixture starts with signal colorization; disable it to observe base color.
+        tab(viewer,'Signal');viewer.get_by_label('Node signal colorize',exact=True).uncheck()
+    wait_plot(viewer,predicate)
+    tab(viewer,tab_name)
+    entry.fill('not-a-color');entry.press('Tab')
+    expect(viewer.locator('[data-gv-error]')).to_be_visible()
+    expect(entry).to_have_attribute('aria-invalid','true')
+    entry.fill('#0000ff');entry.press('Tab')
+    expect(entry).not_to_have_attribute('aria-invalid','true')
+    expect(picker).to_have_value('#0000ff')
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+
+
+def test_color_entries_and_palettes_fit_the_control_sidebar(viewer):
+    for section, labels in [('Nodes',['Node color hex','Text color hex','Node cmap']),
+                             ('Edges',['Edge color hex','Edge cmap'])]:
+        tab(viewer,section)
+        sidebar=viewer.get_by_role('tablist',name='Viewer controls',exact=True).evaluate(
+            "e=>e.getRootNode().host.getBoundingClientRect().toJSON()")
+        for label in labels:
+            bounds=viewer.get_by_label(label,exact=True).bounding_box()
+            assert bounds['x']>=sidebar['x']-1
+            assert bounds['x']+bounds['width']<=sidebar['right']+1, label

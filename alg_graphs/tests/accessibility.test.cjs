@@ -62,7 +62,7 @@ test('labels associate controls and name spinner actions with visible focus styl
   assert.equal(f.up.attrs['aria-label'],'Increase Node size');
   assert.equal(f.down.attrs['aria-label'],'Decrease Node size');
   assert.match(f.field.sheets[0].textContent,/focus-visible/);
-  assert.match(f.field.sheets[0].textContent,/2px solid/);
+  assert.match(f.field.sheets[0].textContent,/3px solid/);
   f.state.dispose();
 });
 
@@ -135,5 +135,45 @@ test('error fields use owned identities even when labels differ',()=>{
   f.outer.error={textContent:'node_size: invalid',dataset:{gvField:'node_size'}};
   f.observers[0].fn();render=[...f.frames.values()][0];f.frames.clear();render();
   assert.equal(f.input.attrs['aria-invalid'],undefined);
+  f.state.dispose();
+});
+
+
+test('native color input is supplemental only when an owned text entry is paired',()=>{
+  const f=setup();
+  f.input.setAttribute('type','color');
+  f.state.reconcile();
+  assert.notEqual(f.input.attrs['aria-hidden'],'true');
+  f.owner.children = (()=>{const children=f.owner.children(); return ()=>[...children,{el:root(),model:{id:'hex-entry'}}]})();
+  f.context.data.color_entries={size:'hex-entry'};
+  f.state.reconcile();
+  assert.equal(f.input.tabIndex,-1);
+  assert.equal(f.input.attrs['aria-hidden'],'true');
+  f.context.data.color_entries={};
+  f.state.reconcile();
+  assert.equal(f.input.attrs['aria-hidden'],undefined);
+  f.context.data.color_entries={size:'hex-entry'};
+  f.state.reconcile();
+  f.state.dispose();
+  assert.equal(f.input.attrs['aria-hidden'],undefined);
+});
+
+
+test('color pairing requires a live owned entry and restores caller attributes when retired',()=>{
+  const f=setup();
+  f.input.setAttribute('type','color');
+  f.input.setAttribute('tabindex','4');
+  f.input.setAttribute('aria-hidden','false');
+  f.context.data.color_entries={size:'hex-entry'};
+  f.state.reconcile();
+  assert.equal(f.input.attrs['aria-hidden'],'false');
+  const children=f.owner.children();
+  f.owner.children=()=>[...children,{el:root(),model:{id:'hex-entry'}}];
+  f.state.reconcile();
+  assert.equal(f.input.attrs['aria-hidden'],'true');
+  f.owner.children=()=>children;
+  f.state.reconcile();
+  assert.equal(f.input.attrs['aria-hidden'],'false');
+  assert.equal(f.input.attrs.tabindex,'4');
   f.state.dispose();
 });

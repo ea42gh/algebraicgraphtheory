@@ -6,6 +6,14 @@ let disposed = false;
 let frame = null;
 const roots = new Set();
 const listeners = new Map();
+const supplementalColors = new Map();
+const restoreColor = input => {
+  const previous = supplementalColors.get(input);
+  for (const [name, value] of Object.entries(previous)) {
+    if (value === null) input.removeAttribute(name); else input.setAttribute(name, value);
+  }
+  supplementalColors.delete(input);
+};
 const style = `
 /* Panel 1.7's primary blue fails normal-text contrast on native Windows. */
 button.bk-btn-primary {
@@ -16,7 +24,7 @@ button.bk-btn-primary:hover, button.bk-btn-primary:active {
 }
 button:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid #005fcc !important; outline-offset: 2px !important;
+  outline: 3px solid #005fcc !important; outline-offset: 2px !important;
 }
 `;
 const children = current => {
@@ -84,6 +92,7 @@ const reconcile = () => {
   frame = null;
   if (disposed) return;
   const all = views();
+  const pairedColors = new Set();
   const alive = new Set(all.map(rootOf).filter(root => typeof root?.querySelector === 'function'));
   if ([...roots].some(root => !alive.has(root))) {
     observer.disconnect(); roots.clear();
@@ -111,6 +120,16 @@ const reconcile = () => {
     const literalMessage = `${label}: enter a valid literal. Text values need quotes, for example 'red'.`;
     if (label) inputs.forEach((input, i) => {
       input.setAttribute("aria-label", label);
+      // The paired text entry provides the full keyboard/AT color-editing route.
+      // Keep native picking available to pointers without a duplicate inaccessible stop.
+      const entry = data.color_entries?.[current.model?.id];
+      if (entry && all.some(child => child.model?.id === entry) && input.getAttribute('type') === 'color') {
+        if (!supplementalColors.has(input)) supplementalColors.set(input, {
+          tabindex: input.getAttribute('tabindex'), 'aria-hidden': input.getAttribute('aria-hidden')});
+        pairedColors.add(input);
+        input.tabIndex = -1;
+        input.setAttribute('aria-hidden', 'true');
+      }
       if (input.getAttribute('role') === 'slider' && typeof current.model.disabled === 'boolean') {
         input.setAttribute('aria-disabled', String(current.model.disabled));
         input.tabIndex = current.model.disabled ? -1 : 0;
@@ -174,6 +193,9 @@ const reconcile = () => {
       }
     }
   }
+  for (const input of supplementalColors.keys()) {
+    if (!pairedColors.has(input)) restoreColor(input);
+  }
 };
 const schedule = () => {
   if (!disposed && frame === null) frame = requestAnimationFrame(reconcile);
@@ -189,6 +211,7 @@ state.dispose = () => {
     root.removeEventListener('click', click);
     sheet.remove(); delete root._gvTabs;
   }
+  for (const input of supplementalColors.keys()) restoreColor(input);
   listeners.clear(); roots.clear();
 };
 state.reconcile = reconcile;

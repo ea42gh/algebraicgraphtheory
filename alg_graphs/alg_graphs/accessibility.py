@@ -43,6 +43,8 @@ def _field_model_ids(owner, root_id):
                 add(field, widget)
     for field, attr in _MANUAL_FIELDS.items():
         add(field, getattr(owner, attr, None))
+    for field, widget in owner._color_text_widgets.items():
+        add(field, widget)
     result["node_textfont"] = list(dict.fromkeys(
         identity for field in ("color", "size", "family")
         for identity in result.get("node_textfont." + field, [])))
@@ -54,11 +56,12 @@ def _field_model_ids(owner, root_id):
 class AccessibilityInitializer(pn.reactive.ReactiveHTML):
     labels = param.Dict(default={})
     fields = param.Dict(default={})
+    color_entries = param.Dict(default={})
     disposed = param.Boolean(default=False)
     _template = '<div id="accessibility" aria-hidden="true"></div>'
     _scripts = {"after_layout": _SCRIPT, "disposed": "state.dispose?.();",
                 "remove": "state.dispose?.();", "labels": "state.reconcile?.();",
-                "fields": "state.reconcile?.();"}
+                "fields": "state.reconcile?.();", "color_entries": "state.reconcile?.();"}
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
         # Controls precede this owned child. Populate IDs before serializing its
@@ -83,7 +86,7 @@ class _AccessibleViewerRow(_LifecycleRow):
         owner = self._mounts.owner()
         if owner is None:
             return
-        labels, fields = {}, {}
+        labels, fields, color_entries = {}, {}, {}
         # A Panel child can have several mounted models. Each frontend service
         # walks only its parent view; the shared ID registry includes live roots.
         for root_id in self._accessibility_initializers:
@@ -94,9 +97,15 @@ class _AccessibleViewerRow(_LifecycleRow):
                     labels[entry[0].id] = str(label)
             labels[owner._height_widget.id] = "Height"
             labels[owner._width_widget.id] = "Width"
+            for field, attr in {"node_color":"_node_color_widget", "edge_color":"_edge_color_widget",
+                                "node_textfont.color":"_node_textfont_color_widget"}.items():
+                picker = getattr(owner, attr)._models.get(root_id)
+                entry = owner._color_text_widgets[field]._models.get(root_id)
+                if picker is not None and entry is not None:
+                    color_entries[picker[0].id] = entry[0].id
             for field, identities in _field_model_ids(owner, root_id).items():
                 fields.setdefault(field, []).extend(i for i in identities if i not in fields.get(field, []))
-        self._accessibility_service.param.update(labels=labels, fields=fields)
+        self._accessibility_service.param.update(labels=labels, fields=fields, color_entries=color_entries)
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
         model = super()._get_model(doc, root, parent, comm)

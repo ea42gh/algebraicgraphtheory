@@ -232,3 +232,10 @@ All **seven** configured jobs failed before execution with `ci_quota_exceeded`;
 each has `runner=null` and `started_at=null`. This confirms that GitLab expanded
 the new engine matrix, but no hosted Python, browser, JavaScript, notebook or
 package check ran and no passing hosted artifacts were produced.
+
+
+R43 follow-up: the [keyboard/focus repair](viewer-r43-keyboard-focus.md) supplies
+keyboard color-entry equivalents and stronger focus rings, with regressions for
+both dependency endpoints. That report supersedes the corresponding four WebKit
+and fourteen native focus failures above. Other R42 release gates, including
+hosted execution and spoken accessibility, remain separate and open.

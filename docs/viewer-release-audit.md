@@ -160,3 +160,11 @@ failures rather than claiming release acceptance. See the
 contrast correction, repeated GPU lifecycle accounting, unresolved native/WebKit
 focus controls, hosted quota and unavailable spoken-output verification. Earlier
 Chromium evidence does not establish a passing native or WebKit control inventory.
+
+
+R43 addresses the recorded WebKit keyboard color and native focus failures; see
+the [repair and verification report](viewer-r43-keyboard-focus.md). It preserves
+native pointer picking and shared settings/update ownership, restores paired
+accessibility attributes on disposal, and checks sidebar bounds. This targeted
+repair does not remove hosted quota, actual spoken-accessibility or other R42
+release limitations and does not increase the release rating by itself.

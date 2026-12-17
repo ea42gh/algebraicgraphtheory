@@ -221,3 +221,12 @@ observed project quota; spoken output capture is unavailable in this session;
 WebKit native color controls and headed focus verification have unresolved
 platform failures. Native GPU counters are process accounting, not viewer VRAM.
 See the report for full per-platform results, failures and ordered acceptance work.
+
+
+R43 follow-up: [keyboard color entry and native focus](viewer-r43-keyboard-focus.md)
+retains pointer pickers and adds ordinary keyboard/AT text routes through the
+existing update owner, settings conversion and subscription ledger. It strengthens
+focus rings without weakening the native assertions and adds sidebar bounds and
+pair-disposal regressions. See the report for the final matched minimum/current
+browser and notebook results. Hosted quota, actual speech and the separate R42
+layout/performance/graphics limitations remain open.

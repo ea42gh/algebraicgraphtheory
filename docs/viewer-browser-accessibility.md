@@ -166,3 +166,16 @@ To borrow a separately owned deployment, use `--viewer-url http://host:port/app`
 For Windows Edge hardware verification also use `--browser chromium
 --browser-channel msedge --headed --native-gpu`. Only the caller stops that
 server. Default Chromium CI continues to use the reproducible SwiftShader backend.
+
+
+## R43 keyboard color routes and focus
+
+[The R43 report](viewer-r43-keyboard-focus.md) addresses the WebKit native-color
+Tab failures with **Node color hex**, **Text color hex** and **Edge color hex**
+entries. Each uses the existing color callback and settings projection; the native
+picker remains supplemental for pointer input. The adapter hides it from keyboard
+and AT only while the matching owned entry view exists and restores prior
+attributes on retirement/close. Native focus rings are 3px before rasterization;
+browser checks still require at least 2px of visible solid focus. Bounds checks
+keep the entries and palettes within the fixed-width sidebar. These browser
+results do not certify actual spoken screen-reader output.
