@@ -1,0 +1,43 @@
+# R45–R49 remediation plan
+
+Work from review of 154002e. Implement in the order below; each step has its own
+regressions, cleared verification notebook cells, both-stack execution and browser
+checks, results entry, commit and push. Preserve public APIs and caller data.
+
+| Order | Issue | Implementation and acceptance |
+| --- | --- | --- |
+| 1 — R45 | Interrupted disposal | Attempt all owned cleanup stages, release retained renderer/model/buffer references, and report original failures after cleanup. Preserve reentrant and repeated-close safety. Test external observers raising, multiple failures, mounted/unmounted viewers, surviving independent viewers and renderer/pane teardown. |
+| 2 — R46 | Incorrect weighted diameter | Remove unweighted-periphery pruning; use exact weighted shortest-path eccentricities for each component. Test the K5 counterexample, disconnected components, nonstandard labels, and independent all-pairs oracles. Define weighted approximation behavior explicitly. |
+| 3 — R47 | Stale server-driven tab semantics | Subscribe to tab model active changes with per-mount ownership and disposal. Test Python-driven active changes, ARIA selected state, roving Tab stops, subsequent keyboard navigation and disposal on both stacks. Avoid polling or global DOM hooks. |
+| 4 — R48 | Other tabs overflow short viewers | Apply shared height/scroll containment to every tab, preserving control identities and existing widget owners. Check all six tabs at short and normal heights, height changes, keyboard reachability and following content in 2D/3D. |
+| 5 — R49 | Stale provider registry | Separate live palette-name discovery from bounded immutable compilation; make registration, removal and replacement coherent without manual cache clearing. Preserve canonical lookup, reversal and bounded cache behavior; test registry mutations and existing viewers. |
+
+## Verification policy
+
+Use existing installed minimum/current containers. Run relevant Python and
+JavaScript tests, execute the new notebook independently in each stack, and drive
+real WebKit and Chromium browsers against each backend for affected histories.
+Record exact commands/results and retain raw outputs only under ignored build/.
+Run the complete Python suite and source notebook checks before completing the
+queue; broaden checks when failures indicate an interaction. Do not equate local
+results with hosted CI, spoken screen-reader output or viewer-specific VRAM proof.
+Keep the existing latency and deployed-platform release gates visible.
+
+## Execution results
+
+### R45 — complete
+
+Added a local cleanup-error collector to attempt independent owned cleanup stages
+before reporting failures. GUI, renderer, pane and mount cleanup release retained
+state even if application observers raise. Single failures preserve their original
+exception; multiple failures remain visible in ExceptionGroup. No retry or silent
+exception policy was introduced.
+
+Verification on minimum/current: 54 focused lifecycle Python cases; two mounted
+cleanup/surviving-viewer cases in each of Chromium and WebKit; the cleared
+`viewer_r45_r49_remediation.ipynb` executes independently in both stacks. Windows
+also passes all 54 lifecycle cases. The pre-fix review probe reproduced retained
+renderer/figure state on both stacks; the new assertions check that exact history,
+plus multiple failures and mounted/unmounted cases. Raw logs: build/quality/r45-*.
+
+Pending: R46, R47, R48, R49.

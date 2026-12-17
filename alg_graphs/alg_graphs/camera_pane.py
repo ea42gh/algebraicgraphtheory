@@ -10,7 +10,7 @@ import panel as pn
 import param
 
 
-from .lifecycle import _Mounts, _dispose_initializer, _reactive_data
+from .lifecycle import CleanupErrors, _Mounts, _dispose_initializer, _reactive_data
 
 
 _CAMERA_LAYOUT = files(__package__).joinpath("camera_pane.js").read_text(encoding="utf-8")
@@ -201,10 +201,12 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         if self._disposed:
             return
         self._disposed = True
-        self._restore_figure_links()
-        for initializer in self._camera_initializers.values():
-            _dispose_initializer(initializer)
+        errors = CleanupErrors()
+        errors.run(self._restore_figure_links)
+        for initializer in list(self._camera_initializers.values()):
+            errors.run(_dispose_initializer, initializer)
         with param.parameterized.discard_events(self):
             self.object = None
             self.visible = False
-        self._mounts.dispose(self)
+        errors.run(self._mounts.dispose, self)
+        errors.raise_if_any()

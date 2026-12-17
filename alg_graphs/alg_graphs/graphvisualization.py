@@ -26,7 +26,7 @@ from matplotlib.colors import CSS4_COLORS
 from .arrow_settings import resolve_arrow_spec, validate_arrow_sizing
 from .graph_positions import prepare_positions, validate_geometry, geometry_norm, geometry_midpoint
 from .render_commit import atomic_render, FigureEdits
-from .lifecycle import _Mounts
+from .lifecycle import CleanupErrors, _Mounts
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
@@ -1935,10 +1935,11 @@ class GraphVisualization(pn.viewable.Viewer):
         if self.closed:
             return
         self._closed = True
+        errors = CleanupErrors()
         self._pending_update = None
         pane = getattr(self, "_plotly_pane", None)
         if pane is not None:
-            pane.close()
+            errors.run(pane.close)
         self._plotly_pane = None
         self.fig = None
         if self._builder is not None:
@@ -1956,3 +1957,4 @@ class GraphVisualization(pn.viewable.Viewer):
             for name in ("node_color", "edge_color", "node_size", "edge_width", "node_text",
                          "node_textfont", "signal_node_color", "signal_edge_color", "arrow_params", "plotly_config"):
                 setattr(self, name, deepcopy(type(self).param[name].default))
+        errors.raise_if_any()

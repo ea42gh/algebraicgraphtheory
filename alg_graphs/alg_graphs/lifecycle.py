@@ -7,6 +7,25 @@ import param
 
 
 
+class CleanupErrors:
+    """Finish independent owned cleanup stages, then report every failure."""
+
+    def __init__(self):
+        self.errors = []
+
+    def run(self, function, *args, **kwargs):
+        try:
+            return function(*args, **kwargs)
+        except Exception as error:
+            self.errors.append(error)
+
+    def raise_if_any(self):
+        if len(self.errors) == 1:
+            raise self.errors[0]
+        if self.errors:
+            raise ExceptionGroup("Graph viewer cleanup failed", self.errors)
+
+
 def _reactive_data(model):
     """A session may destroy required data before invoking its cleanup callbacks."""
     try:
@@ -71,13 +90,16 @@ class _Mounts:
 
     def dispose(self, component):
         self.disposing = True
+        errors = CleanupErrors()
         for key, (root, _, _) in list(self.roots.items()):
-            component._cleanup(root)
+            errors.run(component._cleanup, root)
+            errors.run(self.release, root, component)
             view = pn.state._views.get(key)
             # Never remove a caller's enclosing/shared view or its comm.
             if view is not None and view[0] is component:
                 pn.state._views.pop(key, None)
         self.owner = lambda: None
+        errors.raise_if_any()
 
 
 class _LifecycleRow(pn.Row):
@@ -109,13 +131,15 @@ def detach_param_pane(pane):
 
 
 def cleanup_components(components, roots):
+    errors = CleanupErrors()
     for component in components:
         if isinstance(component, pn.pane.Plotly):
             for model, _ in getattr(component, "_plot_models", component._models).values():
                 for source in model.data_sources:
-                    source.data = {}
-                model.update(data_sources=[], data=[], layout={})
+                    errors.run(setattr, source, "data", {})
+                errors.run(model.update, data_sources=[], data=[], layout={})
         for root in roots:
-            component._cleanup(root)
+            errors.run(component._cleanup, root)
         if hasattr(component, "_callback_context"):
             component._callback_context = None
+    errors.raise_if_any()

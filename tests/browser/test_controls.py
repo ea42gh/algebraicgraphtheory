@@ -1185,3 +1185,14 @@ def test_signal_tab_contains_scroll_and_keeps_lower_controls_reachable(viewer,vi
     expect(panel).to_have_attribute('data-gv-signal-identity','retained')
     lower.scroll_into_view_if_needed();reachable(lower)
     assert float(lower.input_value())==2.5
+
+
+def test_interrupted_cleanup_reports_failure_and_preserves_surviving_viewer(viewer):
+    """R45: failed cleanup releases the victim without breaking a live viewer."""
+    viewer.get_by_role('button', name='Mount cleanup victim', exact=True).click()
+    expect(viewer.locator('.js-plotly-plot:visible')).to_have_count(2)
+    viewer.get_by_role('button', name='Check interrupted cleanup', exact=True).click()
+    expect(viewer.get_by_text('Cleanup: application cleanup observer; released=True', exact=True)).to_be_visible()
+    expect(viewer.locator('.js-plotly-plot:visible')).to_have_count(1)
+    viewer.get_by_role('tab', name='Nodes', exact=True).click()
+    expect(viewer.get_by_role('tabpanel', name='Nodes', exact=True)).to_be_visible()

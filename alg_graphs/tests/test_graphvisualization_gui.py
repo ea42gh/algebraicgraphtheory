@@ -5636,3 +5636,35 @@ def test_signal_scroll_layout_retains_models_values_and_update_ownership(dimensi
         assert len(calls)==before and renderer.signal_edge_scalefactor==2.5 and renderer.closed
     finally:
         pane.param.unwatch(handle);gui.close();view._cleanup(root)
+
+
+@pytest.mark.parametrize("mounted", [False, True])
+@pytest.mark.parametrize("multiple", [False, True])
+def test_close_finishes_owned_cleanup_before_reporting_application_errors(mounted, multiple):
+    """R45: an observer failure cannot strand an already-closed renderer."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos)
+    layout = gui.view()
+    renderer = gui.vis
+    pane = gui._pane
+    controls = gui.controls
+    if mounted:
+        layout.get_root(Document())
+    def fail(event):
+        raise RuntimeError("application cleanup observer")
+    handles = [(layout, layout.param.watch(fail, "objects"))]
+    if multiple:
+        handles.append((controls, controls.param.watch(fail, "objects")))
+    expected = ExceptionGroup if multiple else RuntimeError
+    with pytest.raises(expected, match="cleanup"):
+        gui.close()
+    gui.close()
+    assert gui.closed and renderer.closed
+    assert renderer.fig is None and gui.vis is None
+    assert pane.object is None and layout.objects == []
+    assert not layout._mounts.roots and not pane._mounts.roots
+    assert controls.objects == []
+    assert list(graph) == list(pos)
+    for component, handle in handles:
+        component.param.unwatch(handle)

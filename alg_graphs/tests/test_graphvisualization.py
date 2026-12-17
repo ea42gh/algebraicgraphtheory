@@ -2694,3 +2694,20 @@ def test_implicit_default_layout_comparison_retains_original_noop_identity(patch
         assert view.fig.layout is layout
         assert view.fig.layout.template is template
     finally:view.close()
+
+
+def test_renderer_releases_buffers_even_when_owned_pane_close_raises(monkeypatch):
+    """R45: rendering resources are cleared before a pane failure propagates."""
+    from alg_graphs import GraphVisualization
+    renderer = GraphVisualization(nx.path_graph(3), pos={i:(float(i),0.) for i in range(3)})
+    pane = renderer.view()
+    original = pane.close
+    def fail():
+        original()
+        raise RuntimeError("pane cleanup observer")
+    monkeypatch.setattr(pane, "close", fail)
+    with pytest.raises(RuntimeError, match="pane cleanup observer"):
+        renderer.close()
+    renderer.close()
+    assert renderer.closed and renderer.fig is None
+    assert renderer._builder is None and renderer._plotly_pane is None

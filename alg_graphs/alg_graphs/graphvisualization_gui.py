@@ -15,7 +15,7 @@ try:
 except ImportError:  # pragma: no cover - absent required dependency
     go = None
 
-from .lifecycle import cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
+from .lifecycle import CleanupErrors, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
 from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
@@ -2905,21 +2905,22 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if self.closed:
             return
         self._closed = True
+        errors = CleanupErrors()
         self._suppress_widget_callbacks = True
         self._gui_pending.clear()
         self._camera_interactions.clear()
         self._camera_slider_interactions.clear()
-        self._camera_slider_commits.close()
+        errors.run(self._camera_slider_commits.close)
         self._pending_render = False
-        self._disconnect_watchers()
-        unwatch_all(self._dependency_watchers)
+        errors.run(self._disconnect_watchers)
+        errors.run(unwatch_all, self._dependency_watchers)
         layout = self._view_layout
         components = {id(c): c for top in (self.controls, self._pane, self._prewarm_pane)
                       if top is not None for c in top.select()}
         roots = [entry[0] for entry in layout._mounts.roots.values()] if layout is not None else []
         for component in components.values():
             if isinstance(component, pn.Param):
-                detach_param_pane(component)
+                errors.run(detach_param_pane, component)
             if isinstance(component, pn.widgets.Widget):
                 with param.parameterized.discard_events(component):
                     component.disabled = True
@@ -2927,19 +2928,19 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._settings_download_widget.callback = None
         if layout is not None:
             # Update live parents before model/comm teardown, removing plot views.
-            layout.objects = []
+            errors.run(setattr, layout, "objects", [])
         if self._pane is not None:
-            self._pane.close()
+            errors.run(self._pane.close)
         if self._prewarm_pane is not None:
-            self._prewarm_pane.object = None
-        cleanup_components(components.values(), roots)
+            errors.run(setattr, self._prewarm_pane, "object", None)
+        errors.run(cleanup_components, components.values(), roots)
         if layout is not None:
-            layout._mounts.dispose(layout)
+            errors.run(layout._mounts.dispose, layout)
         for component in components.values():
             if isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
-                component.objects = []
+                errors.run(setattr, component, "objects", [])
         if self.vis is not None:
-            self.vis.close()
+            errors.run(self.vis.close)
         for name, value in list(vars(self).items()):
             if isinstance(value, (pn.viewable.Viewable, BkModel)) or name.startswith("_cb_"):
                 setattr(self, name, None)
@@ -2947,3 +2948,4 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._trace_lines.clear()
         for name in ("vis", "G", "pos", "custom_pos", "_initial_pos", "signal", "signal_bounds"):
             setattr(self, name, None)
+        errors.raise_if_any()

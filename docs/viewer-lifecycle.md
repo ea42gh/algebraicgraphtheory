@@ -113,3 +113,16 @@ notebook execution also emitted the previously observed ZeroMQ shutdown
 `Connection reset by peer [10054]` diagnostic; the checker exited successfully
 and reported every notebook as OK. This is recorded rather than suppressed.
 Local checks do not establish remote CI or full dependency-range compatibility.
+
+
+## Interrupted disposal (R45)
+
+Close enters its terminal state before notifying application observers, so
+reentrant updates and repeated close cannot start another teardown. Independent
+owned cleanup stages still run when an observer raises: panes and mounts are
+disposed, renderer buffers are released and GUI references are cleared. A single
+failure is re-raised unchanged after cleanup; multiple failures are reported in
+an ExceptionGroup. Errors are visible rather than converted to successful close.
+Application observers remain caller-owned. This policy concerns ordinary Python
+exceptions; process interruption and interpreter termination are not recoverable
+cleanup guarantees.

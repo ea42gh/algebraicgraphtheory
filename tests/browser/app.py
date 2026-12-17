@@ -221,8 +221,38 @@ else:
     extreme_widths.on_click(prepare_extreme_widths)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
+    cleanup_check = pn.widgets.Button(name='Check interrupted cleanup', disabled=True)
+    cleanup_mount = pn.widgets.Button(name='Mount cleanup victim')
+    cleanup_host = pn.Column()
+    cleanup_victim = {}
+    def mount_cleanup_victim(event):
+        victim = GraphVisualizationGUI(nx.path_graph(3), pos={i:(float(i),0.) for i in range(3)})
+        cleanup_victim['gui'] = victim
+        cleanup_host.objects = [victim.view()]
+        cleanup_check.disabled = False
+        cleanup_mount.disabled = True
+    cleanup_mount.on_click(mount_cleanup_victim)
+    pn.state.curdoc.on_session_destroyed(lambda context: cleanup_victim.get('gui') and cleanup_victim['gui'].close())
+    cleanup_result = pn.pane.HTML('')
+    def check_cleanup(event):
+        victim = cleanup_victim.pop('gui')
+        layout = victim.view()
+        renderer = victim.vis
+        def fail(event):
+            raise RuntimeError('application cleanup observer')
+        handle = layout.param.watch(fail, 'objects')
+        try:
+            victim.close()
+        except RuntimeError as error:
+            outcome = str(error)
+        finally:
+            layout.param.unwatch(handle)
+        victim.close()
+        cleanup_check.disabled = True
+        cleanup_result.object = f'<p>Cleanup: {outcome}; released={victim.closed and renderer.closed and renderer.fig is None and victim.vis is None}</p>'
+    cleanup_check.on_click(check_cleanup)
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")
