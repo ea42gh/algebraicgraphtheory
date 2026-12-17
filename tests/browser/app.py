@@ -6,7 +6,8 @@ import numpy as np
 import panel as pn
 from alg_graphs import GraphVisualizationGUI
 
-pn.extension("plotly", notifications=True)
+host_notifications = pn.state.session_args.get('notifications', [b'1'])[0] != b'0'
+pn.extension("plotly", notifications=host_notifications)
 dimension = int(pn.state.session_args.get("dimension", [b"2"])[0])
 graph = nx.DiGraph()
 nodes = ["left", 17, ("tuple", 0)]
@@ -32,7 +33,7 @@ publications = [0]
 def report(event=None):
     if event is not None:
         publications[0] += 1
-    payload = dict(global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
+    payload = dict(global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
                    layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
                    node_size=gui.vis.node_size, edge_width=gui.vis.edge_width,
                    node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,

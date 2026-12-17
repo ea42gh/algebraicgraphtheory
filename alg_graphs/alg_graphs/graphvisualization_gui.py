@@ -160,10 +160,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._closed = False
         super().__init__(**params)
         self._dependency_watchers = parameter_watchers(self)
-        try:
-            pn.extension(notifications=True)
-        except Exception:
-            pass
         self.G = G
         self.pos = self._coerce_pos_dimension(pos)
         self.custom_pos = self._coerce_pos_dimension(pos) if pos is not None else None

@@ -1,5 +1,6 @@
 """Real controls, keyboard and accessibility checks; run with --ui."""
 import json
+import re
 from pathlib import Path
 import pytest
 from axe_playwright_python.sync_playwright import Axe
@@ -569,7 +570,7 @@ def test_real_deferred_font_error_targets_owned_control_and_recovers(viewer, fie
     expect(alert).to_have_attribute('data-gv-field', 'node_textfont.' + field)
     control = viewer.get_by_label(label, exact=True).first
     expect(control).to_have_attribute('aria-invalid', 'true')
-    expect(control).to_have_attribute('aria-description', __import__('re').compile('node_textfont'))
+    expect(control).to_have_attribute('aria-description', re.compile('node_textfont'))
     assert diagnostics(viewer)['publications'] == before
     if field == 'color':
         control.fill('#ff0000'); control.press('Tab')
@@ -579,3 +580,20 @@ def test_real_deferred_font_error_targets_owned_control_and_recovers(viewer, fie
         control.select_option(label='Helvetica')
     expect(alert).to_have_count(0)
     expect(control).not_to_have_attribute('aria-invalid', 'true')
+
+
+def test_host_disabled_notifications_keep_inline_validation_functional(viewer, viewer_url):
+    """R25: a host can disable notifications while real errors remain accessible."""
+    dimension = diagnostics(viewer)['dimension']
+    viewer.goto(f'{viewer_url}?dimension={dimension}&notifications=0')
+    plot(viewer).wait_for()
+    assert diagnostics(viewer)['global_notifications'] is False
+    tab(viewer, 'Signal')
+    field = viewer.get_by_label('Signal node color', exact=True)
+    field.fill("'invalid-color'"); field.press('Tab')
+    expect(viewer.locator('[data-gv-error]')).to_be_visible()
+    expect(field).to_have_attribute('aria-invalid', 'true')
+    assert diagnostics(viewer)['global_notifications'] is False
+    field.fill("'red'"); field.press('Tab')
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+    assert diagnostics(viewer)['global_notifications'] is False

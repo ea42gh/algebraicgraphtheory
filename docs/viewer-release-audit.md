@@ -1,6 +1,6 @@
 # Viewer maintainability and release audit
 
-Subsequent review fixes and current verification are recorded in the [remediation plan](viewer-remediation-plan.md) and [results](viewer-remediation-results.md). The thirteen-step evidence below is its dated snapshot.
+The latest R18–R25 fixes and verification are recorded in the [follow-up plan](viewer-followup-plan.md). Earlier review fixes are recorded in the [remediation plan](viewer-remediation-plan.md) and [results](viewer-remediation-results.md). The thirteen-step evidence below is its dated snapshot.
 
 Audit date: 2026-12-16. Baseline for this step: `1a90df8`. This closes the
 thirteen-step implementation queue locally; it does **not** declare an

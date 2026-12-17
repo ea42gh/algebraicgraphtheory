@@ -25,7 +25,7 @@ queue does not change billing, dependencies, licenses or release status.
 
 ## Results
 
-Pending implementation. Record exact checks and limitations per step below.
+Implementation results are recorded per step below; final cross-stack checks follow step 8.
 
 ### Step 1 — R18 complete
 
@@ -102,3 +102,48 @@ transactions, scoped helpers, multiple invalid properties and recovery. Six real
 Chromium cases invoke actual batched Plotly validation, verify the input's invalid
 state/description and recover using the corresponding control. These are not
 seeded alert messages. The cumulative notebook executes successfully.
+
+### Step 8 — R25 complete
+
+Both disabled-policy regressions failed before the fix. The constructor no longer
+calls `pn.extension`; the host selects optional notification support. Eight selected
+Windows host-policy cases pass, including both initial policies, failed construction,
+overlapping viewers and host changes before close. Two Chromium disabled-host-policy
+cases verify real inline errors, accessible association and correction. The cumulative
+notebook executes all eight sections successfully in the current Linux container.
+README and API references point to this queue and clarify the ownership contracts.
+
+## Final verification
+
+All eight steps are implemented, tested and verified in order. The planning
+commit is `87d1f4a`; steps 1–7 are `0f19fab`, `ffa20d5`, `253a4a1`, `3be8e3f`,
+`5ce1a57`, `c19a136`, `e4c76e5`. Step 8 and this evidence are committed together.
+The review baseline was 1,372 Python / 36 JavaScript / 57 browser cases; this
+queue adds 31 Python, two JavaScript and 22 browser regressions.
+
+| Environment/check | Final result |
+| --- | --- |
+| Windows Python 3.14.2, Panel 1.11.2, Param 2.5, Plotly 6.9, NumPy 2.5.5 | 1,403 passed; 3,682 warnings; 180.34 s |
+| Minimum Linux ARM64 Python 3.11.18, Panel 1.7.5, Param 2.1, Plotly 5.24, NumPy 1.26 | 1,403 passed; 13 warnings; 216.17 s |
+| Current Linux ARM64 Python 3.15.3, Panel 1.11.2, Param 2.5, Plotly 7.2, NumPy 2.5.5 | 1,403 passed; 3,680 warnings; 133.05 s |
+| Shipped camera/accessibility/benchmark JavaScript | 38 passed, zero skipped |
+| Current Chromium full interaction/accessibility suite | 79 passed; one warning; 250.23 s |
+| Minimum Chromium affected R18–R25 interactions | 22 passed; 57 deselected; one warning; 73.20 s |
+| Current course notebook queue | All 31 executed; source/template validation passed |
+| Minimum cumulative follow-up notebook | Executed successfully |
+
+Raw logs stay in ignored `build/followup/`. Notebook outputs remain cleared in
+Git. Tests used installed imports and seeded/generated graphs, with no downloads
+in the notebook path. Per-step notebook and browser checks preceded each commit.
+The final full suite retains the original rendering, settings, camera, disposal
+and semantic assertions. Warning counts remain visible; no blanket warning
+filter, test skip or latency-threshold relaxation was added.
+
+The full minimum browser suite and full minimum notebook queue were not rerun
+in this follow-up; the affected browser cases and new cumulative notebook were.
+Previously recorded package/import smoke evidence remains historical. This queue
+does not claim fresh performance timings, physical GPU/VRAM data, other browser
+engines, screen-reader results, or a release certification. Hosted CI was previously
+blocked by quota; a green hosted pipeline remains separate from local evidence.
+The documented latency, licensing and release/hardware gates remain open.
+

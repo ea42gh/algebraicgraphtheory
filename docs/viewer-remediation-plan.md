@@ -1,5 +1,8 @@
 # Viewer review remediation plan (R14–R17)
 
+Later findings R18–R25 and their verification are tracked in the
+[follow-up remediation plan](viewer-followup-plan.md). The results below are historical.
+
 Created 2026-12-16 after the [completed-rewrite review](viewer-completed-rewrite-review.md).
 Work proceeds in the following order. Each implementation step gets failing
 regressions first, targeted Python/JavaScript checks, an executed cleared-source

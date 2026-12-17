@@ -4924,3 +4924,36 @@ def test_batched_font_helper_and_multiple_invalid_properties_recover(dimension):
         assert not gui._help_message_pane.visible
     finally:
         gui.close()
+
+
+@pytest.mark.parametrize('initial', [False, True])
+@pytest.mark.parametrize('failed', [False, True])
+def test_notification_policy_belongs_to_host_across_viewer_lifetimes(initial, failed, monkeypatch):
+    """R25: construction, failure and overlapping closes cannot own host policy."""
+    previous = pn.config.notifications
+    viewers = []
+    try:
+        pn.config.notifications = initial
+        if failed:
+            def fail(*args, **kwargs):
+                raise RuntimeError('construction failure')
+            with monkeypatch.context() as patch:
+                patch.setattr(GraphVisualizationGUI, '_build_figure', fail)
+                with pytest.raises(RuntimeError, match='construction failure'):
+                    _owned_gui()
+        else:
+            viewers.extend([_owned_gui(), _owned_gui(3)])
+        assert pn.config.notifications is initial
+        if viewers:
+            viewers[0]._notify_help('Invalid host-policy probe', error=True, field='node_size')
+            assert viewers[0]._help_message_pane.visible
+            pn.config.notifications = not initial
+            viewers[0].close()
+            assert pn.config.notifications is (not initial)
+            viewers[1]._node_size_widget.value = 24
+            viewers[1].close()
+            assert pn.config.notifications is (not initial)
+    finally:
+        for gui in viewers:
+            gui.close()
+        pn.config.notifications = previous

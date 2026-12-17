@@ -101,3 +101,21 @@ and `trace.meta.raw_color_values`; colorbar ticks show the raw domain and
 selection indices remain unchanged. Other domains keep raw `marker.color`.
 Unrepresentable automatic centered/constant domains raise before commitment;
 explicit finite increasing limits can be supplied instead.
+
+
+## Follow-up ownership contracts
+
+The host application/notebook calls `pn.extension('plotly')` and decides whether
+optional notifications are enabled. Constructing/closing viewers changes neither
+notification nor throttling policy; inline validation remains available.
+
+`gui.param.trigger('SAVE')` and `gui.param.trigger('RESTORE')` invoke the same
+owned commands as the camera buttons. SAVE uses accepted command/relayout state;
+raw rejected transport snapshots are not authoritative.
+
+Node/edge palette controls retain typed values behind display labels. They offer
+the curated names and one current custom slot, not a growing palette library.
+Loading a new custom palette replaces that slot. Public `gui.view()` Row append,
+replace and removal of application children preserve the owned accessibility
+service. Preserve the viewer's internal children when replacing application
+content; `close()` is the lifecycle API. See the [follow-up results](viewer-followup-plan.md).
