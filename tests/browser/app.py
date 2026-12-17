@@ -39,6 +39,18 @@ if 'remediation' in pn.state.session_args:
             after=compute_shortest_paths(graph,0,weight='cost')
             reverse=compute_shortest_paths(nx.DiGraph([(0,1,{'cost':2})]),1,weight='cost',reverse=True)
             payload=dict(reachable=sorted(before),unchanged=before==after,reverse_distance=reverse[0])
+        elif mode == 'r53':
+            from alg_graphs import compute_graph_diameter
+            before=gui.vis.fig.to_json()
+            bad=gui.G.copy();nx.set_edge_attributes(bad,float('nan'),'cost')
+            try:
+                compute_graph_diameter(bad,weight='cost')
+            except ValueError:
+                rejected=True
+            else:
+                rejected=False
+            good=gui.G.copy();nx.set_edge_attributes(good,2,'cost')
+            payload=dict(rejected=rejected,figure_preserved=before==gui.vis.fig.to_json(),valid_diameter=compute_graph_diameter(good,weight='cost'))
         else:
             raise ValueError('Unknown remediation mode')
         result.object = '<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'

@@ -88,4 +88,22 @@ calls with time.perf_counter; report medians and retain all samples. The install
 root package supplies the after function; no sys.path changes or provider patches
 are used.
 
-Pending: R53, R54, R55.
+### R53 — complete
+
+Weighted diameter validates a transient O(V+E) normalized cost snapshot before
+searching or returning for a trivial graph. Named costs must be finite nonnegative
+real scalars. Missing attributes remain unit cost; bool/NumPy bool mean 0/1;
+NumPy integers become exact Python integers, avoiding fixed-width overflow;
+NumPy floating costs must fit float64. Other real exact values such as Fraction
+remain exact. Named None values are rejected, while NetworkX callable None still
+hides an edge. Floating distance overflow raises instead of returning infinity.
+No caller edge attributes are rewritten; unweighted queries ignore cost attributes.
+
+Each stack passes all 63 graph-property tests, two helper rejection/recovery cases
+in each browser and notebook execution. Before the implementation, 29 selected
+cost/overflow regressions failed. Valid parallel minima, missing defaults, hidden
+callable edges, arbitrary-size integers and wider floating rejection are covered.
+The browser checks that a rejected helper query leaves the plot usable and valid
+recovery returns diameter 4. Raw logs: build/quality/r53-*.
+
+Pending: R54, R55.

@@ -1,5 +1,8 @@
 import networkx as nx
 import random
+import math
+from numbers import Integral, Real
+import numpy as np
 from collections.abc import Sequence
 
 def compute_node_centrality(G, centrality_type="betweenness", normalized=True):
@@ -34,6 +37,30 @@ def compute_node_centrality(G, centrality_type="betweenness", normalized=True):
     except nx.NetworkXException as e:
         raise RuntimeError(f"Error computing {centrality_type} centrality: {e}")
 
+def _diameter_cost(value):
+    if isinstance(value, np.generic):
+        value = float(value) if isinstance(value, np.floating) else value.item()
+    if not isinstance(value, Real) or not 0 <= value < math.inf:
+        raise ValueError("Edge costs must be finite nonnegative real values; NumPy floats must fit float64")
+    return int(value) if isinstance(value, Integral) else value
+
+
+def _diameter_cost_snapshot(graph, weight):
+    """Validate once, retaining only this query's normalized adjacency costs."""
+    costs = {}
+    for source, neighbors in graph.adjacency():
+        row = costs[source] = {}
+        for target, data in neighbors.items():
+            if callable(weight):
+                value = weight(source, target, data)
+                row[target] = None if value is None else _diameter_cost(value)
+            elif graph.is_multigraph():
+                row[target] = min(_diameter_cost(attrs.get(weight, 1)) for attrs in data.values())
+            else:
+                row[target] = _diameter_cost(data.get(weight, 1))
+    return costs
+
+
 def compute_graph_diameter(G, approximate=False, weight=None):
     """
     Computes the diameter of a graph.
@@ -52,7 +79,12 @@ def compute_graph_diameter(G, approximate=False, weight=None):
 
     Directed graphs are treated as undirected. Disconnected exact results are the
     maximum component diameter. Weighted distances use Dijkstra and require
-    nonnegative edge costs; absent attributes default to one, as in NetworkX.
+    finite nonnegative real costs; absent attributes default to one. Boolean
+    costs are zero/one; NumPy integers normalize to exact Python integers and
+    NumPy floats must be representable as finite float64. Named None values are
+    invalid; NetworkX callable weights may return None to hide an edge. Costs are
+    snapshotted once per oriented adjacency without modifying the caller graph.
+    Floating distances that overflow are rejected rather than returned as infinity.
     """
     if approximate and weight is not None:
         raise ValueError("Weighted approximate diameter is unsupported; use approximate=False")
@@ -60,23 +92,26 @@ def compute_graph_diameter(G, approximate=False, weight=None):
 
     if num_nodes == 0:
         raise ValueError("Graph is empty, diameter is undefined.")
-    if num_nodes == 1:
-        return 0  # A single-node graph has a diameter of 0
-
     # Convert directed graphs to undirected only if necessary
     if G.is_directed():
         G = G.to_undirected(as_view=True)  # Avoids unnecessary memory duplication
 
-    # If all nodes are isolated, return diameter = 0
-    if G.number_of_edges() == 0:
-        return 0
-
     if weight is not None:
-        # Streaming all-pairs searches retain one distance row, not an n-by-n table.
-        # Disconnected graphs preserve the public maximum-component convention.
-        return max(max(lengths.values()) for _, lengths in
-                   nx.all_pairs_dijkstra_path_length(G, weight=weight))
+        costs = _diameter_cost_snapshot(G, weight)
+        if num_nodes == 1 or G.number_of_edges() == 0:
+            return 0
+        diameter = 0
+        # Stream distance rows; retain O(V+E) costs, never a dense distance matrix.
+        for _, lengths in nx.all_pairs_dijkstra_path_length(
+                G, weight=lambda source, target, data: costs[source][target]):
+            farthest = max(lengths.values())
+            if not 0 <= farthest < math.inf:
+                raise ValueError("Weighted distances must remain finite; reduce the cost scale")
+            diameter = max(diameter, farthest)
+        return diameter
 
+    if num_nodes == 1 or G.number_of_edges() == 0:
+        return 0
     if approximate:
         return nx.approximation.diameter(G)
     return max(nx.diameter(G.subgraph(component))

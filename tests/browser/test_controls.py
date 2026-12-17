@@ -1342,3 +1342,16 @@ def test_shortest_path_remediation_uses_consistent_reachable_results(viewer,view
     expect(state).to_contain_text('"reachable": [0, 1]')
     expect(state).to_contain_text('"unchanged": true')
     expect(state).to_contain_text('"reverse_distance": 2')
+
+
+def test_diameter_weight_remediation_rejects_nonfinite_cost_and_recovers(viewer,viewer_url):
+    """R53: invalid helper data stay rejected while the valid viewer remains usable."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r53&dimension={dimension}');plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    state=viewer.locator('[data-remediation-state]')
+    expect(state).to_contain_text('"rejected": true')
+    expect(state).to_contain_text('"figure_preserved": true')
+    expect(state).to_contain_text('"valid_diameter": 4')
+    viewer.get_by_role('tab',name='Nodes',exact=True).click()
+    expect(viewer.get_by_label('Node size',exact=True)).to_be_visible()

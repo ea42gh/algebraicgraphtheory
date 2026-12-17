@@ -1,3 +1,5 @@
+import numpy as np
+from fractions import Fraction
 import pytest
 import networkx as nx
 import random
@@ -379,3 +381,57 @@ def test_shortest_paths_dense_graph_uses_one_single_source_search(monkeypatch):
     monkeypatch.setattr(nx,'bidirectional_dijkstra',forbidden)
     assert compute_shortest_paths(graph,0,weight='cost')==dict(enumerate(range(40)))
     assert calls==[(0,'cost')]
+
+
+@pytest.mark.parametrize('kind',['edge','loop','parallel'])
+@pytest.mark.parametrize('cost',[float('nan'),float('inf'),float('-inf'),-1,1+2j,'3',None,[3],np.ma.masked])
+def test_diameter_rejects_invalid_costs_before_search_or_trivial_return(kind,cost):
+    """R53: invalid costs cannot produce plausible zero/finite diameters."""
+    graph=nx.MultiGraph() if kind=='parallel' else nx.Graph()
+    if kind=='loop':graph.add_edge(0,0,cost=cost)
+    else:
+        graph.add_edge(0,1,cost=cost)
+        if kind=='parallel':graph.add_edge(0,1,cost=1)
+    with pytest.raises(ValueError,match='finite nonnegative real'):
+        compute_graph_diameter(graph,weight='cost')
+
+
+@pytest.mark.parametrize('cost,expected',[(True,2),(False,0),(np.bool_(True),2),(np.int64(3),6),
+    (np.uint64(2**63),2**64),(np.float32(.5),1.),(Fraction(1,3),Fraction(2,3)),(10**400,2*10**400)])
+def test_diameter_normalizes_supported_costs_without_mutating_graph(cost,expected):
+    """R53: NumPy integers remain exact and booleans are explicit zero/one costs."""
+    graph=nx.path_graph(3);nx.set_edge_attributes(graph,cost,'cost')
+    assert compute_graph_diameter(graph,weight='cost')==expected
+    assert all(data['cost'] is cost for _,_,data in graph.edges(data=True))
+
+
+def test_diameter_rejects_nonrepresentable_derived_float_distances():
+    """R53: individually finite costs must not silently yield an infinite result."""
+    graph=nx.path_graph(3);nx.set_edge_attributes(graph,9e307,'cost')
+    with pytest.raises(ValueError,match='distances must remain finite'):
+        compute_graph_diameter(graph,weight='cost')
+
+
+def test_diameter_preserves_missing_attribute_and_hidden_callable_costs():
+    """R53: unit defaults and NetworkX callable edge hiding remain available."""
+    graph=nx.path_graph(3);graph[1][2]['cost']=2
+    assert compute_graph_diameter(graph,weight='cost')==3
+    graph.add_edge(0,2,hidden=True)
+    assert compute_graph_diameter(graph,weight=lambda u,v,d:None if d.get('hidden') else d.get('cost',1))==3
+    graph[0][1]['cost']=float('nan')
+    assert compute_graph_diameter(graph)==1
+
+
+def test_diameter_valid_parallel_costs_use_the_cheapest_edge():
+    """R53: normalized multigraph costs preserve minimum-edge Dijkstra semantics."""
+    graph=nx.MultiGraph();graph.add_edge(0,1,cost=10);graph.add_edge(0,1,cost=2);graph.add_edge(1,2,cost=3)
+    assert compute_graph_diameter(graph,weight='cost')==5
+
+
+def test_diameter_numpy_float_cost_must_fit_native_float():
+    """R53: wider NumPy floats cannot silently overflow during normalization."""
+    with np.errstate(over='ignore'):
+        value=np.longdouble('1e400')
+    graph=nx.Graph();graph.add_edge(0,1,cost=value)
+    with pytest.raises(ValueError,match='finite nonnegative real'):
+        compute_graph_diameter(graph,weight='cost')
