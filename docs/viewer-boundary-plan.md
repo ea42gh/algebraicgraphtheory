@@ -156,3 +156,26 @@ the documented compatibility guard, and backend finite camera support does not
 promise WebGL rendering throughout float64's range. Licensing and release remain
 author decisions. Hosted CI status is recorded after pushing this implementation;
 local endpoint checks do not substitute for a green hosted pipeline.
+
+
+## Commit and hosted CI record
+
+| Work | Pushed commit |
+| --- | --- |
+| Plan and review record | `d25036c` |
+| Step 1: interaction provenance | `aad8ff4` |
+| Step 2: reusable pane ownership | `28e27e0` |
+| Step 3: detached cleanup defaults | `f114378` |
+| Step 4: canonical style projection | `36f08bd` |
+| Step 5: NumPy scalar conversion | `9f4a5dc` |
+| Step 6: finite arrow sizes | `7047a60` |
+| Step 7: finite camera norms and final verification | `d145f62` |
+
+[Hosted pipeline 3210740963](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3210740963)
+for implementation commit `d145f62c0252cf0f93443c5fbc1b902776f25010` reports all
+five jobs failed before execution with `ci_quota_exceeded`: JavaScript, both
+compatibility endpoints and both browser endpoints. This is a hosted quota block,
+not a passing pipeline or a test failure observed during execution. No billing,
+runner, CI rules or dependency changes were made to bypass it. The final docs-only
+commit records this observed result. Temporary compatibility/proxy containers were
+returned to their initial stopped state; the running course container was retained.
