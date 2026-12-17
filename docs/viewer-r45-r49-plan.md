@@ -56,4 +56,20 @@ counterexample/approximation regressions failed before the implementation; seede
 zero-weight/disconnected all-pairs oracle comparisons also pass. Raw evidence:
 build/quality/r46-*. No generated notebook outputs are committed.
 
-Pending: R47, R48, R49.
+### R47 — complete
+
+The per-mount accessibility adapter now owns one active-property signal connection
+per live tab model. Changes schedule the existing coalesced reconciliation; retired
+models, reinstallation and disposal disconnect only owned listeners. No polling,
+attribute-wide observer or second update state machine was added.
+
+Eleven JavaScript accessibility tests pass, including two new tests that failed
+before the fix: server activation without DOM mutations and signal ownership on
+retirement/reinstallation/disposal while preserving a caller listener. Both pinned
+stacks pass 23 focused Python cases, four selected cases in each browser (2D/3D
+server activation and keyboard histories), and notebook execution. The minimum
+WebKit regression now observes Signal selected with the only zero Tab stop, then
+Camera activation by ArrowRight, followed by Python activation back to General.
+Raw results: build/quality/r47-*.
+
+Pending: R48, R49.

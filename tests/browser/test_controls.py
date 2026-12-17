@@ -1202,3 +1202,26 @@ def test_weighted_diameter_reports_exact_public_helper_result(viewer):
     """R46: a live notebook-style control reports the weighted counterexample."""
     viewer.get_by_role('button', name='Check weighted diameter', exact=True).click()
     expect(viewer.get_by_text('Weighted diameter: 20', exact=True)).to_be_visible()
+
+
+def test_server_driven_tab_changes_update_aria_and_roving_keyboard_focus(viewer):
+    """R47: Python activation synchronizes tab semantics on both supported stacks."""
+    tabs = viewer.get_by_role('tablist', name='Viewer controls', exact=True).get_by_role('tab')
+    for _ in range(2):
+        viewer.get_by_role('button', name='Activate Signal from Python', exact=True).click()
+        selected = viewer.get_by_role('tab', name='Signal', exact=True)
+        expect(selected).to_have_attribute('aria-selected', 'true')
+        expect(selected).to_have_attribute('tabindex', '0')
+        expect(viewer.get_by_role('tab', name='General', exact=True)).to_have_attribute('aria-selected', 'false')
+        expect(viewer.get_by_role('tabpanel', name='Signal', exact=True)).to_be_visible()
+        assert tabs.evaluate_all("items=>items.filter(t=>t.tabIndex===0).length") == 1
+        selected.focus()
+        viewer.keyboard.press('ArrowRight')
+        camera = viewer.get_by_role('tab', name='Camera', exact=True)
+        expect(camera).to_be_focused()
+        expect(camera).to_have_attribute('aria-selected', 'true')
+        viewer.get_by_role('button', name='Activate General from Python', exact=True).click()
+        general = viewer.get_by_role('tab', name='General', exact=True)
+        expect(general).to_have_attribute('aria-selected', 'true')
+        expect(general).to_have_attribute('tabindex', '0')
+        expect(camera).to_have_attribute('aria-selected', 'false')

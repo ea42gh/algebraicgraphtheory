@@ -35,7 +35,10 @@ function setup() {
   const tabs=Array.from({length:3},element);
   tabsRoot.headers={...element(),querySelectorAll:()=>tabs};
   const panels=Array.from({length:3},()=>({el:root(),model:{}}));
-  const tabsModel={id:'tabs',active:0,tabs:panels.map(v=>({child:v.model}))};
+  const activeSignal={listeners:new Set(),connect(fn){this.listeners.add(fn);},
+    disconnect(fn){this.listeners.delete(fn);},emit(){for(const fn of this.listeners)fn();}};
+  const tabsModel={id:'tabs',active:0,tabs:panels.map(v=>({child:v.model})),
+    properties:{active:{change:activeSignal}}};
   const tabsView={el:{shadowRoot:tabsRoot}, model:tabsModel, children:()=>panels};
   const owner={el:outer, model:{id:'outer'}, children:()=>[
     {el:{shadowRoot:field},model:{id:'size'}},tabsView]};
@@ -175,5 +178,34 @@ test('color pairing requires a live owned entry and restores caller attributes w
   f.state.reconcile();
   assert.equal(f.input.attrs['aria-hidden'],'false');
   assert.equal(f.input.attrs.tabindex,'4');
+  f.state.dispose();
+});
+
+
+test('server active changes reconcile semantics without DOM mutation or user clicks',()=>{
+  const f=setup(), signal=f.tabsModel.properties.active.change;
+  const caller=()=>{};signal.connect(caller);
+  f.tabsModel.active=2;signal.emit();signal.emit();
+  assert.equal(f.frames.size,1);
+  const render=[...f.frames.values()][0];f.frames.clear();render();
+  assert.deepEqual(f.tabs.map(t=>t.attrs['aria-selected']),['false','false','true']);
+  assert.deepEqual(f.tabs.map(t=>t.tabIndex),[-1,-1,0]);
+  f.state.reconcile();f.state.reconcile();
+  assert.equal(signal.listeners.size,2);
+  f.state.dispose();f.state.dispose();
+  assert.deepEqual([...signal.listeners],[caller]);
+  signal.emit();assert.equal(f.frames.size,0);
+});
+
+test('retired tab models disconnect their active signal and reinstallation owns one handler',()=>{
+  const f=setup(), signal=f.tabsModel.properties.active.change;
+  assert.equal(signal.listeners.size,1);
+  vm.runInNewContext(`(function(){${source}\n})()`,f.context);
+  assert.equal(signal.listeners.size,1);
+  const children=f.owner.children();
+  f.owner.children=()=>children.filter(v=>v!==f.tabsView);
+  f.state.reconcile();
+  assert.equal(signal.listeners.size,0);
+  signal.emit();assert.equal(f.frames.size,0);
   f.state.dispose();
 });

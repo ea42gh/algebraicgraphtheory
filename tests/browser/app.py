@@ -221,6 +221,11 @@ else:
     extreme_widths.on_click(prepare_extreme_widths)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
+    server_tab_actions = []
+    for index, name in [(0,'General'), (1,'Signal')]:
+        action = pn.widgets.Button(name='Activate '+name+' from Python')
+        action.on_click(lambda event, index=index: setattr(gui.controls, 'active', index))
+        server_tab_actions.append(action)
     diameter_check = pn.widgets.Button(name='Check weighted diameter')
     diameter_result = pn.pane.HTML('')
     def check_diameter(event):
@@ -265,5 +270,5 @@ else:
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

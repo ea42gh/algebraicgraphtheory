@@ -6,6 +6,7 @@ let disposed = false;
 let frame = null;
 const roots = new Set();
 const listeners = new Map();
+const tabSignals = new Map();
 const supplementalColors = new Map();
 const restoreColor = input => {
   const previous = supplementalColors.get(input);
@@ -92,6 +93,13 @@ const reconcile = () => {
   frame = null;
   if (disposed) return;
   const all = views();
+  const liveModels = new Set(all.map(current => current.model));
+  for (const [model, signal] of tabSignals) {
+    if (!liveModels.has(model)) {
+      signal.disconnect(schedule);
+      tabSignals.delete(model);
+    }
+  }
   const pairedColors = new Set();
   const alive = new Set(all.map(rootOf).filter(root => typeof root?.querySelector === 'function'));
   if ([...roots].some(root => !alive.has(root))) {
@@ -160,6 +168,11 @@ const reconcile = () => {
     const headers = root.querySelector('.bk-headers-wrapper, .bk-headers, .bk-header');
     const tabs = headers ? [...headers.querySelectorAll('.bk-tab')] : [];
     if (tabs.length && current.model?.tabs) {
+      if (!tabSignals.has(current.model)) {
+        const signal = current.model.properties.active.change;
+        signal.connect(schedule);
+        tabSignals.set(current.model, signal);
+      }
       headers.setAttribute("role", "tablist");
       headers.setAttribute("aria-label", "Viewer controls");
       root._gvTabs = {tabs, model: current.model};
@@ -212,7 +225,8 @@ state.dispose = () => {
     sheet.remove(); delete root._gvTabs;
   }
   for (const input of supplementalColors.keys()) restoreColor(input);
-  listeners.clear(); roots.clear();
+  for (const signal of tabSignals.values()) signal.disconnect(schedule);
+  tabSignals.clear(); listeners.clear(); roots.clear();
 };
 state.reconcile = reconcile;
 reconcile();
