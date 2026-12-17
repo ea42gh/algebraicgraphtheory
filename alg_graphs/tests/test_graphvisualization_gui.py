@@ -4988,3 +4988,72 @@ def test_camera_interaction_provenance_distinguishes_new_drag_from_stale_event(h
                 assert gui.camera_params == camera
     finally:
         gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_public_styles_sync_controls_and_next_edit_without_extra_publication(dimension):
+    """R29: canonical renderer edits synchronize controls before the next user edit."""
+    gui=_owned_gui(dimension);publications=[]
+    watch=gui._pane.param.watch(lambda e:publications.append(1),'object')
+    try:
+        with gui.transaction():
+            gui.vis.node_size=24.
+            gui.vis.edge_width=4.
+            gui.vis.node_textfont={'color':'red','size':24.,'family':'Verdana'}
+            gui.update(nodes=True,edges=True,arrows=False,signal=False)
+        assert gui._node_size_widget.value==24.
+        assert gui._edge_width_widget.value==4.
+        assert gui._node_textfont_size_widget.value==24.
+        assert gui._node_textfont_family_select_widget.value=='Verdana'
+        assert len(publications)==1
+        gui._node_size_widget.value += 1.
+        assert gui.vis.node_size==25. and len(publications)==2
+        values=np.array([1.,2.,3.])
+        gui.vis.node_size=values
+        gui.update(nodes=True,edges=False,arrows=False,signal=False)
+        assert gui._node_size_widget.value is None
+        assert 'Multiple' in gui._node_size_widget.placeholder
+        assert gui.vis.node_size is values
+        gui._node_size_widget.value=26.
+        assert gui.vis.node_size==26.
+    finally:
+        gui._pane.param.unwatch(watch)
+        gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_data_driven_style_projection_preserves_sources_and_explicit_uniform_actions(dimension):
+    """R29: projection does not sample callables or overwrite vector font/color sources."""
+    gui=_owned_gui(dimension);calls=[]
+    def size(node):calls.append(node);return 12.+len(calls)
+    try:
+        sizes=[12.,14.,16.];families=['Arial','Verdana','Arial']
+        gui.vis.node_size=size
+        gui.vis.node_color=np.array([0.,1.,2.])
+        gui.vis.node_textfont={'color':['red','green','blue'],'size':sizes,'family':families}
+        calls.clear()
+        gui.update(nodes=True,edges=False,arrows=False,signal=False)
+        assert calls==gui.vis.node_list
+        assert gui.vis.node_size is size and gui._node_size_widget.value is None
+        assert gui._node_color_widget.disabled
+        assert gui._node_textfont_size_widget.value is None
+        assert gui._node_textfont_family_select_widget.value is None
+        gui._uniform_color_buttons['node_textfont.color'].clicks += 1
+        assert isinstance(gui.vis.node_textfont['color'],str)
+        assert gui.vis.node_textfont['size']==sizes and gui.vis.node_textfont['family']==families
+        gui._uniform_color_buttons['node_color'].clicks += 1
+        assert isinstance(gui.vis.node_color,str) and not gui._node_color_widget.disabled
+    finally:gui.close()
+
+
+def test_mixed_numeric_control_model_uses_null_not_nan():
+    """R29: formatted numeric models must expose a real blank placeholder."""
+    from bokeh.document import Document
+    gui=_owned_gui();root=gui.view().get_root(Document())
+    try:
+        gui.vis.node_size=np.array([1.,2.,3.])
+        gui.update(nodes=True,edges=False,arrows=False,signal=False)
+        model=gui._node_size_widget._models[root.id][0]
+        assert model.value is None
+        assert model.placeholder.startswith('Multiple values')
+    finally:gui.close()

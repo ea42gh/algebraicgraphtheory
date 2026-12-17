@@ -658,3 +658,36 @@ def test_closed_mutable_styles_do_not_pollute_fresh_browser_view(page,viewer_url
     assert layers(page,'nodes')[0]['textfont']['size']==14
     page.get_by_role('button',name='Publish renderer edit',exact=True).click()
     wait_plot(page,"p => Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===24)")
+
+
+def test_public_styles_display_canonical_values_before_next_keyboard_edit(viewer):
+    """R29: actual controls follow public edits and increment from the new scalar."""
+    viewer.get_by_role('button',name='Apply public renderer styles',exact=True).press('Enter')
+    wait_state(viewer,'node_size',24)
+    tab(viewer,'Nodes')
+    expect(viewer.get_by_label('Node size',exact=True)).to_have_value('24.00')
+    expect(viewer.get_by_label('Text size',exact=True)).to_have_value('24.00')
+    expect(viewer.get_by_label('Font family',exact=True)).to_have_value('Verdana')
+    viewer.get_by_role('button',name='Increase Node size',exact=True).click()
+    wait_state(viewer,'node_size',24.01)
+    assert layers(viewer,'nodes')[0]['marker']['size']==[24.01]*3
+
+
+def test_mixed_styles_remain_truthful_until_explicit_uniform_edit(viewer):
+    """R29: mixed data is retained until numeric input or a uniform-color action."""
+    tab(viewer,'Signal');viewer.get_by_label('Allow signal',exact=True).uncheck()
+    viewer.get_by_role('button',name='Apply mixed renderer styles',exact=True).press('Enter')
+    tab(viewer,'Nodes')
+    field=viewer.get_by_label('Node size',exact=True)
+    expect(field).to_have_value('')
+    expect(field).to_have_attribute('placeholder','Multiple values (enter a uniform value)')
+    expect(viewer.get_by_label('Node color',exact=True)).to_be_disabled()
+    expect(viewer.get_by_label('Text size',exact=True)).to_have_value('')
+    expect(viewer.get_by_label('Font family',exact=True).locator('option:checked')).to_have_text('Multiple values')
+    viewer.get_by_role('button',name='Use uniform text color',exact=True).click()
+    wait_plot(viewer, "p => typeof p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').textfont.color==='string'")
+    assert layers(viewer,'nodes')[0]['textfont']['size']==[12.,14.,16.]
+    number(viewer,'Node size',26);wait_state(viewer,'node_size',26)
+    viewer.get_by_role('button',name='Use uniform node color',exact=True).click()
+    expect(viewer.get_by_label('Node color',exact=True)).to_be_enabled()
+    wait_plot(viewer,"p => typeof p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.color==='string'")

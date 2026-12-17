@@ -119,3 +119,13 @@ Loading a new custom palette replaces that slot. Public `gui.view()` Row append,
 replace and removal of application children preserve the owned accessibility
 service. Preserve the viewer's internal children when replacing application
 content; `close()` is the lifecycle API. See the [follow-up results](viewer-followup-plan.md).
+
+
+Committed public renderer style edits now synchronize their manual controls through
+`gui.update()`. Numeric mixed/automatic inputs show a placeholder; entering a
+number explicitly replaces the source uniformly. Data-driven color pickers are
+read-only until **Use uniform node/edge/text color** is selected. Synchronization
+does not execute callables, coerce per-entity data to scalar defaults, or publish
+another figure. Controls describe base styles; active signal overrides remain
+owned by Signal controls. Invalid pending edits do not replace the committed
+projection. See [boundary remediation](viewer-boundary-plan.md).

@@ -64,3 +64,21 @@ objects. Seventeen selected close/collection cases pass. Both Chromium fresh-vie
 checks render the original font after closed dictionaries are mutated and remain
 editable. The cumulative notebook executes successfully, checking identities and
 future defaults without changing global class state.
+
+### Step 4 — R29 complete
+
+Both canonical-control regressions failed before the fix. `gui_styles` now
+projects committed base inputs through the existing publication owner. Owned
+callbacks are paused only during this projection; Panel model updates and external
+observers remain active. Scalar styles, fonts, palettes, visibility and cumulative
+arrow opacity synchronize without another figure publication. Numeric multiple /
+automatic values remain blank/editable; data-driven colors require an explicit
+uniform-color action. Font edits preserve unrelated vector fields and projection
+never executes callables. Five focused scalar/mixed/model tests, 40 selected style
+cases and 48 selected font/lifecycle cases pass. Four current and four minimum
+Chromium scalar/mixed-font/color workflows pass; six real font-error cases also
+passed during this step. The cumulative notebook executes successfully.
+
+Browser verification caught Panel's None -> NaN conversion. A small documented
+FloatInput subclass preserves Bokeh Spinner's supported null value; no DOM patch
+or renderer-data coercion hides the issue. The new model regression checks this.

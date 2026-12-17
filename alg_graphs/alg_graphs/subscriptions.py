@@ -87,7 +87,7 @@ class _Subscriptions:
         weak_owner = self._owner
         def guarded(*args):
             owner = weak_owner() if weak_owner is not None else None
-            if weak_owner is not None and (owner is None or owner.closed):
+            if weak_owner is not None and (owner is None or owner.closed or getattr(owner, "_syncing_style_controls", False)):
                 return
             function = weak_callback()
             if function is not None:

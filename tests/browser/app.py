@@ -123,5 +123,20 @@ else:
         gui.view()[-1] = pn.pane.Markdown('Replacement legend')
     replace_legend.on_click(replace_application_legend)
     remove_legend.on_click(lambda event: gui.view().pop(-1))
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, state,
+    public_styles = pn.widgets.Button(name='Apply public renderer styles')
+    mixed_styles = pn.widgets.Button(name='Apply mixed renderer styles')
+    def apply_public_styles(event):
+        gui.vis.node_size = 24.
+        gui.vis.edge_width = 4.
+        gui.vis.node_textfont = {'color':'red','size':24.,'family':'Verdana'}
+        gui.update(nodes=True,edges=True,arrows=False,signal=False)
+    def apply_mixed_styles(event):
+        gui.vis.node_size = np.array([12.,16.,20.])
+        gui.vis.node_color = np.array([0.,1.,2.])
+        gui.vis.node_color_mode = 'numeric'
+        gui.vis.node_textfont = {'color':['red','green','blue'],'size':[12.,14.,16.],'family':['Arial','Verdana','Arial']}
+        gui.update(nodes=True,edges=False,arrows=False,signal=False)
+    public_styles.on_click(apply_public_styles)
+    mixed_styles.on_click(apply_mixed_styles)
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

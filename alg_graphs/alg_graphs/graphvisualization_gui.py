@@ -22,12 +22,13 @@ from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .accessibility import _AccessibleViewerRow
-from .widget_compat import make_widget, set_widget_label, displayed_param_widgets
+from .widget_compat import StyleFloatInput, make_widget, set_widget_label, displayed_param_widgets
 from html import escape
 from .viewer_settings import (export_color_settings, validate_color_settings, export_settings_fields,
                               decode_settings_fields, GUI_SETTINGS_FIELDS, VIS_SETTINGS_FIELDS)
 from .graphvisualization import GraphVisualization
 from .assign_colors_and_sizes import compute_edge_width
+from .gui_styles import install_style_actions, sync_style_controls
 from .gui_signals import graph_signal, _graph_signal, _signal_geometry, _signal_bar_traces
 
 
@@ -443,7 +444,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
             has_reciprocal = self._has_reciprocal_edges_in_graph()
             show_arrows_default = bool(getattr(gv, "show_arrows", False))
-            self._reciprocal_edge_curve_strength_widget = make_widget(pn.widgets.FloatInput,
+            self._reciprocal_edge_curve_strength_widget = make_widget(StyleFloatInput,
                 "Reciprocal separation",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "reciprocal_edge_curve_strength", 0.12), 0.12)), 2),
@@ -451,7 +452,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 width=105,
                 disabled=(not has_reciprocal),
             )
-            self._self_loop_scale_widget = make_widget(pn.widgets.FloatInput,
+            self._self_loop_scale_widget = make_widget(StyleFloatInput,
                 "Loop scale",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "self_loop_scale", 1.0), 1.0)), 2),
@@ -477,21 +478,21 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             )
             self._node_show_widget = make_widget(pn.widgets.Checkbox, "Show nodes", value=bool(getattr(gv, "show_nodes", True)))
             self._node_show_labels_widget = make_widget(pn.widgets.Checkbox, "Show labels", value=bool(getattr(gv, "show_node_labels", True)))
-            self._node_size_widget = make_widget(pn.widgets.FloatInput,
+            self._node_size_widget = make_widget(StyleFloatInput,
                 "Node size",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "node_size", 15.0), 15.0)), 2),
                 format="0.00",
                 width=78,
             )
-            self._node_opacity_widget = make_widget(pn.widgets.FloatInput,
+            self._node_opacity_widget = make_widget(StyleFloatInput,
                 "Opacity",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "node_opacity", 1.0), 1.0)), 2),
                 format="0.00",
                 width=78,
             )
-            self._node_line_width_widget = make_widget(pn.widgets.FloatInput,
+            self._node_line_width_widget = make_widget(StyleFloatInput,
                 "Outline width",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "node_line_width", 1.0), 1.0)), 2),
@@ -567,7 +568,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._node_cmap_widget,
                 margin=(0, 0, 0, 0),
             )
-            self._node_textfont_size_widget = make_widget(pn.widgets.FloatInput,
+            self._node_textfont_size_widget = make_widget(StyleFloatInput,
                 "Text size",
                 step=0.01,
                 value=max(1.0, round(float(self._as_float(textfont_default.get("size", 14.0), 14.0)), 2)),
@@ -618,14 +619,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._edge_cmap_widget = make_widget(pn.widgets.Select,
                 "Edge cmap", options=self._edge_cmap_options, value=edge_cmap_default, width=110
             )
-            self._edge_width_widget = make_widget(pn.widgets.FloatInput,
+            self._edge_width_widget = make_widget(StyleFloatInput,
                 "Edge width",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "edge_width", 2.0), 2.0)), 2),
                 format="0.00",
                 width=90,
             )
-            self._edge_opacity_widget = make_widget(pn.widgets.FloatInput,
+            self._edge_opacity_widget = make_widget(StyleFloatInput,
                 "Edge opacity",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "edge_opacity", 0.8), 0.8)), 2),
@@ -649,14 +650,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     arrow_opacity_default = float(self._as_float(getattr(gv, "arrow_spec", {}).get("arrow_opacity", 1.0), 1.0))
             except Exception:
                 arrow_opacity_default = 1.0
-            self._arrow_opacity_widget = make_widget(pn.widgets.FloatInput,
+            self._arrow_opacity_widget = make_widget(StyleFloatInput,
                 "Arrow opacity",
                 step=0.01,
                 value=round(float(arrow_opacity_default), 2),
                 format="0.00",
                 width=95,
             )
-            self._arrow_scale_widget = make_widget(pn.widgets.FloatInput,
+            self._arrow_scale_widget = make_widget(StyleFloatInput,
                 "Arrow scale",
                 step=0.01,
                 value=round(float(self._as_float(getattr(gv, "arrow_scale_factor", 1.0), 1.0)), 2),
@@ -724,6 +725,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 ('Edges', self.tab_edges),
                 ('Dense', self.tab_dense),
             ]
+        install_style_actions(self)
         self._tabs_all = list(tabs)
         self._controls = pn.Tabs(*self._tabs_all)
         self.controls = self._controls
@@ -762,6 +764,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             raise
         self._watchers_installed = True
 
+    def _on_uniform_color(self, event):
+        field = next(field for field, button in self._uniform_color_buttons.items() if button is event.obj)
+        callback = {'node_color':self._on_node_color_change, 'edge_color':self._on_edge_color_change,
+                    'node_textfont.color':self._on_node_textfont_color_change}[field]
+        callback(None)
+
     def _install_owned_watchers(self):
         self._subscriptions.watch(self, self._on_dimension_change, "force_3d")
         # Signal controls have one request route; layout, size and camera use dependencies.
@@ -789,6 +797,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if hasattr(self, '_camera_r_widget'):
             for widget in (self._camera_r_widget, self._camera_az_widget, self._camera_el_widget):
                 self._subscriptions.watch(widget, self._on_camera_widget_change, ['value', 'value_throttled'])
+        for button in self._uniform_color_buttons.values():
+            self._subscriptions.click(button, self._on_uniform_color)
         self._subscriptions.watch(self, self._on_save_button, 'SAVE')
         self._subscriptions.watch(self, self._on_restore_button, 'RESTORE')
         if hasattr(self, '_save_btn'):
@@ -1239,7 +1249,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             current = {}
         new_textfont = dict(current)
         new_textfont.update(updates)
-        if "size" in new_textfont:
+        if "size" in updates:
             try:
                 new_textfont["size"] = max(1.0, round(float(self._as_float(new_textfont.get("size", 14.0), 14.0)), 2))
             except Exception:
@@ -2930,6 +2940,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             return
         self._sync_effective_box_select()
         self._sync_display_control_state_from_vis()
+        sync_style_controls(self)
+        if self.closed:
+            return
         self._ensure_3d_uirevision(self.vis.fig)
         config = self.vis._plotly_config()
         if self.hide_problematic_camera_modebar_buttons:
