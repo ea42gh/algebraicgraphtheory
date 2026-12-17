@@ -2012,6 +2012,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             raise ValueError("Settings gui and vis must be mappings")
         gui = decode_settings_fields(self, payload.get("gui", {}), GUI_SETTINGS_FIELDS, "gui")
         vis = decode_settings_fields(self.vis, payload.get("vis", {}), VIS_SETTINGS_FIELDS, "vis")
+        if 'camera_params' in gui:
+            try:
+                self._normalize_camera(gui['camera_params'], use_default=False)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError(f'settings.gui.camera_params: {error}') from error
         # Legacy files intentionally migrate from current entity order, not receiver history.
         history = payload.get("category_history") if version == 2 else {}
         registries = validate_color_settings(self.vis, vis, history)
@@ -2333,11 +2338,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _apply_camera_params(self):
         x, y, z = self.spherical_to_cartesian(self.camera_r, self.camera_azimuth, self.camera_elevation)
-        self.camera_params = dict(
+        self.camera_params = self._normalize_camera(dict(
             up=dict(x=0, y=0, z=1),
             center=dict(x=0, y=0, z=0),
             eye=dict(x=x, y=y, z=z)
-        )
+        ))
 
     @param.depends('camera_r', 'camera_azimuth', 'camera_elevation', watch=True)
     def set_view_point_from_params(self):
@@ -2411,9 +2416,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _camera_to_rae(self, camera):
         eye = camera['eye']
-        r = math.sqrt(eye['x']**2 + eye['y']**2 + eye['z']**2)
+        r = math.hypot(eye['x'], eye['y'], eye['z'])
+        if not math.isfinite(r):
+            raise ValueError('camera radius must remain finite as a float')
         az = math.degrees(math.atan2(eye['y'], eye['x']))
-        el = math.degrees(math.asin(eye['z'] / r)) if r else 0.0
+        el = math.degrees(math.asin(max(-1., min(1., eye['z'] / r)))) if r else 0.0
         return r, az, el
 
     def _set_camera_on_figure(self, fig, camera, uirevision=None):
@@ -2629,11 +2636,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     return None
             if x is None or y is None or z is None:
                 return None
-            return {
-                'x': float(x),
-                'y': float(y),
-                'z': float(z)
-            }
+            try:
+                point = {'x':float(x), 'y':float(y), 'z':float(z)}
+            except (TypeError, ValueError, OverflowError) as error:
+                raise ValueError('camera coordinates must be finite real floats') from error
+            if not all(math.isfinite(value) for value in point.values()):
+                raise ValueError('camera coordinates must be finite real floats')
+            return point
         up = _point(_field(cam, 'up'))
         center = _point(_field(cam, 'center'))
         eye = _point(_field(cam, 'eye'))
@@ -2645,14 +2654,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             center = {'x': 0.0, 'y': 0.0, 'z': 0.0}
         if eye is None:
             eye = {'x': 1.0, 'y': 1.0, 'z': 1.0}
-        return {'up': up, 'center': center, 'eye': eye}
+        result = {'up': up, 'center': center, 'eye': eye}
+        self._camera_to_rae(result)
+        return result
 
     def _sync_camera_sliders_from_params(self):
-        eye = self.camera_params['eye']
-        r = math.sqrt(eye['x']**2 + eye['y']**2 + eye['z']**2)
-        az = math.degrees(math.atan2(eye['y'], eye['x']))
-        el = math.degrees(math.asin(eye['z'] / r)) if r else 0.0
-        self._set_camera_sliders(r, az, el)
+        self._set_camera_sliders(*self._camera_to_rae(self.camera_params))
 
     def _set_camera_sliders(self, r, az, el):
         self._begin_slider_suppression()
@@ -2696,11 +2703,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if eye is None:
             eye = self.camera_params.get('eye', {'x': 0, 'y': 0, 'z': 1})
         try:
-            return {
+            return self._normalize_camera({
                 'up': {'x': float(up['x']), 'y': float(up['y']), 'z': float(up['z'])},
                 'center': {'x': float(center['x']), 'y': float(center['y']), 'z': float(center['z'])},
                 'eye': {'x': float(eye['x']), 'y': float(eye['y']), 'z': float(eye['z'])}
-            }
+            }, use_default=False)
         except Exception:
             return None
 
@@ -2754,7 +2761,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if not isinstance(provenance, dict):
                 return
             source, sequence = provenance.get('source'), provenance.get('sequence')
-            if (source not in models or provenance.get('revision') != f'gui-camera-{self._gui_camera_revision}'
+            if (not isinstance(source, str) or source not in models or provenance.get('revision') != f'gui-camera-{self._gui_camera_revision}'
                     or type(sequence) is not int or sequence <= self._camera_interactions.get(source, 0)):
                 return
             self._camera_interactions[source] = sequence

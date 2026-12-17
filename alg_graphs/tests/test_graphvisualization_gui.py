@@ -5100,3 +5100,34 @@ def test_nonfinite_numpy_settings_fail_before_opening_file(value,tmp_path):
             gui.save_settings(destination)
         assert destination.read_text(encoding='utf-8')=='keep'
     finally:gui.close()
+
+
+@pytest.mark.parametrize('radius',[1e200,1e-200])
+def test_finite_camera_norms_preserve_large_and_tiny_radius_through_settings(radius):
+    """R32: camera norm conversion must neither overflow nor silently underflow."""
+    gui=_owned_gui(3);other=None
+    try:
+        gui.camera_r=radius
+        gui.param.trigger('SAVE')
+        assert gui._camera_to_rae(gui._saved_camera_params)[0]==pytest.approx(radius,rel=1e-14,abs=0.)
+        payload=gui.save_settings()
+        other=_owned_gui(3);other.load_settings(payload)
+        assert other.camera_r==pytest.approx(radius,rel=1e-14,abs=0.)
+        gui.camera_r=3.;gui.param.trigger('RESTORE')
+        assert gui.camera_r==pytest.approx(radius,rel=1e-14,abs=0.)
+    finally:
+        gui.close()
+        if other is not None:other.close()
+
+
+def test_unrepresentable_camera_norm_rejects_before_adoption_and_recovers():
+    """R32: invalid native norms cannot replace accepted orientation or figure."""
+    gui=_owned_gui(3);camera=gui._normalize_camera(gui.camera_params);before=gui.vis.fig.to_json()
+    try:
+        payload={'gui':{'camera_params':{'eye':{'x':1.7e308,'y':1.7e308,'z':1.7e308}}}}
+        with pytest.raises(ValueError,match='finite'):
+            gui.load_settings(payload)
+        assert gui.camera_params==camera and gui.vis.fig.to_json()==before
+        gui.load_settings({'gui':{'camera_params':{'eye':{'x':2.,'y':1.,'z':1.}}}})
+        assert gui.camera_r==pytest.approx(np.sqrt(6.))
+    finally:gui.close()

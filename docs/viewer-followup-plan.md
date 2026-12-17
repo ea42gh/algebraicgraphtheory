@@ -1,5 +1,8 @@
 # Viewer follow-up remediation (R18–R25)
 
+Subsequent findings R26–R32 and their results are tracked in the
+[boundary remediation plan](viewer-boundary-plan.md). The evidence below is historical.
+
 Created 2026-12-16 against `5fb0068`, following [the review](viewer-remediation-review.md).
 Implement in order; each step includes defect regressions, executed notebook cells,
 real Chromium checks in 2D and 3D where applicable, a results entry, and its own

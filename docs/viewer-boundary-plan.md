@@ -26,7 +26,7 @@ this queue does not change billing, dependencies, licenses or release status.
 
 ## Results
 
-Implementation pending; record exact evidence and limitations per step below.
+Per-step implementation evidence is recorded below. Final cross-stack checks follow step 7.
 
 ### Step 1 — R26 complete
 
@@ -105,3 +105,54 @@ Seventy selected arrow tests pass on Windows and all four overflow/recovery case
 pass on current Linux. Two Chromium invalid/valid upload workflows retain the
 last display on failure and restore actual finite arrows. The cumulative notebook
 executes both dimensions, retaining figure/spec on overflow and rendering recovery.
+
+### Step 7 — R32 complete
+
+All three new norm/settings regressions failed before the fix. Both radius paths
+now share `math.hypot`, finite validation and bounded asin input. Camera mappings
+preflight before settings assignments; invalid native camera candidates are ignored
+before adoption. Forty-one selected Windows camera/SAVE/relayout cases pass. Four
+Chromium invalid-norm/recovery and genuine rapid-drag cases pass, and the cumulative
+notebook executes all seven sections. Tiny/large backend values are tested without
+claiming WebGL renders every float64 magnitude. Final full-suite results follow.
+
+
+## Final verification — 2026-12-16
+
+All seven steps were implemented in order. Each step added reproducing regression
+coverage, executed its cumulative notebook cells, exercised affected real Chromium
+interactions, and was committed/pushed separately. Final checks use the complete
+implementation, including the shared style projection module and nullable widget.
+
+| Environment/check | Result |
+| --- | --- |
+| Windows Python 3.14.2, Panel 1.11.2 / Param 2.5 / Plotly 6.9 | `python -m pytest tests alg_graphs/tests`: 1,431 passed, 3,824 warnings, 182.17 s |
+| Current Linux ARM64 Python 3.15.3, Panel 1.11.2 / Param 2.5 / Plotly 7.2 | Same complete Python suite: 1,431 passed, 3,820 warnings, 140.14 s |
+| Minimum Linux ARM64 Python 3.11.18, Panel 1.7.5 / Param 2.1 / Plotly 5.24 | Same complete Python suite: 1,431 passed, 13 warnings, 231.71 s |
+| JavaScript model/camera/accessibility suite | 39 passed; zero skipped |
+| Current Chromium full browser suite | 95 passed, 1 warning, 295.54 s |
+| Minimum Chromium affected boundary cases | 16 passed, 79 deselected, 1 warning, 52.46 s |
+| Current notebook queue | All 32 course/viewer notebooks executed; template validated; cleared sources retained |
+| Minimum cumulative boundary notebook | All seven sections executed |
+| Both Linux endpoints: fresh source/wheel builds and isolated core-only imports | Passed editable/source and isolated wheel asset, 2D/3D model and cleanup smoke checks |
+
+Raw logs, built distributions and executed notebooks remain untracked under
+`build/boundaries/` (container logs are copied there for local inspection). Python
+checks emit dependency deprecation/runtime warnings; these are reported rather
+than suppressed by new skips. Notebook kernels also report their existing local
+TCP transport warning. Browser verification uses software Chromium/WebGL in the
+containers. The minimum stack ran the 16 affected browser cases and cumulative
+boundary notebook, not the entire browser/notebook queues.
+
+## Remaining release limits
+
+The fixes close R26–R32 within the tested boundaries. They do not establish
+physical GPU/VRAM reclamation, other browser engines, full screen-reader behavior,
+or target-hardware performance. Existing matched latency measurements remain
+152.97 ms in 2D and 246.55 ms in 3D, above the 100 ms goal; this queue makes no new
+performance improvement claim. The browser suite includes benchmark-driver smoke
+coverage, not a fresh matched latency study. Legacy untagged camera events retain
+the documented compatibility guard, and backend finite camera support does not
+promise WebGL rendering throughout float64's range. Licensing and release remain
+author decisions. Hosted CI status is recorded after pushing this implementation;
+local endpoint checks do not substitute for a green hosted pipeline.

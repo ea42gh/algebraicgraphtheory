@@ -26,6 +26,7 @@ these exposed controls still use explicit `gui.update(...)`.
 | Generic signal display option / palette | One guarded signal normalizer -> existing GUI owner | Node-only presets; explicit specifics win one notification batch, sequential edits apply in order; ineffective specific state skips rendering | Step 2 verified; [contract](viewer-signal-presets.md) |
 | General layout/reset and dimension | Existing dependencies / owned dimension handler -> GUI owner | Base positions, dimensional controls and derived geometry | Step 6 verified: finite uniform positions, owned reset data, rejected layouts, empty dimension/control parity; derived-state/render commitment protected by step 7 |
 | Nodes/Edges dedicated style widgets | Existing normalized handlers -> GUI owner, selected layers | Base graph node/edge/arrow styling | Shared validated assignment -> selected GUI dirty work; dedicated widget and both-stack browser tests |
+| Uniform node/edge/text color actions | Owned click -> existing color/font handler -> GUI owner | Explicitly replace a data-driven source with the scalar picker color; synchronization alone retains the source | R29 unit and both-stack browser coverage; numeric multiple/automatic values remain editable via blank placeholders |
 | Camera sliders / SAVE / RESTORE / drag | Existing camera intent and pane relayout adapter | Explicit camera changes or adopted frontend camera; style refresh retains view | Python/JavaScript plus both-stack browser first-drag, keyboard SAVE/RESTORE and dimension checks; hosted quota blocked |
 | Size/border/config controls | Existing size/config handlers -> GUI owner | Pane and figure dimensions/configuration | Complete persisted/excluded field inventory and typed conversions; source/wheel and browser checks |
 | Settings download/upload | Existing save/load pipeline -> GUI owner | Schema 2 category history and complete explicit non-data inventory; shared typed conversions | R3/R4 complete; effective arrow snapshot independent of receiver history |
@@ -88,3 +89,10 @@ remains intentional. Raw renderer API assignments and private helper probes have
 different entry boundaries; see the [API/migration matrix](viewer-api.md).
 
 `allow_signal` gates only GUI signal overrides/bars at preparation; disabling retains its payload and restores base styles. Renderer `set_signal()` endpoints/stems use their separate `show_signal` gate.
+
+
+R26–R32 refine the boundaries: settled user camera events carry current-view /
+command / sequence provenance; reusable pane wrappers survive parent composition;
+closed mutable defaults are detached; public scalar styles project into controls;
+settings NumPy values and final arrow sizing validate representability. Camera
+radius uses a scaled norm. See the [boundary plan and results](viewer-boundary-plan.md).

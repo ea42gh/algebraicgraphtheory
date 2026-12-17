@@ -728,3 +728,23 @@ def test_arrow_overflow_upload_retains_display_and_recovers(viewer):
         wait_plot(viewer,"p => p.data.some(t=>t.type==='cone'&&Number.isFinite(t.sizeref))")
     else:
         wait_plot(viewer,"p => p.layout.annotations?.length>0 && p.layout.annotations.every(a=>Number.isFinite(a.arrowsize))")
+
+
+def test_invalid_camera_norm_upload_preserves_plot_and_normal_controls_recover(viewer):
+    """R32: invalid numeric camera candidates reject before adoption; ordinary controls still work."""
+    tab(viewer,'General')
+    before=diagnostics(viewer)['publications']
+    payload={'gui':{'camera_params':{'eye':{'x':1.7e308,'y':1.7e308,'z':1.7e308}}}}
+    upload=viewer.get_by_label('Load settings',exact=True)
+    upload.set_input_files({'name':'camera-overflow.json','mimeType':'application/json','buffer':json.dumps(payload).encode()})
+    expect(viewer.locator('[data-gv-error]')).to_contain_text('finite')
+    assert diagnostics(viewer)['publications']==before and layers(viewer,'nodes')
+    payload['gui']['camera_params']={'eye':{'x':2.,'y':1.,'z':1.}}
+    upload.set_input_files({'name':'camera-valid.json','mimeType':'application/json','buffer':json.dumps(payload).encode()})
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+    if diagnostics(viewer)['dimension']!=3:
+        viewer.get_by_role('button',name='Switch to 3D',exact=True).click();wait_state(viewer,'dimension',3)
+    tab(viewer,'Camera')
+    wait_plot(viewer,"p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-Math.sqrt(6))<1e-6")
+    viewer.get_by_role('button',name='SAVE',exact=True).click()
+    expect(viewer.get_by_role('button',name='SAVED',exact=True)).to_be_visible()

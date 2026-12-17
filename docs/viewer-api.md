@@ -129,3 +129,22 @@ does not execute callables, coerce per-entity data to scalar defaults, or publis
 another figure. Controls describe base styles; active signal overrides remain
 owned by Signal controls. Invalid pending edits do not replace the committed
 projection. See [boundary remediation](viewer-boundary-plan.md).
+
+
+## Numeric and lifecycle boundaries
+
+Settled frontend camera interactions identify their view, command revision and
+sequence, so a new drag can be accepted immediately after a command without
+accepting an old/replayed snapshot. Legacy untagged relayout events retain their
+compatibility guard. A standalone returned pane remains reusable when its caller
+edits an enclosing layout; close removes only the owned plot/service, preserving
+caller content. Closed renderer dictionaries do not alias mutable class defaults.
+
+Settings explicitly convert supported NumPy scalar families to native finite JSON
+values and reject unsupported/unrepresentable values with fielded errors. Arrow
+patches validate their canonical float values and rendered sizes before commitment;
+size combinations whose arithmetic cannot remain finite reject instead of exporting
+nulls. Correct pending inputs and update to recover the previous valid display.
+Camera coordinate/radius normalization validates finite candidates and uses scaled
+norms for tiny/large float64 values. This does not promise WebGL rendering at every
+float64 magnitude. See [boundary evidence and remaining gates](viewer-boundary-plan.md).
