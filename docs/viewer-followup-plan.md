@@ -117,7 +117,7 @@ README and API references point to this queue and clarify the ownership contract
 
 All eight steps are implemented, tested and verified in order. The planning
 commit is `87d1f4a`; steps 1–7 are `0f19fab`, `ffa20d5`, `253a4a1`, `3be8e3f`,
-`5ce1a57`, `c19a136`, `e4c76e5`. Step 8 and this evidence are committed together.
+`5ce1a57`, `c19a136`, `e4c76e5`. Step 8 is `3d08549`; subsequent documentation records the hosted status.
 The review baseline was 1,372 Python / 36 JavaScript / 57 browser cases; this
 queue adds 31 Python, two JavaScript and 22 browser regressions.
 
@@ -143,7 +143,8 @@ The full minimum browser suite and full minimum notebook queue were not rerun
 in this follow-up; the affected browser cases and new cumulative notebook were.
 Previously recorded package/import smoke evidence remains historical. This queue
 does not claim fresh performance timings, physical GPU/VRAM data, other browser
-engines, screen-reader results, or a release certification. Hosted CI was previously
-blocked by quota; a green hosted pipeline remains separate from local evidence.
+engines, screen-reader results, or a release certification. Hosted CI for implementation commit `3d08549` was checked after push:
+[pipeline 3210566641](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3210566641)
+failed all five jobs before runner startup with `ci_quota_exceeded`. No hosted
+artifacts establish success; the passing results above are local evidence.
 The documented latency, licensing and release/hardware gates remain open.
-
