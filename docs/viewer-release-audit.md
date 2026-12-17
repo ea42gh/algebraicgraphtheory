@@ -127,7 +127,7 @@ visible; no compatibility skip, allowed failure or time threshold was added.
 | Gate / limitation | Status and next action |
 | --- | --- |
 | Local functional/ownership verification | All corrective implementation steps are complete locally, with the totals above; no known failure is hidden with a skip. Coverage is representative by route, not every Param/value/data combination. |
-| Hosted CI | Last observed pipelines fail before runner startup with `ci_quota_exceeded`. Restore quota or an eligible runner and execute all five required jobs; local pinned-container results do not replace hosted evidence. |
+| Hosted CI | Last observed pipelines fail before runner startup with `ci_quota_exceeded`. Restore quota or an eligible runner and execute all seven required jobs (including both browser engines per stack); local pinned-container results do not replace hosted evidence. |
 | Supported platforms/dependencies | Two pinned Linux ARM64 stacks plus a complete Windows ARM64 Python 3.14.2 test run and project-kernel/manual browser evidence. Not the entire Python/dependency Cartesian product, intermediate versions, macOS, all architectures or hardware-driver variants. Expand target-platform CI before broad support claims. |
 | End-to-end performance | 100 ms p95 remains unmet for the tested exact 1,000-node/2,000-edge workload; native 3D tail regressed in step 12 despite Python/median improvements. Keep this explicit latency exception and measure target teaching hardware. |
 | Memory / GPU | Twenty Python lifecycle cycles and ten Chromium cycles per dimension show observed ownership bounds, not infinite-run proof. RSS grew; GPU allocation bytes/native renderer RSS are unavailable. Use a dedicated native/GPU profiler before claiming driver-memory release. |
@@ -152,3 +152,11 @@ All five failed before a runner started with `ci_quota_exceeded`; no hosted test
 or artifacts were produced. Local results remain the recorded evidence. Restore
 quota or an eligible runner and retry the required jobs. No skips, allowed
 failures or pipeline suppression were introduced to conceal this external gate.
+
+
+R42 expands the required browser engine matrix and records actual platform
+failures rather than claiming release acceptance. See the
+[hosted/deployed-platform report](viewer-r42-platform-verification.md) for native
+contrast correction, repeated GPU lifecycle accounting, unresolved native/WebKit
+focus controls, hosted quota and unavailable spoken-output verification. Earlier
+Chromium evidence does not establish a passing native or WebKit control inventory.

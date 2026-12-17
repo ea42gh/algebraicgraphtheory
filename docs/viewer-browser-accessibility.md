@@ -151,3 +151,18 @@ The overall recorded rating remains **3/5**, pending the broader release audit.
 Step 12 must measure remaining performance/memory costs after these correctness
 changes; step 13 must complete maintainability and release evidence. Hosted CI
 execution remains a separate gate if the project's runner quota is unavailable.
+
+
+## R42 deployed-platform follow-up
+
+The [R42 platform report](viewer-r42-platform-verification.md) records broader
+WebKit and native Edge coverage on both pinned servers. It includes a real native
+primary-button contrast regression and correction, exact diagnostic-message
+synchronization, remaining native focus/color-picker failures and the concrete
+speech-capture blocker. Automated/browser/UIA observations are not spoken-output
+acceptance. The seven required hosted jobs include both engines per stack.
+
+To borrow a separately owned deployment, use `--viewer-url http://host:port/app`.
+For Windows Edge hardware verification also use `--browser chromium
+--browser-channel msedge --headed --native-gpu`. Only the caller stops that
+server. Default Chromium CI continues to use the reproducible SwiftShader backend.

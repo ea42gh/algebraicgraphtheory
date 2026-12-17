@@ -104,3 +104,11 @@ implementation. Hosted and platform gates must actually pass. To justify 5,
 demonstrate sustained supported-version/deployed-session reliability and the
 specified performance/memory envelope over releases; increasing test counts alone
 is insufficient. Keep the current limitations visible until evidence changes.
+
+
+R42 execution evidence is now in the
+[platform verification report](viewer-r42-platform-verification.md). The hosted
+matrix expands to seven required jobs. Both pinned Python suites pass, while
+broader native/WebKit checks and attempted speech capture expose explicit
+remaining acceptance blockers. R42 is not unconditionally resolved and this
+evidence does not justify increasing the release rating.

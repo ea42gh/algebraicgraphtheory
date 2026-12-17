@@ -758,10 +758,10 @@ def test_uniform_edge_action_replaces_data_mode_and_updates_arrows(viewer,mode):
     viewer.get_by_role('button',name='Use uniform edge color',exact=True).click()
     wait_state(viewer,'edge_color_mode','auto')
     expect(viewer.get_by_label('Edge color',exact=True)).to_be_enabled()
-    assert diagnostics(viewer)['publications']==before+1
+    wait_state(viewer,'publications',before+1)
     field=viewer.get_by_label('Edge color',exact=True);field.fill('#ff0000');field.press('Tab')
     wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.color==='rgb(255,0,0)')")
-    assert diagnostics(viewer)['publications']==before+2
+    wait_state(viewer,'publications',before+2)
     if diagnostics(viewer)['dimension']==3:
         wait_plot(viewer,"p=>p.data.some(t=>t.type==='cone')&&p.data.filter(t=>t.type==='cone').every(t=>t.colorscale[0][1]==='rgb(255,0,0)')")
     else:
@@ -831,7 +831,7 @@ def test_linked_projection_observers_update_actual_controls_and_layers(viewer,ta
         wait_state(viewer,'edge_width',9.);tab(viewer,'Edges')
         assert float(viewer.get_by_label('Edge width',exact=True).input_value())==9.
         wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.width===9)")
-    assert diagnostics(viewer)['publications']==before['publications']+(3 if target=='renderer' else 2)
+    wait_state(viewer,'publications',before['publications']+(3 if target=='renderer' else 2))
     expect(viewer.locator('[data-gv-error]')).to_have_count(0)
 
 
@@ -886,7 +886,8 @@ def test_geometry_controls_reject_overflow_keep_plot_and_recover(page,viewer_url
     page.goto(viewer_url+'?dimension=3&geometry=1');plot(page).wait_for();tab(page,'Edges')
     page.get_by_label('Show arrows',exact=True).check()
     predicate="p=>p.data.some(t=>t.type==='cone')&&p.data.filter(t=>t.type==='cone').every(t=>t.u.every((u,i)=>Number.isFinite(Math.hypot(u,t.v[i],t.w[i]))&&Math.hypot(u,t.v[i],t.w[i])>0))"
-    wait_plot(page,predicate);before=diagnostics(page)['publications'];arrows=layers(page,'arrows_3d')
+    wait_plot(page,predicate);wait_state(page,'show_arrows',True)
+    before=diagnostics(page)['publications'];arrows=layers(page,'arrows_3d')
     field=number(page,label,1e308)
     expect(page.locator('[data-gv-error]')).to_contain_text('geometry must remain finite')
     expect(field).to_have_attribute('aria-invalid','true')
@@ -894,7 +895,7 @@ def test_geometry_controls_reject_overflow_keep_plot_and_recover(page,viewer_url
     number(page,label,valid)
     expect(page.locator('[data-gv-error]')).to_have_count(0)
     expect(field).not_to_have_attribute('aria-invalid','true')
-    wait_plot(page,predicate);assert diagnostics(page)['publications']==before+1
+    wait_plot(page,predicate);wait_state(page,'publications',before+1)
 
 
 @pytest.mark.parametrize('throttled',[0,1])
@@ -1034,3 +1035,25 @@ def test_remote_benchmark_records_server_versions_and_preserves_caller_server(tm
         try:process.wait(timeout=10)
         except subprocess.TimeoutExpired:process.kill();process.wait()
         log.close()
+
+
+def test_primary_actions_have_sufficient_text_contrast(viewer):
+    """Use computed styles: native platform defaults vary across Panel versions."""
+    def contrast(button):
+        return button.evaluate(r"""e => {
+          const s=getComputedStyle(e);
+          const luminance=color => {
+            const channels=color.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{
+              v/=255; return v<=.04045 ? v/12.92 : ((v+.055)/1.055)**2.4;
+            });
+            return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
+          };
+          const a=luminance(s.color), b=luminance(s.backgroundColor);
+          return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+        }""")
+    for tab in ("General", "Camera"):
+        viewer.get_by_role("tab", name=tab, exact=True).click()
+        actions = viewer.locator("button.bk-btn-primary:visible").all()
+        assert actions, f"No primary action checked in {tab}"
+        for action in actions:
+            assert contrast(action) >= 4.5

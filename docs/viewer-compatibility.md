@@ -159,3 +159,13 @@ Local results above remain valid, but hosted compatibility execution is blocked
 by the project's CI quota. Restore available quota or an eligible runner, then
 retry the pipeline; no test skip, allowed failure or pipeline suppression was
 introduced to conceal this external failure.
+
+
+## R42 platform gate
+
+The required browser matrix now includes Chromium and WebKit on each pinned
+Python/dependency endpoint (seven required jobs total). See the
+[R42 verification report](viewer-r42-platform-verification.md) for the actual
+Linux WPE and native Windows/Adreno observations, known failing checks and the
+hosted quota blocker. WebKit/WPE is not a Safari/macOS certification. Local passes
+do not replace hosted jobs and no additional supported platform is certified here.

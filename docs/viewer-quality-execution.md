@@ -208,3 +208,16 @@ slower candidate observations retained. The 100 ms p95 goal is still unmet.
 All 1,525 Python tests, 50 JS tests, 145 browser cases per stack, 36 notebook/template
 checks per stack and fresh package smoke pass; the course project kernel also
 executes the new cleared notebook. R42 and residual latency acceptance remain open.
+
+
+R42 follow-up: [hosted/deployed-platform verification](viewer-r42-platform-verification.md)
+adds required Chromium/WebKit coverage on both pinned endpoints, borrowed-server
+and native GPU browser options, eight ownership/configuration regressions, a native
+primary-button contrast fix and a cleared lifecycle/settings notebook. Broader
+engine runs also exposed diagnostic-message test races, now synchronized without
+relaxing exact publication counts. Both pinned Python suites pass 1,533 tests and
+all 50 shipped JS tests pass. R42 remains open: hosted jobs cannot start with the
+observed project quota; spoken output capture is unavailable in this session;
+WebKit native color controls and headed focus verification have unresolved
+platform failures. Native GPU counters are process accounting, not viewer VRAM.
+See the report for full per-platform results, failures and ordered acceptance work.

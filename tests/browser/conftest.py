@@ -1,4 +1,4 @@
-"""Launch an independent Panel server; drive its public controls in Chromium."""
+"""Launch or borrow a Panel server; drive public controls in installed browsers."""
 from pathlib import Path
 import socket
 import subprocess
@@ -8,9 +8,11 @@ import pytest
 
 
 @pytest.fixture(scope="session")
-def browser_type_launch_args(browser_type_launch_args, browser_name):
+def browser_type_launch_args(browser_type_launch_args, browser_name, request):
     if browser_name != "chromium":
         return browser_type_launch_args
+    if request.config.getoption("--native-gpu"):
+        return {**browser_type_launch_args, "args": [*browser_type_launch_args.get("args", []), "--enable-webgl"]}
     return {**browser_type_launch_args, "args": ["--enable-webgl", "--use-angle=swiftshader",
             "--enable-unsafe-swiftshader", "--no-sandbox"]}
 
@@ -21,7 +23,15 @@ def browser_context_args(browser_context_args):
 
 
 @pytest.fixture(scope="session")
-def viewer_url(tmp_path_factory):
+def viewer_url(tmp_path_factory, request):
+    supplied = request.config.getoption("--viewer-url")
+    if supplied:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(supplied)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.query or parsed.fragment:
+            raise ValueError("--viewer-url must be an HTTP(S) app URL without a query or fragment")
+        yield supplied.rstrip("/")
+        return
     directory = tmp_path_factory.mktemp("viewer-server")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -52,6 +62,12 @@ def viewer_url(tmp_path_factory):
         import shutil
         destination = Path('build/browser-server.log'); destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(directory / 'server.log', destination)
+
+
+@pytest.fixture(autouse=True)
+def foreground_page(page):
+    # Native :focus-visible and keyboard tests require the task tab in front.
+    page.bring_to_front()
 
 
 @pytest.fixture(params=[2, 3], ids=["2D", "3D"])

@@ -7,6 +7,13 @@ let frame = null;
 const roots = new Set();
 const listeners = new Map();
 const style = `
+/* Panel 1.7's primary blue fails normal-text contrast on native Windows. */
+button.bk-btn-primary {
+  color: #fff !important; background-color: #286090 !important; border-color: #204d74 !important;
+}
+button.bk-btn-primary:hover, button.bk-btn-primary:active {
+  background-color: #204d74 !important;
+}
 button:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid #005fcc !important; outline-offset: 2px !important;

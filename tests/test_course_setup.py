@@ -84,12 +84,16 @@ def test_browser_ci_requires_real_interactions_and_preserves_failure_artifacts()
     root = Path(__file__).resolve().parents[1]
     pipeline = yaml.safe_load((root / ".gitlab-ci.yml").read_text(encoding="utf-8"))
     job = pipeline["browser-interactions"]
-    assert job["parallel"] == pipeline["compatibility"]["parallel"]
+    compatibility = pipeline["compatibility"]["parallel"]["matrix"]
+    matrix = job["parallel"]["matrix"]
+    assert [{k: row[k] for k in ("COMPATIBILITY", "PYTHON_IMAGE")} for row in matrix] == compatibility
+    assert all(row["BROWSER"] == ["chromium", "webkit"] for row in matrix)
     assert not job.get("allow_failure", False)
     script = "\n".join(job["script"])
-    assert "--ui" in script and "--browser chromium" in script
+    assert "--ui" in script and '--browser "$BROWSER"' in script
     assert "--tracing retain-on-failure" in script and "--screenshot only-on-failure" in script
     assert "playwright install --with-deps chromium" in script
+    assert "playwright install --with-deps webkit" in script
     assert job["artifacts"]["when"] == "always"
     browser = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]["browser"]
     assert all("==" in dependency for dependency in browser)
