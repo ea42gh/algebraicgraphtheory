@@ -792,6 +792,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if hasattr(self, '_camera_r_widget'):
             for widget in (self._camera_r_widget, self._camera_az_widget, self._camera_el_widget):
                 self._subscriptions.watch(widget, self._on_camera_widget_change, ['value', 'value_throttled'])
+        self._subscriptions.watch(self, self._on_save_button, 'SAVE')
+        self._subscriptions.watch(self, self._on_restore_button, 'RESTORE')
         if hasattr(self, '_save_btn'):
             self._subscriptions.click(self._save_btn, self._on_save_button)
         if hasattr(self, '_restore_btn'):

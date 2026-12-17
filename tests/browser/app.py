@@ -55,5 +55,9 @@ def command_and_stale(event):
 
 camera_history = pn.widgets.Button(name='Command camera then reject stale event')
 camera_history.on_click(command_and_stale)
-pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, state,
+param_save = pn.widgets.Button(name='Param SAVE')
+param_restore = pn.widgets.Button(name='Param RESTORE')
+param_save.on_click(lambda event: gui.param.trigger('SAVE'))
+param_restore.on_click(lambda event: gui.param.trigger('RESTORE'))
+pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, state,
           sizing_mode="stretch_width").servable(title="Graph viewer verification")

@@ -510,3 +510,16 @@ def test_explicit_camera_command_survives_following_style_publication(viewer):
     tab(viewer, 'Nodes'); number(viewer, 'Node size', 24)
     wait_state(viewer, 'node_size', 24)
     wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6", expected)
+
+
+def test_public_param_camera_actions_reach_native_display(viewer):
+    """R21: application-triggered public actions agree with visible camera controls."""
+    viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).click()
+    wait_state(viewer, 'dimension', 3)
+    tab(viewer, 'Camera')
+    viewer.get_by_role('button', name='Param SAVE', exact=True).click()
+    expect(viewer.get_by_role('button', name='SAVED', exact=True)).to_be_visible()
+    viewer.get_by_label('Camera r', exact=True).press('ArrowRight')
+    wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)>1e-3")
+    viewer.get_by_role('button', name='Param RESTORE', exact=True).click()
+    wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")

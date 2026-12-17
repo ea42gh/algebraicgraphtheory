@@ -4822,3 +4822,29 @@ def test_save_camera_uses_accepted_command_not_raw_transport(history):
         assert gui._saved_camera_params == old
     finally:
         gui.close()
+
+
+def test_public_camera_param_actions_match_buttons_and_dispose(monkeypatch):
+    """R21: public Events and buttons execute the same command exactly once."""
+    gui = _owned_gui(3)
+    calls = []
+    monkeypatch.setattr(gui, '_mark_saved_state', lambda: calls.append('save'))
+    try:
+        gui.camera_r = 3.
+        gui.param.trigger('SAVE')
+        assert gui._camera_to_rae(gui._saved_camera_params)[0] == pytest.approx(3.)
+        assert calls == ['save']
+        gui.camera_r = 4.
+        gui.param.trigger('RESTORE')
+        assert gui.camera_r == pytest.approx(3.)
+        assert calls == ['save', 'save']
+        gui.camera_r = 5.
+        gui._save_btn.clicks += 1
+        assert calls == ['save', 'save', 'save']
+        gui.camera_r = 4.
+        gui._restore_btn.clicks += 1
+        assert gui.camera_r == pytest.approx(5.)
+    finally:
+        gui.close()
+    gui.param.trigger('SAVE', 'RESTORE')
+    assert calls == ['save', 'save', 'save', 'save']

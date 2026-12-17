@@ -57,3 +57,13 @@ independence and cleanup. Four real Chromium cases pass: first pointer drag /
 SAVE / RESTORE and rapid explicit controls followed by style publication, starting
 from both dimensions. The cumulative notebook executes successfully. Deterministic
 obsolete-callback timing is established by the protocol fixture, not browser luck.
+
+### Step 4 — R21 complete
+
+The new public-action regression failed before subscriptions were added. Public
+Param events now invoke the existing camera handlers through the owned registry;
+buttons retain that same handler path. Twenty-nine selected action/lifecycle cases
+pass, including one feedback per action and no callbacks after close. RESTORE
+intentionally marks the saved-state feedback too. Two Chromium application-triggered
+Param SAVE/slider/RESTORE cases inspect the actual native camera, and the cumulative
+notebook executes successfully in the current container.
