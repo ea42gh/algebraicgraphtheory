@@ -5600,3 +5600,39 @@ def test_keyboard_color_entry_shares_projection_settings_and_disposal(field,attr
     finally:
         pane.param.unwatch(handle)
         gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_signal_scroll_layout_retains_models_values_and_update_ownership(dimension):
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import displayed_param_widgets
+    graph=nx.path_graph(['a','b','c'])
+    positions={node:(float(i),float(i%2),.2*i)[:dimension] for i,node in enumerate(graph)}
+    gui=GraphVisualizationGUI(graph,pos=positions,force_3d=dimension==3,height=180,allow_signal=True)
+    gui.show_signal(dict(zip(graph,[-1.,0.,1.])))
+    view=gui.view();root=view.get_root(Document())
+    signal_model=gui._tab_signal._models[root.id][0]
+    fields=displayed_param_widgets(gui.tab_signal_vis)
+    field=fields['signal_edge_scalefactor']
+    model=field._models[root.id][0]
+    pane=gui._pane;renderer=gui.vis;calls=[]
+    handle=pane.param.watch(lambda e:calls.append(e.new),'object')
+    try:
+        renderer.signal_edge_scalefactor=2.5
+        assert field.value==2.5 and len(calls)==1
+        saved=gui.save_settings()
+        for height in (100,800):
+            gui.height=height
+            assert gui.controls.height==height+32
+            assert gui._tab_signal._models[root.id][0] is signal_model
+            assert field._models[root.id][0] is model
+            assert field.value==2.5
+        gui.load_settings(saved)
+        assert gui.height==180 and field.value==2.5
+        assert gui._tab_signal._models[root.id][0] is signal_model
+        assert gui._tab_signal.sizing_mode=='stretch_width' and gui._tab_signal.scroll
+        gui.close();gui.close()
+        before=len(calls);field.value=3.
+        assert len(calls)==before and renderer.signal_edge_scalefactor==2.5 and renderer.closed
+    finally:
+        pane.param.unwatch(handle);gui.close();view._cleanup(root)

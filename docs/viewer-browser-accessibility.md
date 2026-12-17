@@ -179,3 +179,13 @@ attributes on retirement/close. Native focus rings are 3px before rasterization;
 browser checks still require at least 2px of visible solid focus. Bounds checks
 keep the entries and palettes within the fixed-width sidebar. These browser
 results do not certify actual spoken screen-reader output.
+
+
+## R44 Signal viewport
+
+The [R44 repair](viewer-r44-signal-overflow.md) bounds Signal-tab content and uses
+Panel's native scrolling. Lower controls remain reachable with the wheel and Tab,
+and following application controls remain separate. Browser regressions check
+actual hit testing, keyboard signal toggles, settings restoration and live resize
+at short and normal viewer heights in 2D and 3D. Scrolling itself does not publish
+a figure update. This evidence does not establish spoken accessibility.

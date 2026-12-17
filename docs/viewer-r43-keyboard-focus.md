@@ -153,3 +153,9 @@ assigned a runner or started. The keyboard/focus repair passes the local matched
 stack verification above, but this pipeline supplies no hosted test execution.
 Restoring quota or an eligible runner remains a project-owner action; required
 checks were not weakened and billing/runner configuration was not changed.
+
+
+R44 follow-up: the [Signal viewport repair](viewer-r44-signal-overflow.md) addresses
+the Signal overflow retained above, with native scrolling and explicit bounds,
+keyboard, resize and settings regressions on both dependency stacks. Other
+independent release gates remain qualified.

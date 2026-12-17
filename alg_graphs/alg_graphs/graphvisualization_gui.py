@@ -377,7 +377,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._tab_signal = pn.Column(
             pn.Param(self, parameters=['allow_signal', 'signal_target', 'signal_display_option', 'signal_cmap',
                                   'signal_marker_size', 'signal_bar_width'],
-                    show_name=False, widgets=slider_widgets)
+                    show_name=False, widgets=slider_widgets),
+            sizing_mode="stretch_width", scroll=True,
         )
         self._tab_signal_node = pn.Param(
             self,
@@ -896,6 +897,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if hasattr(self, 'controls') and self.controls is not None:
             self.controls.height = int(self.height) + 32
             self.controls.width = 320
+            self._tab_signal.height = int(self.height)
 
     def _normalize_signal_controls(self, assigned):
         """Apply node-only compatibility presets; explicit specific fields win a batch."""
@@ -2740,8 +2742,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._pane.styles = ({"border": f"{int(width)}px solid {color}", "padding": "4px",
                                   "box-sizing": "border-box"} if show and width > 0 else {})
             self._pane.margin = (12, 12, 12, 12)
-            self.controls.height = int(self.height) + 32
-            self.controls.width = 320
+            self._refresh_controls()
             self._height_widget.value = int(self.height)
             self._width_widget.value = int(self.width)
             self._last_size = (int(self.height), int(self.width))

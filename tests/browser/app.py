@@ -57,7 +57,7 @@ else:
     scale=1e6 if geometry_mode else 1.
     positions = {node: tuple(scale*value for value in (float(i),float(i%2),.2*i)[:dimension]) for i,node in enumerate(nodes)}
     gui = GraphVisualizationGUI(graph, pos=positions, force_3d=dimension == 3,
-                                width=620, height=500, allow_signal=True,
+                                width=620, height=int(pn.state.session_args.get("height", [b"500"])[0]), allow_signal=True,
                                 node_signal_colorize=True)
     gui.show_signal(dict(zip(nodes, [-2., 0., 3.])))
     with gui.transaction():
@@ -75,7 +75,7 @@ else:
     def report(event=None):
         if event is not None:
             publications[0] += 1
-        payload = dict(accepted_camera=gui.camera_params, camera_interactions=dict(gui._camera_interactions), last_relayout=gui._pane.relayout_data, global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
+        payload = dict(height=gui.height, signal_edge_scalefactor=gui.vis.signal_edge_scalefactor, accepted_camera=gui.camera_params, camera_interactions=dict(gui._camera_interactions), last_relayout=gui._pane.relayout_data, global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
                        layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
                        node_size=(np.asarray(gui.vis.node_size,dtype=float).tolist() if isinstance(gui.vis.node_size,np.ndarray) else gui.vis.node_size), edge_width=gui.vis.edge_width,
                        edge_color_mode=gui.vis.edge_color_mode, node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,

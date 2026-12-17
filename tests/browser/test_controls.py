@@ -1106,3 +1106,82 @@ def test_color_entries_and_palettes_fit_the_control_sidebar(viewer):
             bounds=viewer.get_by_label(label,exact=True).bounding_box()
             assert bounds['x']>=sidebar['x']-1
             assert bounds['x']+bounds['width']<=sidebar['right']+1, label
+
+
+@pytest.mark.parametrize('height',[180,500])
+def test_signal_tab_contains_scroll_and_keeps_lower_controls_reachable(viewer,viewer_url,height):
+    """The Signal viewport owns overflow; keyboard/pointer edits survive resize/load."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?dimension={dimension}&height={height}')
+    plot(viewer).wait_for();tab(viewer,'Signal')
+    panel=viewer.get_by_role('tabpanel',name='Signal',exact=True)
+    panel.evaluate("e=>e.dataset.gvSignalIdentity='retained'")
+    def sidebar():
+        return viewer.get_by_role('tablist',name='Viewer controls',exact=True).evaluate(
+            "e=>e.getRootNode().host.getBoundingClientRect().toJSON()")
+    def bounded():
+        expect(panel).to_have_css('overflow-y',re.compile('^(auto|scroll)$'))
+        geometry=panel.evaluate("e=>({rect:e.getBoundingClientRect().toJSON(),h:e.clientHeight,total:e.scrollHeight,overflow:getComputedStyle(e).overflowY})")
+        bounds=sidebar()
+        assert geometry['overflow'] in ('auto','scroll')
+        assert 0<geometry['h']<geometry['total']
+        assert geometry['rect']['top']>=bounds['top']
+        assert geometry['rect']['bottom']<=bounds['bottom']+1
+        following=viewer.get_by_role('button',name='Command camera then reject stale event',exact=True).bounding_box()
+        assert following['y']>=bounds['bottom']-1
+    def reachable(control):
+        state=control.evaluate("""e=>{
+          const r=e.getBoundingClientRect();let a=e;
+          while(a && !['auto','scroll'].includes(getComputedStyle(a).overflowY)) a=a.parentElement??a.getRootNode()?.host;
+          if(!a)return false;
+          const v=a.getBoundingClientRect(), x=r.x+r.width/2,y=r.y+r.height/2;
+          const hit=e.getRootNode().elementFromPoint(x,y);
+          return {ok:r.top>=v.top && r.bottom<=v.bottom && r.left>=v.left && r.right<=v.right && (hit===e||e.contains(hit)),rect:r.toJSON(),viewport:v.toJSON(),hit:hit?.tagName,scroll:a.scrollTop};
+        }""")
+        assert state['ok'],state
+    bounded()
+    header=viewer.get_by_role('tab',name='Signal',exact=True).bounding_box()
+    before_bars=diagnostics(viewer)['publications']
+    viewer.get_by_label('Node signal vertical bars',exact=True).check()
+    wait_plot(viewer,"p=>p.data.some(t=>t.meta?.alg_graphs?.layer==='gui_signal')")
+    wait_state(viewer,'publications',before_bars+1)
+    before_scroll=panel.evaluate('e=>e.scrollTop')
+    panel.hover(position={'x':panel.bounding_box()['width']-20,'y':60})
+    viewer.mouse.wheel(0,1600)
+    viewer.wait_for_function('e=>e.scrollTop>=e.scrollHeight-e.clientHeight-1',arg=panel.element_handle())
+    assert panel.evaluate('e=>e.scrollTop')>before_scroll
+    assert viewer.get_by_role('tab',name='Signal',exact=True).bounding_box()['y']==pytest.approx(header['y'],abs=1)
+    assert diagnostics(viewer)['publications']==before_bars+1
+    lower=viewer.get_by_label('Signal edge scalefactor',exact=True)
+    reachable(lower)
+    before=diagnostics(viewer)['publications']
+    lower.fill('2.5');lower.press('Tab')
+    wait_state(viewer,'signal_edge_scalefactor',2.5);wait_state(viewer,'publications',before+1)
+    show=viewer.get_by_label('Show signal',exact=True)
+    for _ in range(8):
+        if show.evaluate('e=>e.getRootNode().activeElement===e'):break
+        viewer.keyboard.press('Tab')
+    expect(show).to_be_focused();reachable(show)
+    show.press('Space');wait_state(viewer,'show_signal',False)
+    wait_plot(viewer,"p=>!p.data.some(t=>t.meta?.alg_graphs?.layer==='gui_signal')")
+    # Reverse keyboard traversal must scroll the first control back into view.
+    for _ in range(80):
+        if viewer.get_by_label('Allow signal',exact=True).evaluate('e=>e.getRootNode().activeElement===e'):break
+        viewer.keyboard.press('Shift+Tab')
+    first=viewer.get_by_label('Allow signal',exact=True)
+    expect(first).to_be_focused();reachable(first)
+    tab(viewer,'General')
+    save=viewer.get_by_role('button',name='Save Setting',exact=True)
+    with viewer.expect_download() as downloaded:save.click()
+    saved=Path(downloaded.value.path()).read_bytes()
+    viewer.get_by_label('Height',exact=True).press('Home');wait_state(viewer,'height',100)
+    tab(viewer,'Signal');bounded()
+    expect(panel).to_have_attribute('data-gv-signal-identity','retained')
+    show.scroll_into_view_if_needed();reachable(show)
+    tab(viewer,'General')
+    viewer.get_by_label('Load settings',exact=True).set_input_files({'name':'signal-settings.json','mimeType':'application/json','buffer':saved})
+    wait_state(viewer,'height',height)
+    tab(viewer,'Signal');bounded()
+    expect(panel).to_have_attribute('data-gv-signal-identity','retained')
+    lower.scroll_into_view_if_needed();reachable(lower)
+    assert float(lower.input_value())==2.5

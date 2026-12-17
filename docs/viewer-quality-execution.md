@@ -230,3 +230,11 @@ focus rings without weakening the native assertions and adds sidebar bounds and
 pair-disposal regressions. See the report for the final matched minimum/current
 browser and notebook results. Hosted quota, actual speech and the separate R42
 layout/performance/graphics limitations remain open.
+
+
+R44 follow-up: [bounded Signal scrolling](viewer-r44-signal-overflow.md) prevents
+Signal controls from overlapping following application content. A native Panel
+scroll viewport follows the existing viewer height through the shared controls
+size owner. Regressions cover pointer/keyboard access, real hit testing, resize,
+settings, model identity and cleanup on both stacks. See the report for final
+verification counts; independent hosted, spoken and performance gates remain open.

@@ -239,3 +239,10 @@ keyboard color-entry equivalents and stronger focus rings, with regressions for
 both dependency endpoints. That report supersedes the corresponding four WebKit
 and fourteen native focus failures above. Other R42 release gates, including
 hosted execution and spoken accessibility, remain separate and open.
+
+
+R44 follow-up: [the Signal viewport repair](viewer-r44-signal-overflow.md) addresses
+the observed Signal controls overflowing into following application content. The
+report records real clipping/hit-testing, keyboard/pointer access and resize/load
+checks on both dependency stacks. Hosted execution and spoken accessibility remain
+separate release gates.

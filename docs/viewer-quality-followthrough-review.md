@@ -119,3 +119,10 @@ the measured WebKit color-picker traversal and native focus-width failures with
 paired text routes and stronger visible focus. Final endpoint evidence and exact
 coverage are in that report. Hosted execution, spoken accessibility and the
 other R42 limitations remain separate; this repair alone is not release approval.
+
+
+R44 follow-up: [the bounded Signal viewport](viewer-r44-signal-overflow.md)
+addresses the remaining observed Signal-tab overflow. Both stacks pass the
+recorded bounds, hit-testing, keyboard/pointer, resize and settings histories;
+the report distinguishes full suites from selected native coverage. Hosted,
+spoken-accessibility, graphics-allocation and latency gates remain independent.

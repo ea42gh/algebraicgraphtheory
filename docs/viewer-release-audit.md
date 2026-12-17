@@ -168,3 +168,10 @@ native pointer picking and shared settings/update ownership, restores paired
 accessibility attributes on disposal, and checks sidebar bounds. This targeted
 repair does not remove hosted quota, actual spoken-accessibility or other R42
 release limitations and does not increase the release rating by itself.
+
+
+R44 addresses the observed Signal-tab overflow using a bounded native Panel
+viewport and the existing shared size owner. See the [repair report](viewer-r44-signal-overflow.md)
+for exact notebook/browser regression scope and endpoint results. It introduces
+no DOM measurements or new update subscriptions in production; independent
+hosted, speech, graphics and latency limits remain qualified.
