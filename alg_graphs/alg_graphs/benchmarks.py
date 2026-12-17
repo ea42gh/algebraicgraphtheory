@@ -67,7 +67,7 @@ def environment():
                 browser_source_sha256=sha256(source.with_name("benchmark_browser.js").read_bytes()).hexdigest(),
                 viewer_source_sha256={name: sha256(source.with_name(name).read_bytes()).hexdigest()
                     for name in ("camera_pane.py", "camera_pane.js", "graphvisualization.py",
-                                 "graphvisualization_gui.py", "graphvisualization_helpers.py", "render_commit.py",
+                                 "graphvisualization_gui.py", "graphvisualization_helpers.py", "render_commit.py", "gui_styles.py",
                                  "accessibility.py", "accessibility.js", "lifecycle.py", "gui_signals.py")})
 
 
@@ -445,6 +445,8 @@ class BrowserProbe(pn.reactive.ReactiveHTML):
     python_ms = param.Number(default=0)
     python_stages_ms = param.Dict(default={})
     result = param.Dict(default={})
+    server_environment = param.Dict(default={})
+    workload = param.Dict(default={})
     disposed = param.Boolean(default=False)
     samples = param.Integer(default=12)
     _template = """<div id="box">
@@ -480,7 +482,8 @@ class BrowserBenchmark(pn.viewable.Viewer):
         graph = make_graph(self.workload)
         self.gui = make_gui(graph, make_positions(graph, self.workload), self.workload)
         self.closed = False
-        self.probe = BrowserProbe(self.gui._pane, samples=samples, height=230)
+        self.probe = BrowserProbe(self.gui._pane, samples=samples, height=230,
+                                  server_environment=environment(), workload=asdict(self.workload))
         self._watcher = self.probe.param.watch(self._request, "request")
         self.layout = pn.Column(self.gui.view(), self.probe)
 

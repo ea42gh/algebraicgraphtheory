@@ -33,9 +33,30 @@ def _same_layout_value(current, value):
         current, (str, int, float, bool, type(None))) and current == value
 
 
+def _stored_layout_patch_matches(current, patch):
+    """Read the stored tree without traversing Plotly parent property objects."""
+    if not isinstance(current, dict):
+        return False
+    for key, value in patch.items():
+        if key not in current:
+            return False
+        present = current[key]
+        if isinstance(value, dict) and isinstance(present, dict):
+            if not _stored_layout_patch_matches(present, value):
+                return False
+        elif not _same_layout_value(present, value):
+            return False
+    return True
+
+
 def _layout_patch_matches(current, patch):
     from plotly.basedatatypes import BasePlotlyType
 
+    # Read-only compatibility boundary: the warm path reads one stored tree.
+    # Missing/default properties retain the original public-property comparison.
+    # Both paths still require public Plotly validation before a commit is elided.
+    if _stored_layout_patch_matches(current._props, patch):
+        return True
     for key, value in patch.items():
         if key not in current:
             return False

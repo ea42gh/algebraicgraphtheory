@@ -6,7 +6,7 @@ import socket
 import subprocess
 import sys
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from alg_graphs.benchmarks import Workload, environment, native_browser_memory
 
@@ -81,22 +81,32 @@ def run(args):
     if args.rendering == 'hardware' and not args.visible:
         raise ValueError('Hardware measurements require a visible foreground window')
     output = args.output.resolve(); output.parent.mkdir(parents=True, exist_ok=True)
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
-    log = output.with_suffix('.server.log').open('w', encoding='utf-8')
-    app = Path(__file__).with_name('viewer_benchmark_app.py')
-    server = subprocess.Popen([sys.executable, '-m', 'panel', 'serve', str(app),
-        '--address', '127.0.0.1', '--port', str(port),
-        '--unused-session-lifetime', '100', '--check-unused-sessions', '100'], stdout=log, stderr=subprocess.STDOUT)
-    result = dict(revision=args.revision, environment=environment(), timings=[], memory=[],
+    server = log = None
+    if args.server_url:
+        parsed = urlsplit(args.server_url)
+        if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.query or parsed.fragment:
+            raise ValueError('server-url must be an HTTP(S) app URL without query/fragment')
+        base_url = args.server_url.rstrip('/')
+        address, port = parsed.hostname, parsed.port or (443 if parsed.scheme=='https' else 80)
+    else:
+        address = '127.0.0.1'
+        with socket.socket() as sock:
+            sock.bind((address, 0)); port = sock.getsockname()[1]
+        log = output.with_suffix('.server.log').open('w', encoding='utf-8')
+        app = Path(__file__).with_name('viewer_benchmark_app.py')
+        server = subprocess.Popen([sys.executable, '-m', 'panel', 'serve', str(app),
+            '--address', address, '--port', str(port),
+            '--unused-session-lifetime', '100', '--check-unused-sessions', '100'], stdout=log, stderr=subprocess.STDOUT)
+        base_url = f'http://{address}:{port}/viewer_benchmark_app'
+    result = dict(revision=args.revision, environment=environment(), server_url=args.server_url, timings=[], memory=[],
         browser_launch=dict(executable_path=args.executable_path, rendering=args.rendering, visible=args.visible, cpu_sampling=args.profile),
         memory_method='Separate pass, same Chromium page/context; two excluded warm cycles, forced renderer GC after close. Server RSS is uncollected process residency. CDP-scoped native renderer/GPU-process RSS is observed on Linux; GPU allocation bytes remain unavailable.')
     try:
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
-            if server.poll() is not None: raise RuntimeError('Panel benchmark server exited; inspect server log')
+            if server is not None and server.poll() is not None: raise RuntimeError('Panel benchmark server exited; inspect server log')
             try:
-                with socket.create_connection(('127.0.0.1',port), timeout=.2): break
+                with socket.create_connection((address,port), timeout=.2): break
             except OSError: time.sleep(.1)
         else: raise TimeoutError('Panel benchmark server failed to start')
         with sync_playwright() as pw:
@@ -110,7 +120,7 @@ def run(args):
                 errors=[]; page.on('pageerror',lambda error: errors.append(str(error)))
                 def load(dimension, samples):
                     query=urlencode(dict(nodes=args.nodes, styles=args.styles, dimension=dimension, samples=samples))
-                    page.goto(f'http://127.0.0.1:{port}/viewer_benchmark_app?{query}')
+                    page.goto(f'{base_url}?{query}')
                     page.locator('.js-plotly-plot:visible').wait_for()
                     page.get_by_role('button',name='Run measured edits',exact=True).wait_for()
                     page.bring_to_front()
@@ -151,7 +161,7 @@ def run(args):
                                 if cycle>=2:
                                     rows.append(dict(cycle=cycle-1,before=before,after=after,
                                         closed=closed['closed'],instrumentation_attached=closed['instrumentation_attached'],
-                                        visible_canvases=page.locator('canvas:visible').count(),server_rss_bytes=server_rss(server.pid)))
+                                        visible_canvases=page.locator('canvas:visible').count(),server_rss_bytes=server_rss(server.pid) if server is not None else None))
                             result['memory'].append(dict(dimension=dimension,cycles=rows))
                     finally:
                         session.detach()
@@ -160,16 +170,18 @@ def run(args):
                 result['browser_errors']=errors
             finally: browser.close()
     finally:
-        server.terminate()
-        try: server.wait(timeout=10)
-        except subprocess.TimeoutExpired: server.kill(); server.wait()
-        log.close()
+        if server is not None:
+            server.terminate()
+            try: server.wait(timeout=10)
+            except subprocess.TimeoutExpired: server.kill(); server.wait()
+        if log is not None: log.close()
     output.write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
     print(f'Saved {output}')
 
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--server-url',help='Existing benchmark app endpoint; its server lifecycle remains caller-owned')
     parser.add_argument('--nodes',type=int,default=1000)
     parser.add_argument('--styles',type=int,default=8)
     parser.add_argument('--samples',type=int,default=30)

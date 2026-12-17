@@ -883,3 +883,14 @@ All five failed before a runner started with `ci_quota_exceeded`; no hosted test
 benchmarks or artifacts were produced. Local results above remain the evidence.
 Restore quota or an eligible runner, then retry; no skips, allowed failures or
 pipeline suppression were added to hide the external gate.
+
+
+## R41 matched follow-up
+
+The [R41 profile and paired results](viewer-r41-performance.md) records fresh
+notebook/kernel and native Edge/Adreno comparisons on both pinned stacks. It
+reduces measured layout/property and widget-projection costs with exact fallback
+and observer semantics preserved. 3D kernel medians improve in the measured
+pairs; native browser results remain mixed and the 100 ms p95 goal is unmet.
+The report retains slower 2D outcomes, source fingerprints, methodology and
+remaining limits; do not compare unrelated historical setups as speedups.

@@ -2661,3 +2661,36 @@ def test_palette_preflight_failure_keeps_previous_layers_and_recovers(cached):
         assert view.fig.to_json()==before
         view.update()
     finally:view.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_unchanged_layout_gate_reads_one_stored_snapshot_without_plotly_branch_traversal(dimension,monkeypatch):
+    """R41: warm layout equality must not repeatedly traverse Plotly property objects."""
+    from plotly.basedatatypes import BasePlotlyType
+    from alg_graphs.render_commit import _layout_patch_matches
+    viewer=_atomic_viewer(dimension);reads=[]
+    original=BasePlotlyType.__getitem__
+    def counted(self,key):
+        reads.append(key);return original(self,key)
+    try:
+        patch={'scene':{'camera':{'eye':{'x':1.,'y':2.,'z':3.}}},'width':700}
+        viewer.fig.update_layout(patch)
+        monkeypatch.setattr(BasePlotlyType,'__getitem__',counted)
+        assert _layout_patch_matches(viewer.fig.layout,patch)
+        assert reads==[]
+    finally:viewer.close()
+
+
+@pytest.mark.parametrize('patch',[
+    {'hoverlabel':{'font':{'color':None}}},
+    {'scene':{'xaxis':{'title':{'text':None}}}},
+])
+def test_implicit_default_layout_comparison_retains_original_noop_identity(patch):
+    """R41: stored-tree misses must retain public default-property comparison semantics."""
+    view=_atomic_viewer(3)
+    layout,template=view.fig.layout,view.fig.layout.template
+    try:
+        with view._atomic_render():view._update_render_layout(**patch)
+        assert view.fig.layout is layout
+        assert view.fig.layout.template is template
+    finally:view.close()

@@ -33,6 +33,7 @@ if (!state.benchmark) {
   gl?.getExtension("WEBGL_lose_context")?.loseContext();
   state.publish = () => {
     const result = {schema_version: 1, metadata: state.metadata, operations: state.results,
+      server_environment: data.server_environment, workload: data.workload,
       observed_at_ms: performance.now(), heap_used_bytes: state.heap(), closed: !!state.closed, instrumentation_attached: !!state.plotView};
     report.textContent = JSON.stringify(result, null, 2);
     data.result = result;

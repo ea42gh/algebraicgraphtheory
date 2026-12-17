@@ -3,6 +3,7 @@ from numbers import Real
 from contextlib import contextmanager
 import numpy as np
 import panel as pn
+import param
 from .widget_compat import make_widget
 from .color_scales import literal_color_picker
 
@@ -41,7 +42,11 @@ def projecting_widget(owner,widget):
 
 def _project(owner,widget,**changes):
     with projecting_widget(owner,widget):
-        widget.param.update(**changes)
+        # No restoration context is consumed here. Public batching retains
+        # coherent observer events without snapshotting every widget Parameter.
+        with param.parameterized.batch_call_watchers(widget):
+            for name, value in changes.items():
+                setattr(widget, name, value)
 
 def sync_style_controls(owner):
     """Project committed base inputs, not signal-derived presentation overrides.

@@ -105,3 +105,14 @@ adapter listens to native user `change` events, never read-only property writes
 or programmatic `set` notifications. Native widget IDs and per-root ownership
 must remain stable; presentation epochs must not invalidate rapid releases from
 their own ongoing keyboard sequence.
+
+
+To measure a stack endpoint with the same installed native Chromium browser, use
+`benchmark_viewer_browser.py --server-url <app-url>` with `--visible --rendering
+hardware --executable-path <browser>`. An explicitly supplied server is
+caller-owned. Remote reports distinguish driver environment from the actual
+server environment and workload. Use separate runs for `--profile` and memory
+collection. Repeat balanced before/after blocks with the same measurement code,
+versions and workload; retain slower observations. See the [R41 methodology and
+limits](docs/viewer-r41-performance.md). Kernel-only notebook timings are distinct
+from browser/Jupyter comm/paint observations.

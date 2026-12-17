@@ -997,3 +997,40 @@ def test_failed_projection_is_visible_once_then_actual_controls_recover(viewer,r
     else:
         tab(viewer,'General');viewer.get_by_label('Cache edge traces',exact=True).check()
     expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+
+
+
+def test_remote_benchmark_records_server_versions_and_preserves_caller_server(tmp_path):
+    """R41: the native-client driver can borrow a stack endpoint without owning its lifecycle."""
+    import socket,subprocess,sys,time,platform
+    root=Path(__file__).resolve().parents[2]
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+    log=(tmp_path/'server.log').open('w',encoding='utf-8')
+    process=subprocess.Popen([sys.executable,'-m','panel','serve',str(root/'scripts/viewer_benchmark_app.py'),
+        '--address','127.0.0.1','--port',str(port)],cwd=root,stdout=log,stderr=subprocess.STDOUT)
+    try:
+        deadline=time.monotonic()+40
+        while time.monotonic()<deadline:
+            if process.poll() is not None:raise RuntimeError('Borrowed server exited')
+            try:
+                with socket.create_connection(('127.0.0.1',port),timeout=.2):break
+            except OSError:time.sleep(.1)
+        else:raise TimeoutError('Borrowed server failed to start')
+        url=f'http://127.0.0.1:{port}/viewer_benchmark_app'
+        output=tmp_path/'remote.json'
+        subprocess.run([sys.executable,str(root/'scripts/benchmark_viewer_browser.py'),
+            '--server-url',url,'--nodes','12','--styles','2','--samples','2','--memory-cycles','0',
+            '--output',str(output)],cwd=root,check=True,timeout=180)
+        result=json.loads(output.read_text(encoding='utf-8'))
+        assert process.poll() is None
+        assert result['server_url']==url and not result['browser_errors']
+        for row in result['timings']:
+            assert row['browser']['server_environment']['python']==platform.python_version()
+            assert row['browser']['workload']['nodes']==12
+            assert row['browser']['workload']['dimension']==row['dimension']
+    finally:
+        process.terminate()
+        try:process.wait(timeout=10)
+        except subprocess.TimeoutExpired:process.kill();process.wait()
+        log.close()

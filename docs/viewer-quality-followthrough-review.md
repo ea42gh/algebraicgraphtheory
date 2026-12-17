@@ -15,7 +15,9 @@ pinned stacks now pass the full 136-case browser queue, 1,507 Python tests and
 notebook/package checks. The original finding below is retained as review history.
 R40 is also resolved by the [projection failure fix](viewer-r40-projection.md):
 scoped single assignments, visible observer failures and explicit recovery pass
-both complete endpoint queues. R41–R42 remain open.
+both complete endpoint queues. R41 now has [matched profiling and bounded optimizations](viewer-r41-performance.md).
+The 100 ms browser p95 acceptance goal remains unmet; the report retains mixed
+and slower observations. R42 external/deployed gates remain open.
 
 **R39 — high: minimum-stack close/patch race remains reproducible.** The full
 minimum Chromium queue and a focused rerun of

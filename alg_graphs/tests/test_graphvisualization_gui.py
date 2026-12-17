@@ -5527,3 +5527,30 @@ def test_projection_validation_failure_does_not_retry_or_replace_widget_value():
         gui._set_widget_value_silent(widget,3.)
         assert widget.value==3.
     finally:gui.close()
+
+
+
+def test_style_projection_batches_observers_without_snapshotting_unrelated_parameters(monkeypatch):
+    """R41: projection needs a coherent batch, not Param.update's unused restoration snapshot."""
+    from types import SimpleNamespace
+    from alg_graphs.gui_styles import _project
+    from alg_graphs.widget_compat import StyleFloatInput
+    widget=StyleFloatInput(value=1.,placeholder='old')
+    owner=SimpleNamespace(_projecting_widget=None);observed=[];snapshots=[];updates=[]
+    original=param.parameterized.Parameters.values
+    original_update=param.parameterized.Parameters.update
+    def update(self,*args,**kwargs):
+        if self.self_or_cls is widget:updates.append(True)
+        return original_update(self,*args,**kwargs)
+    def values(self,*args,**kwargs):
+        if self.self_or_cls is widget:snapshots.append(True)
+        return original(self,*args,**kwargs)
+    widget.param.watch(lambda *events:observed.append(([(e.name,e.new) for e in events],widget.value,widget.placeholder)),
+                       ['value','placeholder'],onlychanged=False)
+    monkeypatch.setattr(param.parameterized.Parameters,'values',values)
+    monkeypatch.setattr(param.parameterized.Parameters,'update',update)
+    _project(owner,widget,value=2.,placeholder='new')
+    _project(owner,widget,value=2.,placeholder='new')
+    assert observed==[([('value',2.),('placeholder','new')],2.,'new')]*2
+    assert snapshots==[] and updates==[]
+    assert owner._projecting_widget is None

@@ -197,3 +197,14 @@ and keeps observer failures outside expected frontend render validation. Both
 endpoints pass 1,520 Python tests, 144 browser cases and all 35 notebook/template
 checks; Windows, shipped JavaScript and isolated package checks also pass.
 R41–R42 remain open.
+
+
+R41 follow-up: [matched notebook/native-browser profiling](viewer-r41-performance.md)
+identified repeated Plotly property traversal and unused widget restoration work.
+Read-only stored-layout matching retains the original default-property fallback;
+public Param batching retains observer semantics. Final ABBA runs on both stacks
+show lower 3D kernel medians (about 4–24%), with mixed native browser outcomes and
+slower candidate observations retained. The 100 ms p95 goal is still unmet.
+All 1,525 Python tests, 50 JS tests, 145 browser cases per stack, 36 notebook/template
+checks per stack and fresh package smoke pass; the course project kernel also
+executes the new cleared notebook. R42 and residual latency acceptance remain open.
