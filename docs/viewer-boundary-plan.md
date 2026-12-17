@@ -1,0 +1,29 @@
+# Viewer boundary remediation: R26–R32
+
+Created 2026-12-16 against `615312b`, following [the review](viewer-followup-review.md).
+Implement in order. Each step requires a regression exposing the defect,
+relevant unit/JavaScript checks, executed cumulative notebook cells, real Chromium
+verification, a results entry, and its own commit and push. Preserve public APIs,
+explicit ordering, scalar/vector semantics and the existing publication owner.
+Commit cleared notebook sources; generated output/logs remain under `build/`.
+
+| Step | Finding | Design and acceptance |
+| --- | --- | --- |
+| 1 | R26: camera intent | Carry view-owned interaction provenance and command revision through settled camera events. Accept a genuine new drag immediately after a command without accepting old transport snapshots. Test command/drag/SAVE/RESTORE/style histories and stale acknowledgements; avoid replacing the guard with another timeout. |
+| 2 | R27: pane ownership | Keep Panel's reusable model consistent with the returned pane component. Parent append/replace/remove must retain the camera service and close must remove the owned plot/toolbar while preserving caller content, in 2D and 3D. Verify minimum/current compatibility. |
+| 3 | R28: cleanup defaults | Release mutable input references using detached reset values. After close, mutating retained renderer dictionaries must not change class defaults or later renderer/GUI instances. Retain idempotence and collection checks. |
+| 4 | R29: canonical controls | Synchronize representable scalar styles through the existing GUI commit owner without callback loops or extra publications. Define truthful presentation for vector/mapping/callable sources; preserve canonical data. Test public edits -> controls -> next keyboard edit, transactions and failure recovery. |
+| 5 | R30: scalar serialization | Convert supported NumPy scalars explicitly into finite native JSON values; reject unsupported/unrepresentable values with fielded ValueErrors. Cover wider scalars/arrays and dictionary/file/download/load routes on both dtype implementations. |
+| 6 | R31: arrow sizing | Validate float conversion and derived annotation/cone sizing before commitment. Overflow retains last valid figure/derived state and supports recovery. Test wider dtype and ordinary finite-product overflow in 2D/3D. |
+| 7 | R32: camera norms | Use scaled finite norms, validate camera candidates before adoption, preserve tiny/large representable radii and reject genuinely unrepresentable norms clearly. Test SAVE/RESTORE/settings/recovery and normal browser controls. |
+
+Use existing test modules and one new cumulative verification notebook. At the
+end run complete Python/JavaScript checks, supported endpoint checks appropriate
+to the pane adapter, and notebook/browser queues. Package/import smoke accompanies
+pane changes. Hosted CI quota, physical GPU measurement, target hardware latency,
+other browser engines/screen readers and licensing remain explicit release gates;
+this queue does not change billing, dependencies, licenses or release status.
+
+## Results
+
+Implementation pending; record exact evidence and limitations per step below.
