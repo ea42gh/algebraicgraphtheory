@@ -1,5 +1,9 @@
 # Viewer boundary remediation: R26–R32
 
+The subsequent [boundary review](viewer-boundary-review.md) records remaining
+findings R33–R38, including gaps in the broader step-1 and step-4 contracts.
+The implementation and verification results below are preserved as historical evidence.
+
 Created 2026-12-16 against `615312b`, following [the review](viewer-followup-review.md).
 Implement in order. Each step requires a regression exposing the defect,
 relevant unit/JavaScript checks, executed cumulative notebook cells, real Chromium
