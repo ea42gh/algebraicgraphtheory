@@ -35,14 +35,17 @@ for (const view of views) {
   let frame = null;
   let generation = 0;
   let intent = null;
-  const begin = () => {
-    // Synchronize the owned initializer counter: older Bokeh versions recreate
-    // the JS model as well as its views when returning to a dynamic tab.
+  const next_sequence = () => {
+    // The model/initializer outlive view recreation. Allocate for each settled
+    // observation: one long gesture can settle more than once before release.
     const sequence = Math.max(sequence_state.camera_sequence,
       view.model._alg_graphs_camera_sequence ?? 0) + 1;
     sequence_state.camera_sequence = sequence;
     view.model._alg_graphs_camera_sequence = sequence;
-    intent = {source: view.model.id, sequence,
+    return sequence;
+  };
+  const begin = () => {
+    intent = {source: view.model.id,
       revision: view.container.layout?.scene?.uirevision ??
         view.model.layout.scene?.uirevision ?? view.model.layout.uirevision ?? initial_revision};
   };
@@ -76,7 +79,7 @@ for (const view of views) {
         // Publish the final interaction once, so SAVE sees the same camera as
         // the display even when Plotly's release payload preceded inertia.
         view.model.relayout_data = {"scene.camera": structuredClone(live),
-          ...(revisionOnly && intent ? {_alg_graphs_camera: {...intent}} : {})};
+          ...(revisionOnly && intent ? {_alg_graphs_camera: {...intent, sequence:next_sequence()}} : {})};
       }
     };
     frame = requestAnimationFrame(settle);

@@ -5343,3 +5343,40 @@ def test_slider_commit_service_releases_each_mount_without_changing_widget_ident
         gui.close();gui.close()
         assert second.disposed and not service._models and not service._subscriptions
     finally:gui.close()
+
+
+@pytest.mark.parametrize('field,widget,values', [
+    ('node_size', '_node_size_widget', [12.,16.,20.,24.]),
+    ('edge_width', '_edge_width_widget', [1.,3.,5.]),
+])
+def test_settings_project_mixed_values_once_without_temporary_defaults(field,widget,values):
+    """Q2: linked controls never observe an invented scalar during mixed-style loading."""
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    observed=[];control=getattr(gui,widget)
+    control.param.watch(lambda event:observed.append(event.new),'value')
+    try:
+        gui.load_settings({'vis':{field:values}})
+        assert observed==[None]
+        assert control.value is None
+        np.testing.assert_array_equal(getattr(gui.vis,field),values)
+        assert gui.save_settings()['vis'][field]==values
+    finally:gui.close()
+
+
+def test_camera_transport_failure_propagates_without_fabricated_acknowledgement(monkeypatch):
+    """Q2: a supported transport failure is visible and cannot become a fake inbound event."""
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos,force_3d=True)
+    calls=[];before=gui._pane.relayout_data
+    def fail(*args,**kwargs):
+        calls.append('relayout');raise RuntimeError('transport unavailable')
+    def retry(*args,**kwargs):calls.append('update')
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(gui._pane,'_send_relayout_msg',fail)
+            patch.setattr(gui._pane,'_send_update_msg',retry)
+            with pytest.raises(RuntimeError,match='transport unavailable'):
+                gui._push_camera_to_frontend(gui.camera_params)
+        assert calls==['relayout']
+        assert gui._pane.relayout_data==before
+        assert gui._push_camera_to_frontend(gui.camera_params) is True
+    finally:gui.close()

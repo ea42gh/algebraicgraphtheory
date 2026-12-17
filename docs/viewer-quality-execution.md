@@ -77,3 +77,34 @@ regressions cover these routes; no global throttling or extra render owner was
 introduced to satisfy a syntax-only lint. The Windows root browser extra was
 installed with existing dependencies constrained for native target-browser work;
 core dependency ranges/pins were not changed.
+
+
+### Block 2 — settings projection and transport policy
+
+Mixed node-size/edge-width loads previously notified observers with fabricated
+scalar defaults before the final mixed value. Two observer regressions reproduced
+this on the prior implementation. Loading now uses shared decoding and the
+single committed style projection, removing roughly 100 lines of duplicate writes
+and retry assignments. Non-style GUI migration and Param widgets remain intact.
+Removed the disabled hidden camera bridge and its unregistered raw callbacks.
+The owned camera pane already supports explicit relayout; unexpected send errors
+now propagate, with no secondary update attempt or fabricated inbound event.
+A failure/recovery regression verifies this boundary.
+
+Windows and minimum-stack selected settings/camera/projection tests pass 231
+cases. Current Chromium passes the 31 pre-existing selected workflows and both
+new real mixed-style upload/uniform-edit cases; the cumulative notebook executes.
+Final full endpoint queues also cover this change. Initial test-authoring errors
+(scalar-only opacity, fixture node count, and scalar-vs-array display assertion)
+were corrected to documented contracts without changing product behavior.
+
+
+The minimum-stack first-drag SAVE/RESTORE check exposed an additional real
+sequence collision: an intermediate settled camera and final inertia camera
+shared one gesture sequence, so Python accepted the first and rejected the last
+as a replay. Captured raw/accepted cameras confirmed this rather than assuming
+a timeout. Sequence allocation now occurs for each settled observation while
+the gesture retains its original command revision. The new shipped-JS regression
+fails before the change (sequence 1 reused instead of 2); all 28 camera-JS cases
+pass afterward. This preserves stale-revision/replay rejection and model/view
+counter lifetime. Minimum-stack real first-drag checks are rerun before commit.

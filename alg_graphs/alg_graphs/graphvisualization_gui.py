@@ -191,7 +191,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._trace_lines = []
         self._trace_max_lines = 40
         self._last_render_trigger = None
-        self._camera_bridge_cb = None
         self._vis_watchers = []
         self._subscriptions = _Subscriptions(self)
         self._pane_subscriptions = _Subscriptions(self)
@@ -332,7 +331,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._camera_r_widget = make_widget(pn.widgets.FloatSlider, 'Camera r', start=0, end=20, value=float(self.camera_r), step=0.1, bar_color=self._slider_bar_color)
         self._camera_az_widget = make_widget(pn.widgets.FloatSlider, 'Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0, bar_color=self._slider_bar_color)
         self._camera_el_widget = make_widget(pn.widgets.FloatSlider, 'Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0, bar_color=self._slider_bar_color)
-        self._camera_bridge = make_widget(pn.widgets.TextInput, "camera_bridge", value="", visible=False)
         self._height_pane = _OwnedBokeh(self._height_widget)
         self._width_pane = _OwnedBokeh(self._width_widget)
         self._camera_r_pane = self._camera_r_widget
@@ -419,7 +417,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._camera_r_pane,
             self._camera_az_pane,
             self._camera_el_pane,
-            self._camera_bridge,
             self._camera_slider_commits,
         )
 
@@ -790,9 +787,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not hasattr(self, '_cb_height'):
             self._cb_height = lambda attr, old, new: self._on_height_change_bk(attr, old, new)
             self._cb_width = lambda attr, old, new: self._on_width_change_bk(attr, old, new)
-            self._cb_camera_r = lambda attr, old, new: self._on_camera_r_change_bk(attr, old, new)
-            self._cb_camera_az = lambda attr, old, new: self._on_camera_az_change_bk(attr, old, new)
-            self._cb_camera_el = lambda attr, old, new: self._on_camera_el_change_bk(attr, old, new)
         if hasattr(self, '_force3d_button'):
             self._subscriptions.click(self._force3d_button, self._on_force3d_button)
         if hasattr(self, '_camera_force3d_button'):
@@ -811,8 +805,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._subscriptions.click(self._save_btn, self._on_save_button)
         if hasattr(self, '_restore_btn'):
             self._subscriptions.click(self._restore_btn, self._on_restore_button)
-        if hasattr(self, '_camera_bridge'):
-            self._subscriptions.watch(self._camera_bridge, self._on_camera_bridge_change, 'value')
         if hasattr(self, '_settings_load_widget'):
             self._subscriptions.watch(self._settings_load_widget, self._on_settings_upload_change, 'value')
         if hasattr(self, '_reciprocal_edge_curve_strength_widget'):
@@ -1151,11 +1143,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._trace(f"set slider {getattr(slider, 'name', 'unknown')} = {float(value):.3f}")
             except Exception:
                 pass
-
-    def _with_bokeh_slider_suppressed(self, slider, callback, value):
-        # Writing value cannot fire the read-only value_throttled property.
-        # Removing/re-adding a raw callback here duplicates Panel's mounted wrapper.
-        slider.value = float(value)
 
     def _node_color_to_hex(self, value):
         rgb,_ = literal_color_picker(value)
@@ -1908,15 +1895,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_width_change_bk(self, attr, old, new):
         self._on_width_change(type('E', (), {'new': new}))
 
-    def _on_camera_r_change_bk(self, attr, old, new):
-        self._on_camera_r_change(type('E', (), {'new': new}))
-
-    def _on_camera_az_change_bk(self, attr, old, new):
-        self._on_camera_az_change(type('E', (), {'new': new}))
-
-    def _on_camera_el_change_bk(self, attr, old, new):
-        self._on_camera_el_change(type('E', (), {'new': new}))
-
     def _set_widget_value_silent(self, widget, value):
         if widget is None:
             return
@@ -2100,89 +2078,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 f"text_color={((getattr(self.vis, 'node_textfont', {}) or {}).get('color') if isinstance(getattr(self.vis, 'node_textfont', {}), dict) else None)}"
             )
 
-            # Sync widget state from loaded vis/gui values.
-            self._set_widget_value_silent(getattr(self, "_node_color_widget", None), self._node_color_to_hex(vis.get("node_color", getattr(self.vis, "node_color", "#add8e6"))))
-            self._set_palette_value_silent(self._node_cmap_widget, vis.get("node_cmap", getattr(self.vis, "node_cmap", "viridis")))
-            self._set_widget_value_silent(getattr(self, "_node_show_widget", None), bool(vis.get("show_nodes", getattr(self.vis, "show_nodes", True))))
-            self._set_widget_value_silent(getattr(self, "_node_show_labels_widget", None), bool(vis.get("show_node_labels", getattr(self.vis, "show_node_labels", True))))
-            self._set_widget_value_silent(getattr(self, "_node_size_widget", None), round(float(self._as_float(vis.get("node_size", getattr(self.vis, "node_size", 15.0)), 15.0)), 2))
-            self._set_widget_value_silent(getattr(self, "_node_opacity_widget", None), round(float(self._as_float(vis.get("node_opacity", getattr(self.vis, "node_opacity", 1.0)), 1.0)), 2))
-            self._set_widget_value_silent(getattr(self, "_node_line_width_widget", None), round(float(self._as_float(vis.get("node_line_width", getattr(self.vis, "node_line_width", 1.0)), 1.0)), 2))
-            symbol = self._sanitize_node_symbol(vis.get("node_symbol", getattr(self.vis, "node_symbol", "circle")))
-            self._set_select_value_silent(getattr(self, "_node_symbol_widget", None), symbol)
-            self._set_select_value_silent(getattr(self, "_node_textposition_widget", None), str(vis.get("node_textposition", getattr(self.vis, "node_textposition", "middle center"))))
-            node_textfont = vis.get("node_textfont", getattr(self.vis, "node_textfont", {}))
-            if not isinstance(node_textfont, dict):
-                node_textfont = {}
-            self._set_widget_value_silent(getattr(self, "_node_textfont_color_widget", None), self._node_color_to_hex(node_textfont.get("color", "black")))
-            self._set_widget_value_silent(getattr(self, "_node_textfont_size_widget", None), max(1.0, round(float(self._as_float(node_textfont.get("size", 14.0), 14.0)), 2)))
-            self._set_select_value_silent(getattr(self, "_node_textfont_family_select_widget", None), str(node_textfont.get("family", "Arial")))
-
-            # Keep node and node-text colors deterministic after load by
-            # normalizing from payload -> vis -> widgets.
-            loaded_node_color = vis.get("node_color", getattr(self.vis, "node_color", None))
-            if isinstance(loaded_node_color, str):
-                try:
-                    with param.parameterized.discard_events(self.vis):
-                        self.vis.node_color = str(loaded_node_color)
-                except Exception:
-                    try:
-                        self.vis.node_color = str(loaded_node_color)
-                    except Exception:
-                        pass
-                self._set_widget_value_silent(
-                    getattr(self, "_node_color_widget", None),
-                    self._node_color_to_hex(str(loaded_node_color)),
+            # Canonical style controls are projected once, after successful commit.
+            # Legacy payloads derive separation only when no explicit choice exists.
+            if "separate_reciprocal_edges" not in vis:
+                self.vis.separate_reciprocal_edges = bool(
+                    self._has_reciprocal_edges_in_graph()
+                    and self.vis.reciprocal_edge_curve_strength > 0.0
                 )
-
-            loaded_text_color = node_textfont.get("color", None)
-            if isinstance(loaded_text_color, str):
-                current_textfont = getattr(self.vis, "node_textfont", {})
-                if not isinstance(current_textfont, dict):
-                    current_textfont = {}
-                new_textfont = dict(current_textfont)
-                new_textfont["color"] = str(loaded_text_color)
-                try:
-                    with param.parameterized.discard_events(self.vis):
-                        self.vis.node_textfont = new_textfont
-                except Exception:
-                    try:
-                        self.vis.node_textfont = new_textfont
-                    except Exception:
-                        pass
-                self._set_widget_value_silent(
-                    getattr(self, "_node_textfont_color_widget", None),
-                    self._node_color_to_hex(str(loaded_text_color)),
-                )
-
-            self._set_widget_value_silent(getattr(self, "_edge_show_widget", None), bool(vis.get("show_edges", getattr(self.vis, "show_edges", True))))
-            self._set_show_arrows_widget_values(bool(vis.get("show_arrows", getattr(self.vis, "show_arrows", False))))
-            self._set_widget_value_silent(getattr(self, "_edge_color_widget", None), self._node_color_to_hex(vis.get("edge_color", getattr(self.vis, "edge_color", "#a9a9a9"))))
-            self._set_palette_value_silent(self._edge_cmap_widget, vis.get("edge_cmap", getattr(self.vis, "edge_cmap", "viridis")))
-            self._set_widget_value_silent(getattr(self, "_edge_width_widget", None), round(float(self._as_float(vis.get("edge_width", getattr(self.vis, "edge_width", 2.0)), 2.0)), 2))
-            self._set_widget_value_silent(getattr(self, "_edge_opacity_widget", None), round(float(self._as_float(vis.get("edge_opacity", getattr(self.vis, "edge_opacity", 0.8)), 0.8)), 2))
-            self._set_widget_value_silent(getattr(self, "_arrow_scale_widget", None), round(float(self._as_float(vis.get("arrow_scale_factor", getattr(self.vis, "arrow_scale_factor", 1.0)), 1.0)), 2))
-            arrow_params = vis.get("arrow_params", self.vis.arrow_spec)
-            arrow_opacity = 1.0
-            if isinstance(arrow_params, dict):
-                arrow_opacity = float(self._as_float(arrow_params.get("arrow_opacity", 1.0), 1.0))
-            self._set_widget_value_silent(getattr(self, "_arrow_opacity_widget", None), round(min(1.0, max(0.0, arrow_opacity)), 2))
-            self._set_widget_value_silent(getattr(self, "_reciprocal_edge_curve_strength_widget", None), round(max(0.0, float(self._as_float(vis.get("reciprocal_edge_curve_strength", getattr(self.vis, "reciprocal_edge_curve_strength", 0.12)), 0.12))), 2))
-            self._set_widget_value_silent(getattr(self, "_self_loop_scale_widget", None), round(max(0.0, float(self._as_float(vis.get("self_loop_scale", getattr(self.vis, "self_loop_scale", 1.0)), 1.0))), 2))
-            self._trace(
-                f"load_settings widgets_applied node_widget={getattr(getattr(self, '_node_color_widget', None), 'value', None)} "
-                f"edge_widget={getattr(getattr(self, '_edge_color_widget', None), 'value', None)} "
-                f"text_widget={getattr(getattr(self, '_node_textfont_color_widget', None), 'value', None)}"
-            )
-
-            # Derive legacy separation only when the payload omits an explicit choice.
-            try:
-                curve_now = float(self._as_float(getattr(self.vis, "reciprocal_edge_curve_strength", 0.0), 0.0))
-                has_recip = self._has_reciprocal_edges_in_graph()
-                if "separate_reciprocal_edges" not in vis:
-                    self.vis.separate_reciprocal_edges = bool(has_recip and curve_now > 0.0)
-            except Exception:
-                pass
             self._normalize_signal_controls(set(gui))
             self._sync_settings_param_widgets()
         finally:
@@ -2478,24 +2380,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self.vis.fig.update_layout(scene_uirevision=f"gui-camera-{self._gui_camera_revision}")
         payload = self._camera_relayout_payload(camera)
         payload["scene.uirevision"] = f"gui-camera-{self._gui_camera_revision}"
-        try:
-            self._pane._send_relayout_msg(payload)
-            self._trace("frontend relayout push: _send_relayout_msg")
-            return True
-        except Exception as e_send_relayout:
-            self._trace(f"frontend relayout _send_relayout_msg failed: {e_send_relayout}")
-            try:
-                self._pane._send_update_msg({}, payload, None, None)
-                self._trace("frontend relayout push: _send_update_msg")
-                return True
-            except Exception as e_send_update:
-                self._trace(f"frontend relayout _send_update_msg failed: {e_send_update}")
-                try:
-                    self._pane.relayout_data = payload
-                    self._trace("frontend relayout push: relayout_data")
-                except Exception as e_relayout_data:
-                    self._trace(f"frontend relayout push failed: {e_relayout_data}")
-        return False
+        # The owned pane supports link_figure=False explicitly. Transport errors
+        # must surface; relayout_data is an inbound event, not an outbound retry.
+        self._pane._send_relayout_msg(payload)
+        self._trace("frontend relayout push: _send_relayout_msg")
+        return True
 
     def _adopt_camera(self, camera, sync_sliders, write_back=False):
         cam = self._normalize_camera(camera)
@@ -2798,14 +2687,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._adopt_camera(cam, sync_sliders=True, write_back=False)
         eye = cam['eye']
         self._trace(f"relayout cam eye=({eye['x']:.3f},{eye['y']:.3f},{eye['z']:.3f})")
-
-    def _on_camera_bridge_change(self, event):
-        # Bridge path disabled in this checkpoint; relayout path is authoritative.
-        return
-
-    def _install_camera_bridge(self):
-        # Bridge path disabled in this checkpoint; relayout path is authoritative.
-        return
 
     @contextmanager
     def transaction(self):

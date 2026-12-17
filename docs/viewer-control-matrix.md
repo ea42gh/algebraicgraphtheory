@@ -79,7 +79,6 @@ remain immediate. See the [commit contract](viewer-render-commit.md).
 | Nodes: Text color, Text size, Font family | Merge `node_textfont` then shared node assignment. | Combined font mapping persists; numeric rounding/clamping unchanged. |
 | Edges: Show edges/arrows, Edge color/cmap/width/opacity, Arrow scale/opacity, Reciprocal separation, Loop scale | Shared base assignment and existing reciprocal/arrow normalization -> edges+arrows or arrows only. | Persist, including complete effective arrow settings; graph-dependent reciprocal controls can be disabled. |
 | Dense: mode, edge stride, hide labels/arrows/signal, reduce size, node size | Declared renderer dependency map -> full/nodes/edges+arrows/arrows work as listed above. | All persist; approximations remain explicit opt-ins. |
-| Internal `camera_bridge` | Hidden legacy widget; bridge handlers intentionally disabled. | Not a user control, render owner or persisted data source. Current camera adapter/relayout is authoritative. |
 | Other public Params: border aliases, config/lasso, numeric limits/titles and custom styles | Python/API routes; explicit GUI update for custom renderer fields outside exposed control routes. | Fully classified in settings inventory. Private display panes not inserted into these six tabs are not claimed as visible controls. |
 
 Base assignment validation no longer retries or renders stale state after a

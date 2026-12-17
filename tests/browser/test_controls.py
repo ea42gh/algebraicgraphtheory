@@ -952,3 +952,24 @@ def test_angular_slider_repeated_target_after_restore(page,viewer_url,label):
     wait_plot(page,"(p,c)=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera().eye[j]-c.eye[j])<1e-6)",saved)
     slider.press('ArrowRight')
     wait_plot(page,"(p,c)=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera().eye[j]-c.eye[j])<1e-6)",target)
+
+
+
+def test_settings_mixed_controls_project_canonically_and_remain_editable(viewer):
+    """Q2: one settings upload retains vector/alpha sources and usable uniform edits."""
+    payload={'vis':{'node_size':[12.,16.,20.], 'edge_width':[1.,3.,5.],
+                    'node_color':'rgba(255,0,0,0.5)',
+                    'node_textfont':{'family':'Quality Custom Font','size':17,'color':'blue'}}}
+    tab(viewer,'General')
+    viewer.get_by_label('Load settings',exact=True).set_input_files(
+        {'name':'quality.json','mimeType':'application/json','buffer':json.dumps(payload).encode()})
+    wait_plot(viewer,"p=>JSON.stringify(Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size))==='[12,16,20]'")
+    tab(viewer,'Nodes')
+    expect(viewer.get_by_label('Node size',exact=True)).to_have_value('')
+    expect(viewer.get_by_label('Node color',exact=True)).to_be_disabled()
+    number(viewer,'Node size',22)
+    wait_plot(viewer,"p=>Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===22)")
+    tab(viewer,'Edges');expect(viewer.get_by_label('Edge width',exact=True)).to_have_value('')
+    number(viewer,'Edge width',7)
+    wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.width===7)")
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)

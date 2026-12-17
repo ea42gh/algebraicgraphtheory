@@ -272,3 +272,18 @@ test('owned initializer restores the sequence after the JS model is recreated', 
   assert.equal(f.plot.relayout_data._alg_graphs_camera.sequence,previous+1);
   assert.equal(f.state.camera_sequence,previous+1);f.dispose();
 });
+
+
+test('later settled observations in one gesture have fresh sequences and the original revision', () => {
+  const f=fixture({revisionOnly:true});f.install();
+  f.emit('pointerdown');f.state.camera=dragged;f.emit('plotly_relayouting',{'scene.camera':dragged});
+  for(let i=0;i<4;i++)f.flush();
+  const first=f.plot.relayout_data._alg_graphs_camera;
+  f.state.camera={...dragged,eye:{x:4,y:2,z:1}};
+  f.emit('pointerup');for(let i=0;i<4;i++)f.flush();
+  const last=f.plot.relayout_data._alg_graphs_camera;
+  assert.equal(last.sequence,first.sequence+1);
+  assert.equal(last.revision,first.revision);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.plot.relayout_data['scene.camera'])),f.state.camera);
+  f.dispose();
+});
