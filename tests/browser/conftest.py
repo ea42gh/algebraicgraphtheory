@@ -8,7 +8,9 @@ import pytest
 
 
 @pytest.fixture(scope="session")
-def browser_type_launch_args(browser_type_launch_args):
+def browser_type_launch_args(browser_type_launch_args, browser_name):
+    if browser_name != "chromium":
+        return browser_type_launch_args
     return {**browser_type_launch_args, "args": ["--enable-webgl", "--use-angle=swiftshader",
             "--enable-unsafe-swiftshader", "--no-sandbox"]}
 

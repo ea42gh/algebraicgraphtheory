@@ -1492,7 +1492,7 @@ class GraphVisualization(pn.viewable.Viewer):
         if not all(np.array_equal(a, b) for a, b in expected):
             return False
         if getattr(self, "_render_depth", 0):
-            self._figure_edits().palettes.append((trace, channel.palette.stops))
+            self._figure_edits().palettes.append((trace, channel.palette))
         else:
             marker.colorscale = channel.palette.stops
         return True

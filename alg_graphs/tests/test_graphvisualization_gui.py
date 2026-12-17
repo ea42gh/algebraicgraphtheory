@@ -5380,3 +5380,23 @@ def test_camera_transport_failure_propagates_without_fabricated_acknowledgement(
         assert gui._pane.relayout_data==before
         assert gui._push_camera_to_frontend(gui.camera_params) is True
     finally:gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_warm_palette_edits_validate_immutable_tables_once_and_live_assignments_always(dimension,monkeypatch):
+    """Q3: bounded palette reuse avoids repeat preflight, retaining Plotly assignment checks."""
+    from _plotly_utils.basevalidators import ColorscaleValidator
+    from alg_graphs.benchmarks import BrowserBenchmark,Workload
+    from alg_graphs.color_scales import _compile_palette
+    _compile_palette.cache_clear()
+    benchmark=BrowserBenchmark(Workload(nodes=12,styles=2,dimension=dimension),samples=2)
+    calls=[];original=ColorscaleValidator.validate_coerce
+    def count(self,value):
+        calls.append(value)
+        return original(self,value)
+    try:
+        monkeypatch.setattr(ColorscaleValidator,'validate_coerce',count)
+        for i in range(6):benchmark.gui._node_cmap_widget.value='hot' if i%2==0 else 'viridis'
+        assert len(calls)==8
+        assert _compile_palette.cache_info().currsize<=64
+    finally:benchmark.close()

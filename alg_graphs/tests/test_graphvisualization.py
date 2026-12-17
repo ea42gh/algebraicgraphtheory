@@ -2643,3 +2643,21 @@ def test_finite_2d_arrow_sizes_cannot_commit_infinite_tail_coordinates():
             v.update(nodes=False,edges=False,arrows=True,signal=False)
         assert v.fig.to_json()==before and v.arrow_spec==spec
     finally:v.close()
+
+
+@pytest.mark.parametrize('cached',[False,True])
+def test_palette_preflight_failure_keeps_previous_layers_and_recovers(cached):
+    """Q3: invalid immutable or explicit tables fail before any staged layer mutation."""
+    from alg_graphs.color_scales import Palette
+    view=_atomic_viewer(3)
+    before=view.fig.to_json();trace=view.fig.data[0]
+    bad=((0.,'red'),(1.,'invalid-color'))
+    try:
+        with pytest.raises(ValueError):
+            with view._atomic_render():
+                edits=view._figure_edits()
+                edits.layers['nodes']=[]
+                edits.palettes.append((trace,Palette(bad,()) if cached else bad))
+        assert view.fig.to_json()==before
+        view.update()
+    finally:view.close()

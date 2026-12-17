@@ -86,8 +86,15 @@ class FigureEdits:
             if layout is None:
                 layout = go.Layout(self.figure.layout.to_plotly_json())
             layout.annotations = self.annotations
-        for trace, stops in self.palettes:
-            go.scatter.Marker(colorscale=stops)
+        from .color_scales import Palette
+        palettes = []
+        for trace, palette in self.palettes:
+            if isinstance(palette, Palette):
+                stops = palette.validated_stops
+            else:
+                # Preserve validation for explicit internal edit construction.
+                stops = go.scatter.Marker(colorscale=palette).colorscale
+            palettes.append((trace, stops))
         retained = [trace for trace in self.figure.data
                     if not any(self.viewer._owns_trace(trace, layer) for layer in self.layers)]
         # Panel links Plotly message hooks. Suppress intermediate add/delete/
@@ -107,7 +114,7 @@ class FigureEdits:
                 self.figure.data = retained + list(self.figure.data[old_count:])
             if layout is not None:
                 self.figure.layout = layout
-            for trace, stops in self.palettes:
+            for trace, stops in palettes:
                 trace.marker.colorscale = stops
         finally:
             for name, hook in hooks.items():

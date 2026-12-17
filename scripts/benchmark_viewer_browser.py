@@ -1,4 +1,4 @@
-"""Opt-in Chromium timing and separate forced-GC memory observations; no time gates."""
+"""Opt-in Chromium timing/profiles and separate forced-GC memory; no time gates."""
 import argparse
 import json
 from pathlib import Path
@@ -25,13 +25,45 @@ def wait_report(page, operation=None, closed=False):
     return json.loads(page.locator('pre').inner_text())
 
 
+def windows_native_memory(processes):
+    """CDP-owned process residency and Windows GPU accounting, not viewer VRAM.
+
+    This slow OS query belongs only to the separate memory pass. Missing counters
+    remain unavailable rather than becoming zero. JSON stdin carries numeric PIDs.
+    """
+    pids = sorted({int(p['id']) for p in processes if p.get('type') in ('renderer', 'GPU')})
+    script = r"""
+$taskPids = [int[]](ConvertFrom-Json ([Console]::In.ReadToEnd()))
+$taskProcesses = @(Get-Process -Id $taskPids -ErrorAction SilentlyContinue | ForEach-Object {
+    @{pid=$_.Id; working_set_bytes=$_.WorkingSet64; private_bytes=$_.PrivateMemorySize64}
+})
+$taskGpu = $null
+$taskError = $null
+try {
+    $taskSamples = (Get-Counter '\GPU Process Memory(*)\Dedicated Usage','\GPU Process Memory(*)\Shared Usage' -ErrorAction Stop).CounterSamples
+    $taskGpu = @($taskSamples | Where-Object {
+        $_.InstanceName -match '^pid_(\d+)_' -and $taskPids -contains [int]$Matches[1]
+    } | ForEach-Object {
+        @{instance=$_.InstanceName; counter=($_.Path -split '\\')[-1]; bytes=$_.CookedValue}
+    })
+} catch { $taskError = $_.Exception.Message }
+@{processes=$taskProcesses; gpu_counters=$taskGpu; error=$taskError} | ConvertTo-Json -Depth 5 -Compress
+"""
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+        input=json.dumps(pids), capture_output=True, text=True, timeout=30, check=True)
+    return json.loads(result.stdout)
+
+
 def collect_memory(session, browser_session):
     # Intrusive collection is restricted to this separate pass, never timings.
     session.send('HeapProfiler.collectGarbage')
     heap = session.send('Runtime.getHeapUsage')
     dom = session.send('Memory.getDOMCounters')
     processes = browser_session.send('SystemInfo.getProcessInfo')['processInfo']
-    return dict(heap=heap, dom=dom, **native_browser_memory(processes))
+    result = dict(heap=heap, dom=dom, **native_browser_memory(processes))
+    if sys.platform == 'win32':
+        result['windows_native_memory'] = windows_native_memory(processes)
+    return result
 
 
 def server_rss(pid):
@@ -46,6 +78,8 @@ def run(args):
     Workload(nodes=args.nodes, styles=args.styles)
     if args.samples < 1 or args.memory_cycles < 0:
         raise ValueError('Require positive samples and nonnegative memory cycles')
+    if args.rendering == 'hardware' and not args.visible:
+        raise ValueError('Hardware measurements require a visible foreground window')
     output = args.output.resolve(); output.parent.mkdir(parents=True, exist_ok=True)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
@@ -55,6 +89,7 @@ def run(args):
         '--address', '127.0.0.1', '--port', str(port),
         '--unused-session-lifetime', '100', '--check-unused-sessions', '100'], stdout=log, stderr=subprocess.STDOUT)
     result = dict(revision=args.revision, environment=environment(), timings=[], memory=[],
+        browser_launch=dict(executable_path=args.executable_path, rendering=args.rendering, visible=args.visible, cpu_sampling=args.profile),
         memory_method='Separate pass, same Chromium page/context; two excluded warm cycles, forced renderer GC after close. Server RSS is uncollected process residency. CDP-scoped native renderer/GPU-process RSS is observed on Linux; GPU allocation bytes remain unavailable.')
     try:
         deadline = time.monotonic() + 40
@@ -65,8 +100,11 @@ def run(args):
             except OSError: time.sleep(.1)
         else: raise TimeoutError('Panel benchmark server failed to start')
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=not args.visible, args=[
-                '--enable-webgl', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'])
+            launch_args = ['--enable-webgl']
+            if args.rendering == 'software':
+                launch_args += ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox']
+            browser = pw.chromium.launch(headless=not args.visible,
+                executable_path=args.executable_path, args=launch_args)
             try:
                 page = browser.new_page(viewport=dict(width=1280,height=900))
                 errors=[]; page.on('pageerror',lambda error: errors.append(str(error)))
@@ -75,10 +113,21 @@ def run(args):
                     page.goto(f'http://127.0.0.1:{port}/viewer_benchmark_app?{query}')
                     page.locator('.js-plotly-plot:visible').wait_for()
                     page.get_by_role('button',name='Run measured edits',exact=True).wait_for()
+                    page.bring_to_front()
                 for dimension in (2,3):
                     load(dimension,args.samples)
-                    page.get_by_role('button',name='Run measured edits',exact=True).click()
-                    wait_report(page,'edit')
+                    profile_session = page.context.new_cdp_session(page) if args.profile else None
+                    if profile_session:
+                        profile_session.send('Profiler.enable')
+                        profile_session.send('Profiler.start')
+                    try:
+                        page.get_by_role('button',name='Run measured edits',exact=True).click()
+                        wait_report(page,'edit')
+                    finally:
+                        if profile_session:
+                            profile = profile_session.send('Profiler.stop')['profile']
+                            output.with_suffix(f'.{dimension}d.cpuprofile').write_text(json.dumps(profile), encoding='utf-8')
+                            profile_session.detach()
                     page.get_by_role('button',name='Measure transport echoes',exact=True).click()
                     report=wait_report(page,'echo')
                     result['timings'].append(dict(dimension=dimension,browser=report))
@@ -126,6 +175,9 @@ if __name__ == '__main__':
     parser.add_argument('--samples',type=int,default=30)
     parser.add_argument('--memory-cycles',type=int,default=10)
     parser.add_argument('--visible',action='store_true')
+    parser.add_argument('--executable-path',help='Explicit installed Chromium/Edge executable; defaults to Playwright Chromium')
+    parser.add_argument('--rendering',choices=('software','hardware'),default='software')
+    parser.add_argument('--profile',action='store_true',help='Separate diagnostic run with CDP CPU sampling; do not compare sampled timings to unsampled runs')
     parser.add_argument('--revision',default='unspecified')
     parser.add_argument('--output',type=Path,required=True)
     run(parser.parse_args())

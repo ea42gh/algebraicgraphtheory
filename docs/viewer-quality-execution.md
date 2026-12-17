@@ -108,3 +108,64 @@ the gesture retains its original command revision. The new shipped-JS regression
 fails before the change (sequence 1 reused instead of 2); all 28 camera-JS cases
 pass afterward. This preserves stale-revision/replay rejection and model/view
 counter lifetime. Minimum-stack real first-drag checks are rerun before commit.
+
+
+### Block 3 — measured validation optimization and platform observations
+
+A mounted 1,000-node/2,000-edge, eight-style 3D cProfile run identified repeated
+256-stop Plotly colorscale preflight as a material Python cost. The existing
+bounded immutable Palette now owns its cached validated table. Live assignment
+still invokes Plotly validation; failed tables are validated before any staged
+layer changes. No figure, signal, graph or caller object enters a new shared
+cache. Two structural regressions fail before the optimization; two invalid-table
+atomicity/recovery cases and the existing exact/fallback suites pass afterward.
+Fifty mounted edits reduce sampled Python time from 1.920 s to 1.594 s (17%).
+Colorscale validations fall from 100 to 52, including two cold preflights.
+
+The driver now supports explicit installed Chromium executables, hardware/software
+rendering and separate CDP CPU profiles. Hardware requires a visible foreground
+window. Defaults remain software Chromium. Native Windows memory observations
+query only CDP-owned process IDs, reporting working set/private bytes and OS
+GPU shared/dedicated accounting separately from Linux RSS and JS heap. An initial
+stdin parsing error produced empty PID observations; it was corrected and checked
+against the live Python PID before repeating hardware cycles. Empty observations
+are not evidence of zero memory.
+
+Windows ARM64, Edge 159, Qualcomm Adreno X1-85 / ANGLE D3D11, 1280x900,
+1,000 nodes, 2,000 edges, eight exact styles, 30 samples plus two warmups:
+
+| Run | 2D before/after p95 ms | 3D before/after p95 ms |
+| --- | ---: | ---: |
+| 1 | 168.48 / 133.36 | 142.37 / 149.95 |
+| 2 | 146.68 / 154.22 | 150.70 / 150.64 |
+
+These are fresh unsampled runs with matching pins/workload, no concurrent
+correctness jobs or forced GC. All runs are retained under ignored build/quality.
+They do **not** establish overall 3D latency improvement or meet the 100 ms goal.
+2D Python medians decrease from 30.01/31.44 to 25.07/26.54 ms; 3D and browser
+work show substantial variability. Separate CDP profiles show Plotly/native DOM
+work in 2D and WebGL readPixels/buffer work in 3D; sampling is not GPU execution
+profiling. Do not compare these hardware numbers as speedups over old SwiftShader
+results. Remaining optimization should focus on publication and browser rendering.
+
+A separate three-cycle hardware memory pass returns zero visible canvases and
+released benchmark hooks in every measured close. Corrected native observation
+(after two warm cycles, one measured close per dimension) sees three owned native
+processes, dedicated GPU accounting 0 and shared GPU accounting 198,078,464 bytes
+(2D) / 200,187,904 bytes (3D), after close. These are isolated-browser process
+accounting, including persistent renderer/driver caches, **not viewer VRAM** or a
+proof of reclaimed physical allocation. Raw native reports include before/after
+process working sets, private bytes, heap and DOM counters.
+
+### Blocks 4–5 — final checks and independent review
+
+Windows, minimum and current stacks each pass 1,505 Python tests; all 50 shipped
+JavaScript tests pass. Both endpoints execute the full source notebook/template
+queue including the new quality notebook. The running course receives only
+repository-recognized installed sources and executes that notebook successfully
+in a fresh graph-gsp-colors kernel; existing user kernels/notebooks are preserved.
+Current Chromium passes all 136 browser cases. Minimum Chromium passes 135 but
+fails the close/memory driver with Bokeh unknown-reference errors; a focused rerun
+reproduces it. This is an open release issue, not a passing endpoint. No assertion,
+timeout, skip or required job was weakened. Detailed findings, follow-up acceptance
+criteria and the rating are in [the independent review](viewer-quality-followthrough-review.md).

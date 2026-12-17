@@ -83,6 +83,17 @@ class Palette:
     stops: tuple
     rgba: tuple
 
+    @cached_property
+    def validated_stops(self):
+        """Validate the immutable table once before any figure edits are committed.
+
+        The existing bounded palette cache owns this result; it retains no figure,
+        trace or caller data. Live Plotly assignment still validates normally.
+        """
+        import plotly.graph_objects as go
+        go.scatter.Marker(colorscale=self.stops)
+        return self.stops
+
     def sample(self, normalized):
         x = np.asarray(normalized, dtype=float)
         if not np.isfinite(x).all():
