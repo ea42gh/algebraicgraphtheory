@@ -389,7 +389,15 @@ class GraphVisualization(pn.viewable.Viewer):
 
         if candidate.ndim != 1 or candidate.dtype.kind not in "iuf" or not np.isfinite(candidate).all():
             raise ValueError("Signal values must be a finite real vector in node order")
-        self.signal_values = np.array(candidate, dtype=float, copy=True)
+        message = "Signal values must be a finite real vector representable as float64 in node order"
+        try:
+            with np.errstate(over='raise', invalid='raise'):
+                converted = np.array(candidate, dtype=float, copy=True)
+        except FloatingPointError as error:
+            raise ValueError(message) from error
+        if not np.isfinite(converted).all():
+            raise ValueError(message)
+        self.signal_values = converted
         self.signal_max_value = float(np.max(np.abs(self.signal_values), initial=0)) or 1.0
 
         with self._atomic_render():

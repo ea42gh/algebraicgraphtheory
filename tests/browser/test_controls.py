@@ -543,3 +543,17 @@ def test_keyboard_accessibility_survives_public_row_composition(viewer):
     expect(field).to_have_attribute('aria-invalid', 'true')
     field.fill("'red'"); field.press('Tab')
     expect(field).not_to_have_attribute('aria-invalid', 'true')
+
+
+def test_wide_signal_rejection_preserves_display_and_control_recovery(viewer):
+    """R23: real backend wide-float failure keeps traces and allows the next edit."""
+    before = diagnostics(viewer)['publications']
+    previous = layers(viewer, 'nodes')
+    viewer.get_by_role('button', name='Reject wide signal', exact=True).press('Enter')
+    expect(viewer.locator('[data-gv-error]')).to_contain_text('finite real')
+    assert diagnostics(viewer)['publications'] == before
+    assert layers(viewer, 'nodes') == previous
+    tab(viewer, 'Nodes'); number(viewer, 'Node size', 25)
+    wait_state(viewer, 'node_size', 25)
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+    assert all(value == 25 for value in layers(viewer, 'nodes')[0]['marker']['size'])

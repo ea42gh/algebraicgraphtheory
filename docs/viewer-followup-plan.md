@@ -79,3 +79,13 @@ verify ordinary tab navigation and real validation, including append/replace/rem
 in both dimensions; two additional ordinary keyboard cases passed during this step.
 Composition actions use keyboard activation because the fixture's added horizontal
 content can overlap lower test buttons. The cumulative notebook executes successfully.
+
+### Step 6 — R23 complete
+
+The Linux longdouble cases failed before the fix (both dimensions). Conversion
+now prepares an owned float64 candidate with overflow raised as a clear ValueError,
+then checks finiteness before assignment. No cast warning or invalid state escapes.
+Six selected Windows signal cases and all four Linux representability cases pass;
+no platform skips were added. Two Chromium backend-wide-input cases retain actual
+traces/publication counts on failure and recover through a real node-size edit.
+The cumulative notebook executes successfully in the current Linux container.

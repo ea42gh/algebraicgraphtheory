@@ -2479,3 +2479,32 @@ def test_3d_initial_scene_has_explicit_orbit_interaction():
         viewer.create_figure()
         assert viewer.fig.layout.scene.dragmode == 'orbit'
     finally: viewer.close()
+
+
+@pytest.mark.parametrize('dimension', [2,3])
+@pytest.mark.parametrize('dtype', [np.float64, np.longdouble])
+def test_signal_float64_representability_precedes_commit(dimension, dtype):
+    """R23: reject source or conversion overflow without mutation on every platform."""
+    graph = nx.path_graph(3)
+    viz = GraphVisualization(graph, pos={i:(float(i),0.,.2)[:dimension] for i in graph})
+    try:
+        viz.create_figure()
+        viz.set_signal([1.,2.,3.])
+        previous = viz.signal_values
+        maximum = viz.signal_max_value
+        figure = viz.fig.to_json()
+        with np.errstate(over='ignore'):
+            bad = np.array(['1e400']*3, dtype=dtype)
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', RuntimeWarning)
+            with pytest.raises(ValueError, match='finite real'):
+                viz.set_signal(bad)
+        assert viz.signal_values is previous and viz.signal_max_value == maximum
+        assert viz.fig.to_json() == figure
+        valid = np.array([3.,2.,1.], dtype=dtype)
+        viz.set_signal(valid)
+        valid[0] = 99.
+        assert viz.signal_values.dtype == np.dtype(float)
+        np.testing.assert_array_equal(viz.signal_values, [3.,2.,1.])
+    finally:
+        viz.close()

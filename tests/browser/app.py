@@ -59,6 +59,15 @@ param_save = pn.widgets.Button(name='Param SAVE')
 param_restore = pn.widgets.Button(name='Param RESTORE')
 param_save.on_click(lambda event: gui.param.trigger('SAVE'))
 param_restore.on_click(lambda event: gui.param.trigger('RESTORE'))
+reject_wide = pn.widgets.Button(name='Reject wide signal')
+def reject_wide_signal(event):
+    with np.errstate(over='ignore'):
+        candidate = np.array(['1e400']*len(nodes), dtype=np.longdouble)
+    try:
+        gui.vis.set_signal(candidate)
+    except ValueError as error:
+        gui._notify_help(str(error), error=True, field='signal_values')
+reject_wide.on_click(reject_wide_signal)
 legend = pn.pane.Markdown('Application legend')
 append_legend = pn.widgets.Button(name='Append application legend')
 replace_legend = pn.widgets.Button(name='Replace application legend')
@@ -68,5 +77,5 @@ def replace_application_legend(event):
     gui.view()[-1] = pn.pane.Markdown('Replacement legend')
 replace_legend.on_click(replace_application_legend)
 remove_legend.on_click(lambda event: gui.view().pop(-1))
-pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, state,
+pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, state,
           sizing_mode="stretch_width").servable(title="Graph viewer verification")
