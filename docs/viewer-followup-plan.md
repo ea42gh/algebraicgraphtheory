@@ -1,0 +1,28 @@
+# Viewer follow-up remediation (R18–R25)
+
+Created 2026-12-16 against `5fb0068`, following [the review](viewer-remediation-review.md).
+Implement in order; each step includes defect regressions, executed notebook cells,
+real Chromium checks in 2D and 3D where applicable, a results entry, and its own
+commit and push. Keep generated outputs under ignored `build/`; commit cleared
+notebook sources. Preserve public APIs and host application policy.
+
+| Step | Finding | Implementation and acceptance |
+| --- | --- | --- |
+| 1 | R18: typed, bounded palettes | Map display labels to typed palette values. Retain at most the current custom palette per control; load, choose named, reselect custom must work for nodes and edges. Repeated distinct loads must not grow options. |
+| 2 | R19: accepted camera SAVE | SAVE uses accepted camera state, never a raw event rejected by command guards. Test prior snapshots, rejected late events, command/SAVE/RESTORE and subsequent accepted drags. |
+| 3 | R20: camera capture generations | Cancel/invalidate pending settling on explicit revisions. Stale callbacks cannot publish or restore old poses; preserve first drag, bounded settling and disposal. |
+| 4 | R21: public camera actions | Public SAVE/RESTORE Events and buttons share one owned action path. Test trigger/button parity, single execution and disposal. |
+| 5 | R22: accessibility ownership | Make initializer an owned Panel child synchronized through layout mutations. Test append/remove/replace, independent viewers, keyboard/error routing and disposal. |
+| 6 | R23: signal conversion | Validate an owned float64 candidate before committing state. Reject overflow without warnings or mutation; cover platform-dependent wider floats and valid recovery in both dimensions. |
+| 7 | R24: deferred validation provenance | Preserve structured font group/subfield provenance at validation time, including public assignments and nested transactions. Real invalid font edits must associate errors and clear them on recovery. |
+| 8 | R25: host notification policy | Stop enabling global notifications in constructors. Both initial policies, overlapping viewers, construction failure and close retain host policy; persistent inline errors still work. |
+
+Use the existing test modules and browser fixture; add one cumulative verification
+notebook. Run relevant checks per step and the complete Python/JavaScript suite
+at the end. Hosted CI quota, physical GPU memory, browser latency targets and
+other previously documented release gates remain explicit limitations; this
+queue does not change billing, dependencies, licenses or release status.
+
+## Results
+
+Pending implementation. Record exact checks and limitations per step below.
