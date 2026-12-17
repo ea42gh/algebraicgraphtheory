@@ -1,6 +1,6 @@
 # Graph viewer and graph signal processing course
 
-Current corrective work and remaining release gates are tracked in the [interaction remediation plan](docs/viewer-interaction-plan.md).
+Current corrective work and remaining release gates are tracked in the [quality follow-through plan](docs/viewer-quality-execution.md).
 
 Develop a reusable graph viewer and a Jupyter notebook course for graduate
 engineering students. Existing algebraic graph theory notebooks provide source
