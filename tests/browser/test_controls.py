@@ -1331,3 +1331,14 @@ def test_renamed_control_names_match_visible_labels_and_preserve_editing(viewer,
     slider=viewer.get_by_label('Plot height (px)',exact=True)
     slider.press('Home')
     wait_plot(viewer, 'p=>p.layout.height===100')
+
+
+def test_shortest_path_remediation_uses_consistent_reachable_results(viewer,viewer_url):
+    """R52: live helper queries remain stable after unrelated isolates and reversal."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r52&dimension={dimension}');plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    state=viewer.locator('[data-remediation-state]')
+    expect(state).to_contain_text('"reachable": [0, 1]')
+    expect(state).to_contain_text('"unchanged": true')
+    expect(state).to_contain_text('"reverse_distance": 2')

@@ -94,7 +94,10 @@ def compute_shortest_paths(G, source, weight=None, reverse=False):
         reverse (bool): If True, computes shortest paths in the reverse direction (for directed graphs).
 
     Returns:
-        dict: Dictionary mapping target nodes to shortest path distances.
+        dict: Reachable target nodes and their shortest distances, including the
+            source at zero. Unreachable nodes are omitted for every graph density,
+            direction and weight mode. Weighted searches follow NetworkX Dijkstra
+            semantics and require nonnegative costs.
 
     Raises:
         ValueError: If the source node is not in the graph.
@@ -102,35 +105,11 @@ def compute_shortest_paths(G, source, weight=None, reverse=False):
     if source not in G:
         raise ValueError(f"Source node {source} is not in the graph.")
 
-    # Handle isolated node case (if source has no neighbors)
-    if G.degree(source) == 0:
-        return {source: 0}
-
-    # Handle reverse mode efficiently for directed graphs
-    if G.is_directed() and reverse:
-        if weight is None:
-            return {node: dist for node, dist in nx.single_source_shortest_path_length(G.reverse(copy=False), source).items()}
-        return {node: dist for node, dist in nx.single_source_dijkstra_path_length(G.reverse(copy=False), source, weight=weight).items()}
-
-    # Use BFS for unweighted graphs (O(V + E))
+    effective = G.reverse(copy=False) if G.is_directed() and reverse else G
     if weight is None:
-        return nx.single_source_shortest_path_length(G, source)
+        return nx.single_source_shortest_path_length(effective, source)
+    return nx.single_source_dijkstra_path_length(effective, source, weight=weight)
 
-    # Dynamically decide whether to use bidirectional Dijkstra
-    if G.number_of_edges() / (G.number_of_nodes() ** 2) > 0.05:  # If density > 0.05
-        distances = {}
-        for target in G.nodes():
-            if target != source:
-                try:
-                    dist, _ = nx.bidirectional_dijkstra(G, source, target, weight=weight)
-                    distances[target] = dist
-                except nx.NetworkXNoPath:
-                    distances[target] = float('inf')  # No path exists
-        distances[source] = 0  # Source itself has a distance of 0
-        return distances
-
-    # Default case: use standard Dijkstra's algorithm (O(E + V log V))
-    return nx.single_source_dijkstra_path_length(G, source, weight=weight)
 
 def remove_isolated_nodes(G, inplace=False, condition=None):
     """

@@ -31,6 +31,14 @@ if 'remediation' in pn.state.session_args:
             set_widget_label(displayed_param_widgets(gui.tab_signal_vis)['signal_node_color'],'Stem tint')
             gui._height_widget.title='Plot height (px)'
             payload = dict(renamed=True)
+        elif mode == 'r52':
+            from alg_graphs import compute_shortest_paths
+            graph=nx.Graph();graph.add_edge(0,1,cost=2);graph.add_node(2)
+            before=compute_shortest_paths(graph,0,weight='cost')
+            graph.add_nodes_from(range(3,14))
+            after=compute_shortest_paths(graph,0,weight='cost')
+            reverse=compute_shortest_paths(nx.DiGraph([(0,1,{'cost':2})]),1,weight='cost',reverse=True)
+            payload=dict(reachable=sorted(before),unchanged=before==after,reverse_distance=reverse[0])
         else:
             raise ValueError('Unknown remediation mode')
         result.object = '<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'

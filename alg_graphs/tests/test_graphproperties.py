@@ -115,8 +115,8 @@ def test_compute_shortest_paths():
     result = compute_shortest_paths(G, 0, weight="weight")
     assert result == {0: 0, 1: 2, 2: 5, 3: 9}
 
-    # Test bidirectional Dijkstra selection
-    large_dense_G = nx.dense_gnm_random_graph(500, 25000)  # Large, dense graph
+    # Test a seeded dense graph
+    large_dense_G = nx.dense_gnm_random_graph(500, 25000, seed=42)  # Large, dense graph
     result = compute_shortest_paths(large_dense_G, 0, weight="weight")
     assert isinstance(result, dict)  # Should return a dictionary of distances
 
@@ -341,3 +341,41 @@ def test_weighted_approximation_is_rejected_instead_of_ignoring_weights():
     nx.set_edge_attributes(graph, 10, 'weight')
     with pytest.raises(ValueError, match='Weighted approximate diameter'):
         compute_graph_diameter(graph, weight='weight', approximate=True)
+
+
+@pytest.mark.parametrize('directed',[False,True])
+@pytest.mark.parametrize('reverse',[False,True])
+@pytest.mark.parametrize('weight',[None,'cost'])
+def test_shortest_paths_reachable_policy_is_independent_of_unrelated_isolates(directed,reverse,weight):
+    """R52: topology density cannot change which unreachable keys are returned."""
+    import math
+    graph=nx.DiGraph() if directed else nx.Graph()
+    graph.add_edge('start',17,cost=2.)
+    graph.add_edge(17,('end',0),cost=0.)
+    graph.add_node('isolated')
+    source=('end',0) if reverse else 'start'
+    effective=graph.reverse(copy=False) if directed and reverse else graph
+    row=nx.floyd_warshall(effective,weight=weight)[source]
+    expected={target:distance for target,distance in row.items() if math.isfinite(distance)}
+    before=compute_shortest_paths(graph,source,weight=weight,reverse=reverse)
+    assert before==expected and 'isolated' not in before
+    graph.add_nodes_from(range(100,111))
+    assert compute_shortest_paths(graph,source,weight=weight,reverse=reverse)==before
+
+
+def test_shortest_paths_dense_graph_uses_one_single_source_search(monkeypatch):
+    """R52: a dense weighted query must not repeat a search for each target."""
+    graph=nx.complete_graph(40)
+    for u,v in graph.edges:
+        graph[u][v]['cost']=1 if abs(u-v)==1 else 10000
+    original=nx.single_source_dijkstra_path_length
+    calls=[]
+    def measured(graph,source,weight):
+        calls.append((source,weight))
+        return original(graph,source,weight=weight)
+    def forbidden(*args,**kwargs):
+        raise AssertionError('Repeated bidirectional searches are not a single-source implementation')
+    monkeypatch.setattr(nx,'single_source_dijkstra_path_length',measured)
+    monkeypatch.setattr(nx,'bidirectional_dijkstra',forbidden)
+    assert compute_shortest_paths(graph,0,weight='cost')==dict(enumerate(range(40)))
+    assert calls==[(0,'cost')]

@@ -64,4 +64,28 @@ and no polling, delay-based assertion or global DOM listener was introduced.
 Raw results: build/quality/r51-* (including the notebook failure that led to live
 native titles rather than a cached backend override).
 
-Pending: R52, R53, R54, R55.
+### R52 — complete
+
+Shortest-path queries now perform one BFS or Dijkstra search on the graph or its
+reverse view. Every branch returns reachable nodes only, including the source;
+unrelated isolates cannot change the dictionary contract. The dense heuristic
+and isolated-node special case are removed. A seeded dense fixture and independent
+Floyd–Warshall checks cover direction, reversal, zero costs and mixed node labels.
+Four new cases failed before implementation; all 24 graph-property tests now pass.
+
+Each stack also passes two 2D/3D helper cases in Chromium and WebKit and the
+extended notebook. Matched algorithm-only timing against d068be1, using a complete
+40-node/780-edge graph with adjacent-index costs 1 and all other costs 10,000:
+minimum median 7.5012 -> 0.2468 ms; current 6.9583 -> 0.2025 ms. Eight alternating
+before/after pairs follow an equal-result warmup. One search replaces 39 target
+searches. These are isolated helper measurements, not end-to-end viewer results.
+Raw samples, dependency metadata and logs: build/quality/r52-*.
+
+Reproduce the timing by loading the pre-fix graphproperties.py from d068be1 in an
+isolated process, constructing the deterministic graph above, checking both
+functions return {node: node for node in range(40)}, and measuring eight interleaved
+calls with time.perf_counter; report medians and retain all samples. The installed
+root package supplies the after function; no sys.path changes or provider patches
+are used.
+
+Pending: R53, R54, R55.
