@@ -70,7 +70,7 @@ else:
             publications[0] += 1
         payload = dict(global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
                        layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
-                       node_size=gui.vis.node_size, edge_width=gui.vis.edge_width,
+                       node_size=(np.asarray(gui.vis.node_size,dtype=float).tolist() if isinstance(gui.vis.node_size,np.ndarray) else gui.vis.node_size), edge_width=gui.vis.edge_width,
                        node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
                        show_signal=gui.vis.show_signal, show_arrows=gui.vis.show_arrows,
                        dense_graph_mode=gui.vis.dense_graph_mode,
@@ -123,6 +123,12 @@ else:
         gui.view()[-1] = pn.pane.Markdown('Replacement legend')
     replace_legend.on_click(replace_application_legend)
     remove_legend.on_click(lambda event: gui.view().pop(-1))
+    wide_settings = pn.widgets.Button(name='Prepare wider NumPy settings')
+    def prepare_wide_settings(event):
+        gui.vis.node_clim = (np.longdouble('-3'),np.longdouble('3'))
+        gui.vis.node_size = np.array([12.,14.,16.],dtype=np.longdouble)
+        gui.update(nodes=True,edges=False,arrows=False,signal=False)
+    wide_settings.on_click(prepare_wide_settings)
     public_styles = pn.widgets.Button(name='Apply public renderer styles')
     mixed_styles = pn.widgets.Button(name='Apply mixed renderer styles')
     def apply_public_styles(event):
@@ -138,5 +144,5 @@ else:
         gui.update(nodes=True,edges=False,arrows=False,signal=False)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, wide_settings, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

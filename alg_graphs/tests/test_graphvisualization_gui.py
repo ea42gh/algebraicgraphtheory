@@ -5057,3 +5057,46 @@ def test_mixed_numeric_control_model_uses_null_not_nan():
         assert model.value is None
         assert model.placeholder.startswith('Multiple values')
     finally:gui.close()
+
+
+@pytest.mark.parametrize('array',[False,True])
+def test_wider_numpy_settings_convert_to_native_json_and_roundtrip(array,tmp_path):
+    """R30: finite longdouble scalars/arrays use shared dict/file conversions."""
+    gui=_owned_gui();other=None
+    try:
+        gui.vis.node_clim=(np.longdouble('1.5'),np.longdouble('2.5'))
+        if array:gui.vis.node_size=np.array([12.,14.,16.],dtype=np.longdouble)
+        payload=gui.save_settings()
+        assert payload['vis']['node_clim']==[1.5,2.5]
+        json.dumps(payload,allow_nan=False)
+        destination=tmp_path/'wide.json'
+        gui.save_settings(destination)
+        other=_owned_gui();other.load_settings(destination)
+        assert other.vis.node_clim==(1.5,2.5)
+        if array:np.testing.assert_array_equal(other.vis.node_size,[12.,14.,16.])
+    finally:
+        gui.close()
+        if other is not None:other.close()
+
+
+@pytest.mark.parametrize('value',[np.clongdouble(1+2j),np.datetime64('2026-12-16'),np.void(b'abc')])
+def test_unsupported_numpy_settings_have_fielded_value_errors(value):
+    """R30: unsupported NumPy types reject clearly instead of recursive scalar peeling."""
+    gui=_owned_gui()
+    try:
+        gui.vis.node_textfont={'color':value}
+        with pytest.raises(ValueError,match='settings.vis.node_textfont'):
+            gui.save_settings()
+    finally:gui.close()
+
+
+@pytest.mark.parametrize('value',[np.longdouble('inf'),np.longdouble('nan')])
+def test_nonfinite_numpy_settings_fail_before_opening_file(value,tmp_path):
+    """R30: numeric conversion failure preserves existing destinations and names the field."""
+    gui=_owned_gui();destination=tmp_path/'settings.json';destination.write_text('keep',encoding='utf-8')
+    try:
+        gui.vis.node_textfont={'size':value}
+        with pytest.raises(ValueError,match='settings.vis.node_textfont'):
+            gui.save_settings(destination)
+        assert destination.read_text(encoding='utf-8')=='keep'
+    finally:gui.close()

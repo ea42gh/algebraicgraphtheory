@@ -82,3 +82,15 @@ passed during this step. The cumulative notebook executes successfully.
 Browser verification caught Panel's None -> NaN conversion. A small documented
 FloatInput subclass preserves Bokeh Spinner's supported null value; no DOM patch
 or renderer-data coercion hides the issue. The new model regression checks this.
+
+### Step 5 — R30 complete
+
+Two valid wider-value round trips and the complex wider-scalar case reproduced
+recursion before the fix. Supported NumPy bool/integer/floating/string scalars
+now convert explicitly; other scalar families reject with fielded ValueErrors.
+Floating conversion checks native finiteness and nonzero-to-zero underflow.
+Seven focused conversion/file-preflight cases pass on Windows. The cumulative
+notebook and two real Chromium wider NumPy download/edit/upload cases pass in
+current Linux, exercising the wider dtype implementation. Existing files are
+preserved on preflight failure. Test diagnostics now serialize numeric size
+arrays explicitly rather than raising from their unrelated JSON observer.

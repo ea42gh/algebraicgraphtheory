@@ -691,3 +691,20 @@ def test_mixed_styles_remain_truthful_until_explicit_uniform_edit(viewer):
     viewer.get_by_role('button',name='Use uniform node color',exact=True).click()
     expect(viewer.get_by_label('Node color',exact=True)).to_be_enabled()
     wait_plot(viewer,"p => typeof p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.color==='string'")
+
+
+def test_wider_numpy_settings_download_and_upload_roundtrip(viewer):
+    """R30: shared conversions feed actual downloads/uploads and preserve the rendered source."""
+    viewer.get_by_role('button',name='Prepare wider NumPy settings',exact=True).press('Enter')
+    wait_plot(viewer,"p => Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).join(',')==='12,14,16'")
+    tab(viewer,'General')
+    with viewer.expect_download() as downloaded:
+        viewer.get_by_role('button',name='Save Setting',exact=True).click()
+    payload=json.loads(downloaded.value.path().read_text(encoding='utf-8'))
+    assert payload['vis']['node_clim']==[-3.,3.]
+    assert payload['vis']['node_size']==[12.,14.,16.]
+    tab(viewer,'Nodes');number(viewer,'Node size',18);wait_state(viewer,'node_size',18)
+    tab(viewer,'General')
+    viewer.get_by_label('Load settings',exact=True).set_input_files({'name':'wide.json','mimeType':'application/json','buffer':json.dumps(payload).encode()})
+    wait_plot(viewer,"p => Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).join(',')==='12,14,16'")
+    tab(viewer,'Nodes');expect(viewer.get_by_label('Node size',exact=True)).to_have_value('')

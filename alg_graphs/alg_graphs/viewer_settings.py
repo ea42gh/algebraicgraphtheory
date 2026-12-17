@@ -152,7 +152,18 @@ def _json_value(value):
     if isinstance(value, np.ndarray):
         return _json_value(value.tolist())
     if isinstance(value, np.generic):
-        return _json_value(value.item())
+        if isinstance(value, np.bool_):
+            return bool(value)
+        if isinstance(value, np.integer):
+            return int(value)
+        if isinstance(value, np.floating):
+            number = float(value)
+            if not np.isfinite(value) or not math.isfinite(number) or (number == 0 and value != 0):
+                raise ValueError("expected a NumPy number representable as a finite JSON float")
+            return number
+        if isinstance(value, np.str_):
+            return str(value)
+        raise ValueError(f"unsupported NumPy scalar type: {type(value).__name__}")
     if value is None or isinstance(value, (str, bool)):
         return value
     if isinstance(value, Integral):
