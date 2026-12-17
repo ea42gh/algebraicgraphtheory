@@ -226,3 +226,13 @@ for (const revisionOnly of [false, true]) {
     f.view.remove(); assert.equal(f.pending.size, 0);
   });
 }
+
+
+test('settled real interactions carry source revision and monotonic intent', () => {
+  const f=fixture({revisionOnly:true}); f.plot.id='plot-one'; f.install();
+  f.emit('pointerdown'); f.state.camera=dragged; f.emit('pointerup');
+  for(let i=0;i<4;i++) f.flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(f.plot.relayout_data._alg_graphs_camera)), {source:'plot-one', revision:'lock', sequence:1});
+  f.emit('pointerdown'); f.emit('pointerup'); for(let i=0;i<4;i++) f.flush();
+  assert.equal(f.plot.relayout_data._alg_graphs_camera.sequence,2);
+});

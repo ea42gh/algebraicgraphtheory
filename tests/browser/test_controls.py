@@ -597,3 +597,32 @@ def test_host_disabled_notifications_keep_inline_validation_functional(viewer, v
     field.fill("'red'"); field.press('Tab')
     expect(viewer.locator('[data-gv-error]')).to_have_count(0)
     assert diagnostics(viewer)['global_notifications'] is False
+
+
+def test_save_captures_real_drag_immediately_after_explicit_command(viewer):
+    """R26: a fresh pointer intent survives SAVE/RESTORE and style publication."""
+    if diagnostics(viewer)['dimension']!=3:
+        viewer.get_by_role('button',name='Switch to 3D',exact=True).click()
+        wait_state(viewer,'dimension',3)
+    tab(viewer,'Camera')
+    # Start with a real keyboard command, then drag immediately.
+    plot(viewer).locator('canvas').first.wait_for()
+    radius=viewer.get_by_label('Camera r',exact=True)
+    radius.press('ArrowRight')
+    expected_radius=float(radius.get_attribute('aria-valuenow'))
+    wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6",expected_radius)
+    before=camera(viewer)
+    bounds=plot(viewer).locator('canvas').first.bounding_box()
+    x,y=bounds['x']+bounds['width']*.45,bounds['y']+bounds['height']*.5
+    viewer.mouse.move(x,y);viewer.mouse.down()
+    viewer.mouse.move(x+60,y-35,steps=3);viewer.mouse.up()
+    wait_plot(viewer, "(p,b) => ['x','y','z'].some(k=>Math.abs(p._fullLayout.scene._scene.getCamera().eye[k]-b.eye[k])>1e-4)",before)
+    dragged=plot(viewer).evaluate("""p=>new Promise(resolve=>{let previous=null,stable=0;const f=()=>{const c=p._fullLayout.scene._scene.getCamera(),s=JSON.stringify(c);stable=s===previous?stable+1:0;previous=s;if(stable>=3)resolve(c);else requestAnimationFrame(f)};requestAnimationFrame(f)})""")
+    viewer.get_by_role('button',name='SAVE',exact=True).click()
+    expect(viewer.get_by_role('button',name='SAVED',exact=True)).to_be_visible()
+    radius.press('ArrowRight')
+    wait_plot(viewer, "(p,b) => ['x','y','z'].some(k=>Math.abs(p._fullLayout.scene._scene.getCamera().eye[k]-b.eye[k])>1e-4)",dragged)
+    viewer.get_by_role('button',name='RESTORE',exact=True).click()
+    wait_plot(viewer, "(p,b) => ['eye','center','up'].every(k=>['x','y','z'].every(j=>Math.abs(p._fullLayout.scene._scene.getCamera()[k][j]-b[k][j])<1e-6))",dragged)
+    tab(viewer,'Nodes');number(viewer,'Node size',19);wait_state(viewer,'node_size',19)
+    assert coordinates(camera(viewer)) == pytest.approx(coordinates(dragged),abs=1e-6)

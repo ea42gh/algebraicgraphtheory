@@ -175,6 +175,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._gui_publish_pending = False
         self._gui_updating = False
         self._gui_camera_revision = 0
+        self._camera_interactions = {}
         self._view_layout = None
         self._rendering = False
         self._ignore_relayout = False
@@ -2735,8 +2736,21 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         cam = self._extract_camera_from_relayout(payload)
         if cam is None:
             return
+        provenance = payload.get('_alg_graphs_camera')
+        trusted = False
+        if provenance is not None:
+            models = {model.id for model, _ in self._pane._models.values()} if self._pane is not None else set()
+            self._camera_interactions = {key: value for key, value in self._camera_interactions.items() if key in models}
+            if not isinstance(provenance, dict):
+                return
+            source, sequence = provenance.get('source'), provenance.get('sequence')
+            if (source not in models or provenance.get('revision') != f'gui-camera-{self._gui_camera_revision}'
+                    or type(sequence) is not int or sequence <= self._camera_interactions.get(source, 0)):
+                return
+            self._camera_interactions[source] = sequence
+            trusted = True
         if (
-            now < float(getattr(self, "_ignore_foreign_camera_relayout_until", 0.0))
+            not trusted and now < float(getattr(self, "_ignore_foreign_camera_relayout_until", 0.0))
             and not has_dragmode_change
             and not self._camera_close(cam, self.camera_params, tol=1e-3)
         ):
@@ -3106,6 +3120,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._closed = True
         self._suppress_widget_callbacks = True
         self._gui_pending.clear()
+        self._camera_interactions.clear()
         self._pending_render = False
         self._disconnect_watchers()
         unwatch_all(self._dependency_watchers)

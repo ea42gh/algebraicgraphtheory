@@ -4957,3 +4957,34 @@ def test_notification_policy_belongs_to_host_across_viewer_lifetimes(initial, fa
         for gui in viewers:
             gui.close()
         pn.config.notifications = previous
+
+
+@pytest.mark.parametrize('history', ['current', 'old_revision', 'replay'])
+def test_camera_interaction_provenance_distinguishes_new_drag_from_stale_event(history):
+    """R26: a current view interaction bypasses time guards; old/replayed intents do not."""
+    from bokeh.document import Document
+    gui = _owned_gui(3)
+    root = gui.view().get_root(Document())
+    model = gui._pane._models[root.id][0]
+    try:
+        gui.camera_r = 4.
+        command = gui._normalize_camera(gui.camera_params)
+        camera = gui._normalize_camera({'eye':{'x':-2.,'y':1.,'z':1.}})
+        revision = f'gui-camera-{gui._gui_camera_revision}'
+        def payload(sequence=1, revision=revision):
+            return {'scene.camera':camera, '_alg_graphs_camera':{'source':model.id, 'revision':revision, 'sequence':sequence}}
+        if history == 'old_revision':
+            gui._ignore_foreign_camera_relayout_until = 0.
+            gui._pane.relayout_data = payload(revision='gui-camera-0')
+            assert gui.camera_params == command
+        else:
+            gui._pane.relayout_data = payload()
+            assert gui.camera_params == camera
+            gui.param.trigger('SAVE')
+            assert gui._saved_camera_params == camera
+            if history == 'replay':
+                stale=payload();stale['scene.camera']=command
+                gui._pane.relayout_data=stale
+                assert gui.camera_params == camera
+    finally:
+        gui.close()

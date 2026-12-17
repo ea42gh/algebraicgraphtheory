@@ -27,3 +27,17 @@ this queue does not change billing, dependencies, licenses or release status.
 ## Results
 
 Implementation pending; record exact evidence and limitations per step below.
+
+### Step 1 — R26 complete
+
+Three new Python histories and the new JavaScript intent case failed before the
+fix. Settled frontend interactions now carry owned Plotly model ID, command
+revision and monotonic sequence. Current intents bypass the legacy untagged-event
+time guard; old revisions, foreign sources and replayed sequences are rejected.
+The per-view ledger is pruned to mounted models and cleared on close. No new timer
+or permanent polling task was added. Existing untagged compatibility events keep
+their previous guard policy; they do not acquire trusted interaction provenance.
+All 38 selected camera/SAVE/relayout Python cases and 24 camera JavaScript cases
+pass. Six Chromium first-drag/stale-event/rapid genuine-drag workflows pass, with
+the rapid test also checking RESTORE and a following style edit. The cumulative
+boundary notebook executes in the current Linux container. Source outputs cleared.

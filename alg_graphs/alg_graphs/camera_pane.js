@@ -34,6 +34,12 @@ for (const view of views) {
   let live = null;
   let frame = null;
   let generation = 0;
+  let sequence = 0, intent = null;
+  const begin = () => {
+    intent = {source: view.model.id, sequence: ++sequence,
+      revision: view.container.layout?.scene?.uirevision ??
+        view.model.layout.scene?.uirevision ?? view.model.layout.uirevision ?? initial_revision};
+  };
   const cancel_capture = () => {
     generation++;
     if (frame !== null) cancelAnimationFrame(frame);
@@ -63,13 +69,17 @@ for (const view of views) {
       else if (stable >= 3 && live) {
         // Publish the final interaction once, so SAVE sees the same camera as
         // the display even when Plotly's release payload preceded inertia.
-        view.model.relayout_data = {...(view.model.relayout_data ?? {}),
-                                   "scene.camera": structuredClone(live)};
+        view.model.relayout_data = {"scene.camera": structuredClone(live),
+          ...(revisionOnly && intent ? {_alg_graphs_camera: {...intent}} : {})};
       }
     };
     frame = requestAnimationFrame(settle);
   };
-  const events = ["mouseup", "pointerup", "wheel"];
+  const starts = ['pointerdown', 'mousedown', 'keydown'];
+  for (const event of starts) view.container.addEventListener(event, begin, true);
+  const events = ["mouseup", "pointerup"];
+  const wheel = () => {begin(); release();};
+  view.container.addEventListener("wheel", wheel, true);
   for (const event of events) view.container.addEventListener(event, release, true);
   const camera_events = ["plotly_relayouting", "plotly_relayout"];
   const camera_change = payload => {
@@ -78,6 +88,8 @@ for (const view of views) {
   for (const event of camera_events) view.container.on?.(event, camera_change);
   const original_remove = view.remove;
   const dispose = () => {
+    view.container.removeEventListener("wheel", wheel, true);
+    for (const event of starts) view.container.removeEventListener(event, begin, true);
     for (const event of events) view.container.removeEventListener(event, release, true);
     for (const event of camera_events) view.container.removeListener?.(event, camera_change);
     cancel_capture();
@@ -100,6 +112,7 @@ for (const view of views) {
       layout.scene.camera = structuredClone(live);
     } else if (input !== requested) {
       cancel_capture();
+      intent = null;
       live = null;
     }
     requested = input;
