@@ -5668,3 +5668,22 @@ def test_close_finishes_owned_cleanup_before_reporting_application_errors(mounte
     assert list(graph) == list(pos)
     for component, handle in handles:
         component.param.unwatch(handle)
+
+
+@pytest.mark.parametrize("height", [100, 180, 500])
+def test_all_tab_viewports_follow_shared_height_without_rebuilding_controls(height):
+    """R48: every sidebar tab owns overflow across height changes and settings load."""
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos, height=height)
+    panes = [pane for _, pane in gui._tabs_all]
+    widget = gui._node_size_widget
+    for pane in panes:
+        assert isinstance(pane, pn.Column)
+        assert pane.height == height and pane.scroll is True
+    gui.height = 500 if height != 500 else 180
+    assert [pane for _, pane in gui._tabs_all] == panes
+    assert gui._node_size_widget is widget
+    assert all(pane.height == gui.height for pane in panes)
+    gui.load_settings({'gui': {'height': 100}})
+    assert all(pane.height == 100 for pane in panes)
+    gui.close()

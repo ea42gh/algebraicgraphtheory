@@ -1225,3 +1225,35 @@ def test_server_driven_tab_changes_update_aria_and_roving_keyboard_focus(viewer)
         expect(general).to_have_attribute('aria-selected', 'true')
         expect(general).to_have_attribute('tabindex', '0')
         expect(camera).to_have_attribute('aria-selected', 'false')
+
+
+@pytest.mark.parametrize('height', [100, 180, 500])
+def test_all_tabs_contain_controls_and_focus_without_overlapping_following_content(viewer, viewer_url, height):
+    """R48: every viewport contains its last editable control at short heights."""
+    dimension = diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url + f'?dimension={dimension}&height={height}')
+    plot(viewer).wait_for()
+    for name in TABS:
+        tab(viewer, name)
+        panel = viewer.get_by_role('tabpanel', name=name, exact=True)
+        sidebar = viewer.get_by_role('tablist', name='Viewer controls', exact=True).evaluate(
+            "e=>e.getRootNode().host.getBoundingClientRect().toJSON()")
+        bounds = panel.bounding_box()
+        assert bounds['y'] + bounds['height'] <= sidebar['bottom'] + 1, name
+        assert panel.evaluate("e=>getComputedStyle(e).overflowY") in ('auto', 'scroll')
+        following = viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).bounding_box()
+        assert bounds['y'] + bounds['height'] <= following['y'] + 1, name
+        fields = panel.locator('input:visible:not([disabled]):not([aria-hidden=true]):not([tabindex="-1"]), select:visible:not([disabled]), [role=slider]:visible:not([aria-disabled=true])')
+        if fields.count():
+            last = fields.last
+            last.focus()
+            expect(last).to_be_focused()
+            rect = last.bounding_box()
+            assert rect['y'] >= bounds['y'] - 1, name
+            assert rect['y'] + rect['height'] <= bounds['y'] + bounds['height'] + 1, name
+    tab(viewer, 'General')
+    viewer.get_by_label('Height', exact=True).press('Home')
+    wait_state(viewer, 'height', 100)
+    for name in TABS:
+        tab(viewer, name)
+        expect(viewer.get_by_role('tabpanel', name=name, exact=True)).to_have_css('height', '100px')

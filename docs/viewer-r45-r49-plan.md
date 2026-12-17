@@ -72,4 +72,21 @@ WebKit regression now observes Signal selected with the only zero Tab stop, then
 Camera activation by ArrowRight, followed by Python activation back to General.
 Raw results: build/quality/r47-*.
 
-Pending: R48, R49.
+### R48 — complete
+
+All six tabs now use bounded Column viewports with scroll enabled and shared
+height updates. Existing Columns and widgets retain their identities; Dense's
+Param owner is retained inside one viewport. Resize and settings load use the
+same sizing helper. Standard CSS scroll-padding-block reserves focus space: the
+new WebKit checks exposed a partially clipped Edges input without that padding.
+The focused-control bounds assertion was retained and now passes.
+
+Both stacks pass 83 focused Python cases and ten selected cases in each of
+Chromium and WebKit. Six cases visit every tab in 2D/3D at heights 100, 180 and
+500, check bounded panels and following content, focus lower inputs and resize
+again. Four retained Signal cases check actual edits, keyboard traversal,
+scrolling, identity and save/load. The notebook executes all checks in both stacks.
+Three new viewport regressions failed under the old Signal-only policy. Raw logs:
+build/quality/r48-*; the failed WebKit focus probe is retained alongside the fix.
+
+Pending: R49.

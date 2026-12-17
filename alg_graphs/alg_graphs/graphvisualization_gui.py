@@ -730,7 +730,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 ('Dense', self.tab_dense),
             ]
         install_style_actions(self)
-        self._tabs_all = list(tabs)
+        # Keep each existing control owner; only non-Column content needs a viewport.
+        self._tabs_all = [(title, content if isinstance(content, pn.Column)
+                           else pn.Column(content, margin=0)) for title, content in tabs]
+        for _, viewport in self._tabs_all:
+            viewport.param.update(scroll=True, sizing_mode="stretch_width",
+                                  styles={**viewport.styles, "scroll-padding-block": "12px"})
         self._controls = pn.Tabs(*self._tabs_all)
         self.controls = self._controls
         self._apply_slider_bar_color()
@@ -897,7 +902,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if hasattr(self, 'controls') and self.controls is not None:
             self.controls.height = int(self.height) + 32
             self.controls.width = 320
-            self._tab_signal.height = int(self.height)
+            for _, viewport in self._tabs_all:
+                viewport.height = int(self.height)
 
     def _normalize_signal_controls(self, assigned):
         """Apply node-only compatibility presets; explicit specific fields win a batch."""
