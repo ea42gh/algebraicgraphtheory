@@ -89,4 +89,149 @@ scrolling, identity and save/load. The notebook executes all checks in both stac
 Three new viewport regressions failed under the old Signal-only policy. Raw logs:
 build/quality/r48-*; the failed WebKit focus probe is retained alongside the fix.
 
-Pending: R49.
+### R49 — complete
+
+Palette names are read from live provider registries. Compilation uses immutable
+sampled RGBA bytes (Matplotlib/Colorcet) or frozen stop content (Plotly), not names
+that can later refer to different colors. The single compilation LRU remains
+bounded at 64 entries. No provider objects, graph data or callable closures are
+retained in keys; numeric RGB list entries are copied into immutable colors.
+Existing immutable palette objects remain valid after registry replacement.
+Registry edits take effect on the next palette resolution; call the viewer's
+update API to publish them.
+
+Eight additional regressions cover late registration, replacement, removal,
+reverse lookup, retained old palettes, mutable numeric color entries and an
+existing renderer's recovery/atomic failed update. Seven original-history cases
+failed before the fix. Both stacks pass all 72 color cases, two live registry
+histories per browser (2D/3D), and execution of the complete remediation notebook.
+The browser checks actual Plotly colorscales, raw marker values, stable trace UID,
+3D camera preservation, removal rejection and fallback recovery.
+
+Lookup microbenchmark (microseconds per warm call; median of five batches of
+1,000; same pinned containers, no tracing/GC):
+
+| Stack/provider | Before | Live-content keys |
+| --- | ---: | ---: |
+| Minimum Matplotlib | 0.59 | 81.34 |
+| Current Matplotlib | 0.62 | 79.80 |
+| Minimum Colorcet | 6.51 | 50.17 |
+| Current Colorcet | 10.52 | 35.33 |
+| Minimum Plotly | 2.68 | 266.14 |
+| Current Plotly | 3.88 | 236.14 |
+
+Every batch still has one compiled-table miss and 5,000 hits; live registry
+sampling/discovery adds work while avoiding repeated CSS compilation. These are
+lookup costs, not end-to-end viewer latency or an improvement claim. The largest
+observed lookup is below 0.3 ms. No private provider registry hooks or global
+registration monkey-patches were introduced to avoid that cost. Raw timings and
+checks are retained under build/quality/r49-*; source notebook outputs are clear.
+
+The lookup measurement can be reproduced in an installed stack with:
+
+```python
+from statistics import median
+from timeit import repeat
+from alg_graphs.color_scales import clear_palette_cache, get_palette
+name = "matplotlib:viridis"  # repeat for the other two providers
+clear_palette_cache()
+get_palette(name)
+print(median(repeat(lambda: get_palette(name), number=1000, repeat=5)) * 1000)
+```
+
+Final complete regression verification passes on both stacks; hosted CI and
+deployed gates remain separate. The pushed R48 [pipeline 3215435440](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3215435440)
+reports all seven required jobs failed before startup with ci_quota_exceeded.
+No runner or billing configuration was changed.
+
+
+### Final audit details
+
+The complete minimum WebKit queue exposed a test-fixture coupling in the existing
+2D Camera keyboard inventory. The button was reachable after 38 native Tab
+presses, but the old loop allowed 34; new application verification buttons had
+increased the surrounding document's focus stops. A trace records the entire
+native sequence. Focusing the tab header did not fix that assumption, and that
+provisional change was removed. The inventory now walks a native focus cycle,
+bounded by the document's candidate count and stopped on the first repeated focus
+identity. Every previously required control must still be reached and retain its
+focus outline. No control is programmatically focused by this inventory, no
+unreachable element is excluded, and no retry/skip replaces the assertions.
+Minimum Panel renders content before the tab header in its native traversal;
+this audit guarantees reachability, not uniform header/content DOM ordering across
+Panel versions. Normalizing that upstream order is a separate possible follow-up.
+Three 2D color-entry histories had the same assumption in a fixed 40-Tab loop.
+Their bound now includes the surrounding document's focus candidates; they still
+require native keyboard focus, a visible focus outline, rendered edits and error
+recovery. The first minimum WebKit run had 169 passes and these four fixture-bound
+failures. All 18 tab inventories/color histories now pass in WebKit on each stack;
+the complete minimum WebKit rerun passes all 173 cases. Original failure/diagnostic
+logs remain available rather than being replaced by the passing results. The first
+minimum Chromium run similarly had 170 passes and three color-loop failures; all
+six corrected Chromium color histories pass. The complete minimum Chromium rerun
+also passes all 173 cases, so the final result does not rely only on selected reruns.
+
+The final test review also replaces the seeded weighted-diameter oracle with
+Floyd–Warshall finite distances, independent of the implementation's Dijkstra
+searches. The fixed K5 expected diameter remains explicitly 20.
+
+
+Final notebook review keeps the palette display alive until its separate cleanup
+cell and inspects existing tab models rather than attempting an extra document
+mount. The final cleared source executes on both stacks; generated outputs remain
+under build/executed/r45-r49-final in each endpoint.
+
+## Reproduction
+
+Use the installed root project and the pinned minimum/current environments from
+[the compatibility guide](viewer-compatibility.md). In each selected stack:
+
+```text
+python -m pytest tests alg_graphs/tests -q
+python -m pytest tests/browser --ui --browser webkit -q
+python -m pytest tests/browser --ui --browser chromium -q
+python scripts/check_notebooks.py
+python -m jupyter nbconvert --to notebook --execute notebooks/viewer_r45_r49_remediation.ipynb --ExecutePreprocessor.kernel_name=python3 --output-dir build/executed/r45-r49-final
+```
+
+Run all four `alg_graphs/tests/*.test.cjs` files with `node --test` for the frontend
+unit suite. Full browser runs include all control inventories, settings,
+keyboard/focus, camera, composed views, signals, benchmark-driver and cleanup
+histories; their durations are correctness-run times rather than latency claims.
+
+
+## Final verification summary
+
+| Check | Minimum | Current |
+| --- | --- | --- |
+| Complete Python suite | 1,563 passed | 1,563 passed |
+| Complete WebKit browser job | 173 passed after audit correction | 173 passed |
+| Complete Chromium browser job | 173 passed after audit correction | 173 passed |
+| Corrected WebKit keyboard/color histories | 18 passed | 18 passed |
+| Independent weighted-property oracle checks | 15 passed | 15 passed |
+| Final remediation notebook execution | Passed | Passed |
+
+All 54 shipped JavaScript tests pass on the host. All 40 notebook/template source
+checks pass; the committed notebook has Python kernel metadata and cleared outputs.
+Existing dependency deprecation warnings remain visible. No failing controls are
+skipped and no required CI gate is removed. Raw failed and passing logs remain
+ignored under build/quality; execution copies remain under build/executed.
+
+Hosted CI quota, spoken screen-reader validation, viewer-specific GPU allocation
+release and the 100 ms browser p95 goal remain independent open gates. Local WPE
+WebKit does not certify Safari/macOS. Minimum Panel's native header/content Tab
+ordering differs from current Panel; these tests establish native reachability,
+editing, focus visibility and ARIA state without claiming uniform DOM ordering.
+
+
+Final complete browser correctness-run durations: minimum WebKit 678.59 s,
+minimum Chromium 633.57 s, current WebKit 652.09 s, current Chromium 659.96 s.
+Final Python runs: minimum 263.03 s and current 165.89 s. These are suite durations,
+not viewer performance measurements. Each final browser job passes all 173 cases;
+all 1,563 Python cases pass on both endpoints. No implementation gate remains
+pending in R45–R49. Task-owned browser/Panel/kernel processes completed; both
+compatibility containers were returned to their initial stopped state. The user
+course container and its kernels were left running.
+
+Implementation history: R45 e6dec31, R46 0aec642, R47 7c1d922, R48 57f693a;
+R49 and the consolidated final audit accompany this report in its implementation commit.

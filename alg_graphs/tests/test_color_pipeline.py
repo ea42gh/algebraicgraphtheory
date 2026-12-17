@@ -350,3 +350,87 @@ def test_extreme_edge_colorbar_uses_same_bounded_render_domain(dimension):
         assert tuple(scale.marker.color)==(0.,1.)
         assert tuple(scale.marker.colorbar.ticktext)==('-1e+308','0','1e+308')
     finally: viewer.close()
+
+
+@pytest.mark.parametrize('provider', ['matplotlib', 'colorcet', 'plotly'])
+@pytest.mark.parametrize('late_registration', [False, True])
+def test_runtime_palette_registry_mutations_are_visible_without_cache_clear(provider, late_registration):
+    """R49: live discovery and immutable cache keys track add/replace/remove."""
+    from matplotlib import colormaps
+    from matplotlib.colors import LinearSegmentedColormap
+    import colorcet
+    from plotly.colors import qualitative
+    name = 'review_runtime_registry'
+    def remove():
+        if provider == 'matplotlib':
+            if name in colormaps: colormaps.unregister(name)
+        elif provider == 'colorcet': colorcet.cm.pop(name, None)
+        elif hasattr(qualitative, name): delattr(qualitative, name)
+    def install(colors):
+        remove()
+        if provider == 'plotly': setattr(qualitative, name, list(colors))
+        else:
+            cmap = LinearSegmentedColormap.from_list(name, colors)
+            if provider == 'matplotlib': colormaps.register(cmap)
+            else: colorcet.cm[name] = cmap
+    clear_palette_cache()
+    try:
+        if late_registration:
+            get_palette(provider + (':fire' if provider == 'colorcet' else ':Viridis'))
+        install(['red', 'blue'])
+        before = get_palette(f'{provider}:{name}')
+        assert before.sample([0.,1.]) == ('rgb(255,0,0)', 'rgb(0,0,255)')
+        assert get_palette(f'{provider}:{name}') is before
+        install(['green', 'yellow'])
+        after = get_palette(f'{provider}:{name}')
+        assert after is not before
+        assert after.sample([0.,1.]) == ('rgb(0,128,0)', 'rgb(255,255,0)')
+        assert before.sample([0.,1.]) == ('rgb(255,0,0)', 'rgb(0,0,255)')
+        assert get_palette(f'{provider}:{name}', reverse=True).sample([0.,1.]) == after.sample([1.,0.])
+        remove()
+        with pytest.raises(ValueError, match='not found'):
+            get_palette(f'{provider}:{name}')
+    finally:
+        remove()
+        clear_palette_cache()
+
+
+def test_runtime_palette_replacement_updates_existing_renderer_atomically():
+    """R49: replacing a provider map changes a live figure without stale palettes."""
+    from matplotlib import colormaps
+    from matplotlib.colors import LinearSegmentedColormap
+    name = 'review_renderer_palette'
+    renderer = None
+    try:
+        colormaps.register(LinearSegmentedColormap.from_list(name, ['red','blue']))
+        renderer = GraphVisualization(nx.path_graph(3),pos={i:(float(i),0.) for i in range(3)},
+                                      node_color=np.array([0.,.5,1.]),node_color_mode='numeric',
+                                      node_cmap='matplotlib:'+name)
+        before = renderer._color_channels['node_color'].palette
+        colormaps.unregister(name)
+        colormaps.register(LinearSegmentedColormap.from_list(name, ['green','yellow']))
+        renderer.update(nodes=True,edges=False,arrows=False,signal=False)
+        assert renderer._color_channels['node_color'].palette is not before
+        np.testing.assert_array_equal(renderer._color_channels['node_color'].values.numeric,[0.,.5,1.])
+        committed = renderer.fig.to_json()
+        colormaps.unregister(name)
+        with pytest.raises(ValueError, match='not found'):
+            renderer.update(nodes=True,edges=False,arrows=False,signal=False)
+        assert renderer.fig.to_json() == committed
+    finally:
+        if renderer is not None: renderer.close()
+        if name in colormaps: colormaps.unregister(name)
+        clear_palette_cache()
+
+
+def test_runtime_plotly_numeric_color_lists_are_snapshotted(monkeypatch):
+    """R49: mutable RGB entries remain supported and cannot enter cache keys."""
+    from plotly.colors import qualitative
+    colors = [[1.,0.,0.], [0.,0.,1.]]
+    monkeypatch.setattr(qualitative, 'review_numeric_palette', colors, raising=False)
+    before = get_palette('plotly:review_numeric_palette')
+    colors[0][:] = [0.,1.,0.]
+    after = get_palette('plotly:review_numeric_palette')
+    assert before.sample([0.])[0] == 'rgb(255,0,0)'
+    assert after.sample([0.])[0] == 'rgb(0,255,0)'
+    assert after is not before

@@ -238,3 +238,10 @@ scroll viewport follows the existing viewer height through the shared controls
 size owner. Regressions cover pointer/keyboard access, real hit testing, resize,
 settings, model identity and cleanup on both stacks. See the report for final
 verification counts; independent hosted, spoken and performance gates remain open.
+
+
+The subsequent R45–R49 findings and their ordered implementation/verification
+record are in [the R45–R49 remediation plan](viewer-r45-r49-plan.md). That queue
+covers interrupted close, exact weighted diameter, server-driven tab semantics,
+all-tab short-height containment and live palette registries. It preserves the
+separate hosted/deployed, latency and GPU allocation acceptance gates.

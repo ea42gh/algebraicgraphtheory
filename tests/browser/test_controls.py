@@ -29,16 +29,29 @@ def test_tab_has_no_wcag_a_aa_violations(viewer, tab, request):
     total = critical.count()
     assert total > 0, f'No controls audited in {tab}'
     critical.evaluate_all("es => es.forEach((e,i)=>e.dataset.gvTestFocus=String(i))")
+    # Audit one native document traversal. Application controls after the viewer
+    # must not consume a fixed allowance intended for the viewer's own inputs.
+    candidates = viewer.locator('input, select, textarea, button, a[href], summary, [tabindex]').count()
     reached = set()
-    for _ in range(total * 4 + 30):
-        viewer.keyboard.press('Tab')
-        value = viewer.evaluate("""() => {let e=document.activeElement;
-          while(e?.shadowRoot?.activeElement) e=e.shadowRoot.activeElement;
-          return e?.dataset?.gvTestFocus ?? null;}""")
-        if value is not None:
-            reached.add(int(value))
-        if len(reached) == total:
-            break
+    first = None
+    try:
+        for step in range(candidates + 2):
+            viewer.keyboard.press('Tab')
+            if first is None:
+                first = viewer.evaluate_handle("""() => {let e=document.activeElement;
+                  while(e?.shadowRoot?.activeElement) e=e.shadowRoot.activeElement;
+                  return e;}""")
+            state = viewer.evaluate("""first => {let e=document.activeElement;
+              while(e?.shadowRoot?.activeElement) e=e.shadowRoot.activeElement;
+              return {value:e?.dataset?.gvTestFocus ?? null, repeated:e===first};}""", first)
+            value = state['value']
+            if value is not None:
+                reached.add(int(value))
+            if len(reached) == total or (step and state['repeated']):
+                break
+    finally:
+        if first is not None:
+            first.dispose()
     assert reached == set(range(total)), f'Keyboard missed controls in {tab}: {set(range(total)) - reached}'
     if total:
         focused = critical.filter(visible=True).all()[int(value)]
@@ -1069,7 +1082,8 @@ def test_keyboard_color_entry_is_the_complete_accessible_edit_route(viewer,tab_n
     assert entry.get_attribute('aria-hidden') is None
     # Traverse from the actual tab stop; do not programmatically focus the entry.
     viewer.get_by_role('tab',name=tab_name,exact=True).focus()
-    for _ in range(40):
+    candidates = viewer.locator('input, select, textarea, button, a[href], summary, [tabindex]').count()
+    for _ in range(candidates + 2):
         viewer.keyboard.press('Tab')
         if entry.evaluate("e=>e.getRootNode().activeElement===e"):
             break
@@ -1257,3 +1271,25 @@ def test_all_tabs_contain_controls_and_focus_without_overlapping_following_conte
     for name in TABS:
         tab(viewer, name)
         expect(viewer.get_by_role('tabpanel', name=name, exact=True)).to_have_css('height', '100px')
+
+
+def test_runtime_palette_registration_replacement_removal_and_live_recovery(viewer):
+    """R49: registry changes reach rendered colors while preserving camera and values."""
+    is_3d = diagnostics(viewer)['dimension'] == 3
+    before_camera = camera(viewer) if is_3d else None
+    viewer.get_by_role('button', name='Register runtime palette', exact=True).click()
+    expect(viewer.get_by_text('Runtime palette register complete', exact=True)).to_be_visible()
+    wait_plot(viewer, "p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.colorscale[0][1]==='rgb(255,0,0)'")
+    initial = layers(viewer, 'nodes')[0]
+    viewer.get_by_role('button', name='Replace runtime palette', exact=True).click()
+    expect(viewer.get_by_text('Runtime palette replace complete', exact=True)).to_be_visible()
+    wait_plot(viewer, "p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.colorscale[0][1]==='rgb(0,128,0)'")
+    replaced = layers(viewer, 'nodes')[0]
+    assert replaced['marker']['color'] == initial['marker']['color']
+    assert replaced['uid'] == initial['uid']
+    if is_3d:
+        assert coordinates(camera(viewer)) == pytest.approx(coordinates(before_camera), abs=1e-6)
+    viewer.get_by_role('button', name='Remove runtime palette', exact=True).click()
+    expect(viewer.get_by_text('Runtime palette removed; lookup rejected; recovered', exact=True)).to_be_visible()
+    wait_plot(viewer, "p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.colorscale[0][1]!=='rgb(0,128,0)'")
+    assert layers(viewer, 'nodes')[0]['marker']['color'] == initial['marker']['color']

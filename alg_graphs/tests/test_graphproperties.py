@@ -329,7 +329,9 @@ def test_weighted_diameter_matches_all_pairs_oracle(seed):
     graph = nx.gnp_random_graph(9, .3, seed=seed)
     for u, v in graph.edges:
         graph[u][v]['weight'] = randomizer.choice([0., .5, 2., 10.])
-    expected = max(max(row.values()) for _, row in nx.all_pairs_dijkstra_path_length(graph, weight='weight'))
+    import numpy as np
+    distances = nx.floyd_warshall_numpy(graph, weight='weight')
+    expected = np.asarray(distances)[np.isfinite(distances)].max()
     assert compute_graph_diameter(graph, weight='weight') == pytest.approx(expected)
 
 

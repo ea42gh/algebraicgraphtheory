@@ -221,6 +221,44 @@ else:
     extreme_widths.on_click(prepare_extreme_widths)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
+    from uuid import uuid4
+    from matplotlib import colormaps
+    from matplotlib.colors import LinearSegmentedColormap
+    from alg_graphs.color_scales import get_palette
+    runtime_name = 'viewer_runtime_' + uuid4().hex
+    palette_result = pn.pane.HTML('')
+    palette_actions = []
+    def remove_runtime_palette():
+        if runtime_name in colormaps:
+            colormaps.unregister(runtime_name)
+    pn.state.curdoc.on_session_destroyed(lambda context: remove_runtime_palette())
+    for stage in ('Register', 'Replace', 'Remove'):
+        action = pn.widgets.Button(name=stage+' runtime palette')
+        def change_runtime_palette(event, stage=stage):
+            get_palette('matplotlib:viridis')
+            remove_runtime_palette()
+            if stage != 'Remove':
+                colors = ['red','blue'] if stage == 'Register' else ['green','yellow']
+                colormaps.register(LinearSegmentedColormap.from_list(runtime_name, colors))
+                with gui.transaction():
+                    gui.allow_signal = False
+                    gui.vis.node_color_mode = 'numeric'
+                    gui.vis.node_color = np.linspace(0.,1.,len(nodes))
+                    gui.vis.node_clim = (0.,1.)
+                    gui.vis.node_cmap = 'matplotlib:'+runtime_name
+                    gui.update(nodes=True,edges=False,arrows=False,signal=False)
+                palette_result.object = '<p>Runtime palette '+stage.lower()+' complete</p>'
+            else:
+                try:
+                    get_palette('matplotlib:'+runtime_name)
+                except ValueError:
+                    gui.vis.node_cmap = 'Viridis'
+                    gui.update(nodes=True,edges=False,arrows=False,signal=False)
+                    palette_result.object = '<p>Runtime palette removed; lookup rejected; recovered</p>'
+                else:
+                    raise AssertionError('Removed palette still resolves')
+        action.on_click(change_runtime_palette)
+        palette_actions.append(action)
     server_tab_actions = []
     for index, name in [(0,'General'), (1,'Signal')]:
         action = pn.widgets.Button(name='Activate '+name+' from Python')
@@ -270,5 +308,5 @@ else:
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *palette_actions, palette_result, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

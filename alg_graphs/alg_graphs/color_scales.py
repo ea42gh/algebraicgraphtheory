@@ -116,27 +116,32 @@ def _make_palette(stops):
     return Palette(css, tuple(_rgba(c) for _, c in css))
 
 
+def _provider_palette_key(provider, name, resolution):
+    """Snapshot live registry content without retaining provider objects/callables."""
+    if provider == "plotly":
+        qualitative = getattr(plotly_colors.qualitative, name, None)
+        stops = (zip(np.linspace(0, 1, len(qualitative)), qualitative)
+                 if isinstance(qualitative, list) else plotly_colors.get_colorscale(name))
+        return ("custom", tuple((float(p), color if type(color) is str else _css(_rgba(color)))
+                                for p, color in stops))
+    cmap = colorcet.cm[name] if provider == "colorcet" else colormaps[name]
+    table = np.asarray(cmap(np.linspace(0, 1, resolution)), dtype=np.float64)
+    return ("sampled", table.tobytes())
+
+
 @lru_cache(maxsize=64)
 def _compile_palette(key, resolution, reverse):
-    provider, name = key
-    if provider == "custom":
-        stops = name
-    elif provider == "plotly":
-        qualitative = getattr(plotly_colors.qualitative, name, None)
-        if isinstance(qualitative, list):
-            stops = tuple(zip(np.linspace(0, 1, len(qualitative)), qualitative))
-        else:
-            stops = plotly_colors.get_colorscale(name)
+    kind, content = key
+    if kind == "sampled":
+        table = np.frombuffer(content, dtype=np.float64).reshape(-1, 4)
+        stops = tuple(zip(np.linspace(0, 1, resolution), (_css(row) for row in table)))
     else:
-        cmap = colorcet.cm[name] if provider == "colorcet" else colormaps[name]
-        locations = np.linspace(0, 1, resolution)
-        stops = tuple(zip(locations, (_css(c) for c in cmap(locations))))
+        stops = content
     if reverse:
         stops = tuple((1 - p, c) for p, c in reversed(stops))
     return _make_palette(stops)
 
 
-@lru_cache(maxsize=3)
 def _palette_names(provider):
     if provider == "colorcet":
         return tuple(colorcet.cm)
@@ -151,7 +156,10 @@ def get_palette(cmap="viridis", resolution=256, reverse=False):
     """Resolve a named/provider-qualified palette or custom Plotly stop list.
 
     Existing names prefer Colorcet, then Matplotlib, then Plotly. Provider
-    prefixes remove ambiguity. Cache keys use canonical names/content, never id.
+    prefixes remove ambiguity. Names resolve against live provider registries;
+    bounded compilation keys contain immutable color content, never provider
+    objects, callables or object IDs. Registration/removal/replacement needs no
+    explicit cache clear.
     """
     if not isinstance(resolution, int) or not 2 <= resolution <= 4096:
         raise ValueError("Palette resolution must be an integer from 2 to 4096")
@@ -173,17 +181,18 @@ def get_palette(cmap="viridis", resolution=256, reverse=False):
             raise ValueError(f"Unknown palette provider {candidate_provider!r}")
         for candidate in _palette_names(candidate_provider):
             if candidate.casefold() == requested.casefold():
-                return _compile_palette((candidate_provider, candidate), resolution, bool(reverse))
+                return _compile_palette(_provider_palette_key(candidate_provider, candidate, resolution),
+                                        resolution, bool(reverse))
         if requested.endswith("_r"):
             for candidate in _palette_names(candidate_provider):
                 if candidate.casefold() == requested[:-2].casefold():
-                    return _compile_palette((candidate_provider, candidate), resolution, not bool(reverse))
+                    return _compile_palette(_provider_palette_key(candidate_provider, candidate, resolution),
+                                            resolution, not bool(reverse))
     raise ValueError(f"Colormap {cmap!r} not found")
 
 
 def clear_palette_cache():
     _compile_palette.cache_clear()
-    _palette_names.cache_clear()
 
 
 def palette_cache_info():
