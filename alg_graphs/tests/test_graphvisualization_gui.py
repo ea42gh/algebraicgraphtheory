@@ -5400,3 +5400,21 @@ def test_warm_palette_edits_validate_immutable_tables_once_and_live_assignments_
         assert len(calls)==8
         assert _compile_palette.cache_info().currsize<=64
     finally:benchmark.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_slider_cleanup_does_not_publish_child_mutation_after_parent_removal(dimension):
+    """R39: parent removal owns wrapper detachment; cleanup must not queue a stale child patch."""
+    from bokeh.document import Document
+    gui=_owned_gui(dimension);layout=gui.view();root=layout.get_root(Document())
+    service=gui._camera_slider_commits
+    wrapper=service._models[root.id][0];initializer=service._initializers[root.id]
+    mutations=[]
+    wrapper.on_change('children',lambda attr,old,new:mutations.append(new))
+    try:
+        gui.close();gui.close()
+        assert mutations==[]
+        assert initializer.disposed
+        assert not service._models and not service._initializers and not service._subscriptions
+        assert not service._roots
+    finally:gui.close()

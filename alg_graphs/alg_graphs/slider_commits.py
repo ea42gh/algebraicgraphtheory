@@ -68,8 +68,10 @@ class _CameraSliderCommits(pn.pane.base.Pane):
             initializer=self._initializers.pop(key)
             _dispose_initializer(initializer)
             initializer._cleanup(mounted)
-            entry=self._models.get(key)
-            if entry is not None:entry[0].children=[]
+            # The parent owns removal of this wrapper. Mutating its children
+            # during cleanup can enqueue a patch after the parent detached it.
+            # Releasing our cached model is sufficient; the remove script owns
+            # frontend handler disposal, and the initializer is already stopped.
             super()._cleanup(mounted)
 
     def close(self):

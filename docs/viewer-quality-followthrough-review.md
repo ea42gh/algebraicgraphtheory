@@ -10,6 +10,11 @@ are retained under ignored build/quality. This is an engineering assessment.
 
 ## Findings and ordered corrective plan
 
+R39 is resolved by the [parent-owned teardown fix](viewer-r39-teardown.md): both
+pinned stacks now pass the full 136-case browser queue, 1,507 Python tests and
+notebook/package checks. The original finding below is retained as review history.
+R40–R42 remain open.
+
 **R39 — high: minimum-stack close/patch race remains reproducible.** The full
 minimum Chromium queue and a focused rerun of
 `test_browser_benchmark_memory_pass_closes_hooks_and_records_separate_domains`

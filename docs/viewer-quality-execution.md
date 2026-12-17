@@ -186,3 +186,7 @@ failed before execution; hosted job reasons are recorded separately below.
 All five hosted jobs report `ci_quota_exceeded`; none executed. Temporary
 compatibility/proxy containers were returned to their initial stopped state.
 The user’s running course container and existing kernels remain running.
+
+R39 follow-up: the [parent-owned teardown fix](viewer-r39-teardown.md) resolves
+the minimum-stack unknown-reference failure. Both endpoints now pass all 136
+browser cases, 1,507 Python tests and notebook/package checks. R40–R42 remain open.
