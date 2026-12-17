@@ -6,6 +6,17 @@ from numbers import Real
 import numpy as np
 
 
+def reject_masked_samples(samples):
+    """Reject missing samples before NumPy can expose their underlying storage."""
+    if isinstance(samples, np.ma.MaskedArray):
+        if np.ma.is_masked(samples):
+            raise ValueError("Signal values must not contain masked samples")
+    elif not isinstance(samples, np.ndarray):
+        if any(isinstance(value, np.ma.MaskedArray) and np.ma.is_masked(value)
+               for value in samples):
+            raise ValueError("Signal values must not contain masked samples")
+
+
 def resolve_signal_payload(graph, signal, target="auto"):
     """Return (domain, ordered entities, finite samples), or None for cleared data.
 

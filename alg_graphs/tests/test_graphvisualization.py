@@ -2711,3 +2711,30 @@ def test_renderer_releases_buffers_even_when_owned_pane_close_raises(monkeypatch
     renderer.close()
     assert renderer.closed and renderer.fig is None
     assert renderer._builder is None and renderer._plotly_pane is None
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('route',['array','list','mapping'])
+def test_masked_signal_rejection_preserves_accepted_data_and_allows_recovery(dimension,route):
+    """R50: masked storage must never leak into a rendered/normalized signal."""
+    from alg_graphs import GraphVisualization
+    viewer = GraphVisualization(nx.path_graph(3),pos={i:(float(i),0.,0.)[:dimension] for i in range(3)})
+    try:
+        viewer.set_signal([1.,2.,3.])
+        viewer.create_figure()
+        accepted = viewer.signal_values
+        figure = viewer.fig.to_json()
+        hidden = np.ma.array(999.,mask=True)
+        bad = (np.ma.array([1.,999.,3.],mask=[False,True,False]) if route=='array' else
+               [1.,hidden,3.] if route=='list' else {0:1.,1:hidden,2:3.})
+        with pytest.raises(ValueError,match='masked'):
+            viewer.set_signal(bad)
+        assert viewer.signal_values is accepted and viewer.signal_max_value == 3.
+        assert viewer.fig.to_json() == figure
+        valid = np.ma.array([2.,4.,6.],mask=False)
+        viewer.set_signal(valid)
+        np.testing.assert_array_equal(viewer.signal_values,[2.,4.,6.])
+        valid[0] = 100.
+        assert viewer.signal_values[0] == 2.
+    finally:
+        viewer.close()

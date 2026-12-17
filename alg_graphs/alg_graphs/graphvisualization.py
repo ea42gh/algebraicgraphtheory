@@ -26,6 +26,7 @@ from matplotlib.colors import CSS4_COLORS
 from .arrow_settings import resolve_arrow_spec, validate_arrow_sizing
 from .graph_positions import prepare_positions, validate_geometry, geometry_norm, geometry_midpoint
 from .render_commit import atomic_render, FigureEdits
+from .signal_domains import reject_masked_samples
 from .lifecycle import CleanupErrors, _Mounts
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
@@ -374,6 +375,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 warnings.warn(f"⚠️ Signal length {len(signal)} does not match node count {len(self.node_list)}. Signal not updated.")
                 return
 
+            reject_masked_samples(signal)
             candidate = np.asarray(signal)
 
         elif isinstance(signal, dict):
@@ -383,7 +385,9 @@ class GraphVisualization(pn.viewable.Viewer):
                 return
 
             # Map validated dictionary entries to explicit node order.
-            candidate = np.asarray([signal[node] for node in self.node_list])
+            ordered = [signal[node] for node in self.node_list]
+            reject_masked_samples(ordered)
+            candidate = np.asarray(ordered)
         else:
             warnings.warn(f"⚠️ Invalid signal format: {type(signal)}. Expected list, NumPy array, or dictionary. Signal not updated.")
             return

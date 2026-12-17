@@ -164,3 +164,10 @@ large directions; unrepresentable derived geometry raises and retains the last
 valid display/derived state. This is a backend arithmetic contract, not a promise
 that browser/GPU rendering supports every float64 coordinate. Source/canonical
 arrow inputs and ordinary sizing formulas retain their documented semantics.
+
+
+Masked standalone signal samples are unsupported missing data and raise ValueError
+before changing accepted signal state. Fully unmasked NumPy MaskedArray vectors
+are treated as complete finite data and copied. Hidden masked storage never
+participates in normalization; correct the sample vector and call update to
+publish valid recovery.

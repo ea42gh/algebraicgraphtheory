@@ -1293,3 +1293,16 @@ def test_runtime_palette_registration_replacement_removal_and_live_recovery(view
     expect(viewer.get_by_text('Runtime palette removed; lookup rejected; recovered', exact=True)).to_be_visible()
     wait_plot(viewer, "p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.colorscale[0][1]!=='rgb(0,128,0)'")
     assert layers(viewer, 'nodes')[0]['marker']['color'] == initial['marker']['color']
+
+
+def test_masked_signal_rejection_and_live_recovery(viewer,viewer_url):
+    """R50: reject masked storage, retain the figure and publish valid recovery."""
+    dimension = diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r50&dimension={dimension}')
+    plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    state = viewer.locator('[data-remediation-state]')
+    expect(state).to_contain_text('"rejected_and_preserved": true')
+    expect(state).to_contain_text('"recovered": [2.0, 4.0, 6.0]')
+    viewer.get_by_role('tab',name='Nodes',exact=True).click()
+    expect(viewer.get_by_label('Node size',exact=True)).to_be_visible()

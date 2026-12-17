@@ -1,5 +1,37 @@
 import panel as pn
-if pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
+if 'remediation' in pn.state.session_args:
+    import json
+    import networkx as nx
+    import numpy as np
+    from html import escape
+    from alg_graphs import GraphVisualizationGUI
+    pn.extension('plotly')
+    mode = pn.state.session_args['remediation'][0].decode()
+    dimension = int(pn.state.session_args.get('dimension',[b'2'])[0])
+    gui = GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=500)
+    result = pn.pane.HTML('')
+    action = pn.widgets.Button(name='Check remediation')
+    def verify_remediation(event):
+        if mode == 'r50':
+            gui.vis.set_signal([1.,2.,3.])
+            accepted = gui.vis.signal_values
+            before = gui.vis.fig.to_json()
+            try:
+                gui.vis.set_signal(np.ma.array([1.,999.,3.],mask=[False,True,False]))
+            except ValueError:
+                preserved = gui.vis.signal_values is accepted and gui.vis.fig.to_json()==before
+            else:
+                preserved = False
+            gui.vis.set_signal([2.,4.,6.])
+            gui.update()
+            payload = dict(rejected_and_preserved=preserved,recovered=gui.vis.signal_values.tolist())
+        else:
+            raise ValueError('Unknown remediation mode')
+        result.object = '<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
+    action.on_click(verify_remediation)
+    pn.state.curdoc.on_session_destroyed(lambda context:gui.close())
+    pn.Column(gui.view(),action,result).servable(title='Remediation verification')
+elif pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
     import networkx as nx
     from alg_graphs import GraphVisualization
     pn.extension('plotly')
