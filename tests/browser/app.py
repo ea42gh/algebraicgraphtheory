@@ -221,6 +221,17 @@ else:
     extreme_widths.on_click(prepare_extreme_widths)
     public_styles.on_click(apply_public_styles)
     mixed_styles.on_click(apply_mixed_styles)
+    diameter_check = pn.widgets.Button(name='Check weighted diameter')
+    diameter_result = pn.pane.HTML('')
+    def check_diameter(event):
+        from alg_graphs import compute_graph_diameter
+        graph = nx.complete_graph(5)
+        graph.remove_edge(2, 3)
+        nx.set_edge_attributes(graph, 10, 'weight')
+        for u, v, value in [(0,1,100), (2,4,1), (3,4,1)]:
+            graph[u][v]['weight'] = value
+        diameter_result.object = f'<p>Weighted diameter: {compute_graph_diameter(graph, weight="weight")}</p>'
+    diameter_check.on_click(check_diameter)
     cleanup_check = pn.widgets.Button(name='Check interrupted cleanup', disabled=True)
     cleanup_mount = pn.widgets.Button(name='Mount cleanup victim')
     cleanup_host = pn.Column()
@@ -254,5 +265,5 @@ else:
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

@@ -302,3 +302,40 @@ def test_assign_node_community_labels():
     with pytest.raises(ValueError, match="community_labels must be a non-empty list."):
         assign_node_community_labels(G, community_labels=[])  # Empty list is not allowed
 
+
+
+@pytest.mark.parametrize("disconnected", [False, True])
+def test_weighted_diameter_does_not_prune_unweighted_nonperipheral_nodes(disconnected):
+    """R46: weighted diameter endpoints need not be unweighted periphery."""
+    graph = nx.complete_graph(5)
+    graph.remove_edge(2, 3)
+    nx.set_edge_attributes(graph, 10, 'cost')
+    for u, v, value in [(0, 1, 100), (2, 4, 1), (3, 4, 1)]:
+        graph[u][v]['cost'] = value
+    graph = nx.relabel_nodes(graph, {i:f'node-{i}' for i in graph})
+    if disconnected:
+        graph.add_edge('other-a', 'other-b', cost=3)
+        graph.add_node('isolated')
+    oracle = max(max(row.values()) for _, row in nx.all_pairs_dijkstra_path_length(graph, weight='cost'))
+    assert oracle == 20
+    assert compute_graph_diameter(graph, weight='cost') == oracle
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_weighted_diameter_matches_all_pairs_oracle(seed):
+    """R46: exact distances remain valid with zero weights and disconnected graphs."""
+    import random
+    randomizer = random.Random(seed)
+    graph = nx.gnp_random_graph(9, .3, seed=seed)
+    for u, v in graph.edges:
+        graph[u][v]['weight'] = randomizer.choice([0., .5, 2., 10.])
+    expected = max(max(row.values()) for _, row in nx.all_pairs_dijkstra_path_length(graph, weight='weight'))
+    assert compute_graph_diameter(graph, weight='weight') == pytest.approx(expected)
+
+
+def test_weighted_approximation_is_rejected_instead_of_ignoring_weights():
+    """R46: requesting an unsupported weighted approximation must be explicit."""
+    graph = nx.path_graph(3)
+    nx.set_edge_attributes(graph, 10, 'weight')
+    with pytest.raises(ValueError, match='Weighted approximate diameter'):
+        compute_graph_diameter(graph, weight='weight', approximate=True)

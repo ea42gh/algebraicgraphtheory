@@ -1196,3 +1196,9 @@ def test_interrupted_cleanup_reports_failure_and_preserves_surviving_viewer(view
     expect(viewer.locator('.js-plotly-plot:visible')).to_have_count(1)
     viewer.get_by_role('tab', name='Nodes', exact=True).click()
     expect(viewer.get_by_role('tabpanel', name='Nodes', exact=True)).to_be_visible()
+
+
+def test_weighted_diameter_reports_exact_public_helper_result(viewer):
+    """R46: a live notebook-style control reports the weighted counterexample."""
+    viewer.get_by_role('button', name='Check weighted diameter', exact=True).click()
+    expect(viewer.get_by_text('Weighted diameter: 20', exact=True)).to_be_visible()

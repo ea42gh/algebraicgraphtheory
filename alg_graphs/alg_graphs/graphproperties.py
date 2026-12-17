@@ -40,15 +40,22 @@ def compute_graph_diameter(G, approximate=False, weight=None):
 
     Args:
         G (nx.Graph): The input graph.
-        approximate (bool): If True, uses an approximation for faster computation.
+        approximate (bool): Use an unweighted approximation. Weighted approximation
+            is unsupported and raises ValueError rather than ignoring weights.
         weight (str, optional): Edge attribute to use as weight. Defaults to None (unweighted).
 
     Returns:
         int or float: The graph diameter.
 
     Raises:
-        ValueError: If the graph has no edges.
+        ValueError: If the graph is empty or weighted approximation is requested.
+
+    Directed graphs are treated as undirected. Disconnected exact results are the
+    maximum component diameter. Weighted distances use Dijkstra and require
+    nonnegative edge costs; absent attributes default to one, as in NetworkX.
     """
+    if approximate and weight is not None:
+        raise ValueError("Weighted approximate diameter is unsupported; use approximate=False")
     num_nodes = G.number_of_nodes()
 
     if num_nodes == 0:
@@ -64,41 +71,17 @@ def compute_graph_diameter(G, approximate=False, weight=None):
     if G.number_of_edges() == 0:
         return 0
 
-    # Approximate diameter for large graphs
+    if weight is not None:
+        # Streaming all-pairs searches retain one distance row, not an n-by-n table.
+        # Disconnected graphs preserve the public maximum-component convention.
+        return max(max(lengths.values()) for _, lengths in
+                   nx.all_pairs_dijkstra_path_length(G, weight=weight))
+
     if approximate:
         return nx.approximation.diameter(G)
+    return max(nx.diameter(G.subgraph(component))
+               for component in nx.connected_components(G))
 
-    if nx.is_connected(G):
-        if weight is None:
-            return nx.diameter(G)
-
-        # **Optimized Weighted Diameter Calculation**:
-        # Instead of computing all-pairs shortest paths, only calculate for periphery nodes
-        periphery_nodes = nx.periphery(G)  # Nodes farthest from the center
-        max_diameter = 0
-
-        for u in periphery_nodes:
-            lengths = nx.single_source_dijkstra_path_length(G, u, weight=weight)
-            max_diameter = max(max_diameter, max(lengths.values()))
-
-        return max_diameter
-
-    # If the graph is disconnected, compute diameter for each component
-    max_component_diameter = 0
-    for component in nx.connected_components(G):
-        subgraph = G.subgraph(component)
-        if weight is None:
-            component_diameter = nx.diameter(subgraph)
-        else:
-            periphery_nodes = nx.periphery(subgraph)
-            component_diameter = max(
-                max(nx.single_source_dijkstra_path_length(subgraph, u, weight=weight).values())
-                for u in periphery_nodes
-            )
-
-        max_component_diameter = max(max_component_diameter, component_diameter)
-
-    return max_component_diameter
 
 def compute_shortest_paths(G, source, weight=None, reverse=False):
     """

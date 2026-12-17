@@ -40,4 +40,20 @@ also passes all 54 lifecycle cases. The pre-fix review probe reproduced retained
 renderer/figure state on both stacks; the new assertions check that exact history,
 plus multiple failures and mounted/unmounted cases. Raw logs: build/quality/r45-*.
 
-Pending: R46, R47, R48, R49.
+### R46 — complete
+
+Weighted diameter now streams exact Dijkstra distance rows over all sources;
+unweighted periphery is never used to prune weighted endpoints. Disconnected
+results retain the maximum finite component convention, and directed inputs retain
+the existing undirected interpretation. Missing weight attributes use NetworkX's
+unit-cost default. Nonnegative costs are required by Dijkstra. Weighted
+`approximate=True` now raises ValueError explicitly; it previously ignored weights.
+The exact algorithm deliberately trades additional searches for correct answers.
+
+Minimum/current each pass all 15 graph-property tests, two live helper checks in
+each of Chromium/WebKit (2D/3D viewer contexts), and notebook execution. Three new
+counterexample/approximation regressions failed before the implementation; seeded
+zero-weight/disconnected all-pairs oracle comparisons also pass. Raw evidence:
+build/quality/r46-*. No generated notebook outputs are committed.
+
+Pending: R47, R48, R49.
