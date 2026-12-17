@@ -223,3 +223,12 @@ were closed, owned Panel processes stopped, and both compatibility containers
 returned to their initial stopped state. The running course container and its
 existing user kernels remain running. No generated logs, executed outputs, memory
 JSON, traces or screenshots are committed.
+
+
+Post-push hosted verification: implementation commit
+`8898fff3fa73e98a6bba616f439b02e312357e1b` created pipeline
+[3214842234](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3214842234).
+All **seven** configured jobs failed before execution with `ci_quota_exceeded`;
+each has `runner=null` and `started_at=null`. This confirms that GitLab expanded
+the new engine matrix, but no hosted Python, browser, JavaScript, notebook or
+package check ran and no passing hosted artifacts were produced.
