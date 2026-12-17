@@ -4848,3 +4848,31 @@ def test_public_camera_param_actions_match_buttons_and_dispose(monkeypatch):
         gui.close()
     gui.param.trigger('SAVE', 'RESTORE')
     assert calls == ['save', 'save', 'save', 'save']
+
+
+@pytest.mark.parametrize('dimension', [2,3])
+def test_accessibility_initializer_is_owned_across_public_row_mutations(dimension):
+    """R22: Panel composition cannot drop the service or retain removed mounts."""
+    from bokeh.document import Document
+    gui = _owned_gui(dimension)
+    row = gui.view()
+    root = row.get_root(Document())
+    initializer = row._accessibility_initializers[root.id]
+    try:
+        assert initializer in row.objects
+        extra = pn.pane.Markdown('Application legend')
+        row.append(extra)
+        assert initializer._models[root.id][0] in root.references()
+        row[-1] = pn.pane.Markdown('Replacement legend')
+        assert initializer._models[root.id][0] in root.references()
+        row.pop(-1)
+        assert initializer._models[root.id][0] in root.references()
+        second = row.get_root(Document())
+        assert len(row._accessibility_initializers) == 2
+        row._cleanup(root)
+        assert not gui.closed and not initializer.disposed
+        assert second.id in row._accessibility_initializers
+        assert 'node_size' in row._accessibility_initializers[second.id].fields
+    finally:
+        gui.close()
+    assert initializer.disposed and not row._accessibility_initializers

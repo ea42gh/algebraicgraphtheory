@@ -1,5 +1,6 @@
 """Per-view frontend semantics for Panel controls; no global DOM hooks."""
 from importlib.resources import files
+from weakref import ref
 import panel as pn
 import param
 from .lifecycle import _LifecycleRow, _dispose_initializer
@@ -54,39 +55,60 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
     disposed = param.Boolean(default=False)
     _template = '<div id="accessibility" aria-hidden="true"></div>'
     _scripts = {"after_layout": _SCRIPT, "disposed": "state.dispose?.();",
-                "remove": "state.dispose?.();"}
+                "remove": "state.dispose?.();", "labels": "state.reconcile?.();",
+                "fields": "state.reconcile?.();"}
+
+    def _get_model(self, doc, root=None, parent=None, comm=None):
+        # Controls precede this owned child. Populate IDs before serializing its
+        # first model so the initial frontend script has stable labels/fields.
+        row = self._row()
+        if root is not None and row is not None:
+            row._accessibility_initializers[root.id] = self
+            row._refresh_accessibility()
+        return super()._get_model(doc, root, parent, comm)
 
 
 class _AccessibleViewerRow(_LifecycleRow):
+    """The service is a real Panel child, retained by ordinary Row mutations."""
+
     def __init__(self, owner, *objects, **params):
         self._accessibility_initializers = {}
-        super().__init__(owner, *objects, **params)
+        self._accessibility_service = AccessibilityInitializer(height=0, width=0, margin=0)
+        self._accessibility_service._row = ref(self)
+        super().__init__(owner, *objects, self._accessibility_service, **params)
 
-    def _get_model(self, doc, root=None, parent=None, comm=None):
-        model = super()._get_model(doc, root, parent, comm)
-        root = root or model
+    def _refresh_accessibility(self):
         owner = self._mounts.owner()
-        labels = {}
-        if owner is not None:
+        if owner is None:
+            return
+        labels, fields = {}, {}
+        # A Panel child can have several mounted models. Each frontend service
+        # walks only its parent view; the shared ID registry includes live roots.
+        for root_id in self._accessibility_initializers:
             for widget in owner.controls.select(pn.widgets.Widget):
-                entry = widget._models.get(root.ref["id"])
+                entry = widget._models.get(root_id)
                 label = get_widget_label(widget)
                 if entry is not None and label:
                     labels[entry[0].id] = str(label)
             labels[owner._height_widget.id] = "Height"
             labels[owner._width_widget.id] = "Width"
-        fields = _field_model_ids(owner, root.ref["id"]) if owner is not None else {}
-        initializer = AccessibilityInitializer(labels=labels, fields=fields, height=0, width=0, margin=0)
-        bootstrap = initializer._get_model(doc, root, model, comm)
-        model.children = [*model.children, bootstrap]
-        self._accessibility_initializers[root.ref["id"]] = initializer
+            for field, identities in _field_model_ids(owner, root_id).items():
+                fields.setdefault(field, []).extend(i for i in identities if i not in fields.get(field, []))
+        self._accessibility_service.param.update(labels=labels, fields=fields)
+
+    def _get_model(self, doc, root=None, parent=None, comm=None):
+        model = super()._get_model(doc, root, parent, comm)
+        root = root or model
+        self._accessibility_initializers[root.ref["id"]] = self._accessibility_service
+        self._refresh_accessibility()
         return model
 
     def _cleanup(self, root=None):
         keys = list(self._accessibility_initializers) if root is None else [root.ref["id"]]
         for key in keys:
-            initializer = self._accessibility_initializers.pop(key, None)
-            if initializer is not None:
-                _dispose_initializer(initializer)
-                initializer._cleanup(root)
+            self._accessibility_initializers.pop(key, None)
+        if not self._accessibility_initializers:
+            _dispose_initializer(self._accessibility_service)
         super()._cleanup(root)
+        if self._accessibility_initializers:
+            self._refresh_accessibility()

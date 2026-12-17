@@ -184,4 +184,5 @@ state.dispose = () => {
   }
   listeners.clear(); roots.clear();
 };
+state.reconcile = reconcile;
 reconcile();

@@ -523,3 +523,23 @@ def test_public_param_camera_actions_reach_native_display(viewer):
     wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)>1e-3")
     viewer.get_by_role('button', name='Param RESTORE', exact=True).click()
     wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")
+
+
+def test_keyboard_accessibility_survives_public_row_composition(viewer):
+    """R22: append/replace/remove retain the actual viewer's keyboard service."""
+    for action, text in [('Append', 'Application legend'), ('Replace', 'Replacement legend'), ('Remove', None)]:
+        viewer.get_by_role('button', name=action + ' application legend', exact=True).press('Enter')
+        if text:
+            expect(viewer.get_by_text(text, exact=True)).to_be_visible()
+        else:
+            expect(viewer.get_by_text('Replacement legend', exact=True)).to_have_count(0)
+        general = viewer.get_by_role('tab', name='General', exact=True)
+        general.click(); general.focus(); general.press('ArrowRight')
+        expect(viewer.get_by_role('tab', name='Signal', exact=True)).to_have_attribute('aria-selected', 'true')
+        expect(viewer.get_by_role('tab', name='Signal', exact=True)).to_be_focused()
+    field = viewer.get_by_label('Signal node color', exact=True)
+    field.fill("'invalid-color'"); field.press('Tab')
+    expect(viewer.locator('[data-gv-error]')).to_be_visible()
+    expect(field).to_have_attribute('aria-invalid', 'true')
+    field.fill("'red'"); field.press('Tab')
+    expect(field).not_to_have_attribute('aria-invalid', 'true')

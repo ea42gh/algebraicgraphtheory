@@ -67,3 +67,15 @@ pass, including one feedback per action and no callbacks after close. RESTORE
 intentionally marks the saved-state feedback too. Two Chromium application-triggered
 Param SAVE/slider/RESTORE cases inspect the actual native camera, and the cumulative
 notebook executes successfully in the current container.
+
+### Step 5 — R22 complete
+
+Both owned-child regressions failed before the fix. The accessibility service is
+now a synchronized Panel child, with live-root ID aggregation and cleanup that
+preserves another mounted view. Initial field registration happens before model
+serialization; later registry changes explicitly reconcile frontend semantics.
+Six targeted Python cases and seven JavaScript cases pass. Four Chromium cases
+verify ordinary tab navigation and real validation, including append/replace/remove
+in both dimensions; two additional ordinary keyboard cases passed during this step.
+Composition actions use keyboard activation because the fixture's added horizontal
+content can overlap lower test buttons. The cumulative notebook executes successfully.

@@ -59,5 +59,14 @@ param_save = pn.widgets.Button(name='Param SAVE')
 param_restore = pn.widgets.Button(name='Param RESTORE')
 param_save.on_click(lambda event: gui.param.trigger('SAVE'))
 param_restore.on_click(lambda event: gui.param.trigger('RESTORE'))
-pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, state,
+legend = pn.pane.Markdown('Application legend')
+append_legend = pn.widgets.Button(name='Append application legend')
+replace_legend = pn.widgets.Button(name='Replace application legend')
+remove_legend = pn.widgets.Button(name='Remove application legend')
+append_legend.on_click(lambda event: gui.view().append(legend))
+def replace_application_legend(event):
+    gui.view()[-1] = pn.pane.Markdown('Replacement legend')
+replace_legend.on_click(replace_application_legend)
+remove_legend.on_click(lambda event: gui.view().pop(-1))
+pn.Column(pn.pane.Markdown("# Graph viewer verification"), gui.view(), camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, state,
           sizing_mode="stretch_width").servable(title="Graph viewer verification")
