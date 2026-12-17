@@ -10,7 +10,6 @@ import panel as pn
 import param
 from bokeh.model import Model as BkModel
 from bokeh.models import Slider as BkSlider, TextInput as BkTextInput
-from matplotlib.colors import to_hex
 try:
     import plotly.graph_objects as go
 except ImportError:  # pragma: no cover - absent required dependency
@@ -29,6 +28,7 @@ from .viewer_settings import (export_color_settings, validate_color_settings, ex
 from .graphvisualization import GraphVisualization
 from .assign_colors_and_sizes import compute_edge_width
 from .gui_styles import install_style_actions, sync_style_controls, projecting_widget
+from .color_scales import literal_color_picker
 from .gui_signals import graph_signal, _graph_signal, _signal_geometry, _signal_bar_traces
 
 
@@ -1129,20 +1129,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         slider.value = float(value)
 
     def _node_color_to_hex(self, value):
-        if isinstance(value, str):
-            text = value.strip()
-            if text.startswith("rgb(") and text.endswith(")"):
-                try:
-                    parts = [int(float(x.strip())) for x in text[4:-1].split(",")]
-                    if len(parts) == 3 and all(0 <= v <= 255 for v in parts):
-                        return f"#{parts[0]:02x}{parts[1]:02x}{parts[2]:02x}"
-                except Exception:
-                    pass
-            try:
-                return to_hex(text)
-            except Exception:
-                pass
-        return "#add8e6"
+        rgb,_ = literal_color_picker(value)
+        return rgb or "#add8e6"
 
     def _as_float(self, value, default):
         try:

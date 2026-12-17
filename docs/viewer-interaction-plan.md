@@ -88,3 +88,16 @@ select helpers use the same source scope. External observers and Panel links
 remain active. Forty-two selected projection/style/ownership/close tests pass;
 six real Chromium linked-control/dimension/dense workflows pass with exact bounded
 publication counts, and the cumulative notebook executes successfully.
+
+
+### Step 4 — R36 complete
+
+All 28 CSS/alpha/category × layer/dimension regressions failed before the fix.
+A pure shared literal helper now parses with the renderer's existing CSS parser,
+without sampling data/callables or adding a cache. Opaque HSL and percentage RGB
+project accurate canonical RGB; alpha literals retain an RGB preview but require
+explicit opaque replacement. Scalar categories stay data regardless of CSS-like
+names. Thirty-nine selected Python cases pass, including source retention and
+following edits; sixteen actual Chromium upload/picker/action workflows pass.
+The cumulative notebook executes successfully. Public APIs and palette cache
+ownership/bounds remain unchanged; the API guide records these semantics.

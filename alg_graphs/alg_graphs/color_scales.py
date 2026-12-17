@@ -53,6 +53,22 @@ def _rgba(color):
     return tuple(float(v) for v in result)
 
 
+
+def literal_color_picker(value, *, mode='auto'):
+    """Return canonical RGB hex and editability without resolving data sources.
+
+    Alpha literals retain their RGB preview, but require explicit replacement by
+    an opaque color. A string category is data even when it is also a CSS name.
+    """
+    if mode not in ('auto','literal') or not isinstance(value,str):
+        return None,False
+    try:
+        rgba=_rgba(value)
+    except (TypeError,ValueError):
+        return None,False
+    rgb=''.join(f'{int(channel*255+1e-10):02x}' for channel in rgba[:3])
+    return '#'+rgb,rgba[3]==1.
+
 def _css(rgba):
     rgb = tuple(int(np.clip(v, 0, 1) * 255 + 1e-10) for v in rgba[:3])
     if rgba[3] == 1:

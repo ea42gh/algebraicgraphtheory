@@ -833,3 +833,38 @@ def test_linked_projection_observers_update_actual_controls_and_layers(viewer,ta
         wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.width===9)")
     assert diagnostics(viewer)['publications']==before['publications']+(3 if target=='renderer' else 2)
     expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+
+
+@pytest.mark.parametrize('field,label,tab_name',[('node_color','Node color','Nodes'),('edge_color','Edge color','Edges'),('text','Text color','Nodes')])
+@pytest.mark.parametrize('source,rgb,opaque',[('hsl(120,100%,50%)','#00ff00',True),('rgba(255,0,0,0.5)','#ff0000',False)])
+def test_css_color_controls_preserve_source_until_explicit_replacement(viewer,field,label,tab_name,source,rgb,opaque):
+    """R36: actual loaded CSS/alpha inputs show truthful picker state and editable recovery."""
+    tab(viewer,'General')
+    vis={'node_textfont':{'color':source}} if field=='text' else {field:source}
+    viewer.get_by_label('Load settings',exact=True).set_input_files({'name':'css.json','mimeType':'application/json','buffer':json.dumps({'vis':vis}).encode()})
+    tab(viewer,tab_name);picker=viewer.get_by_label(label,exact=True)
+    expect(picker).to_have_value(rgb)
+    if not opaque:
+        expect(picker).to_be_disabled()
+        layer='text' if field=='text' else field.split('_')[0]
+        viewer.get_by_role('button',name='Use uniform '+layer+' color',exact=True).click()
+    expect(picker).to_be_enabled();picker.fill('#0000ff');picker.press('Tab')
+    if field=='edge_color':
+        wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.color==='rgb(0,0,255)')")
+    elif field=='node_color':
+        wait_plot(viewer,"p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.color==='rgb(0,0,255)'")
+    else:
+        wait_plot(viewer,"p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').textfont.color==='#0000ff'")
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+
+
+@pytest.mark.parametrize('layer',['node','edge'])
+def test_scalar_category_requires_uniform_color_action(viewer,layer):
+    """R36: CSS-looking scalar categories remain data until the explicit action."""
+    tab(viewer,'General')
+    vis={layer+'_color':'red',layer+'_color_mode':'categorical'}
+    viewer.get_by_label('Load settings',exact=True).set_input_files({'name':'category.json','mimeType':'application/json','buffer':json.dumps({'vis':vis}).encode()})
+    tab(viewer,'Nodes' if layer=='node' else 'Edges')
+    picker=viewer.get_by_label(layer.title()+' color',exact=True);expect(picker).to_be_disabled()
+    viewer.get_by_role('button',name='Use uniform '+layer+' color',exact=True).click()
+    expect(picker).to_be_enabled();expect(viewer.locator('[data-gv-error]')).to_have_count(0)

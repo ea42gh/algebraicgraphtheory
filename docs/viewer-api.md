@@ -148,3 +148,11 @@ nulls. Correct pending inputs and update to recover the previous valid display.
 Camera coordinate/radius normalization validates finite candidates and uses scaled
 norms for tiny/large float64 values. This does not promise WebGL rendering at every
 float64 magnitude. See [boundary evidence and remaining gates](viewer-boundary-plan.md).
+
+
+Opaque scalar literal colors share the renderer's CSS parser, including HSL and
+percentage RGB. Alpha literals retain an RGB preview in a disabled picker and
+require an explicit uniform replacement; scalar categorical strings remain data.
+Control projection suppresses feedback only from the source widget being written.
+External observers can queue semantic GUI/renderer/other-control updates through
+the existing publication owner, which finishes projection before flushing them.

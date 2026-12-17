@@ -5241,3 +5241,43 @@ def test_projection_observer_can_close_without_republishing_or_retaining_sources
         assert getattr(gui,'_projecting_widget',None) is None
         assert gui._suppress_widget_callbacks
     finally:widget.param.unwatch(watcher);gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('field',['node','edge','text'])
+@pytest.mark.parametrize('source,rgb,opaque',[
+    ('hsl(120,100%,50%)','#00ff00',True),('rgb(100%,0%,0%)','#ff0000',True),
+    ('rgba(255,0,0,0.5)','#ff0000',False),('rgba(0,0,0,0)','#000000',False)])
+def test_literal_css_projection_preserves_sources_and_represents_opacity(dimension,field,source,rgb,opaque):
+    """R36: only opaque scalar literals are editable; explicit replacement preserves RGB."""
+    gui=_owned_gui(dimension)
+    try:
+        name={'node':'node_color','edge':'edge_color','text':'node_textfont.color'}[field]
+        if field=='text':gui.vis.node_textfont={'color':source,'size':14}
+        else:setattr(gui.vis,name,source)
+        gui.update()
+        widget=getattr(gui,{'node':'_node_color_widget','edge':'_edge_color_widget','text':'_node_textfont_color_widget'}[field])
+        assert widget.value==rgb and widget.disabled is (not opaque)
+        assert gui._uniform_color_buttons[name].visible is (not opaque)
+        assert (gui.vis.node_textfont['color'] if field=='text' else getattr(gui.vis,name))==source
+        if not opaque:
+            gui._uniform_color_buttons[name].clicks+=1
+            assert not widget.disabled and not gui._uniform_color_buttons[name].visible
+            assert (gui.vis.node_textfont['color'] if field=='text' else getattr(gui.vis,name))==rgb
+        widget.value='#0000ff'
+        assert (gui.vis.node_textfont['color'] if field=='text' else getattr(gui.vis,name))=='#0000ff'
+    finally:gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('layer',['node','edge'])
+def test_scalar_categories_never_masquerade_as_editable_literal_colors(dimension,layer):
+    """R36: a category that happens to be a CSS name still requires explicit replacement."""
+    gui=_owned_gui(dimension)
+    try:
+        setattr(gui.vis,layer+'_color_mode','categorical');setattr(gui.vis,layer+'_color','red');gui.update()
+        widget=getattr(gui,'_'+layer+'_color_widget')
+        assert widget.disabled and gui._uniform_color_buttons[layer+'_color'].visible
+        gui._uniform_color_buttons[layer+'_color'].clicks+=1
+        assert getattr(gui.vis,layer+'_color_mode')=='auto' and not widget.disabled
+    finally:gui.close()

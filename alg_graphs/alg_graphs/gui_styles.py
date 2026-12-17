@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import numpy as np
 import panel as pn
 from .widget_compat import make_widget
+from .color_scales import literal_color_picker
 
 _NUMBERS = {
     'node_size':'_node_size_widget', 'node_opacity':'_node_opacity_widget',
@@ -68,9 +69,10 @@ def sync_style_controls(owner):
             if owner.closed:return
             value = font.get('color') if field.startswith('node_textfont') else getattr(vis,field)
             widget = getattr(owner,attr)
-            literal = isinstance(value,str)
+            mode = 'literal' if field.startswith('node_textfont') else getattr(vis,field+'_mode')
+            rgb,literal = literal_color_picker(value,mode=mode)
             changes = {'disabled':not literal}
-            if literal:changes['value'] = owner._node_color_to_hex(value)
+            if rgb is not None:changes['value'] = rgb
             _project(owner,widget,**changes)
             if owner.closed:return
             owner._uniform_color_buttons[field].visible = not literal
