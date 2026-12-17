@@ -156,3 +156,11 @@ require an explicit uniform replacement; scalar categorical strings remain data.
 Control projection suppresses feedback only from the source widget being written.
 External observers can queue semantic GUI/renderer/other-control updates through
 the existing publication owner, which finishes projection before flushing them.
+
+
+Generated curve/loop/tangent, arrow coordinate and locked scene-range arithmetic
+must remain finite before figure commitment. Scaled norms preserve representable
+large directions; unrepresentable derived geometry raises and retains the last
+valid display/derived state. This is a backend arithmetic contract, not a promise
+that browser/GPU rendering supports every float64 coordinate. Source/canonical
+arrow inputs and ordinary sizing formulas retain their documented semantics.

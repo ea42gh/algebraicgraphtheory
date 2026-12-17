@@ -48,7 +48,11 @@ else:
     nodes = ["left", 17, ("tuple", 0)]
     graph.add_nodes_from(nodes)
     graph.add_edges_from([(nodes[0], nodes[1]), (nodes[1], nodes[2]), (nodes[2], nodes[0])])
-    positions = {node: (float(i), float(i % 2), .2 * i)[:dimension] for i, node in enumerate(nodes)}
+    geometry_mode=pn.state.session_args.get('geometry',[b'0'])[0]==b'1'
+    if geometry_mode:
+        graph.add_edges_from([(nodes[1],nodes[0]),(nodes[1],nodes[1])])
+    scale=1e6 if geometry_mode else 1.
+    positions = {node: tuple(scale*value for value in (float(i),float(i%2),.2*i)[:dimension]) for i,node in enumerate(nodes)}
     gui = GraphVisualizationGUI(graph, pos=positions, force_3d=dimension == 3,
                                 width=620, height=500, allow_signal=True,
                                 node_signal_colorize=True)

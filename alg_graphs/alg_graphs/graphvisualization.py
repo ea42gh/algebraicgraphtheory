@@ -24,7 +24,7 @@ import colorsys
 from matplotlib.colors import CSS4_COLORS
 
 from .arrow_settings import resolve_arrow_spec, validate_arrow_sizing
-from .graph_positions import prepare_positions
+from .graph_positions import prepare_positions, validate_geometry, geometry_norm, geometry_midpoint
 from .render_commit import atomic_render, FigureEdits
 from .lifecycle import _Mounts
 from .camera_pane import CameraPreservingPlotly
@@ -860,12 +860,12 @@ class GraphVisualization(pn.viewable.Viewer):
         Returns:
             tuple: (head_x, head_y, head_z, tail_x, tail_y, tail_z)
         """
-        start_x, start_y, start_z = source
-        end_x, end_y, end_z = target
+        start_x, start_y, start_z = map(float,source)
+        end_x, end_y, end_z = map(float,target)
 
         # Compute direction vector
         dx, dy, dz = end_x - start_x, end_y - start_y, end_z - start_z
-        d = np.linalg.norm([dx, dy, dz])
+        d = geometry_norm(dx,dy,dz)
 
         if d == 0:
             return None  # Avoid division by zero
@@ -899,11 +899,14 @@ class GraphVisualization(pn.viewable.Viewer):
         dx, dy = x1 - x0, y1 - y0
         length = np.hypot(dx, dy)
         if length == 0:
-            return ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+            return (geometry_midpoint(x0,x1), geometry_midpoint(y0,y1))
         perp_x, perp_y = -dy / length, dx / length
         bend = float(self.reciprocal_edge_curve_strength) * length
-        mx, my = (x0 + x1) * 0.5, (y0 + y1) * 0.5
-        return (mx + bend * perp_x, my + bend * perp_y)
+        validate_geometry(bend)
+        mx, my = geometry_midpoint(x0,x1), geometry_midpoint(y0,y1)
+        result=(mx+bend*perp_x,my+bend*perp_y)
+        validate_geometry(*result)
+        return result
 
     def _reciprocal_sign(self, source, target):
         # Deterministic opposite signs for (u, v) and (v, u).
@@ -915,7 +918,7 @@ class GraphVisualization(pn.viewable.Viewer):
     def _curve_control_point_3d(self, source, target):
         x0, y0, z0 = self.pos[source] + (0.0,) if len(self.pos[source]) == 2 else self.pos[source]
         x1, y1, z1 = self.pos[target] + (0.0,) if len(self.pos[target]) == 2 else self.pos[target]
-        mx, my, mz = (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5
+        mx, my, mz = geometry_midpoint(x0,x1), geometry_midpoint(y0,y1), geometry_midpoint(z0,z1)
 
         if not bool(getattr(self, "separate_reciprocal_edges", False)):
             return float(mx), float(my), float(mz)
@@ -931,7 +934,7 @@ class GraphVisualization(pn.viewable.Viewer):
         ax, ay, az = self.pos[a] + (0.0,) if len(self.pos[a]) == 2 else self.pos[a]
         bx, by, bz = self.pos[b] + (0.0,) if len(self.pos[b]) == 2 else self.pos[b]
         dx, dy, dz = float(bx - ax), float(by - ay), float(bz - az)
-        length = float(np.linalg.norm([dx, dy, dz]))
+        length = float(geometry_norm(dx,dy,dz))
         if length == 0.0:
             return float(mx), float(my), float(mz)
         direction = np.array([dx, dy, dz], dtype=np.float64) / length
@@ -940,19 +943,22 @@ class GraphVisualization(pn.viewable.Viewer):
         if abs(float(np.dot(direction, ref))) > 0.9:
             ref = np.array([0.0, 1.0, 0.0], dtype=np.float64)
         perp = np.cross(direction, ref)
-        perp_norm = float(np.linalg.norm(perp))
+        perp_norm = float(geometry_norm(*perp))
         if perp_norm == 0.0:
             return float(mx), float(my), float(mz)
         perp = perp / perp_norm
 
         sep = max(0.0, float(self.reciprocal_edge_curve_strength)) * float(
-            np.linalg.norm([float(x1 - x0), float(y1 - y0), float(z1 - z0)])
+            geometry_norm(float(x1-x0),float(y1-y0),float(z1-z0))
         )
+        validate_geometry(sep)
         if sep == 0.0:
             return float(mx), float(my), float(mz)
         sign = self._reciprocal_sign(source, target)
         ox, oy, oz = (perp * (sep * sign)).tolist()
-        return float(mx + ox), float(my + oy), float(mz + oz)
+        result=(float(mx+ox),float(my+oy),float(mz+oz))
+        validate_geometry(*result)
+        return result
 
     def _quadratic_point_and_tangent_2d(self, source, target, t):
         x0, y0 = self.pos[source][0], self.pos[source][1]
@@ -963,10 +969,11 @@ class GraphVisualization(pn.viewable.Viewer):
         by = (omt * omt * y0) + (2.0 * omt * t * cy) + (t * t * y1)
         tx = 2.0 * omt * (cx - x0) + 2.0 * t * (x1 - cx)
         ty = 2.0 * omt * (cy - y0) + 2.0 * t * (y1 - cy)
-        n = np.hypot(tx, ty)
+        n = geometry_norm(tx,ty)
+        validate_geometry(bx,by)
         if n == 0:
             tx, ty = (x1 - x0), (y1 - y0)
-            n = np.hypot(tx, ty)
+            n = geometry_norm(tx,ty)
         if n == 0:
             return bx, by, 1.0, 0.0
         return bx, by, tx / n, ty / n
@@ -982,10 +989,11 @@ class GraphVisualization(pn.viewable.Viewer):
         tx = 2.0 * omt * (cx - x0) + 2.0 * t * (x1 - cx)
         ty = 2.0 * omt * (cy - y0) + 2.0 * t * (y1 - cy)
         tz = 2.0 * omt * (cz - z0) + 2.0 * t * (z1 - cz)
-        n = float(np.linalg.norm([tx, ty, tz]))
+        n = float(geometry_norm(tx,ty,tz))
+        validate_geometry(bx,by,bz)
         if n == 0.0:
             tx, ty, tz = float(x1 - x0), float(y1 - y0), float(z1 - z0)
-            n = float(np.linalg.norm([tx, ty, tz]))
+            n = float(geometry_norm(tx,ty,tz))
         if n == 0.0:
             return float(bx), float(by), float(bz), 1.0, 0.0, 0.0
         return float(bx), float(by), float(bz), float(tx / n), float(ty / n), float(tz / n)
@@ -1000,6 +1008,7 @@ class GraphVisualization(pn.viewable.Viewer):
         # Loop diameter should follow local spacing, but remain visible at large scales.
         d = max(0.08, 0.25 * avg_sep, 0.06 * extent2d)
         d *= max(0.0, float(getattr(self, "self_loop_scale", 1.0)))
+        validate_geometry(d)
         ex, ey = self._self_loop_escape_direction_2d(node)
         # Choose perpendicular orientation that keeps loop midpoint farther
         # from nearby connected nodes.
@@ -1014,6 +1023,7 @@ class GraphVisualization(pn.viewable.Viewer):
         p1 = (float(x0 + d * ex), float(y0 + d * ey))
         p2 = (float(x0 + d * px1), float(y0 + d * py1))
         p3 = (float(x0), float(y0))
+        validate_geometry(*(value for point in (p0,p1,p2,p3) for value in point))
         return p0, p1, p2, p3
 
     def _incident_neighbor_vectors_2d(self, node):
@@ -1067,7 +1077,8 @@ class GraphVisualization(pn.viewable.Viewer):
         by = (omt ** 3) * y0 + 3.0 * (omt ** 2) * float(t) * y1 + 3.0 * omt * (float(t) ** 2) * y2 + (float(t) ** 3) * y3
         tx = 3.0 * (omt ** 2) * (x1 - x0) + 6.0 * omt * float(t) * (x2 - x1) + 3.0 * (float(t) ** 2) * (x3 - x2)
         ty = 3.0 * (omt ** 2) * (y1 - y0) + 6.0 * omt * float(t) * (y2 - y1) + 3.0 * (float(t) ** 2) * (y3 - y2)
-        n = float(np.hypot(tx, ty))
+        n = geometry_norm(tx,ty)
+        validate_geometry(bx,by)
         if n == 0.0:
             return float(bx), float(by), 1.0, 0.0
         return float(bx), float(by), float(tx / n), float(ty / n)
@@ -1088,7 +1099,8 @@ class GraphVisualization(pn.viewable.Viewer):
         omt = 1.0 - t
         b = (omt ** 3) * p0 + 3.0 * (omt ** 2) * t * p1 + 3.0 * omt * (t ** 2) * p2 + (t ** 3) * p3
         d = 3.0 * (omt ** 2) * (p1 - p0) + 6.0 * omt * t * (p2 - p1) + 3.0 * (t ** 2) * (p3 - p2)
-        n = float(np.linalg.norm(d))
+        n = float(geometry_norm(*d))
+        validate_geometry(*b)
         if n < 1e-12:
             return float(b[0]), float(b[1]), float(b[2]), 1.0, 0.0, 0.0
         d = d / n
@@ -1153,6 +1165,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 tail_x = float(head_x - shaft_length * tx)
                 tail_y = float(head_y - shaft_length * ty)
                 arrow_color = edge_colors[(source, target)]
+                validate_geometry(head_x,head_y,tail_x,tail_y)
                 arrow_batches[arrow_color].append(
                     dict(
                         name="2D Arrow",
@@ -1209,6 +1222,7 @@ class GraphVisualization(pn.viewable.Viewer):
             arrow_color = edge_colors[(source, target)]
 
             #  Add to color batch
+            validate_geometry(head_x,head_y,tail_x,tail_y)
             arrow_batches[arrow_color].append(
                 dict(
                     name="2D Arrow",
@@ -1256,20 +1270,18 @@ class GraphVisualization(pn.viewable.Viewer):
         base = float(getattr(self, "_arrow_scene_base_span", 0.0))
         if base <= 1e-12:
             bbox = getattr(self, "graph_bbox", {}) or {}
-            base = float(np.linalg.norm([
-                float(bbox.get("max_x", 0.0)) - float(bbox.get("min_x", 0.0)),
-                float(bbox.get("max_y", 0.0)) - float(bbox.get("min_y", 0.0)),
-                float(bbox.get("max_z", 0.0)) - float(bbox.get("min_z", 0.0)),
-            ]))
+            base = geometry_norm(*(float(bbox.get("max_"+axis,0.))-float(bbox.get("min_"+axis,0.)) for axis in "xyz"))
             base = max(1e-9, base)
 
         current = float(self._arrow_scene_span_geometry_3d())
 
-        ratio = max(1e-9, float(current) / float(base))
-        # Use a damped response and a higher floor so modest geometry changes
-        # (e.g., reciprocal separation) do not collapse arrow visibility.
-        ratio = float(np.sqrt(ratio))
-        return min(2.0, max(0.75, ratio))
+        # Compare before division: a finite span ratio can overflow even though
+        # the damped, bounded screen-size compensation is representable.
+        if current/4 >= base:
+            return 2.0
+        if current <= .75**2*base:
+            return .75
+        return math.sqrt(current/base)
 
     def _arrow_scene_span_geometry_3d(self):
         """Return deterministic 3D geometry span used for arrow normalization.
@@ -1305,11 +1317,7 @@ class GraphVisualization(pn.viewable.Viewer):
 
         return max(
             1e-9,
-            float(np.linalg.norm([
-                max_x - min_x,
-                max_y - min_y,
-                max_z - min_z,
-            ])),
+            geometry_norm(max_x-min_x,max_y-min_y,max_z-min_z),
         )
     # ----------------------------------------------------------------------
     def create_figure(self, fig_size=None, **params):
@@ -1887,11 +1895,11 @@ class GraphVisualization(pn.viewable.Viewer):
         def _pad_range(lo, hi):
             lo = float(lo); hi = float(hi)
             span = hi - lo
-            if span <= 1e-9:
-                pad = 0.5 if abs(lo) < 1e-9 else 0.05 * abs(lo)
-                return [lo - pad, hi + pad]
-            pad = 0.04 * span
-            return [lo - pad, hi + pad]
+            validate_geometry(lo,hi,span)
+            pad = (.5 if abs(lo)<1e-9 else .05*abs(lo)) if span<=1e-9 else .04*span
+            result=[lo-pad,hi+pad]
+            validate_geometry(*result)
+            return result
 
         update_layout = self._update_render_layout if figure is None else figure.update_layout
         update_layout(

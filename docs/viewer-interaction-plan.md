@@ -114,3 +114,21 @@ finite extremes, opposite output bounds and failed-scale recovery. Two Chromium
 workflows render widths [.5,3.25,6] and use the native Signal slider's keyboard End
 command to obtain [.5,60.25,120]. The cumulative notebook executes both dimensions.
 No color/palette/cache ownership or public signatures changed.
+
+
+### Step 6 — R38 complete
+
+All eight new large-direction/curve/loop/range/tail regressions failed before the
+fix. Scaled geometry norms and safe midpoints preserve representable large
+straight/reciprocal/loop directions. Finite checks cover generated control points,
+tangents, cone coordinates, 2D arrow tails and padded locked scene ranges before
+commit. Bounded screen-size compensation compares before dividing to avoid an
+unnecessary overflow; ordinary sizing formulas and deliberate zero/tiny tangent
+fallbacks remain. Unrepresentable derived geometry raises and retains the last
+figure, effective spec and sizing diagnostics, with recovery tested.
+Seventy-eight selected renderer/arrow cases pass. Two Chromium workflows exercise
+actual reciprocal/loop controls on 1e6-scale 3D geometry, reject overflow without
+publication, associate the inline error with the control, and recover finite
+nonzero cone vectors. The cumulative notebook executes all six sections, checking
+1e160 backend direction numerically and using 1e6 for the interactive GPU display.
+No claim is made about WebGL rendering throughout float64's range.

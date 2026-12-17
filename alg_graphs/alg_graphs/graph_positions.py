@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from numbers import Real
+import math
 
 import numpy as np
 
@@ -40,3 +41,21 @@ def prepare_positions(nodes, positions, *, dimension=None, empty_dimension=2):
     except (TypeError, ValueError, OverflowError) as error:
         raise ValueError(f"invalid positions: {error}") from error
     return owned, xyz, actual == 3
+
+
+def validate_geometry(*coordinates):
+    """Reject nonfinite generated geometry before Plotly can serialize it as null."""
+    if not all(math.isfinite(value) for value in coordinates):
+        raise ValueError('rendered geometry must remain finite; reduce coordinate or geometry scale')
+
+
+def geometry_norm(*coordinates):
+    """Scaled Euclidean norm with an explicit representability boundary."""
+    result=math.hypot(*coordinates)
+    validate_geometry(result)
+    return result
+
+
+def geometry_midpoint(first,second):
+    total=first+second
+    return total/2 if math.isfinite(total) else first/2+second/2

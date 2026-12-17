@@ -2,6 +2,7 @@ import numpy as np
 import warnings
 from collections import defaultdict
 from .arrow_settings import validate_arrow_sizing
+from .graph_positions import geometry_norm, validate_geometry
 
 class _CacheState:
     def __init__(self):
@@ -384,7 +385,7 @@ class _PlotlyBuilder:
                 x0, y0, z0 = viz.pos[source] + (0,) if len(viz.pos[source]) == 2 else viz.pos[source]
                 x1, y1, z1 = viz.pos[target] + (0,) if len(viz.pos[target]) == 2 else viz.pos[target]
                 dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
-                length = np.linalg.norm([dx, dy, dz])
+                length = geometry_norm(dx,dy,dz)
                 if length == 0:
                     continue
                 norm_dx, norm_dy, norm_dz = dx / length, dy / length, dz / length
@@ -406,6 +407,8 @@ class _PlotlyBuilder:
 
         arrow_traces = []
         for color, batch in arrow_batches.items():
+            for point in zip(batch['x'],batch['y'],batch['z'],batch['u'],batch['v'],batch['w']):
+                validate_geometry(*point)
             arrow_traces.append(
                 go.Cone(
                     x=batch["x"],

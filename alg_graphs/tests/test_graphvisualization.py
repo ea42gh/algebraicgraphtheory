@@ -2587,3 +2587,59 @@ def test_arrow_conversion_and_derived_overflow_preserve_committed_state(dimensio
         if dimension==3:assert np.isfinite(viz._last_3d_arrow_sizing['cone_sizeref'])
         else:assert all(np.isfinite(a.arrowsize) for a in viz.fig.layout.annotations)
     finally:viz.close()
+
+
+@pytest.mark.parametrize('kind',['straight','reciprocal','loop','offset'])
+def test_large_finite_3d_geometry_retains_unit_arrow_directions(kind):
+    """R38: representable finite directions/tangents must not collapse through squared norms."""
+    import math
+    edges=[(0,1),(1,0)] if kind in ('reciprocal','offset') else [(0,0),(0,1)] if kind=='loop' else [(0,1)]
+    pos={0:(1.6e308,0.,0.),1:(1.7e308,0.,0.)} if kind=='offset' else {0:(0.,0.,0.),1:(1e160,0.,0.)}
+    v=GraphVisualization(nx.DiGraph(edges),pos=pos,show_arrows=True,separate_reciprocal_edges=True)
+    try:
+        v.create_figure();cones=[t for t in v.fig.data if t.type=='cone']
+        vectors=[(u,w,z) for t in cones for u,w,z in zip(t.u,t.v,t.w)]
+        assert len(vectors)==len(edges)
+        scale=v._last_3d_arrow_sizing['vector_scale']
+        for vector in vectors:assert math.hypot(*vector)/scale==pytest.approx(1.,rel=1e-12)
+        assert all(math.isfinite(value) for t in cones for axis in (t.x,t.y,t.z) for value in axis)
+    finally:v.close()
+
+
+@pytest.mark.parametrize('kind',['reciprocal','loop'])
+def test_unrepresentable_generated_geometry_rejects_atomically_and_recovers(kind):
+    """R38: finite control inputs that overflow geometry retain the last derived figure/state."""
+    edges=[(0,1),(1,0)] if kind=='reciprocal' else [(0,0),(0,1)]
+    v=GraphVisualization(nx.DiGraph(edges),pos={0:(0.,0.,0.),1:(1e100,0.,0.)},show_arrows=True,separate_reciprocal_edges=True)
+    try:
+        v.create_figure();before=v.fig.to_json();spec=v.arrow_spec;sizing=dict(v._last_3d_arrow_sizing)
+        field='reciprocal_edge_curve_strength' if kind=='reciprocal' else 'self_loop_scale'
+        setattr(v,field,1e308)
+        with pytest.raises(ValueError,match='finite.*geometry|geometry.*finite'):
+            v.update(nodes=False,edges=True,arrows=True,signal=False)
+        assert v.fig.to_json()==before and v.arrow_spec==spec and v._last_3d_arrow_sizing==sizing
+        setattr(v,field,.2 if kind=='reciprocal' else 1.5)
+        v.update(nodes=False,edges=True,arrows=True,signal=False)
+        assert any(t.type=='cone' for t in v.fig.data)
+    finally:v.close()
+
+
+def test_unrepresentable_padded_scene_range_rejects_before_figure_commit():
+    """R38: finite points do not authorize an infinite locked display range."""
+    v=GraphVisualization(nx.empty_graph(1),pos={0:(1.79e308,0.,0.)})
+    try:
+        with pytest.raises(ValueError,match='finite.*geometry|geometry.*finite'):v.create_figure()
+        assert getattr(v,'fig',None) is None
+    finally:v.close()
+
+
+def test_finite_2d_arrow_sizes_cannot_commit_infinite_tail_coordinates():
+    """R38: annotation geometry is validated independently of canonical finite shaft sizing."""
+    v=GraphVisualization(nx.DiGraph([(0,1)]),pos={0:(1.7e308,0.),1:(1.6e308,0.)},show_arrows=True)
+    try:
+        v.create_figure();before=v.fig.to_json();spec=v.arrow_spec
+        v.arrow_params={'shaft_length':1e308}
+        with pytest.raises(ValueError,match='finite.*geometry|geometry.*finite'):
+            v.update(nodes=False,edges=False,arrows=True,signal=False)
+        assert v.fig.to_json()==before and v.arrow_spec==spec
+    finally:v.close()

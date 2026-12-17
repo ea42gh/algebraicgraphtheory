@@ -21,6 +21,8 @@ _MANUAL_FIELDS = {
     "edge_color": "_edge_color_widget", "edge_cmap": "_edge_cmap_widget",
     "edge_width": "_edge_width_widget", "edge_opacity": "_edge_opacity_widget",
     "arrow_params": "_arrow_opacity_widget", "arrow_scale_factor": "_arrow_scale_widget",
+    "self_loop_scale": "_self_loop_scale_widget",
+    "reciprocal_edge_curve_strength": "_reciprocal_edge_curve_strength_widget",
     "camera_r": "_camera_r_widget", "camera_azimuth": "_camera_az_widget",
     "camera_elevation": "_camera_el_widget", "Load settings": "_settings_load_widget",
 }

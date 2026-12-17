@@ -878,3 +878,20 @@ def test_finite_extreme_edge_signal_width_controls_remain_editable(viewer):
     tab(viewer,'Signal');viewer.get_by_label('Edge signal width scale',exact=True).press('End')
     wait_plot(viewer,"p=>JSON.stringify(p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').map(t=>t.line.width).sort((a,b)=>a-b))==='[0.5,60.25,120]'")
     expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+
+
+@pytest.mark.parametrize('label,valid',[('Reciprocal separation',.2),('Loop scale',1.5)])
+def test_geometry_controls_reject_overflow_keep_plot_and_recover(page,viewer_url,label,valid):
+    """R38: actual reciprocal/loop controls preserve finite cone directions and failed-edit state."""
+    page.goto(viewer_url+'?dimension=3&geometry=1');plot(page).wait_for();tab(page,'Edges')
+    page.get_by_label('Show arrows',exact=True).check()
+    predicate="p=>p.data.some(t=>t.type==='cone')&&p.data.filter(t=>t.type==='cone').every(t=>t.u.every((u,i)=>Number.isFinite(Math.hypot(u,t.v[i],t.w[i]))&&Math.hypot(u,t.v[i],t.w[i])>0))"
+    wait_plot(page,predicate);before=diagnostics(page)['publications'];arrows=layers(page,'arrows_3d')
+    field=number(page,label,1e308)
+    expect(page.locator('[data-gv-error]')).to_contain_text('geometry must remain finite')
+    expect(field).to_have_attribute('aria-invalid','true')
+    assert diagnostics(page)['publications']==before and layers(page,'arrows_3d')==arrows
+    number(page,label,valid)
+    expect(page.locator('[data-gv-error]')).to_have_count(0)
+    expect(field).not_to_have_attribute('aria-invalid','true')
+    wait_plot(page,predicate);assert diagnostics(page)['publications']==before+1
