@@ -202,3 +202,27 @@ test('GUI passive camera adoption cannot override live state; explicit revision 
   assert.deepEqual(f.view._layout_data().scene.camera,f.plot.layout.scene.camera);
   f.dispose();
 });
+
+
+for (const revisionOnly of [false, true]) {
+  test(`new command invalidates pending and already dequeued capture (${revisionOnly})`, () => {
+    const f = fixture({revisionOnly}); f.install();
+    f.state.camera = dragged; f.emit('pointerup'); f.flush();
+    const obsolete = [...f.pending.values()];
+    const explicit = {...initial, eye: {x: 4, y: 0, z: 2}};
+    f.plot.layout.scene.camera = explicit;
+    f.plot.layout.scene.uirevision = 'new-command';
+    assert.deepEqual(f.view._layout_data().scene.camera, explicit);
+    assert.equal(f.pending.size, 0);
+    for (const callback of obsolete) callback();
+    assert.equal(f.pending.size, 0);
+    assert.equal(f.plot.relayout_data, undefined);
+    assert.deepEqual(f.view._layout_data().scene.camera, explicit);
+    // The next real interaction remains functional after cancellation.
+    f.state.camera = dragged; f.emit('pointerup');
+    for (let i=0; i<4; i++) f.flush();
+    assert.deepEqual(f.view._layout_data().scene.camera, dragged);
+    assert.deepEqual(f.plot.relayout_data['scene.camera'], dragged);
+    f.view.remove(); assert.equal(f.pending.size, 0);
+  });
+}

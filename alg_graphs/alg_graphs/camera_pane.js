@@ -33,6 +33,12 @@ for (const view of views) {
   let requested = signature({camera: revisionOnly ? null : JSON.parse(initial_camera), revision: initial_revision});
   let live = null;
   let frame = null;
+  let generation = 0;
+  const cancel_capture = () => {
+    generation++;
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+  };
   const remember = () => {
     const scene = view.container?._fullLayout?.scene?._scene;
     if (typeof scene?.getCamera === "function") live = structuredClone(scene.getCamera());
@@ -40,10 +46,12 @@ for (const view of views) {
   // Notebook embedding may not emit DocumentReady; capture before the first redraw too.
   remember();
   const release = () => {
+    cancel_capture();
+    const capture_generation = generation;
     remember();
-    if (frame !== null) cancelAnimationFrame(frame);
     let previous = signature(live), stable = 0, remaining = 60;
     const settle = () => {
+      if (capture_generation !== generation) return;
       frame = null;
       remember();
       const current = signature(live);
@@ -72,8 +80,7 @@ for (const view of views) {
   const dispose = () => {
     for (const event of events) view.container.removeEventListener(event, release, true);
     for (const event of camera_events) view.container.removeListener?.(event, camera_change);
-    if (frame !== null) cancelAnimationFrame(frame);
-    frame = null;
+    cancel_capture();
     live = null;
     view._layout_data = original_layout;
     view.remove = original_remove;
@@ -92,6 +99,7 @@ for (const view of views) {
     if (layout.scene && input === requested && live) {
       layout.scene.camera = structuredClone(live);
     } else if (input !== requested) {
+      cancel_capture();
       live = null;
     }
     requested = input;

@@ -46,3 +46,14 @@ All 34 selected camera/SAVE/relayout Python cases pass, including subsequent
 accepted-drag recovery. Two real Chromium cases seed a late transport event then
 exercise actual SAVE/slider/RESTORE controls and inspect native radius 4.
 The cumulative notebook executes successfully in the current Linux container.
+
+### Step 3 — R20 complete
+
+Two new shipped-JavaScript interleavings failed before the fix. Capture tasks now
+carry an intent generation; command revision changes cancel the pending frame
+and invalidate callbacks already dequeued. Disposal uses the same cancellation.
+All 23 camera JavaScript tests pass, retaining first drag, bounded settling,
+independence and cleanup. Four real Chromium cases pass: first pointer drag /
+SAVE / RESTORE and rapid explicit controls followed by style publication, starting
+from both dimensions. The cumulative notebook executes successfully. Deterministic
+obsolete-callback timing is established by the protocol fixture, not browser luck.
