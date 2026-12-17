@@ -47,7 +47,7 @@ and demonstrate the intended classroom workload envelope before promising latenc
 **R42 — release gate: deployed compatibility/accessibility evidence incomplete.**
 Local endpoint tests do not replace actual hosted execution. Restore eligible
 GitLab runner/quota through the project owner and require all five jobs on the
-release candidate. Finish an additional-engine run and real screen-reader spoken
+release candidate. Four selected WebKit interactions now pass; broaden that engine coverage and finish real screen-reader spoken
 output/focus/error/settings/SAVE histories on Windows ARM. Native GPU process
 counters improve evidence but do not establish viewer-specific allocation release.
 Archive actual platform observations; do not infer spoken accessibility from axe

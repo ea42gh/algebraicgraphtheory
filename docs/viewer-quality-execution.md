@@ -169,3 +169,20 @@ fails the close/memory driver with Bokeh unknown-reference errors; a focused rer
 reproduces it. This is an open release issue, not a passing endpoint. No assertion,
 timeout, skip or required job was weakened. Detailed findings, follow-up acceptance
 criteria and the rating are in [the independent review](viewer-quality-followthrough-review.md).
+
+
+Fresh source/wheel builds and isolated editable/wheel import/assets/2D/3D/settings/
+cleanup smoke pass on both endpoints. WebKit initially failed to launch because
+the test fixture passed Chromium-only flags. The fixture now scopes those flags
+to Chromium; all four selected real WebKit 2D/3D mixed-settings and repeated-slider
+cases pass. This is additional-engine interaction evidence, not a full WebKit
+suite or spoken screen-reader certification. No real spoken-output validation
+was completed, and Narrator was not left running.
+
+Implementation ce02427 was pushed. GitLab pipeline
+[3213892781](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3213892781)
+failed before execution; hosted job reasons are recorded separately below.
+
+All five hosted jobs report `ci_quota_exceeded`; none executed. Temporary
+compatibility/proxy containers were returned to their initial stopped state.
+The user’s running course container and existing kernels remain running.
