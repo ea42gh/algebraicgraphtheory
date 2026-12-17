@@ -1134,15 +1134,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._suppress_camera_slider_events = True
 
     def _set_panel_slider_value(self, slider, value):
-        try:
-            slider.value = float(value)
-            self._trace(f"set slider {getattr(slider, 'name', 'unknown')} = {float(value):.3f}")
-        except Exception:
-            try:
-                slider.value = float(value)
-                self._trace(f"set slider {getattr(slider, 'name', 'unknown')} = {float(value):.3f}")
-            except Exception:
-                pass
+        self._set_widget_value_silent(slider, float(value))
+        self._trace(f"set slider {getattr(slider, 'name', 'unknown')} = {float(value):.3f}")
 
     def _node_color_to_hex(self, value):
         rgb,_ = literal_color_picker(value)
@@ -1167,31 +1160,21 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         return "circle" if "circle" in allowed else (allowed[0] if allowed else "circle")
 
     def _sync_node_symbol_ui_state(self):
-        if not hasattr(self, "_node_symbol_widget") or self._node_symbol_widget is None:
+        widget = getattr(self, "_node_symbol_widget", None)
+        if widget is None:
             return
         allowed = self._allowed_node_symbols()
-        current_widget = str(getattr(self._node_symbol_widget, "value", "circle"))
-        vis_symbol = str(getattr(getattr(self, "vis", None), "node_symbol", current_widget))
-        target = self._sanitize_node_symbol(vis_symbol if vis_symbol else current_widget)
+        target = self._sanitize_node_symbol(getattr(self.vis, "node_symbol", widget.value))
+        previous = self._syncing_node_symbol_widget
         self._syncing_node_symbol_widget = True
         try:
-            # Do not suppress widget events here; frontend options must be updated
-            # immediately when switching dimensions.
-            self._node_symbol_widget.options = allowed
-            self._node_symbol_widget.value = target
-        except Exception:
-            pass
+            with projecting_widget(self, widget):
+                widget.param.update(options=allowed, value=target)
         finally:
-            self._syncing_node_symbol_widget = False
-        if hasattr(self, "vis") and self.vis is not None and str(getattr(self.vis, "node_symbol", "")) != target:
-            try:
-                with param.parameterized.discard_events(self.vis):
-                    self.vis.node_symbol = target
-            except Exception:
-                try:
-                    self.vis.node_symbol = target
-                except Exception:
-                    pass
+            self._syncing_node_symbol_widget = previous
+        if self.vis is not None and self.vis.node_symbol != target:
+            with param.parameterized.discard_events(self.vis):
+                self.vis.node_symbol = target
 
     def _resolve_numeric_change(self, event, widget_value, current_value, default):
         evt = self._as_float(getattr(event, "new", widget_value), default)
@@ -1266,42 +1249,27 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _on_vis_edge_arrow_change(self, *events):
         if not hasattr(self, "vis") or self.vis is None:
             return
-        try:
-            show_arrows = bool(getattr(self.vis, "show_arrows", False))
-            self._set_show_arrows_widget_values(show_arrows)
-        except Exception:
-            pass
-        try:
-            arrow_params = getattr(self.vis, "arrow_params", {})
-            if not isinstance(arrow_params, dict):
-                arrow_params = {}
-            current = float(self._as_float(arrow_params.get("arrow_opacity", getattr(self.vis, "arrow_spec", {}).get("arrow_opacity", 1.0)), 1.0))
-            current = min(1.0, max(0.0, round(current, 2)))
-            if hasattr(self, "_arrow_opacity_widget") and self._arrow_opacity_widget is not None:
-                self._set_control_value(self._arrow_opacity_widget, current)
-        except Exception:
-            pass
-        try:
-            scale = float(self._as_float(getattr(self.vis, "arrow_scale_factor", 1.0), 1.0))
-            scale = max(0.0, round(scale, 2))
-            if hasattr(self, "_arrow_scale_widget") and self._arrow_scale_widget is not None:
-                self._set_control_value(self._arrow_scale_widget, scale)
-        except Exception:
-            pass
-        try:
-            curve = float(self._as_float(getattr(self.vis, "reciprocal_edge_curve_strength", 0.12), 0.12))
-            curve = max(0.0, round(curve, 2))
-            if hasattr(self, "_reciprocal_edge_curve_strength_widget") and self._reciprocal_edge_curve_strength_widget is not None:
-                self._set_control_value(self._reciprocal_edge_curve_strength_widget, curve)
-        except Exception:
-            pass
-        try:
-            loop_scale = float(self._as_float(getattr(self.vis, "self_loop_scale", 1.0), 1.0))
-            loop_scale = max(0.0, round(loop_scale, 2))
-            if hasattr(self, "_self_loop_scale_widget") and self._self_loop_scale_widget is not None:
-                self._set_control_value(self._self_loop_scale_widget, loop_scale)
-        except Exception:
-            pass
+        show_arrows = bool(getattr(self.vis, "show_arrows", False))
+        self._set_show_arrows_widget_values(show_arrows)
+        arrow_params = getattr(self.vis, "arrow_params", {})
+        if not isinstance(arrow_params, dict):
+            arrow_params = {}
+        current = float(self._as_float(arrow_params.get("arrow_opacity", getattr(self.vis, "arrow_spec", {}).get("arrow_opacity", 1.0)), 1.0))
+        current = min(1.0, max(0.0, round(current, 2)))
+        if hasattr(self, "_arrow_opacity_widget") and self._arrow_opacity_widget is not None:
+            self._set_control_value(self._arrow_opacity_widget, current)
+        scale = float(self._as_float(getattr(self.vis, "arrow_scale_factor", 1.0), 1.0))
+        scale = max(0.0, round(scale, 2))
+        if hasattr(self, "_arrow_scale_widget") and self._arrow_scale_widget is not None:
+            self._set_control_value(self._arrow_scale_widget, scale)
+        curve = float(self._as_float(getattr(self.vis, "reciprocal_edge_curve_strength", 0.12), 0.12))
+        curve = max(0.0, round(curve, 2))
+        if hasattr(self, "_reciprocal_edge_curve_strength_widget") and self._reciprocal_edge_curve_strength_widget is not None:
+            self._set_control_value(self._reciprocal_edge_curve_strength_widget, curve)
+        loop_scale = float(self._as_float(getattr(self.vis, "self_loop_scale", 1.0), 1.0))
+        loop_scale = max(0.0, round(loop_scale, 2))
+        if hasattr(self, "_self_loop_scale_widget") and self._self_loop_scale_widget is not None:
+            self._set_control_value(self._self_loop_scale_widget, loop_scale)
 
     def _on_vis_control_change(self, *events):
         layers = {layer for event in events for layer in self._RENDERER_CONTROL_LAYERS[event.name]}
@@ -1314,28 +1282,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not hasattr(self, "vis") or self.vis is None:
             return
         effective = not self._is_3d_pos(getattr(self, "pos", None))
-        try:
-            with param.parameterized.discard_events(self.vis):
-                self.vis.enable_box_select = bool(effective)
-        except Exception:
-            try:
-                self.vis.enable_box_select = bool(effective)
-            except Exception:
-                pass
+        with param.parameterized.discard_events(self.vis):
+            self.vis.enable_box_select = bool(effective)
 
     def _sync_display_control_state_from_vis(self):
-        if not hasattr(self, "vis") or self.vis is None:
+        pane = getattr(self, "_tab_display_perf", None)
+        if self.vis is None or pane is None:
             return
-        try:
-            if hasattr(self, "_cache_edge_traces_widget") and self._cache_edge_traces_widget is not None:
-                self._cache_edge_traces_widget.value = bool(getattr(self.vis, "cache_edge_traces", True))
-        except Exception:
-            pass
-        try:
-            if hasattr(self, "_lock_scene_widget") and self._lock_scene_widget is not None:
-                self._lock_scene_widget.value = bool(getattr(self.vis, "lock_scene_on_update", True))
-        except Exception:
-            pass
+        for name, widget in displayed_param_widgets(pane).items():
+            if widget is not None:
+                self._set_control_value(widget, getattr(self.vis, name))
 
     def _effective_border_settings(self):
         vis = getattr(self, "vis", None)
@@ -1445,22 +1401,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = max(0.0, parsed)
-        try:
-            if hasattr(self, "_reciprocal_edge_curve_strength_widget") and self._reciprocal_edge_curve_strength_widget is not None:
-                self._reciprocal_edge_curve_strength_widget.value = parsed
-        except Exception:
-            pass
+        if hasattr(self, "_reciprocal_edge_curve_strength_widget") and self._reciprocal_edge_curve_strength_widget is not None:
+            self._set_control_value(self._reciprocal_edge_curve_strength_widget, parsed)
         # Separation is now fully driven by separation strength.
         has_recip = self._has_reciprocal_edges_in_graph()
         if hasattr(self, "vis") and self.vis is not None:
-            try:
-                with param.parameterized.discard_events(self.vis):
-                    self.vis.separate_reciprocal_edges = bool(has_recip and parsed > 0.0)
-            except Exception:
-                try:
-                    self.vis.separate_reciprocal_edges = bool(has_recip and parsed > 0.0)
-                except Exception:
-                    pass
+            with param.parameterized.discard_events(self.vis):
+                self.vis.separate_reciprocal_edges = bool(has_recip and parsed > 0.0)
         self._set_edge_vis_attr("reciprocal_edge_curve_strength", parsed)
 
     def _on_self_loop_scale_change(self, event):
@@ -1472,11 +1419,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = max(0.0, parsed)
-        try:
-            if hasattr(self, "_self_loop_scale_widget") and self._self_loop_scale_widget is not None:
-                self._self_loop_scale_widget.value = parsed
-        except Exception:
-            pass
+        if hasattr(self, "_self_loop_scale_widget") and self._self_loop_scale_widget is not None:
+            self._set_control_value(self._self_loop_scale_widget, parsed)
         self._set_edge_vis_attr("self_loop_scale", parsed)
 
     def _set_show_arrows_widget_values(self, value):
@@ -1509,11 +1453,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = max(0.0, parsed)
-        try:
-            if hasattr(self, "_node_size_widget") and self._node_size_widget is not None:
-                self._set_control_value(self._node_size_widget, parsed)
-        except Exception:
-            pass
+        if hasattr(self, "_node_size_widget") and self._node_size_widget is not None:
+            self._set_control_value(self._node_size_widget, parsed)
         self._set_node_vis_attr("node_size", parsed)
 
     def _on_node_opacity_change(self, event):
@@ -1525,11 +1466,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = min(1.0, max(0.0, parsed))
-        try:
-            if hasattr(self, "_node_opacity_widget") and self._node_opacity_widget is not None:
-                self._set_control_value(self._node_opacity_widget, parsed)
-        except Exception:
-            pass
+        if hasattr(self, "_node_opacity_widget") and self._node_opacity_widget is not None:
+            self._set_control_value(self._node_opacity_widget, parsed)
         self._set_node_vis_attr("node_opacity", parsed)
 
     def _on_node_line_width_change(self, event):
@@ -1541,11 +1479,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = max(0.0, parsed)
-        try:
-            if hasattr(self, "_node_line_width_widget") and self._node_line_width_widget is not None:
-                self._set_control_value(self._node_line_width_widget, parsed)
-        except Exception:
-            pass
+        if hasattr(self, "_node_line_width_widget") and self._node_line_width_widget is not None:
+            self._set_control_value(self._node_line_width_widget, parsed)
         self._set_node_vis_attr("node_line_width", parsed)
 
     def _on_node_symbol_change(self, event):
@@ -1553,11 +1488,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             return
         new_val = event.new if hasattr(event, "new") else self._node_symbol_widget.value
         sanitized = self._sanitize_node_symbol(new_val)
-        try:
-            if hasattr(self, "_node_symbol_widget") and self._node_symbol_widget is not None:
-                self._node_symbol_widget.value = sanitized
-        except Exception:
-            pass
+        if hasattr(self, "_node_symbol_widget") and self._node_symbol_widget is not None:
+            self._set_control_value(self._node_symbol_widget, sanitized)
         self._set_node_vis_attr("node_symbol", str(sanitized))
 
     def _on_node_textposition_change(self, event):
@@ -1586,11 +1518,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = max(1.0, parsed)
-        try:
-            if hasattr(self, "_node_textfont_size_widget") and self._node_textfont_size_widget is not None:
-                self._set_control_value(self._node_textfont_size_widget, parsed)
-        except Exception:
-            pass
+        if hasattr(self, "_node_textfont_size_widget") and self._node_textfont_size_widget is not None:
+            self._set_control_value(self._node_textfont_size_widget, parsed)
         self._update_node_textfont(size=parsed)
 
     def _on_node_textfont_family_select_change(self, event):
@@ -1625,11 +1554,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = max(0.0, parsed)
-        try:
-            if hasattr(self, "_edge_width_widget") and self._edge_width_widget is not None:
-                self._set_control_value(self._edge_width_widget, parsed)
-        except Exception:
-            pass
+        if hasattr(self, "_edge_width_widget") and self._edge_width_widget is not None:
+            self._set_control_value(self._edge_width_widget, parsed)
         self._set_edge_vis_attr("edge_width", parsed)
 
     def _on_edge_opacity_change(self, event):
@@ -1641,11 +1567,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = min(1.0, max(0.0, parsed))
-        try:
-            if hasattr(self, "_edge_opacity_widget") and self._edge_opacity_widget is not None:
-                self._set_control_value(self._edge_opacity_widget, parsed)
-        except Exception:
-            pass
+        if hasattr(self, "_edge_opacity_widget") and self._edge_opacity_widget is not None:
+            self._set_control_value(self._edge_opacity_widget, parsed)
         self._set_edge_vis_attr("edge_opacity", parsed)
 
     def _on_arrow_opacity_change(self, event):
@@ -1658,11 +1581,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = min(1.0, max(0.0, parsed))
-        try:
-            if hasattr(self, "_arrow_opacity_widget") and self._arrow_opacity_widget is not None:
-                self._set_control_value(self._arrow_opacity_widget, parsed)
-        except Exception:
-            pass
+        if hasattr(self, "_arrow_opacity_widget") and self._arrow_opacity_widget is not None:
+            self._set_control_value(self._arrow_opacity_widget, parsed)
         current = getattr(self.vis, "arrow_params", {}) if hasattr(self, "vis") and self.vis is not None else {}
         if not isinstance(current, dict):
             current = {}
@@ -1679,11 +1599,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         parsed = round(float(resolved), 2)
         parsed = max(0.0, parsed)
-        try:
-            if hasattr(self, "_arrow_scale_widget") and self._arrow_scale_widget is not None:
-                self._set_control_value(self._arrow_scale_widget, parsed)
-        except Exception:
-            pass
+        if hasattr(self, "_arrow_scale_widget") and self._arrow_scale_widget is not None:
+            self._set_control_value(self._arrow_scale_widget, parsed)
         self._set_edge_vis_attr("arrow_scale_factor", parsed)
 
     def _refresh_nodes_only(self):
@@ -1700,11 +1617,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if not self._is_3d_pos(getattr(self, "pos", None)):
             return
         cam_from_relayout = None
-        try:
-            if hasattr(self, "_pane") and self._pane is not None:
-                cam_from_relayout = self._extract_camera_from_relayout(getattr(self._pane, "relayout_data", None))
-        except Exception:
-            cam_from_relayout = None
+        if hasattr(self, "_pane") and self._pane is not None:
+            cam_from_relayout = self._extract_camera_from_relayout(getattr(self._pane, "relayout_data", None))
         # Precedence:
         # 1) GUI camera_params (authoritative state adopted from sliders/relayout)
         # 2) live pane camera (current rendered view)
@@ -1717,21 +1631,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             cam = cam_from_relayout
         if cam is None:
             return
-        try:
-            self.camera_params = cam
-        except Exception:
-            pass
-        try:
-            self._sync_camera_sliders_from_params()
-        except Exception:
-            pass
-        try:
-            if hasattr(self, "vis") and self.vis is not None:
-                self.vis.camera_view = dict(cam)
-                if getattr(self.vis, "fig", None) is not None:
-                    self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
-        except Exception:
-            pass
+        self.camera_params = cam
+        self._sync_camera_sliders_from_params()
+        if hasattr(self, "vis") and self.vis is not None:
+            self.vis.camera_view = dict(cam)
+            if getattr(self.vis, "fig", None) is not None:
+                self._set_camera_on_figure(self.vis.fig, cam, uirevision=None)
 
     def _node_traces_match_vis_state(self):
         if not hasattr(self, "vis") or self.vis is None or getattr(self.vis, "fig", None) is None:
@@ -1896,43 +1801,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._on_width_change(type('E', (), {'new': new}))
 
     def _set_widget_value_silent(self, widget, value):
+        """Project once, suppressing only owned feedback; observer failures propagate."""
         if widget is None:
             return
-        if bool(getattr(self, "_suppress_widget_callbacks", False)):
-            try:
-                widget.value = value
-                try:
-                    widget.param.trigger("value")
-                except Exception:
-                    pass
-                return
-            except Exception:
-                pass
-        try:
-            if isinstance(widget, pn.widgets.FloatSlider):
-                widget.value = float(value)
-                try:
-                    widget.param.trigger("value")
-                except Exception:
-                    pass
-                return
-            if isinstance(widget, pn.widgets.ColorPicker):
-                widget.value = value
-                try:
-                    widget.param.trigger("value")
-                except Exception:
-                    pass
-                return
-        except Exception:
-            pass
-        try:
-            with param.parameterized.discard_events(widget):
-                widget.value = value
-        except Exception:
-            try:
-                widget.value = value
-            except Exception:
-                pass
+        if isinstance(widget, pn.widgets.FloatSlider):
+            value = float(value)
+        self._set_control_value(widget, value)
 
     def _set_palette_value_silent(self, widget, value):
         with projecting_widget(self,widget):
@@ -2214,18 +2088,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         for btn_name in ("_force3d_button", "_camera_force3d_button"):
             btn = getattr(self, btn_name, None)
             if btn is not None:
-                try:
-                    set_widget_label(btn, label)
-                except Exception:
-                    pass
+                set_widget_label(btn, label)
         is_3d = bool(self.force_3d)
         for ctrl_name in ("_save_btn", "_restore_btn", "_camera_r_widget", "_camera_az_widget", "_camera_el_widget"):
             ctrl = getattr(self, ctrl_name, None)
             if ctrl is not None:
-                try:
-                    ctrl.disabled = (not is_3d)
-                except Exception:
-                    pass
+                ctrl.disabled = (not is_3d)
 
     def show_signal(self, signal):
         """Validate complete signal_target data before storing it; None clears GUI data."""
@@ -2259,10 +2127,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._apply_camera_params()
         if getattr(self, "_loading_settings", False):
             if hasattr(self, 'vis') and self.vis is not None:
-                try:
-                    self.vis.camera_view = dict(self.camera_params)
-                except Exception:
-                    pass
+                self.vis.camera_view = dict(self.camera_params)
             return
         if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
             self.vis.camera_view = dict(self.camera_params)
@@ -2336,28 +2201,22 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _set_camera_on_figure(self, fig, camera, uirevision=None):
         if fig is None:
             return
-        try:
-            if fig.layout.scene.camera.to_plotly_json() == camera:
-                return
-            fig.update_layout(scene_camera=camera)
-            eye = camera.get('eye', {})
-            self._trace(f"set scene.camera eye=({eye.get('x', 0.0):.3f},{eye.get('y', 0.0):.3f},{eye.get('z', 0.0):.3f}) uirevision={uirevision}")
-        except Exception:
-            pass
+        if fig.layout.scene.camera.to_plotly_json() == camera:
+            return
+        fig.update_layout(scene_camera=camera)
+        eye = camera.get('eye', {})
+        self._trace(f"set scene.camera eye=({eye.get('x', 0.0):.3f},{eye.get('y', 0.0):.3f},{eye.get('z', 0.0):.3f}) uirevision={uirevision}")
 
     def _ensure_3d_uirevision(self, fig):
         if fig is None:
             return
         if not self._is_3d_pos(getattr(self, "pos", None)):
             return
-        try:
-            revision = f"gui-camera-{self._gui_camera_revision}"
-            if fig.layout.uirevision != "gv-camera":
-                fig.layout.uirevision = "gv-camera"
-            if fig.layout.scene.uirevision != revision:
-                fig.layout.scene.uirevision = revision
-        except Exception:
-            pass
+        revision = f"gui-camera-{self._gui_camera_revision}"
+        if fig.layout.uirevision != "gv-camera":
+            fig.layout.uirevision = "gv-camera"
+        if fig.layout.scene.uirevision != revision:
+            fig.layout.scene.uirevision = revision
 
     def _arm_camera_relayout_guard(self, seconds=0.6, reason=""):
         try:
@@ -2457,20 +2316,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _mark_saved_state(self):
         if not hasattr(self, "_save_btn") or self._save_btn is None:
             return
-        try:
-            set_widget_label(self._save_btn, "SAVED")
-            self._save_btn.button_type = "success"
-        except Exception:
-            pass
+        set_widget_label(self._save_btn, "SAVED")
+        self._save_btn.button_type = "success"
 
     def _reset_save_feedback(self):
         if not hasattr(self, "_save_btn") or self._save_btn is None:
             return
-        try:
-            set_widget_label(self._save_btn, self._save_btn_default_name)
-            self._save_btn.button_type = self._save_btn_default_type
-        except Exception:
-            pass
+        set_widget_label(self._save_btn, self._save_btn_default_name)
+        self._save_btn.button_type = self._save_btn_default_type
 
     def _on_restore_button(self, *_):
         if hasattr(self, '_saved_camera_params'):
@@ -2567,6 +2420,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._set_camera_sliders(*self._camera_to_rae(self.camera_params))
 
     def _set_camera_sliders(self, r, az, el):
+        previous = self._suppress_camera_slider_events
         self._begin_slider_suppression()
         try:
             self._trace(f"sync sliders r={float(r):.3f} az={float(az):.3f} el={float(el):.3f}")
@@ -2579,7 +2433,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._set_panel_slider_value(self._camera_az_widget, az)
                 self._set_panel_slider_value(self._camera_el_widget, el)
         finally:
-            self._suppress_camera_slider_events = False
+            self._suppress_camera_slider_events = previous
 
     def _extract_camera_from_relayout(self, relayout_data):
         if not relayout_data:
@@ -2748,31 +2602,33 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             suppressed = self._suppress_widget_callbacks
             self._suppress_widget_callbacks = True
             try:
-                with self.vis._atomic_render():
-                    if "full" in pending or getattr(self.vis, "fig", None) is None:
-                        self._build_figure()
-                    else:
-                        palette_only = pending == {"node_palette"} and self.vis._update_node_palette()
-                        if not palette_only and pending.intersection({"nodes", "node_palette", "edges", "arrows", "signal"}):
-                            self.vis.update(nodes=bool(pending.intersection({"nodes", "node_palette"})), edges="edges" in pending,
-                                            arrows="arrows" in pending, signal="signal" in pending,
-                                            refresh=False)
-                        if "size" in pending:
-                            self.vis.fig_size = (int(self.height), int(self.width))
-                            self.vis._update_render_layout(height=int(self.height), width=int(self.width))
-                        if self._is_3d_pos(self.pos):
-                            camera = self._normalize_camera(self.camera_params, use_default=False)
-                            if camera is not None:
-                                self.vis.camera_view = dict(camera)
-                                self.vis._update_render_layout(scene=dict(camera=camera))
-                self._gui_publish_pending = True
-                self._publish_committed()
-                self._clear_validation_message()
-            except (TypeError, ValueError) as error:
-                self._notify_help(str(error), error=True,
-                                  field=getattr(error, "field", None) or getattr(self, "_gui_input_field", None))
-                if not self._handling_frontend_input():
-                    raise
+                try:
+                    with self.vis._atomic_render():
+                        if "full" in pending or getattr(self.vis, "fig", None) is None:
+                            self._build_figure()
+                        else:
+                            palette_only = pending == {"node_palette"} and self.vis._update_node_palette()
+                            if not palette_only and pending.intersection({"nodes", "node_palette", "edges", "arrows", "signal"}):
+                                self.vis.update(nodes=bool(pending.intersection({"nodes", "node_palette"})), edges="edges" in pending,
+                                                arrows="arrows" in pending, signal="signal" in pending,
+                                                refresh=False)
+                            if "size" in pending:
+                                self.vis.fig_size = (int(self.height), int(self.width))
+                                self.vis._update_render_layout(height=int(self.height), width=int(self.width))
+                            if self._is_3d_pos(self.pos):
+                                camera = self._normalize_camera(self.camera_params, use_default=False)
+                                if camera is not None:
+                                    self.vis.camera_view = dict(camera)
+                                    self.vis._update_render_layout(scene=dict(camera=camera))
+                except (TypeError, ValueError) as error:
+                    self._notify_help(str(error), error=True,
+                                      field=getattr(error, "field", None) or getattr(self, "_gui_input_field", None))
+                    if not self._handling_frontend_input():
+                        raise
+                else:
+                    self._gui_publish_pending = True
+                    self._publish_committed()
+                    self._clear_validation_message()
             finally:
                 self._gui_updating = self._rendering = False
                 self._suppress_widget_callbacks = suppressed or self.closed
@@ -2831,7 +2687,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         overrides, signal_traces, positions = self._signal_presentation()
         self.vis._presentation_overrides = overrides
         self._sync_effective_box_select()
-        self._sync_display_control_state_from_vis()
         size_now = (int(self.height), int(self.width))
         with param.parameterized.discard_events(self.vis):
             self.vis.fig_size = size_now

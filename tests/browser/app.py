@@ -35,6 +35,7 @@ if pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
 else:
     """Local, seeded integration fixture using the production viewer and controls."""
     import json
+    import param
     from html import escape
     import networkx as nx
     import numpy as np
@@ -176,6 +177,42 @@ else:
                     gui.vis.node_size=23.;gui.update()
             finally:widget.param.unwatch(handle)
         action.on_click(project_link);linked_actions.append(action)
+    projection_actions=[]
+    projection_result=pn.pane.HTML('')
+    for route in ('camera','symbol','numeric','display'):
+        action=pn.widgets.Button(name='Check failed projection '+route)
+        def failed_projection(event,route=route):
+            from types import SimpleNamespace
+            from alg_graphs.widget_compat import displayed_param_widgets
+            widget={'camera':gui._camera_r_widget,'symbol':gui._node_symbol_widget,
+                    'numeric':gui._node_size_widget,
+                    'display':displayed_param_widgets(gui._tab_display_perf)['cache_edge_traces']}[route]
+            calls=[]
+            def fail(event):
+                calls.append(event.new)
+                raise RuntimeError('external observer failed')
+            watcher=widget.param.watch(fail,'value')
+            outcome='swallowed'
+            try:
+                if route=='camera':gui._set_panel_slider_value(widget,3.)
+                elif route=='symbol':
+                    with param.parameterized.discard_events(gui.vis):gui.vis.node_symbol='diamond'
+                    gui._sync_node_symbol_ui_state()
+                elif route=='numeric':gui._on_node_size_change(SimpleNamespace(new=22.))
+                else:
+                    with param.parameterized.discard_events(gui.vis):gui.vis.cache_edge_traces=False
+                    gui._sync_display_control_state_from_vis()
+            except RuntimeError as error:
+                outcome=str(error)
+            finally:widget.param.unwatch(watcher)
+            projection_result.object='<pre data-projection-result>'+escape(json.dumps({'outcome':outcome,'calls':len(calls),
+                'scoped':getattr(gui,'_projecting_widget',None),'symbol_busy':gui._syncing_node_symbol_widget}))+'</pre>'
+            # This application boundary observes the failure, then explicitly recovers.
+            if route=='camera':gui._sync_camera_sliders_from_params()
+            gui.update(rebuild=True)
+        action.on_click(failed_projection);projection_actions.append(action)
+    projection_tools=pn.Column(*projection_actions, projection_result,
+        visible=pn.state.session_args.get('projection',[b'0'])[0]==b'1')
     extreme_widths=pn.widgets.Button(name='Prepare extreme edge signal')
     def prepare_extreme_widths(event):
         with gui.transaction():
@@ -187,5 +224,5 @@ else:
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, extreme_widths, wide_settings, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

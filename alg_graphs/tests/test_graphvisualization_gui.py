@@ -5418,3 +5418,112 @@ def test_slider_cleanup_does_not_publish_child_mutation_after_parent_removal(dim
         assert not service._models and not service._initializers and not service._subscriptions
         assert not service._roots
     finally:gui.close()
+
+
+@pytest.mark.parametrize('route,attribute,value', [
+    ('slider','_camera_r_widget',3.), ('silent','_camera_r_widget',3.),
+    ('symbol','_node_symbol_widget','square'),
+    ('display','_cache_edge_traces_widget',False),
+    ('arrows','_arrow_scale_widget',2.),
+    ('numeric','_node_size_widget',22.),
+])
+def test_projection_observer_failure_surfaces_once_and_recovers(route,attribute,value):
+    """R40: projection cannot hide an observer failure, retry it, or retain suppression."""
+    gui=_owned_gui(2)
+    if route=='display':
+        from alg_graphs.widget_compat import displayed_param_widgets
+        widget=displayed_param_widgets(gui._tab_display_perf)['cache_edge_traces']
+    else:widget=getattr(gui,attribute)
+    observed=[]
+    def fail(event):
+        observed.append(event.new);raise RuntimeError('projection observer failed')
+    watcher=widget.param.watch(fail,'value')
+    try:
+        def project():
+            if route=='slider':gui._set_panel_slider_value(widget,value)
+            elif route=='silent':gui._set_widget_value_silent(widget,value)
+            elif route=='symbol':
+                with param.parameterized.discard_events(gui.vis):gui.vis.node_symbol=value
+                gui._sync_node_symbol_ui_state()
+            elif route=='display':
+                with param.parameterized.discard_events(gui.vis):gui.vis.cache_edge_traces=value
+                gui._sync_display_control_state_from_vis()
+            elif route=='arrows':
+                with param.parameterized.discard_events(gui.vis):gui.vis.arrow_scale_factor=value
+                gui._on_vis_edge_arrow_change()
+            else:
+                from types import SimpleNamespace
+                gui._on_node_size_change(SimpleNamespace(new=value))
+        with pytest.raises(RuntimeError,match='projection observer failed'):project()
+        assert observed==[value]
+        assert not gui._syncing_node_symbol_widget
+        assert getattr(gui,'_projecting_widget',None) is None
+        widget.param.unwatch(watcher);watcher=None
+        project()
+        assert widget.value==value
+        gui.update(rebuild=True)
+    finally:
+        if watcher is not None:widget.param.unwatch(watcher)
+        gui.close();gui.close()
+
+
+def test_projection_same_value_does_not_force_notifications_or_publish():
+    """R40: canonical projection assigns once and never fabricates a semantic edit."""
+    gui=_owned_gui(3);events=[];publications=[]
+    gui._camera_r_widget.param.watch(lambda e:events.append(e.new),'value')
+    gui._pane.param.watch(lambda e:publications.append(e.new),'object')
+    try:
+        for _ in range(2):gui._set_widget_value_silent(gui._camera_r_widget,gui._camera_r_widget.value)
+        assert events==[] and publications==[]
+    finally:gui.close()
+
+
+@pytest.mark.parametrize('error_type',[RuntimeError,ValueError,TypeError])
+def test_committed_projection_errors_never_enter_frontend_validation_recovery(error_type,monkeypatch):
+    """R40: observer errors after validation remain visible even in a frontend callback."""
+    gui=_owned_gui(2);observed=[]
+    def fail(event):
+        observed.append(event.new);raise error_type('external projection failure')
+    watcher=gui._node_size_widget.param.watch(fail,'value')
+    try:
+        monkeypatch.setattr(gui,'_handling_frontend_input',lambda:True)
+        gui.vis.node_size=23.
+        with pytest.raises(error_type,match='external projection failure'):gui.update()
+        assert observed==[23.]
+        assert not gui._gui_updating and not gui._rendering
+        gui._node_size_widget.param.unwatch(watcher);watcher=None
+        gui.update();assert gui._node_size_widget.value==23.
+    finally:
+        if watcher is not None:gui._node_size_widget.param.unwatch(watcher)
+        gui.close()
+
+
+@pytest.mark.parametrize('prior',[False,True])
+def test_camera_projection_failure_restores_nested_suppression(prior):
+    """R40: a failed projection restores the caller's suppression scope, not a hardcoded false."""
+    gui=_owned_gui(3);widget=gui._camera_r_widget
+    def fail(event):raise RuntimeError('nested observer failure')
+    watcher=widget.param.watch(fail,'value')
+    try:
+        gui._suppress_camera_slider_events=prior
+        with pytest.raises(RuntimeError,match='nested observer failure'):gui._set_camera_sliders(3.,20.,30.)
+        assert gui._suppress_camera_slider_events is prior
+        assert getattr(gui,'_projecting_widget',None) is None
+        widget.param.unwatch(watcher);watcher=None
+        gui._set_camera_sliders(3.,20.,30.)
+        assert gui._suppress_camera_slider_events is prior
+    finally:
+        if watcher is not None:widget.param.unwatch(watcher)
+        gui.close()
+
+
+def test_projection_validation_failure_does_not_retry_or_replace_widget_value():
+    """R40: invalid backend presentation stays visible to the caller and can recover."""
+    gui=_owned_gui(3);widget=gui._camera_r_widget;before=widget.value
+    try:
+        with pytest.raises(ValueError):gui._set_widget_value_silent(widget,"not-a-radius")
+        assert widget.value==before
+        assert getattr(gui,'_projecting_widget',None) is None
+        gui._set_widget_value_silent(widget,3.)
+        assert widget.value==3.
+    finally:gui.close()

@@ -973,3 +973,27 @@ def test_settings_mixed_controls_project_canonically_and_remain_editable(viewer)
     number(viewer,'Edge width',7)
     wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.width===7)")
     expect(viewer.locator('[data-gv-error]')).to_have_count(0)
+
+
+@pytest.mark.parametrize('route',['camera','symbol','numeric','display'])
+def test_failed_projection_is_visible_once_then_actual_controls_recover(viewer,route):
+    """R40: the application sees observer failure, removes it, and real controls still work."""
+    viewer.goto(viewer.url+'&projection=1')
+    plot(viewer).wait_for();wait_plot(viewer,"p=>p.data?.length>0")
+    viewer.get_by_role('button',name='Check failed projection '+route,exact=True).click()
+    result=viewer.locator('[data-projection-result]')
+    expect(result).to_contain_text('external observer failed')
+    report=json.loads(result.inner_text())
+    assert report=={'outcome':'external observer failed','calls':1,'scoped':None,'symbol_busy':False}
+    if route=='camera':
+        if diagnostics(viewer)['dimension']==2:
+            viewer.get_by_role('button',name='Switch to 3D',exact=True).click();wait_state(viewer,'dimension',3)
+        tab(viewer,'Camera');_increment_camera_radius(viewer)
+    elif route=='symbol':
+        tab(viewer,'Nodes');viewer.get_by_label('Node symbol',exact=True).select_option('square')
+        wait_plot(viewer,"p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.symbol==='square'")
+    elif route=='numeric':
+        tab(viewer,'Nodes');number(viewer,'Node size',24);wait_state(viewer,'node_size',24)
+    else:
+        tab(viewer,'General');viewer.get_by_label('Cache edge traces',exact=True).check()
+    expect(viewer.locator('[data-gv-error]')).to_have_count(0)

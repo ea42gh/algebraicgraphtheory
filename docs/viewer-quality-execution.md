@@ -190,3 +190,10 @@ The user’s running course container and existing kernels remain running.
 R39 follow-up: the [parent-owned teardown fix](viewer-r39-teardown.md) resolves
 the minimum-stack unknown-reference failure. Both endpoints now pass all 136
 browser cases, 1,507 Python tests and notebook/package checks. R40–R42 remain open.
+
+R40 follow-up: the [projection failure fix](viewer-r40-projection.md) removes
+silent projection retries and artificial notifications, restores nested suppression,
+and keeps observer failures outside expected frontend render validation. Both
+endpoints pass 1,520 Python tests, 144 browser cases and all 35 notebook/template
+checks; Windows, shipped JavaScript and isolated package checks also pass.
+R41–R42 remain open.
