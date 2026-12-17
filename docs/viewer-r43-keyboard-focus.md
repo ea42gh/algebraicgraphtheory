@@ -144,3 +144,12 @@ Verification cleanup: task-owned Panel servers, native browser instances and
 loopback bridges were closed; both compatibility containers returned to their
 initial stopped state. The course container and existing user kernels remain
 running. No generated traces, logs, executed outputs or screenshots are committed.
+
+
+Post-push hosted result: implementation `ff2293c63ff1e4c37cacd9a80f6cc2b1618f3404`
+created [pipeline 3214972117](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3214972117).
+All seven jobs failed before runner startup with `ci_quota_exceeded`; none was
+assigned a runner or started. The keyboard/focus repair passes the local matched
+stack verification above, but this pipeline supplies no hosted test execution.
+Restoring quota or an eligible runner remains a project-owner action; required
+checks were not weakened and billing/runner configuration was not changed.
