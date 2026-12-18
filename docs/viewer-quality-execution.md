@@ -283,3 +283,11 @@ notebook and selected native Chromium/WebKit checks, and editable/wheel smoke.
 The approved supported floor is now Python 3.12 / Panel 1.11. Hosted pipeline
 3219940535 remains blocked before execution by ci_quota_exceeded; deployed,
 spoken-accessibility, physical-GPU and latency acceptance gates remain open.
+
+
+The subsequent [R77-R81 independent review](viewer-r77-r81-review.md) records
+four remaining findings (R82-R85): final GUI refresh acquisition, standalone
+camera-pane construction, multipage frontend-error assertions and a pre-forward
+legacy queue stall. The approved Python 3.12 / Panel 1.11 floor is sound; ordinary
+selected controls passed on both supported stacks and both browser engines.
+The review rates the result 3.7/5 and preserves the separate hosted/platform gates.
