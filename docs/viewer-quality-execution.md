@@ -296,3 +296,13 @@ The review rates the result 3.7/5 and preserves the separate hosted/platform gat
 The [R82-R85 remediation plan](viewer-r82-r85-plan.md) tracks complete acquisition
 finalization, partial pane ownership, multipage frontend-error assertions and
 retirement of the superseded legacy update queue.
+
+
+R82-R85 are implemented and pushed in order; see the [consolidated verification](viewer-r82-r85-plan.md#consolidated-final-verification-and-release-limits).
+Both supported stacks pass 1,908 Python cases, all 105 shipped frontend cases
+pass, and final-code selected browser checks cover 44 distinct cases per engine/
+stack with clean frontend/backend shutdown. Per-step notebooks, final camera
+notebook and editable/wheel smoke pass. Hosted pipeline 3220298722 remains blocked
+before execution by ci_quota_exceeded; deployed, speech, GPU and latency release
+gates remain separate. The legacy child-update backport is retired under the
+unchanged Python 3.12 / Panel 1.11 supported floor.

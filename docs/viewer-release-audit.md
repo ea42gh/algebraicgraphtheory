@@ -1,6 +1,8 @@
 # Viewer maintainability and release audit
 
-The latest R33–R38 fixes and verification are recorded in the [interaction plan](viewer-interaction-plan.md); the [quality assessment](viewer-interaction-quality.md) records remaining priorities. Earlier R26–R32 results are recorded in the [boundary plan](viewer-boundary-plan.md). Earlier R18–R25 fixes are recorded in the [follow-up plan](viewer-followup-plan.md). Earlier review fixes are recorded in the [remediation plan](viewer-remediation-plan.md) and [results](viewer-remediation-results.md). The thirteen-step evidence below is its dated snapshot.
+The latest [R82-R85 fixes and validation](viewer-r82-r85-plan.md) cover complete acquisition rollback, partial pane ownership, multipage frontend errors and retirement of the superseded queue. Hosted and deployed-platform release gates remain open.
+
+Earlier R33–R38 fixes and verification are recorded in the [interaction plan](viewer-interaction-plan.md); the [quality assessment](viewer-interaction-quality.md) records remaining priorities. Earlier R26–R32 results are recorded in the [boundary plan](viewer-boundary-plan.md). Earlier R18–R25 fixes are recorded in the [follow-up plan](viewer-followup-plan.md). Earlier review fixes are recorded in the [remediation plan](viewer-remediation-plan.md) and [results](viewer-remediation-results.md). The thirteen-step evidence below is its dated snapshot.
 
 Audit date: 2026-12-16. Baseline for this step: `1a90df8`. This closes the
 thirteen-step implementation queue locally; it does **not** declare an

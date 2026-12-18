@@ -133,3 +133,21 @@ while the GUI is hidden; shared hosts retain other viewers' ownership. Active
 header-gesture release/cancel/blur listeners and pending accessibility frames are
 removed on retirement/disposal. See [the tab ownership report](viewer-webkit-tab-reliability.md)
 for the model/callback boundary and caller-preservation regressions.
+
+
+## Acquisition and publication rollback (R82-R83)
+
+GUI rows and standalone renderer panes track exact pending resources before
+observable construction work. Final accessibility refresh, camera bootstrap,
+public root preprocessing and terminal-state checks precede successful publication.
+A failed acquisition releases its own models, initializers and session callbacks,
+preserves prior/nested successful roots and caller resources, and leaves an open
+owner available for retry. Rollback is distinct from removing the final committed
+view, which still closes its owner normally.
+
+Calling close from a construction observer remains terminal. An in-flight
+bootstrap may unwind after that call; its late resources are rolled back before
+construction can return a live view. Partial bootstrap targets and numerical
+sources are cleared even when an independent cleanup observer fails. Original
+construction failures and independent rollback failures remain visible together.
+See the [R82-R85 results](viewer-r82-r85-plan.md) for regression and native scope.

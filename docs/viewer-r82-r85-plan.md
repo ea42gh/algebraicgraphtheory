@@ -145,3 +145,56 @@ no legacy queue is allocated. Unexpected frontend/backend error checks remain
 strict with acknowledged server shutdown. Fresh editable/isolated-wheel assets,
 models and cleanup smoke passes on both stacks. Evidence: r85-* under
 build/quality/. Complete Python and final cross-step browser checks follow below.
+
+
+## Consolidated final verification and release limits
+
+Implemented, verified, committed and pushed in order: 4f871cc (R82), 0a5528f
+(R83), 9cafdc6 (R84), 3fdc035 (R85). Final implementation is 3fdc035. The approved
+Python >=3.12 / Panel >=1.11 floor and minimum/current constraints are unchanged.
+
+| Final check | Minimum | Current |
+| --- | --- | --- |
+| Python / Panel / Param / Plotly | 3.12.16 / 1.11.0 / 2.1.0 / 5.24.0 | 3.15.3 / 1.11.2 / 2.5.0 / 7.2.0 |
+| Complete Python suite | 1,908 passed | 1,908 passed |
+| Final focused configuration / lifecycle | 88 / 107 passed | 88 / 107 passed |
+| Companion + lifecycle notebooks, every step | Executed | Executed |
+| Final signal/camera notebook | Executed | Executed |
+| Corrected prior R77-R81 notebook at R84 | Executed | Executed |
+| All notebook/template sources | 48 validate | 48 validate |
+| Final native Chromium | 15 R85 + 29 cross-step passed | 15 R85 + 29 cross-step passed |
+| Final native WebKit | 15 R85 + 29 cross-step passed | 15 R85 + 29 cross-step passed |
+| Final owned-server logs across those two browser runs | Eight clean, acknowledged | Eight clean, acknowledged |
+| Final editable / isolated-wheel model, JS assets and cleanup smoke | Passed | Passed |
+| Dependency consistency | pip check clean | pip check clean |
+
+All 105 shipped JavaScript cases pass on host Node 25.2.1 with zero skips.
+The normal final browser runs pass unexpected-frontend checks after owned context
+closure and strict backend checks after server shutdown. The two selected browser
+runs cover 44 distinct cases per engine/stack out of 293 collected cases, not the
+entire browser suite. They recheck final GUI refresh and nested roots, standalone/
+GUI pane failure/recovery/close, genuine 2D/3D publication during disconnect,
+frontend negative probes and native queue/caller ownership. Final selected
+notebook execution is not a claim of repeating all 48 notebook kernels or a live
+Jupyter browser session. Warnings remain visible (4,820/4,833 in the full Python
+runs): Panel deprecations, layout sizing and pytest-playwright fixture warnings.
+No test skip or expected-error filter was introduced to manufacture a pass.
+
+Raw logs and negative probe evidence are under build/quality/r82-*, r83-*, r84-*,
+r85-* and r82-r85-*. Per-step executed notebooks are saved under
+build/executed/r82-r85/. Final package, frontend JSON and backend log evidence is
+under build/quality/r82-r85-evidence/. R84's deliberately injected-error run is an
+expected failing diagnostic probe and remains identified by r84-negative-after.log;
+it is not counted as a normal successful workflow. Generated outputs remain
+untracked. The two task-started compatibility containers are stopped; the existing
+course and build-helper containers remain running. Caller workspace edits and
+historical notebooks were preserved.
+
+[Hosted pipeline 3220298722](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3220298722)
+for 3fdc035 failed before execution: all seven jobs report ci_quota_exceeded and
+none has a start time. API evidence is retained in r82-r85-hosted-ci.json. Billing,
+runners and required gates were not altered. Hosted green CI, deployed Safari/
+macOS, actual spoken assistive technology, physical GPU lifecycle and representative
+measurement of the separately tracked 100 ms p95 goal remain open release gates.
+These local corrections do not constitute independent certification or a new
+unqualified five-star release assessment.
