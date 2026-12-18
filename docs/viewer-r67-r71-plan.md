@@ -130,3 +130,78 @@ engine). Both QA/lifecycle notebooks and 24 Python lifetime cases pass again;
 fresh final editable/wheel model/assets/cleanup smoke passes on both endpoints.
 Current native methods remain unwrapped; their private post-destruction calls are
 not extended by the legacy adapter.
+
+## Final validation and release limits
+
+Final implementation: 5d699ac (2026-12-18). Ordered implementation commits:
+39d4ccd (R67), b46d355 (R68), 46ab73f (R69), e22d061 (R70),
+160fb64 (R71), and 5d699ac (additional R68 idle-destruction boundary).
+Each step was committed and pushed after its recorded checks above.
+
+| Final check | Minimum stack | Current stack |
+| --- | --- | --- |
+| Python | 3.11.18 | 3.15.3 |
+| Panel / Param | 1.7.5 / 2.1.0 | 1.11.2 / 2.5.0 |
+| Plotly / Bokeh | 5.24.0 / 3.5.2 | 7.2.0 / 3.10.2 |
+| Complete Python/integration suite | 1,754 passed; 13 warnings | 1,754 passed; 4,500 warnings |
+| Restarted notebook execution | 44 notebooks and lesson template passed | 44 notebooks and lesson template passed |
+| Combined affected Chromium selection | 22 passed | 22 passed |
+| Combined affected WebKit selection | 49 passed | 49 passed |
+| Fresh editable and isolated-wheel smoke | Passed | Passed |
+
+All 112 shipped JavaScript tests pass, with no failures, cancellations or skips.
+Source validation passes for the 44 cleared notebooks and lesson template.
+The companion notebook retains executable checks and displayed 2D/3D controls;
+committed outputs remain cleared. Package checks exercise imports, shipped assets,
+2D/3D models and cleanup. Dependency warnings remain visible in raw logs.
+The final browser counts are selected affected-route coverage, not a rerun of
+all 246 collected browser cases. Per-step native tests additionally cover the
+supplemental color ownership combinations and the other interactions listed above.
+
+Raw logs, source/wheel reports and transport investigation scripts are retained
+locally under ignored build/quality/r67-r71-*; final executed companions are
+build/executed/r67-r71/current.ipynb and minimum.ipynb. Generated outputs are
+not committed. Task-started compatibility containers were returned to stopped;
+the pre-existing course and build-helper containers were left running.
+
+### Backend transport error found during final log inspection
+
+The current-stack WebKit UI assertions pass, but its final server log contains
+an uncaught AssertionError while closing /app/ws?shared_tabs=1 (close code 1001).
+The traceback runs through Tornado WebSocket close, Bokeh ws.py on_close,
+self.connection.session.notify_connection_lost(), and connection.py's assertion
+that self._session is not None. No alg_graphs frame appears, which does not
+establish that the viewer is uninvolved. A focused current-stack WebKit rerun
+of idle native destruction and shared-host factory coverage passes both UI cases
+but repeats the assertion. Minimum-stack final logs and the current Chromium
+final log did not exhibit this error.
+
+A minimal app without alg_graphs, using dynamic Panel Tabs, plain Markdown or a
+Plotly 3D pane, public host removal and WebKit page close, did not reproduce it
+(two scenarios; zero tracebacks). The cause therefore remains unresolved; it is
+not classified as an upstream defect or a proven pre-existing failure. This
+prevents claiming fully clean current-stack backend shutdown or release approval.
+No exceptions were suppressed, dependency versions changed, or timing workarounds
+added. Evidence: r67-r71-final-current-server.log,
+r67-r71-transport-recheck-server.log, r67-r71-minimal-transport.log and
+r67-r71-minimal-transport-server.log under build/quality/.
+
+Follow-up sequence: first retain this shared-host teardown reproducer and isolate
+session disconnection versus native host removal; then fix the responsible layer
+and add a failing regression; finally rerun both stacks and engines with a server
+log assertion covering this transport failure. The existing lifecycle log guard
+matches named session-cleanup failures/application-handler errors and did not
+catch this generic WebSocket traceback. Its passing result is not proof of clean
+transport teardown. Do not blanket-ignore the error or broaden the guard by
+silently dropping unrelated server failures.
+
+### Independent release gates
+
+[Hosted pipeline 3219204540](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3219204540)
+for final implementation 5d699ac failed before execution: all seven jobs report
+ci_quota_exceeded with no start time. Local checks do not replace hosted gates;
+no billing, runner or required-gate settings were changed. Previously documented
+deployed Safari/macOS, spoken assistive technology, physical GPU and 100 ms p95
+acceptance requirements remain open. R67-R71 correctness work is complete within
+its tested scope; these release gates and the newly observed transport error
+remain explicit limitations.
