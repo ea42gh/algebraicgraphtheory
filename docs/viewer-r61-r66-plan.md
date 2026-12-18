@@ -119,5 +119,44 @@ sides, live horizontal changes, disabled targets, native focus, pointer access,
 2D/3D edits, camera preservation and dynamic remount. Fresh editable/wheel model,
 packaged-assets and cleanup smoke passes on both stacks.
 
-All R61-R66 implementation steps are complete. Final broad validation and hosted
-CI status are recorded below after the release check finishes.
+All R61-R66 implementation steps are complete.
+
+## Final validation and release limits
+
+| Check | Minimum endpoint | Current endpoint |
+| --- | --- | --- |
+| Complete Python library/integration suite after final sizing change | 1,737 passed | 1,737 passed |
+| Restarted course/QA notebooks, including lifecycle checks | 43 passed | 43 passed |
+| Combined Chromium inventory and R61-R66 regressions | 32 passed | 32 passed |
+| Broad WebKit regression run | 217 passed | 217 passed (see snapshot note) |
+| Final R66 native geometry/keyboard/remount matrix | 9 passed per engine | 9 passed per engine |
+| Fresh editable and isolated-wheel imports/assets/2D/3D/cleanup | passed | passed |
+
+All 90 shipped frontend tests pass on the Windows host, including the actual
+concatenation forced-GC test. Committed notebook sources are cleared and validate;
+executed copies and raw logs/traces stay in ignored build/. No generated output
+is committed. Minimum: Python 3.11.18, Panel 1.7.5, Param 2.1.0, Plotly 5.24.0,
+Bokeh 3.5.2. Current: Python 3.15.3, Panel 1.11.2, Param 2.5.0, Plotly 7.2.0,
+Bokeh 3.10.2. Dependency bounds were not changed.
+
+Snapshot note: the current full WebKit invocation started before the final native
+minimum-width correction. After that correction, its complete 12-case WCAG and
+native keyboard inventory, 9-case layout/navigation matrix and combined 32-case
+Chromium matrix passed. The minimum full WebKit run uses the final correction.
+This distinguishes the full-run baseline from the affected final-code rechecks.
+
+Code commits, in order: R61 4083418; R62 011b397 (validation/encoding follow-up
+8d9b3a9); R63 25c90a1; R64 3fec820; R65 ba1ccf3; R66 f54fcd3.
+
+Hosted [pipeline 3218521958](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3218521958)
+for f54fcd3 fails all seven required jobs with ci_quota_exceeded before runner
+startup (started_at is null). Local results do not replace hosted evidence.
+The next release priorities remain restoring eligible CI execution, collecting
+actual deployed Safari/macOS and spoken assistive-technology evidence, isolating
+any additional native-view retainers, measuring physical GPU lifecycle behavior,
+and meeting the separately tracked 100ms p95 performance gate. These fixes improve
+correctness and accessibility; they do not establish those remaining release gates
+or justify an automatic five-star rating. See the existing release audit.
+
+Both task-started compatibility containers were restored to their initial stopped
+state. The running course container, kernels and buildx helper were left running.
