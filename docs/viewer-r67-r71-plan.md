@@ -98,4 +98,21 @@ and cleanup smoke passes. Supported registration verification modes now return
 normally; a fixture fallthrough that logged Unknown remediation mode was removed
 and the validation runner checks for that error.
 
-Pending: R71.
+### R71 - complete
+
+Supplemental color routes now use the same compare-before-write/restore attribute
+ledger as names and validation. Only pairing membership is tracked separately.
+Native attribute writes reflect tabIndex; later caller writes and removals become
+the restoration baseline. Pair retirement restores only its two attributes while
+ordinary field naming/validation remains owned. Immediate pre-release caller edits
+are preserved without requiring another refresh.
+
+All twelve new write/removal x refresh x pair/root/dispose regressions fail before
+the fix; all 111 frontend tests pass. Both endpoints execute the companion and
+lifecycle notebooks, pass 24 relevant Python tests and 20 native cases per engine
+(16 supplemental-attribute cases in 2D/3D plus four existing name/status cases).
+The real DOM tests establish a nonempty original baseline and check reflected
+properties as well as attributes. Fresh editable/wheel model/assets/cleanup smoke
+passes on both endpoints. No dependency bounds or public viewer APIs changed.
+
+All R67-R71 steps are implemented. Final combined validation follows below.

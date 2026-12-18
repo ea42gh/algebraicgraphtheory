@@ -5,7 +5,9 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../alg_graphs/accessibility.js'), 'utf8');
 
 function element() {
-  return {attrs: {}, dataset: {}, tabIndex: 0, id: '', removed: false,
+  return {attrs: {}, dataset: {}, id: '', removed: false,
+    get tabIndex() {const value=this.getAttribute('tabindex');return value===null?0:Number(value);},
+    set tabIndex(value) {this.setAttribute('tabindex',value);},
     setAttribute(k,v) {this.attrs[k]=String(v);}, getAttribute(k) {return this.attrs[k] ?? null;},
     removeAttribute(k) {delete this.attrs[k];}, focus() {this.focused=true;},
     remove() {this.removed=true;}};
@@ -794,3 +796,25 @@ test('synchronous native notifications enqueue the currently installed method',{
   assert.deepEqual(calls,['first']);release(1);await first;assert.equal(await later,'second');
   assert.deepEqual(calls,['first','second']);closeLifetime(life);
 });
+
+
+for(const release of ['pair','root','dispose'])for(const refresh of [false,true])for(const edit of ['write','remove']){
+  test(`supplemental color ownership preserves later ${edit} through ${release}, refresh=${refresh}`,()=>{
+    const f=setup();f.state.dispose();const children=f.owner.children();
+    f.owner.children=()=>[...children,{el:root(),model:{id:'hex-entry'}}];
+    f.context.data.color_entries={size:'hex-entry'};f.input.setAttribute('type','color');
+    f.input.setAttribute('aria-hidden','true');f.input.tabIndex=5;
+    vm.runInNewContext(`(function(){${source}\n})()`,f.context);
+    assert.equal(f.input.tabIndex,-1);
+    if(edit==='write'){f.input.setAttribute('aria-hidden','false');f.input.tabIndex=4;}
+    else{f.input.removeAttribute('aria-hidden');f.input.removeAttribute('tabindex');}
+    if(refresh){f.state.reconcile();f.state.reconcile();assert.equal(f.input.tabIndex,-1);}
+    if(release==='pair'){f.context.data.color_entries={};f.state.reconcile();assert.equal(f.input.attrs['aria-label'],'Node size');}
+    else if(release==='root'){f.owner.children=()=>[f.tabsView];f.state.reconcile();}
+    else f.state.dispose();
+    assert.equal(f.input.getAttribute('aria-hidden'),edit==='write'?'false':null);
+    assert.equal(f.input.getAttribute('tabindex'),edit==='write'?'4':null);
+    assert.equal(f.input.tabIndex,edit==='write'?4:0);
+    f.state.dispose();assert.equal(f.input.getAttribute('tabindex'),edit==='write'?'4':null);
+  });
+}

@@ -1950,3 +1950,43 @@ def test_reentrant_registration_close_drains_victim_and_preserves_survivor(viewe
     expect(viewer.locator('.js-plotly-plot:visible')).to_have_count(1)
     tab(viewer,'Nodes');number(viewer,'Node size',27)
     assert float(viewer.get_by_label('Node size',exact=True).input_value())==27
+
+
+@pytest.mark.parametrize('release',['retire','close'])
+@pytest.mark.parametrize('refresh',[False,True])
+@pytest.mark.parametrize('edit',['write','remove'])
+def test_supplemental_color_attributes_restore_later_caller_state(viewer,viewer_url,release,refresh,edit):
+    """R71: native reflected properties and ARIA share compare-before-restore ownership."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?dimension={dimension}&tab_reliability=1');plot(viewer).wait_for()
+    tab(viewer,'Nodes')
+    picker=viewer.get_by_role('tabpanel',name='Nodes',exact=True).locator('input[type=color]').first
+    picker.evaluate("""(input,options)=>{
+      const views=[],seen=new Set(),walk=v=>{
+        if(!v||seen.has(v))return;seen.add(v);views.push(v);
+        const c=typeof v.children==='function'?v.children():(v.child_views??v._child_views??[]);
+        for(const child of (typeof c.values==='function'?c.values():(Symbol.iterator in Object(c)?c:Object.values(c))))walk(child);
+      };Bokeh.index.roots.forEach(walk);
+      const service=views.find(v=>v._state?.reconcile&&v.model.data?.color_entries);
+      const field=views.find(v=>(v.el?.shadowRoot??v.shadow_el)?.contains(input));
+      if(!field||!service.model.data.color_entries[field.model.id])throw new Error('Expected paired native color input');
+      window.laterCallerPicker=input;window.colorAttributeService=service;
+      const paired={...service.model.data.color_entries},unpaired={...paired};delete unpaired[field.model.id];
+      window.retiredColorEntries=unpaired;
+      service.model.data.color_entries=unpaired;service.run_script('color_entries');
+      input.setAttribute('aria-hidden','true');input.tabIndex=5;
+      service.model.data.color_entries=paired;service.run_script('color_entries');
+      if(input.tabIndex!==-1)throw new Error('Expected owned supplemental tab stop');
+      if(options.edit==='write'){input.setAttribute('aria-hidden','false');input.tabIndex=4;}
+      else{input.removeAttribute('aria-hidden');input.removeAttribute('tabindex');}
+      if(options.refresh){service.run_script('after_layout');service.run_script('after_layout');}
+    }""",{'refresh':refresh,'edit':edit})
+    if release=='retire':
+        viewer.evaluate('()=>{colorAttributeService.model.data.color_entries=retiredColorEntries;colorAttributeService.run_script("color_entries");}')
+    else:
+        viewer.get_by_role('button',name='Close main viewer',exact=True).click()
+        expect(viewer.get_by_role('button',name='Close main viewer',exact=True)).to_be_disabled()
+    expected=['false','4',4] if edit=='write' else [None,None,0]
+    assert viewer.evaluate("()=>[laterCallerPicker.getAttribute('aria-hidden'),laterCallerPicker.getAttribute('tabindex'),laterCallerPicker.tabIndex]")==expected
+    if release=='retire':
+        number(viewer,'Node size',24);wait_state(viewer,'node_size',24)

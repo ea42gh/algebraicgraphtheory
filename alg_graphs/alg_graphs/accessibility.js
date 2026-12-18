@@ -89,12 +89,9 @@ const normalizeTabOrder = (root, current, headers) => {
     tabOrders.get(root).firstPanel = firstPanel;
   }
 };
-const supplementalColors = new Map();
+const supplementalColors = new Set();
 const restoreColor = input => {
-  const previous = supplementalColors.get(input);
-  for (const [name, value] of Object.entries(previous)) {
-    if (value === null) input.removeAttribute(name); else input.setAttribute(name, value);
-  }
+  for (const name of ['tabindex', 'aria-hidden']) restoreSemantic(input, name);
   supplementalColors.delete(input);
 };
 const inputSemantics = new Map();
@@ -301,11 +298,12 @@ const reconcile = () => {
       // Keep native picking available to pointers without a duplicate inaccessible stop.
       const entry = data.color_entries?.[current.model?.id];
       if (entry && all.some(child => child.model?.id === entry) && input.getAttribute('type') === 'color') {
-        if (!supplementalColors.has(input)) supplementalColors.set(input, {
-          tabindex: input.getAttribute('tabindex'), 'aria-hidden': input.getAttribute('aria-hidden')});
+        supplementalColors.add(input);
         pairedColors.add(input);
-        input.tabIndex = -1;
-        input.setAttribute('aria-hidden', 'true');
+        // Attribute writes reflect tabIndex in native DOM and use the same
+        // later-caller restoration policy as names and validation metadata.
+        setSemantic(input, 'tabindex', '-1');
+        setSemantic(input, 'aria-hidden', 'true');
       }
       if (input.getAttribute('role') === 'slider' && typeof current.model.disabled === 'boolean') {
         input.setAttribute('aria-disabled', String(current.model.disabled));
