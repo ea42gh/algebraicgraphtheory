@@ -373,14 +373,14 @@ def test_shortest_paths_dense_graph_uses_one_single_source_search(monkeypatch):
     original=nx.single_source_dijkstra_path_length
     calls=[]
     def measured(graph,source,weight):
-        calls.append((source,weight))
+        calls.append(source)
         return original(graph,source,weight=weight)
     def forbidden(*args,**kwargs):
         raise AssertionError('Repeated bidirectional searches are not a single-source implementation')
     monkeypatch.setattr(nx,'single_source_dijkstra_path_length',measured)
     monkeypatch.setattr(nx,'bidirectional_dijkstra',forbidden)
     assert compute_shortest_paths(graph,0,weight='cost')==dict(enumerate(range(40)))
-    assert calls==[(0,'cost')]
+    assert calls==[0]
 
 
 @pytest.mark.parametrize('kind',['edge','loop','parallel'])
@@ -435,3 +435,62 @@ def test_diameter_numpy_float_cost_must_fit_native_float():
     graph=nx.Graph();graph.add_edge(0,1,cost=value)
     with pytest.raises(ValueError,match='finite nonnegative real'):
         compute_graph_diameter(graph,weight='cost')
+
+
+@pytest.mark.parametrize('graph_type',[nx.Graph,nx.DiGraph,nx.MultiGraph,nx.MultiDiGraph])
+@pytest.mark.parametrize('reverse',[False,True])
+@pytest.mark.parametrize('callable_weight',[False,True])
+@pytest.mark.parametrize('cost',[np.int64(2**62),np.uint64(2**63)])
+def test_shortest_paths_normalize_integer_costs_exactly_without_mutation(graph_type,reverse,callable_weight,cost):
+    """R56: positive fixed-width costs cannot wrap to negative distances."""
+    graph=graph_type();graph.add_edge('a',17,cost=cost);graph.add_edge(17,('c',0),cost=cost)
+    if graph.is_multigraph():graph.add_edge('a',17,cost=int(cost)+1)
+    before=[dict(data) for *_,data in graph.edges(data=True)]
+    def weight(u,v,data):
+        return min(attrs['cost'] for attrs in data.values()) if graph.is_multigraph() else data['cost']
+    source,target=(('c',0),'a') if reverse else ('a',('c',0))
+    distances=compute_shortest_paths(graph,source,weight=weight if callable_weight else 'cost',reverse=reverse)
+    assert distances[target]==2*int(cost)
+    assert type(distances[target]) is int
+    assert [dict(data) for *_,data in graph.edges(data=True)]==before
+    assert all(data['cost'] is cost or type(data['cost']) is int for *_,data in graph.edges(data=True))
+
+
+@pytest.mark.parametrize('graph_type',[nx.Graph,nx.DiGraph,nx.MultiGraph,nx.MultiDiGraph])
+@pytest.mark.parametrize('callable_weight',[False,True])
+def test_shortest_paths_reject_nonrepresentable_float_distances(graph_type,callable_weight):
+    """R56: individually finite weights cannot silently return an infinite distance."""
+    graph=graph_type();graph.add_edge(0,1,cost=1e308);graph.add_edge(1,2,cost=1e308)
+    def weight(u,v,data):
+        return min(attrs['cost'] for attrs in data.values()) if graph.is_multigraph() else data['cost']
+    with pytest.raises(ValueError,match='distances must remain finite'):
+        compute_shortest_paths(graph,0,weight=weight if callable_weight else 'cost')
+
+
+@pytest.mark.parametrize('cost',[float('nan'),float('inf'),float('-inf'),-1,1+2j,'3',None,np.ma.masked])
+def test_shortest_paths_validate_examined_named_costs(cost):
+    """R56: unsupported named costs have one explicit finite-domain failure."""
+    graph=nx.Graph();graph.add_edge(0,1,cost=cost)
+    with pytest.raises(ValueError,match='finite nonnegative real'):
+        compute_shortest_paths(graph,0,weight='cost')
+
+
+def test_shortest_paths_keep_lazy_reachability_and_callable_edge_hiding():
+    """R56: normalizing costs must not scan unreachable components or unhide edges."""
+    graph=nx.DiGraph();graph.add_edge(0,1,cost=np.int64(3));graph.add_edge(1,2,hidden=True)
+    graph.add_edge(8,9,cost=float('nan'))
+    calls=[]
+    def weight(u,v,data):
+        calls.append((u,v))
+        return None if data.get('hidden') else data.get('cost',1)
+    assert compute_shortest_paths(graph,0,weight=weight)=={0:0,1:3}
+    assert calls==[(0,1),(1,2)]
+    assert compute_shortest_paths(graph,0,weight='cost')=={0:0,1:3,2:4}
+    assert graph[0][1]['cost'].dtype==np.dtype('int64')
+
+
+def test_shortest_paths_report_mixed_exact_float_accumulation_overflow():
+    """R56: Python arithmetic overflow is reported with the distance-domain error."""
+    graph=nx.DiGraph();graph.add_edge(0,1,cost=10**400);graph.add_edge(1,2,cost=.5)
+    with pytest.raises(ValueError,match='distances must remain finite'):
+        compute_shortest_paths(graph,0,weight='cost')

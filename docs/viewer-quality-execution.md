@@ -252,3 +252,6 @@ It covers masked signals, live accessible names, consistent single-source paths,
 finite weighted costs, native tab order and case-insensitive palette reversal.
 Per-step notebook/browser evidence and the consolidated audit are recorded there;
 independent hosted/deployed, latency, speech and GPU gates remain separate.
+
+
+The next independent review findings are tracked in [the R56–R60 plan](viewer-r56-r60-plan.md): shortest-path arithmetic, trustworthy backend cleanup checks, explicit validation semantics, nested subscription retirement and saved-state contrast.

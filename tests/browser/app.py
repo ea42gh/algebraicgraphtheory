@@ -51,6 +51,21 @@ if 'remediation' in pn.state.session_args:
                 rejected=False
             good=gui.G.copy();nx.set_edge_attributes(good,2,'cost')
             payload=dict(rejected=rejected,figure_preserved=before==gui.vis.fig.to_json(),valid_diameter=compute_graph_diameter(good,weight='cost'))
+        elif mode == 'r56':
+            from alg_graphs import compute_shortest_paths
+            route=nx.DiGraph();route.add_edge(0,1,cost=np.int64(2**62));route.add_edge(1,2,cost=np.int64(2**62))
+            before=gui.vis.fig.to_json()
+            distance=compute_shortest_paths(route,0,weight='cost')[2]
+            overflow=nx.path_graph(3);nx.set_edge_attributes(overflow,1e308,'cost')
+            try:
+                compute_shortest_paths(overflow,0,weight='cost')
+            except ValueError:
+                rejected=True
+            else:
+                rejected=False
+            payload=dict(distance=str(distance),exact_integer=type(distance) is int,
+                         overflow_rejected=rejected,figure_preserved=before==gui.vis.fig.to_json(),
+                         caller_cost_preserved=isinstance(route[0][1]['cost'],np.int64))
         elif mode == 'r55':
             with gui.transaction():
                 gui.vis.node_color=np.array([0.,.5,1.])

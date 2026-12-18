@@ -1415,3 +1415,18 @@ def test_reversed_palette_case_renders_without_losing_values_layers_or_camera(vi
     field=viewer.get_by_label('Node size',exact=True)
     field.fill('21');field.press('Tab')
     wait_plot(viewer,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===21:Array.from(s).every(v=>v===21)}")
+
+
+def test_shortest_path_cost_arithmetic_rejects_overflow_and_keeps_viewer_usable(viewer,viewer_url):
+    """R56: exact integer queries and explicit float rejection reach the live app."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r56&dimension={dimension}');plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    state=viewer.locator('[data-remediation-state]')
+    expect(state).to_contain_text('"distance": "9223372036854775808"')
+    for key in ('exact_integer','overflow_rejected','figure_preserved','caller_cost_preserved'):
+        expect(state).to_contain_text('"'+key+'": true')
+    viewer.get_by_role('tab',name='Nodes',exact=True).click()
+    field=viewer.get_by_label('Node size',exact=True)
+    field.fill('22');field.press('Tab')
+    wait_plot(viewer,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===22:Array.from(s).every(v=>v===22)}")

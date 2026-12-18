@@ -185,3 +185,6 @@ to case (for example, `PLOTLY:VIRIDIS_R`). Explicit `reverse=True` toggles the
 resolved direction. Synthetic reversal remains available for live registered maps
 that have no separate reversed registry entry; canonical names and color-content
 cache keys preserve palette reuse.
+
+
+Weighted shortest paths normalize examined NumPy integer costs to exact Python integers without rewriting graph attributes. Named costs must be finite nonnegative reals (missing means one; named None rejects); callable None hides an edge. Nonrepresentable floating path lengths raise ValueError. Validation follows the single-source search and does not pre-scan unreachable components.

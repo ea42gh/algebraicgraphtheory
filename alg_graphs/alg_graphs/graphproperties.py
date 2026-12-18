@@ -37,7 +37,7 @@ def compute_node_centrality(G, centrality_type="betweenness", normalized=True):
     except nx.NetworkXException as e:
         raise RuntimeError(f"Error computing {centrality_type} centrality: {e}")
 
-def _diameter_cost(value):
+def _finite_path_cost(value):
     if isinstance(value, np.generic):
         value = float(value) if isinstance(value, np.floating) else value.item()
     if not isinstance(value, Real) or not 0 <= value < math.inf:
@@ -45,20 +45,26 @@ def _diameter_cost(value):
     return int(value) if isinstance(value, Integral) else value
 
 
+def _edge_cost_function(graph, weight):
+    """Normalize costs only when visited; None hides callable-weight edges."""
+    if callable(weight):
+        def cost(source, target, data):
+            value = weight(source, target, data)
+            return None if value is None else _finite_path_cost(value)
+    elif graph.is_multigraph():
+        def cost(source, target, data):
+            return min(_finite_path_cost(attrs.get(weight, 1)) for attrs in data.values())
+    else:
+        def cost(source, target, data):
+            return _finite_path_cost(data.get(weight, 1))
+    return cost
+
+
 def _diameter_cost_snapshot(graph, weight):
     """Validate once, retaining only this query's normalized adjacency costs."""
-    costs = {}
-    for source, neighbors in graph.adjacency():
-        row = costs[source] = {}
-        for target, data in neighbors.items():
-            if callable(weight):
-                value = weight(source, target, data)
-                row[target] = None if value is None else _diameter_cost(value)
-            elif graph.is_multigraph():
-                row[target] = min(_diameter_cost(attrs.get(weight, 1)) for attrs in data.values())
-            else:
-                row[target] = _diameter_cost(data.get(weight, 1))
-    return costs
+    cost = _edge_cost_function(graph, weight)
+    return {source: {target: cost(source, target, data) for target, data in neighbors.items()}
+            for source, neighbors in graph.adjacency()}
 
 
 def compute_graph_diameter(G, approximate=False, weight=None):
@@ -132,7 +138,12 @@ def compute_shortest_paths(G, source, weight=None, reverse=False):
         dict: Reachable target nodes and their shortest distances, including the
             source at zero. Unreachable nodes are omitted for every graph density,
             direction and weight mode. Weighted searches follow NetworkX Dijkstra
-            semantics and require nonnegative costs.
+            semantics. Examined named costs must be finite nonnegative reals;
+            missing costs default to one and named None is rejected. NumPy
+            integers accumulate as exact Python integers; NumPy floats must fit
+            float64. Callable None hides an edge. Nonfinite/unrepresentable
+            accumulated distances raise ValueError. Unreachable regions are not
+            pre-scanned and caller attributes are never rewritten.
 
     Raises:
         ValueError: If the source node is not in the graph.
@@ -143,7 +154,15 @@ def compute_shortest_paths(G, source, weight=None, reverse=False):
     effective = G.reverse(copy=False) if G.is_directed() and reverse else G
     if weight is None:
         return nx.single_source_shortest_path_length(effective, source)
-    return nx.single_source_dijkstra_path_length(effective, source, weight=weight)
+    message = "Weighted distances must remain finite; reduce the cost scale"
+    try:
+        distances = nx.single_source_dijkstra_path_length(
+            effective, source, weight=_edge_cost_function(effective, weight))
+    except (OverflowError, FloatingPointError) as error:
+        raise ValueError(message) from error
+    if any(not 0 <= distance < math.inf for distance in distances.values()):
+        raise ValueError(message)
+    return distances
 
 
 def remove_isolated_nodes(G, inplace=False, condition=None):
