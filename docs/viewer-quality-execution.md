@@ -255,3 +255,9 @@ independent hosted/deployed, latency, speech and GPU gates remain separate.
 
 
 The next independent review findings are tracked in [the R56–R60 plan](viewer-r56-r60-plan.md): shortest-path arithmetic, trustworthy backend cleanup checks, explicit validation semantics, nested subscription retirement and saved-state contrast.
+
+The subsequent [WebKit tab reliability fix](viewer-webkit-tab-reliability.md)
+addresses the retained minimum-stack tab-selection/remount failures with stable
+native header identity, scoped child-build serialization and root-owned cleanup
+across temporary view removal. See its notebook, deterministic pointer regressions
+and cross-stack validation record.

@@ -247,3 +247,8 @@ Task-started minimum/current compatibility containers were returned to their
 initial stopped state after evidence collection. The user's course container,
 kernels and buildx helper were left running. No generated notebook outputs,
 trace archives or raw logs are committed.
+
+Follow-up: the retained minimum-WebKit tab activation/remount failures are
+addressed in [the native tab reliability report](viewer-webkit-tab-reliability.md).
+The historical failures above remain evidence; the follow-up records deterministic
+regressions, the fix, and fresh validation.

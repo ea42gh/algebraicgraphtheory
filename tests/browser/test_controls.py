@@ -1545,3 +1545,101 @@ def test_saved_feedback_contrast_survives_keyboard_restore_hover_and_reset(viewe
     viewer.get_by_label('Camera r',exact=True).press('ArrowRight')
     expect(save).to_be_visible()
     assert _button_text_contrast(save)>=4.5
+
+
+_TAB_VIEW = """name => {
+ const seen=new Set(),walk=v=>{
+  if(!v||seen.has(v))return null;seen.add(v);
+  if(v.model?.tabs?.some(t=>t.title===name))return v;
+  const children=typeof v.children==='function'?v.children():(v.child_views??v._child_views??[]);
+  for(const c of (typeof children.values==='function'?children.values():(Symbol.iterator in Object(children)?children:Object.values(children)))){const found=walk(c);if(found)return found;}
+  return null;
+ };
+ for(const root of Bokeh.index.roots){const found=walk(root);if(found)return found;}
+ return null;
+}"""
+
+@pytest.mark.parametrize('surface',['controls','host'])
+def test_unchanged_tab_headers_preserve_native_pointer_gesture_during_child_update(page,viewer_url,surface):
+    """Native child patches between pointer-down/up must not replace the target header."""
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.set_default_timeout(10000)
+    page.goto(viewer_url+'?dimension=3&dynamic='+str(int(surface=='host')))
+    plot(page).wait_for()
+    name='Nodes' if surface=='controls' else 'Away'
+    target=page.get_by_role('tab',name=name,exact=True) if surface=='controls' else page.locator('.bk-tab').filter(has_text=name)
+    bounds=target.bounding_box();page.mouse.move(bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2)
+    page.mouse.down()
+    page.evaluate('name=>{const v=('+_TAB_VIEW+')(name);v._update_headers();}',name)
+    page.mouse.up()
+    if surface=='controls':
+        expect(target).to_have_attribute('aria-selected','true')
+        expect(page.get_by_label('Node size',exact=True)).to_be_visible()
+    else:
+        plot(page).wait_for(state='hidden')
+        page.locator('.bk-tab').filter(has_text='Viewer').click()
+        plot(page).wait_for()
+        tab(page,'Nodes');number(page,'Node size',27);wait_state(page,'node_size',27)
+    assert errors==[]
+
+
+
+def test_hidden_viewer_close_restores_containing_native_tab_hooks(page,viewer_url):
+    """The root-owned bridge releases native caller hooks even with no child view."""
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(viewer_url+'?dimension=3&dynamic=1&tab_reliability=1');plot(page).wait_for()
+    page.evaluate('()=>{window.tabHost=('+_TAB_VIEW+")('Away');window.originalTabHeaders=tabHost._alg_graphs_tab_headers.methods.get('_update_headers').original;}")
+    page.locator('.bk-tab').filter(has_text='Away').click();plot(page).wait_for(state='hidden')
+    page.get_by_role('button',name='Close main viewer',exact=True).click()
+    expect(page.get_by_role('button',name='Close main viewer',exact=True)).to_be_disabled()
+    page.wait_for_function('()=>!tabHost._alg_graphs_tab_headers&&tabHost._update_headers===originalTabHeaders')
+    page.locator('.bk-tab').filter(has_text='Viewer').click()
+    page.locator('.bk-tab').filter(has_text='Away').click()
+    expect(page.get_by_text('Away content',exact=True)).to_be_visible()
+    assert errors==[]
+
+
+
+@pytest.mark.parametrize('dimension',[2,3],ids=['2D','3D'])
+def test_repeated_publication_and_dynamic_remount_keep_native_tabs_operable(page,viewer_url,dimension):
+    """Rapid real publications/remounts preserve activation, editable values and camera."""
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.set_default_timeout(10000)
+    page.goto(viewer_url+f'?dimension={dimension}&dynamic=1');plot(page).wait_for()
+    tab(page,'Signal');page.get_by_label('Allow signal',exact=True).uncheck()
+    before=camera(page) if dimension==3 else None
+    for step in range(12):
+        page.get_by_role('button',name='Apply mixed renderer styles',exact=True).press('Enter')
+        tab(page,'Nodes')
+        expect(page.get_by_label('Node size',exact=True)).to_have_value('')
+        number(page,'Node size',24+step);wait_state(page,'node_size',24+step)
+        page.locator('.bk-tab').filter(has_text='Away').click();plot(page).wait_for(state='hidden')
+        page.locator('.bk-tab').filter(has_text='Viewer').click();plot(page).wait_for()
+        tab(page,'Nodes')
+        assert float(page.get_by_label('Node size',exact=True).input_value())==24+step
+        if dimension==3:
+            assert coordinates(camera(page))==pytest.approx(coordinates(before),abs=1e-6)
+    assert errors==[]
+
+
+
+def test_control_header_reordering_waits_for_native_pointer_release(page,viewer_url):
+    """Accessibility DOM-order repair must not detach a tab during its native gesture."""
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(viewer_url+'?dimension=3');plot(page).wait_for()
+    target=page.get_by_role('tab',name='Nodes',exact=True)
+    bounds=target.bounding_box();page.mouse.move(bounds['x']+bounds['width']/2,bounds['y']+bounds['height']/2)
+    page.mouse.down()
+    moved=page.evaluate("""async () => {
+      const v=("""+_TAB_VIEW+""")('Nodes'),root=v.shadow_el;
+      const top=node=>{while(node.parentNode!==root)node=node.parentNode;return node;};
+      const header=top(v.headers_wrapper_el??v.header_el),panel=top(v.child_views[0].el);
+      root.insertBefore(panel,header); // Native child insertion, leaving the pressed header attached.
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return [...root.children].indexOf(header)<[...root.children].indexOf(panel);
+    }""")
+    page.mouse.up()
+    expect(target).to_have_attribute('aria-selected','true')
+    assert not moved,'Header normalization detached the pressed header before native release'
+    expect(page.get_by_label('Node size',exact=True)).to_be_visible()
+    assert errors==[]

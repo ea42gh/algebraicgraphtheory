@@ -5985,3 +5985,69 @@ def test_mapping_retirement_preserves_attached_models_and_other_caller_roots():
     finally:
         caller._cleanup(caller_root)
         gui.close()
+
+
+
+def test_tab_header_lifetime_removes_only_owned_root_callback_and_is_idempotent():
+    """Hidden-view disposal retains its signal until owned native hooks can release."""
+    from bokeh.document import Document
+    from bokeh.events import DocumentReady
+    from bokeh.models import CustomJS
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();root=row.get_root(Document());lifetime=row._tab_header_lifetimes[root.id]
+    caller=CustomJS(code='void 0');root.js_on_event(DocumentReady,caller)
+    assert lifetime.callback in root.js_event_callbacks['document_ready']
+    assert row._accessibility_service._models[root.id][0].data.tab_lifetime is lifetime.signal
+    gui.close();gui.close()
+    assert lifetime.signal.data=={'closed':[True]}
+    assert root.js_event_callbacks['document_ready']==[caller]
+    assert row._tab_header_lifetimes=={}
+
+
+def test_tab_header_lifetimes_are_independent_across_documents():
+    """A second notebook mount must not link a first document's cleanup model."""
+    from bokeh.document import Document
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    roots=[row.get_root(Document()),row.get_root(Document())]
+    try:
+        lifetimes=[row._tab_header_lifetimes[r.id] for r in roots]
+        assert lifetimes[0].signal is not lifetimes[1].signal
+        for root,lifetime in zip(roots,lifetimes):
+            assert row._accessibility_service._models[root.id][0].data.tab_lifetime is lifetime.signal
+            assert lifetime.signal.document is root.document
+    finally:gui.close()
+    assert all(lifetime.closed for lifetime in lifetimes)
+
+
+
+def test_tab_header_root_callback_rolls_back_if_service_model_construction_fails(monkeypatch):
+    """Failed construction must not leave a reachable initializer on a caller root."""
+    from bokeh.document import Document
+    from bokeh.models import Row
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    root=Row();doc=Document();doc.add_root(root)
+    def fail(*args,**kwargs):raise RuntimeError('native service build failed')
+    monkeypatch.setattr(pn.reactive.ReactiveHTML,'_get_model',fail)
+    try:
+        with pytest.raises(RuntimeError,match='native service build failed'):
+            row._accessibility_service._get_model(doc,root,root)
+        assert row._tab_header_lifetimes=={}
+        assert row._accessibility_initializers=={}
+        assert root.js_event_callbacks=={}
+    finally:gui.close()
+
+
+
+def test_tab_header_cleanup_observer_failure_still_releases_owned_root_callback():
+    """The tab lifetime must retain R45's finish-all-cleanup-before-raising contract."""
+    from bokeh.document import Document
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    root=row.get_root(Document());lifetime=row._tab_header_lifetimes[root.id];renderer=gui.vis
+    def fail(attr,old,new):raise RuntimeError('tab cleanup observer')
+    lifetime.signal.on_change('data',fail)
+    with pytest.raises(RuntimeError,match='tab cleanup observer'):gui.close()
+    assert lifetime.callback not in root.js_event_callbacks.get('document_ready',[])
+    assert row._tab_header_lifetimes=={}
+    assert row._accessibility_watchers=={}
+    assert gui.closed and renderer.closed and gui.vis is None
+    gui.close()

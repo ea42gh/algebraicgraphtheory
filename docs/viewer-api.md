@@ -197,3 +197,11 @@ Nested control ownership follows list- or mapping-valued layout `objects` parame
 
 
 Owned action buttons retain native keyboard focus across framework label/type rerenders. Their per-view render adapter restores only the same action when native focus falls to the document, preserves caller focus/hooks, reinstalls owned focus styling if the native root is cleared, and releases its hook on retirement/close. Primary and saved-success colors ship in the button model; no custom Tab navigation is introduced.
+
+Native tab headers retain identity across child-only publications/remounts.
+A per-root lifetime owns scoped adapters on the viewer's descendant/containing
+Tabs; changed header metadata still uses native rendering. Temporary hiding keeps
+containing bindings alive, while close releases them even when hidden. Shared
+hosts retain other viewers' ownership. Caller callbacks/hooks and sibling tabs
+remain untouched; the legacy child-build queue preserves errors and recovery.
+See [tab reliability and ownership](viewer-webkit-tab-reliability.md).

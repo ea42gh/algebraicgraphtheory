@@ -106,13 +106,17 @@ test('error descriptions belong to the named input and clear after correction',(
   f.state.dispose();
 });
 
-test('reinitializing disposes prior resources rather than accumulating listeners',()=>{
+test('layout reinitialization reuses live ownership and replacing the owner disposes it',()=>{
   const f=setup();const old=f.observers[0];
+  vm.runInNewContext(`(function(){${source}\n})()`,f.context);
+  assert.notEqual(old.disconnected,true);
+  assert.equal(f.observers.length,1);
+  f.context.view.parent={...f.owner,el:root()};
   vm.runInNewContext(`(function(){${source}\n})()`,f.context);
   assert.equal(old.disconnected,true);
   assert.equal(f.observers.length,2);
-  assert.equal(Object.keys(f.field.listeners).length,2);
-  f.state.dispose();
+  assert.deepEqual(Object.keys(f.field.listeners).sort(),['click','keydown','pointerdown']);
+  f.state.dispose();assert.equal(Object.keys(f.field.listeners).length,0);
 });
 
 
@@ -400,4 +404,126 @@ test('native action rerender restores the owned focus stylesheet once',()=>{
   assert.deepEqual(a.shadow.sheets,[sheet]);
   f.state.reconcile();f.state.reconcile();assert.equal(a.shadow.sheets.length,1);
   f.state.dispose();assert.equal(sheet.removed,true);
+});
+
+
+const tabHeaderSource=fs.readFileSync(require('node:path').join(__dirname,'../alg_graphs/tab_headers.js'),'utf8');
+const bindHeaders=vm.runInNewContext(`(function(){${tabHeaderSource};return bindTabHeaders;})()`,{Promise,Map,Set});
+function nativeTabs(parent=null) {
+  const container={}, child={model:{}}, model={disabled:false,tabs:[{title:'One',disabled:false,closable:false,tooltip:null},{title:'Two',disabled:false,closable:false,tooltip:null}]};
+  class Native {
+    constructor(){this.model=model;this.parent=parent;this.header_el=container;this.calls=0;this.removed=0;this.updates=0;this._update_headers();}
+    children(){return [child];}
+    _update_headers(){this.calls++;this.header_els=this.model.tabs.map(()=>({parentNode:this.header_el}));}
+    update_children(){this.updates++;return Promise.resolve(this.updates);}
+    remove(){this.removed++;}
+  }
+  return new Native();
+}
+const tabLifetime=id=>({id,data:{closed:[false]}});
+const closeLifetime=l=>{l.data.closed[0]=true;bindHeaders(l);};
+
+test('equivalent native header metadata preserves pointer target identity through child replacements',()=>{
+  const tabs=nativeTabs(),l=tabLifetime('one');bindHeaders(l,tabs);
+  const target=tabs.header_els[1];tabs.model.tabs=tabs.model.tabs.map(t=>({...t,child:{}}));
+  tabs._update_headers();assert.equal(tabs.header_els[1],target);assert.equal(tabs.calls,1);
+  closeLifetime(l);tabs._update_headers();assert.notEqual(tabs.header_els[1],target);
+});
+
+test('header changes and new native containers still delegate to the native renderer',()=>{
+  for(const field of ['title','disabled','closable','tooltip']){
+    const tabs=nativeTabs(),l=tabLifetime(field);bindHeaders(l,tabs);
+    tabs.model.tabs[0][field]=field==='title'?'Renamed':field==='tooltip'?{}:true;
+    tabs._update_headers();assert.equal(tabs.calls,2);closeLifetime(l);
+  }
+  const tabs=nativeTabs(),l=tabLifetime('container');bindHeaders(l,tabs);
+  tabs.header_el={};tabs._update_headers();assert.equal(tabs.calls,2);
+  tabs.model.disabled=true;tabs._update_headers();assert.equal(tabs.calls,3);closeLifetime(l);
+});
+
+test('shared containing tabs survive temporary child removal and release the last owner only',()=>{
+  const host=nativeTabs(),a=nativeTabs(host),b=nativeTabs(host),left=tabLifetime('left'),right=tabLifetime('right');
+  const original=host._update_headers;bindHeaders(left,a);bindHeaders(right,b);const shared=host._update_headers;
+  a.remove();assert.equal(left._alg_graphs_tabs.has(a),false);assert.equal(host._update_headers,shared);
+  closeLifetime(left);assert.equal(host._update_headers,shared);
+  closeLifetime(right);assert.equal(host._update_headers,original);assert.equal(Object.hasOwn(host,'_update_headers'),false);
+});
+
+test('retirement preserves caller hook changes and leaves unrelated sibling tabs untouched',()=>{
+  const host=nativeTabs(),child=nativeTabs(host),sibling=nativeTabs(),l=tabLifetime('owner');
+  const untouched=sibling._update_headers;bindHeaders(l,child);
+  const saved=host._update_headers;let calls=0;
+  const caller=function(...args){calls++;return saved.apply(this,args);};host._update_headers=caller;closeLifetime(l);
+  assert.equal(host._update_headers,caller);assert.equal(sibling._update_headers,untouched);
+  assert.equal(host._alg_graphs_tab_headers,undefined);
+  const before=host.calls;host._update_headers();assert.equal(calls,1);assert.equal(host.calls,before+1);
+});
+
+test('legacy child construction is serialized and each failure remains visible with recovery',async()=>{
+  const tabs=nativeTabs(),l=tabLifetime('queue'),calls=[],gates=[];
+  tabs.update_children=function(value){calls.push(value);return new Promise((resolve,reject)=>gates.push({resolve,reject}));};
+  const original=tabs.update_children;bindHeaders(l,tabs);
+  const first=tabs.update_children('first'),second=tabs.update_children('second');
+  await Promise.resolve();assert.deepEqual(calls,['first']);
+  gates[0].reject(new Error('native build failure'));await assert.rejects(first,/native build failure/);
+  await Promise.resolve();assert.deepEqual(calls,['first','second']);gates[1].resolve(2);assert.equal(await second,2);
+  closeLifetime(l);assert.equal(tabs.update_children,original);
+});
+
+test('native child queues stay untouched and closing cancels work not yet started',async()=>{
+  const current=nativeTabs();current._children_update=Promise.resolve();const original=current.update_children,l=tabLifetime('current');
+  bindHeaders(l,current);assert.equal(current.update_children,original);closeLifetime(l);
+  const legacy=nativeTabs(),other=tabLifetime('closed');bindHeaders(other,legacy);
+  const retained=legacy.update_children;const queued=legacy.update_children();closeLifetime(other);await queued;assert.equal(legacy.updates,0);
+  await retained.call(legacy);assert.equal(legacy.updates,1);
+});
+
+test('native ancestor removal releases every owner ledger and calls original remove exactly once',()=>{
+  const host=nativeTabs(),a=nativeTabs(host),b=nativeTabs(host),left=tabLifetime('left'),right=tabLifetime('right');
+  bindHeaders(left,a);bindHeaders(right,b);host.remove();
+  assert.equal(host.removed,1);assert.equal(left._alg_graphs_tabs.has(host),false);assert.equal(right._alg_graphs_tabs.has(host),false);
+  closeLifetime(left);closeLifetime(right);
+});
+
+
+function gestureDocument(f) {
+  const surface=()=>({handlers:new Map(),addEventListener(type,fn){if(!this.handlers.has(type))this.handlers.set(type,new Set());this.handlers.get(type).add(fn);},
+    removeEventListener(type,fn){this.handlers.get(type)?.delete(fn);},emit(type,event){for(const fn of [...(this.handlers.get(type)??[])])fn(event);},count(){return [...this.handlers.values()].reduce((n,s)=>n+s.size,0);}});
+  const doc=Object.assign(f.context.document,surface());doc.defaultView=surface();f.tabsRoot.ownerDocument=doc;
+  const down=id=>f.tabsRoot.listeners.pointerdown({button:0,isPrimary:true,pointerId:id,target:{closest:()=>f.tabs[1]}});
+  const flush=()=>{for(const [id,fn] of [...f.frames]){f.frames.delete(id);fn();}};
+  return {doc,down,flush};
+}
+
+test('owned header normalization waits for pointer release outside the component',()=>{
+  const f=setup(),d=tabDOM(f),g=gestureDocument(f);assert.equal(g.doc.count(),0);
+  g.down(1);f.state.reconcile();assert.equal(d.moves(),0);assert.equal(g.doc.count(),2);
+  g.doc.emit('pointerup',{pointerId:1});assert.equal(g.doc.count(),0);assert.equal(g.doc.defaultView.count(),0);
+  assert.equal(d.moves(),0);g.flush();assert.equal(d.moves(),1);f.state.dispose();
+});
+
+test('pointer cancellation, mismatched IDs and window blur release only active gesture ownership',()=>{
+  const f=setup(),d=tabDOM(f),g=gestureDocument(f);g.down(1);g.down(2);
+  g.doc.emit('pointerup',{pointerId:9});g.doc.emit('pointerup',{pointerId:1});f.state.reconcile();assert.equal(d.moves(),0);
+  g.doc.emit('pointercancel',{pointerId:2});g.flush();assert.equal(d.moves(),1);assert.equal(g.doc.count(),0);
+  g.down(3);g.doc.defaultView.emit('blur',{});assert.equal(g.doc.count(),0);assert.equal(g.doc.defaultView.count(),0);f.state.dispose();
+});
+
+test('disposal and root retirement remove temporary document/window gesture listeners',()=>{
+  for(const retire of [false,true]){
+    const f=setup();tabDOM(f);const g=gestureDocument(f);g.down(1);
+    if(retire){const field=f.owner.children()[0];f.owner.children=()=>[field];f.state.reconcile();}
+    else f.state.dispose();
+    assert.equal(g.doc.count(),0);assert.equal(g.doc.defaultView.count(),0);
+    assert.equal(f.tabsRoot.listeners.pointerdown,undefined);f.state.dispose();assert.equal(f.frames.size,0);
+  }
+});
+
+
+test('layout callbacks during a native press reuse its ownership and defer header moves',()=>{
+  const f=setup(),d=tabDOM(f),g=gestureDocument(f);g.down(1);
+  vm.runInNewContext(`(function(){${source}\n})()`,f.context);
+  assert.equal(f.observers.length,1);assert.equal(d.moves(),0);assert.equal(g.doc.count(),2);
+  g.doc.emit('pointerup',{pointerId:1});g.flush();assert.equal(d.moves(),1);
+  f.state.dispose();assert.equal(g.doc.count(),0);assert.equal(g.doc.defaultView.count(),0);
 });

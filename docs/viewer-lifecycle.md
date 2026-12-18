@@ -126,3 +126,10 @@ an ExceptionGroup. Errors are visible rather than converted to successful close.
 Application observers remain caller-owned. This policy concerns ordinary Python
 exceptions; process interruption and interpreter termination are not recoverable
 cleanup guarantees.
+
+Native tab reliability also has a per-root cleanup signal so containing tab
+adapters survive temporary GUI view removal. Close releases this ownership even
+while the GUI is hidden; shared hosts retain other viewers' ownership. Active
+header-gesture release/cancel/blur listeners and pending accessibility frames are
+removed on retirement/disposal. See [the tab ownership report](viewer-webkit-tab-reliability.md)
+for the model/callback boundary and caller-preservation regressions.

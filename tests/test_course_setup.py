@@ -71,7 +71,7 @@ def test_installed_package_smoke_covers_both_dimensions_and_shipped_javascript()
     script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_viewer.py"
     result = runpy.run_path(str(script))["smoke"](Path(alg_graphs.__file__).resolve().parent)
     assert result["dimensions"] == [2, 3]
-    assert set(result["javascript"]) == {"camera_pane.js", "benchmark_browser.js", "accessibility.js"}
+    assert set(result["javascript"]) == {"camera_pane.js", "benchmark_browser.js", "accessibility.js", "tab_headers.js"}
     assert result["gui_publications"] == [1, 1]
 
 

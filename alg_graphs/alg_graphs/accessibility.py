@@ -3,7 +3,9 @@ from importlib.resources import files
 from weakref import ref
 import panel as pn
 import param
-from .lifecycle import _LifecycleRow, _dispose_initializer, _cleanup_detached_widget_models
+from bokeh.models import ColumnDataSource
+from .tab_headers import TAB_HEADER_SCRIPT, TabHeaderLifetime
+from .lifecycle import CleanupErrors, _LifecycleRow, _dispose_initializer, _cleanup_detached_widget_models
 from .widget_compat import SemanticLiteralInput, displayed_param_widgets, get_widget_label, literal_input_semantics
 
 # Ship action contrast with each owned Button's initial model, before layout.
@@ -22,7 +24,7 @@ button.bk-btn-success:hover, button.bk-btn-success:active {
 }
 """
 
-_SCRIPT = files(__package__).joinpath("accessibility.js").read_text(encoding="utf-8")
+_SCRIPT = TAB_HEADER_SCRIPT + "\nbindTabHeaders(data.tab_lifetime, view.parent);\n" + files(__package__).joinpath("accessibility.js").read_text(encoding="utf-8")
 
 
 # Manual controls are declared by field, never inferred from visible labels.
@@ -75,6 +77,7 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
     color_entries = param.Dict(default={})
     validation = param.Dict(default={})
     focus_buttons = param.List(default=[])
+    tab_lifetime = param.ClassSelector(class_=ColumnDataSource, default=None, allow_None=True)
     disposed = param.Boolean(default=False)
     _template = '<div id="accessibility" aria-hidden="true"></div>'
     _scripts = {"after_layout": _SCRIPT, "disposed": "state.dispose?.();",
@@ -86,10 +89,25 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
         # Controls precede this owned child. Populate IDs before serializing its
         # first model so the initial frontend script has stable labels/fields.
         row = self._row()
-        if root is not None and row is not None:
-            row._accessibility_initializers[root.id] = self
-            row._refresh_accessibility()
-        return super()._get_model(doc, root, parent, comm)
+        created = False
+        initialized = root is not None and row is not None and root.id in row._accessibility_initializers
+        try:
+            if root is not None and row is not None:
+                row._accessibility_initializers[root.id] = self
+                row._refresh_accessibility()
+                if root.id not in row._tab_header_lifetimes:
+                    row._tab_header_lifetimes[root.id] = TabHeaderLifetime(root, parent)
+                    created = True
+            model = super()._get_model(doc, root, parent, comm)
+            if row is not None and root is not None:
+                model.data.tab_lifetime = row._tab_header_lifetimes[root.id].signal
+        except BaseException:
+            if created:
+                row._tab_header_lifetimes.pop(root.id).close()
+            if not initialized and root is not None and row is not None:
+                row._accessibility_initializers.pop(root.id, None)
+            raise
+        return model
 
 
 class _AccessibleViewerRow(_LifecycleRow):
@@ -97,6 +115,7 @@ class _AccessibleViewerRow(_LifecycleRow):
 
     def __init__(self, owner, *objects, **params):
         self._accessibility_initializers = {}
+        self._tab_header_lifetimes = {}
         self._accessibility_watchers = {}
         weak_row = ref(self)
         def changed(event):
@@ -176,14 +195,19 @@ class _AccessibleViewerRow(_LifecycleRow):
         return model
 
     def _cleanup(self, root=None):
+        errors = CleanupErrors()
         keys = list(self._accessibility_initializers) if root is None else [root.ref["id"]]
         for key in keys:
+            lifetime = self._tab_header_lifetimes.pop(key, None)
+            if lifetime is not None:
+                errors.run(lifetime.close)
             self._accessibility_initializers.pop(key, None)
         if not self._accessibility_initializers:
             for disconnect in self._accessibility_watchers.values():
-                disconnect()
+                errors.run(disconnect)
             self._accessibility_watchers.clear()
-            _dispose_initializer(self._accessibility_service)
-        super()._cleanup(root)
+            errors.run(_dispose_initializer, self._accessibility_service)
+        errors.run(super()._cleanup, root)
         if self._accessibility_initializers:
-            self._refresh_accessibility()
+            errors.run(self._refresh_accessibility)
+        errors.raise_if_any()

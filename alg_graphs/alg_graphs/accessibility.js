@@ -1,7 +1,14 @@
 // Own one observer/frame and delegated listeners per mounted viewer.
-state.dispose?.();
 const owner = view.parent;
-if (!owner?.el || data.disposed) return;
+if (!owner?.el || data.disposed) { state.dispose?.(); return; }
+// after_layout can run again during a press. Reuse the live owner instead of
+// restoring/reparenting its headers and discarding the in-flight gesture.
+if (state.accessibilityOwner === owner && state.accessibilityActive) {
+  state.reconcile(); return;
+}
+state.dispose?.();
+state.accessibilityOwner = owner;
+state.accessibilityActive = true;
 let disposed = false;
 let frame = null;
 const roots = new Set();
@@ -15,6 +22,34 @@ const observeSignal = (model, signal) => {
   }
 };
 const tabOrders = new Map();
+const tabGestures = new Map();
+const endTabGesture = root => {
+  const gesture = tabGestures.get(root);
+  if (!gesture) return;
+  gesture.document.removeEventListener('pointerup', gesture.end, true);
+  gesture.document.removeEventListener('pointercancel', gesture.end, true);
+  gesture.document.defaultView?.removeEventListener('blur', gesture.cancel, true);
+  tabGestures.delete(root);
+};
+const beginTabGesture = (root, event) => {
+  if (!root._gvTabs || !event.target.closest?.('[role="tab"], .bk-tab') ||
+      (event.button ?? 0) !== 0 || event.isPrimary === false) return;
+  const existing = tabGestures.get(root);
+  if (existing) { existing.ids.add(event.pointerId); return; }
+  const doc = root.ownerDocument ?? document;
+  const gesture = {document: doc, ids: new Set([event.pointerId])};
+  gesture.cancel = () => {endTabGesture(root); schedule();};
+  gesture.end = event => {
+    if (!gesture.ids.delete(event.pointerId) || gesture.ids.size) return;
+    gesture.cancel();
+  };
+  tabGestures.set(root, gesture);
+  // Follow release outside the component without capturing/retargeting input.
+  // These listeners exist only for the active gesture and are removed on close.
+  doc.addEventListener('pointerup', gesture.end, true);
+  doc.addEventListener('pointercancel', gesture.end, true);
+  doc.defaultView?.addEventListener('blur', gesture.cancel, true);
+};
 const moveTabHeader = (root, header, before) => {
   const focused = root.activeElement;
   const preserve = focused && header.contains?.(focused);
@@ -32,6 +67,9 @@ const restoreTabOrder = root => {
   tabOrders.delete(root);
 };
 const normalizeTabOrder = (root, current, headers) => {
+  // Even moving the same header subtree cancels a native WebKit click. Wait
+  // until release, then use the existing frame to normalize after activation.
+  if (tabGestures.has(root)) return;
   const top = node => {
     while (node?.parentNode && node.parentNode !== root) node = node.parentNode;
     return node?.parentNode === root ? node : null;
@@ -177,9 +215,11 @@ const observe = root => {
     }
   };
   const click = event => { if (event.target.closest?.('[role="tab"]')) schedule(); };
+  const pointerdown = event => beginTabGesture(root, event);
+  root.addEventListener("pointerdown", pointerdown, true);
   root.addEventListener("keydown", keydown);
   root.addEventListener("click", click);
-  listeners.set(root, {sheet, keydown, click});
+  listeners.set(root, {sheet, keydown, click, pointerdown});
 };
 const reconcile = () => {
   if (frame !== null) cancelAnimationFrame(frame);
@@ -204,9 +244,11 @@ const reconcile = () => {
   const alive = new Set(all.map(rootOf).filter(root => typeof root?.querySelector === 'function'));
   if ([...roots].some(root => !alive.has(root))) {
     observer.disconnect(); roots.clear();
-    for (const [root, {sheet, keydown, click}] of listeners) {
+    for (const [root, {sheet, keydown, click, pointerdown}] of listeners) {
       if (alive.has(root)) continue;
+      endTabGesture(root);
       restoreTabOrder(root);
+      root.removeEventListener('pointerdown', pointerdown, true);
       root.removeEventListener('keydown', keydown);
       root.removeEventListener('click', click);
       sheet.remove(); delete root._gvTabs; listeners.delete(root);
@@ -325,10 +367,12 @@ const schedule = () => {
 const observer = new MutationObserver(schedule);
 state.dispose = () => {
   if (disposed) return;
-  disposed = true; observer.disconnect();
+  disposed = true; state.accessibilityActive = false; state.accessibilityOwner = null; observer.disconnect();
   if (frame !== null) cancelAnimationFrame(frame);
   frame = null;
-  for (const [root, {sheet, keydown, click}] of listeners) {
+  for (const [root, {sheet, keydown, click, pointerdown}] of listeners) {
+    endTabGesture(root);
+    root.removeEventListener('pointerdown', pointerdown, true);
     root.removeEventListener('keydown', keydown);
     root.removeEventListener('click', click);
     sheet.remove(); delete root._gvTabs;

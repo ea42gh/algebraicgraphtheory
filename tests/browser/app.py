@@ -487,8 +487,15 @@ else:
         cleanup_check.disabled = True
         cleanup_result.object = f'<p>Cleanup: {outcome}; released={victim.closed and renderer.closed and renderer.fig is None and victim.vis is None}</p>'
     cleanup_check.on_click(check_cleanup)
+    extra_tab_checks=[]
+    if pn.state.session_args.get('tab_reliability',[b'0'])[0]==b'1':
+        close_main=pn.widgets.Button(name='Close main viewer')
+        def close_main_viewer(event,owner=gui,button=close_main):
+            owner.close();button.disabled=True
+        close_main.on_click(close_main_viewer)
+        extra_tab_checks.append(close_main)
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *palette_actions, palette_result, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, *extra_tab_checks, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *palette_actions, palette_result, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

@@ -40,11 +40,13 @@ adds tab/tablist/tabpanel relationships and roving keyboard operation, names plo
 canvases/modebar controls, and adds a scoped blue 2 px `:focus-visible` outline.
 Panel's nested FileDownload anchor receives Enter/Space from its containing
 button, preserving the original download callback. No new rendering watcher or
-global DOM hook is installed.
+always-on global DOM hook is installed. Native header gestures temporarily follow
+pointer release/cancel on their owner document and blur on its window; these
+listeners are removed on release, retirement or disposal.
 
 Each mount owns one MutationObserver, coalesces reconciliation through one
 requestAnimationFrame, and observes only its current view roots. Replaced roots
-lose their delegated listeners, styles and metadata. Reinitialization, model
+lose their delegated listeners, styles and metadata. Repeated layout callbacks reuse the live owner. Owner replacement, model
 cleanup and idempotent close release these resources. Reconciliation does not
 copy graph buffers or poll for changes; these structural properties have Node
 regressions. They do not establish an end-to-end latency budget (step 12).
