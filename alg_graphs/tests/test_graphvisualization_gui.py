@@ -6104,3 +6104,71 @@ def test_tab_header_service_build_and_cleanup_errors_are_both_reported(monkeypat
         assert not row._tab_header_lifetimes and not row._accessibility_initializers
         assert not root.js_event_callbacks
     finally:gui.close()
+
+
+@pytest.mark.parametrize('interrupt_type',[KeyboardInterrupt,SystemExit])
+@pytest.mark.parametrize('rollback_interrupts',[False,True])
+def test_tab_header_cancelled_registration_finishes_owned_cleanup(interrupt_type,rollback_interrupts):
+    """R69: cancellation after observable insertion cannot escape ownership rollback."""
+    from bokeh.document import Document
+    from bokeh.events import DocumentReady
+    from bokeh.models import Row,CustomJS
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    root=Row();doc=Document();doc.add_root(root);caller=CustomJS(code='void 0');root.js_on_event(DocumentReady,caller)
+    acquired=[];original=interrupt_type('registration cancelled')
+    def source_interrupt(attr,old,new):raise KeyboardInterrupt('source cleanup cancelled')
+    def interrupt(attr,old,new):
+        owned=[callback for callback in new.get('document_ready',[]) if callback is not caller]
+        if owned:
+            acquired.extend(owned)
+            if rollback_interrupts:owned[0].args['lifetime'].on_change('data',source_interrupt)
+            raise original
+        if rollback_interrupts:raise SystemExit('detach cleanup cancelled')
+    root.on_change('js_event_callbacks',interrupt)
+    def leaves(error):
+        if isinstance(error,BaseExceptionGroup):return [leaf for child in error.exceptions for leaf in leaves(child)]
+        return [error]
+    try:
+        with pytest.raises(BaseException) as result:row._accessibility_service._get_model(doc,root,root)
+        errors=leaves(result.value);assert original in errors
+        if rollback_interrupts:
+            assert {str(error) for error in errors}=={'registration cancelled','source cleanup cancelled','detach cleanup cancelled'}
+        else:assert result.value is original
+        assert acquired and all(callback.args['lifetime'].data=={'closed':[True]} for callback in acquired)
+        assert root.js_event_callbacks=={'document_ready':[caller]}
+        assert not row._tab_header_lifetimes and not row._accessibility_initializers
+    finally:
+        root.remove_on_change('js_event_callbacks',interrupt);gui.close();gui.close()
+
+
+@pytest.mark.parametrize('interrupt_type',[KeyboardInterrupt,SystemExit])
+def test_tab_header_model_build_cancellation_preserves_original_and_rollback_failures(monkeypatch,interrupt_type):
+    """R69: cancellation after acquisition also drains source and root cleanup."""
+    from bokeh.document import Document
+    from bokeh.models import Row
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    root=Row();doc=Document();doc.add_root(root);original=interrupt_type('model build cancelled');signals=[]
+    def fail_build(*args,**kwargs):
+        signal=row._tab_header_lifetimes[root.id].signal;signals.append(signal)
+        def interrupt(attr,old,new):raise SystemExit('rollback cancelled')
+        signal.on_change('data',interrupt)
+        raise original
+    monkeypatch.setattr(pn.reactive.ReactiveHTML,'_get_model',fail_build)
+    try:
+        with pytest.raises(BaseExceptionGroup) as result:row._accessibility_service._get_model(doc,root,root)
+        assert result.value.exceptions[0] is original
+        assert str(result.value.exceptions[1])=='rollback cancelled'
+        assert signals[0].data=={'closed':[True]}
+        assert not root.js_event_callbacks and not row._tab_header_lifetimes and not row._accessibility_initializers
+    finally:gui.close()
+
+
+def test_cleanup_errors_cancellation_is_explicit_and_preserves_base_exception_groups():
+    """R69: other cleanup callers retain the existing default exception policy."""
+    from alg_graphs.lifecycle import CleanupErrors
+    def interrupt():raise KeyboardInterrupt('cancel')
+    with pytest.raises(KeyboardInterrupt):CleanupErrors().run(interrupt)
+    errors=CleanupErrors(catch=BaseException);errors.run(interrupt)
+    errors.run(lambda:(_ for _ in ()).throw(ValueError('ordinary failure')))
+    with pytest.raises(BaseExceptionGroup) as result:errors.raise_if_any()
+    assert [type(error) for error in result.value.exceptions]==[KeyboardInterrupt,ValueError]

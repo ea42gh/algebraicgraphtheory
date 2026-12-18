@@ -10,20 +10,22 @@ import param
 class CleanupErrors:
     """Finish independent owned cleanup stages, then report every failure."""
 
-    def __init__(self):
+    def __init__(self, *, catch=Exception):
+        # Acquisition rollback explicitly opts in to cancellation cleanup.
         self.errors = []
+        self._catch = catch
 
     def run(self, function, *args, **kwargs):
         try:
             return function(*args, **kwargs)
-        except Exception as error:
+        except self._catch as error:
             self.errors.append(error)
 
     def raise_if_any(self):
         if len(self.errors) == 1:
             raise self.errors[0]
         if self.errors:
-            raise ExceptionGroup("Graph viewer cleanup failed", self.errors)
+            raise BaseExceptionGroup("Graph viewer cleanup failed", self.errors)
 
 
 def _reactive_data(model):

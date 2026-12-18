@@ -89,25 +89,28 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
         # Controls precede this owned child. Populate IDs before serializing its
         # first model so the initial frontend script has stable labels/fields.
         row = self._row()
-        created = False
+        created = None
         initialized = root is not None and row is not None and root.id in row._accessibility_initializers
         try:
             if root is not None and row is not None:
                 row._accessibility_initializers[root.id] = self
                 row._refresh_accessibility()
                 if root.id not in row._tab_header_lifetimes:
-                    row._tab_header_lifetimes[root.id] = TabHeaderLifetime(root, parent)
-                    created = True
+                    created = TabHeaderLifetime(root, parent, register=False)
+                    row._tab_header_lifetimes[root.id] = created
+                    created.register()
             model = super()._get_model(doc, root, parent, comm)
             if row is not None and root is not None:
                 model.data.tab_lifetime = row._tab_header_lifetimes[root.id].signal
         except BaseException as error:
             # Clear every ledger even if rollback observers fail, and preserve
             # the construction error alongside independent cleanup failures.
-            lifetime = row._tab_header_lifetimes.pop(root.id) if created else None
+            if created is not None and row._tab_header_lifetimes.get(root.id) is created:
+                row._tab_header_lifetimes.pop(root.id)
+            lifetime = created
             if not initialized and root is not None and row is not None:
                 row._accessibility_initializers.pop(root.id, None)
-            errors = CleanupErrors()
+            errors = CleanupErrors(catch=BaseException)
             if lifetime is not None:
                 errors.run(lifetime.close)
             if errors.errors:

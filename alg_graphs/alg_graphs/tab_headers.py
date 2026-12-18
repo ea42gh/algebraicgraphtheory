@@ -13,7 +13,7 @@ class TabHeaderLifetime:
     A real document-ready callback owns the initialization/cleanup model. It adds
     no DOM/root, does not retain the viewer model, and is removed by identity.
     """
-    def __init__(self, root, owner_model):
+    def __init__(self, root, owner_model, *, register=True):
         self.root = root
         self.signal = ColumnDataSource(data={"closed": [False]})
         self.callback = CustomJS(args={"lifetime": self.signal, "owner_id": owner_model.id}, code=TAB_HEADER_SCRIPT + """
@@ -21,14 +21,23 @@ const model = cb_obj.document?.get_model_by_id(owner_id);
 const owners = model ? [...Bokeh.index.find(model)] : [];
 bindTabHeaders(lifetime, owners[0]);
 """)
-        # Observable Bokeh assignment can mutate the root and then raise from a
-        # caller observer. Own the signal before attaching, and undo partial work.
         self.closed = False
+        self._registered = False
+        if register:
+            self.register()
+
+    def register(self):
+        """Attach only after the acquiring row can track and roll back this object."""
+        if self.closed:
+            raise RuntimeError("Tab header lifetime is closed")
+        if self._registered:
+            return
+        self._registered = True
         try:
             self.signal.js_on_change("data", self.callback)
-            root.js_on_event(DocumentReady, self.callback)
-        except Exception as error:
-            errors = CleanupErrors()
+            self.root.js_on_event(DocumentReady, self.callback)
+        except BaseException as error:
+            errors = CleanupErrors(catch=BaseException)
             errors.errors.append(error)
             errors.run(self.close)
             errors.raise_if_any()
@@ -39,7 +48,7 @@ bindTabHeaders(lifetime, owners[0]);
         self.closed = True
         # Deliver disposal before detaching the root's reference. This also runs
         # when the viewer currently has no frontend view in a dynamic host.
-        errors = CleanupErrors()
+        errors = CleanupErrors(catch=BaseException)
         errors.run(setattr, self.signal, "data", {"closed": [True]})
         errors.run(self._detach_callback)
         errors.raise_if_any()

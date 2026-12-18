@@ -1920,3 +1920,17 @@ def test_retained_native_hooks_share_queue_across_owner_generations(page,viewer_
     page.locator('.bk-tab').filter(has_text=re.compile('^Away$')).click()
     expect(page.get_by_text('Away content',exact=True)).to_be_visible()
     assert errors==[]
+
+
+@pytest.mark.parametrize('kind,expected',[('keyboard','KeyboardInterrupt'),('exit','SystemExit')])
+def test_cancelled_registration_controls_recover_and_preserve_caller(viewer,viewer_url,kind,expected):
+    """R69: cancelled Bokeh acquisition drains ownership before normal editing resumes."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r69&dimension={dimension}&interrupt={kind}');plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    result=viewer.locator('[data-remediation-state]')
+    expect(result).to_contain_text('"error_type": "'+expected+'"')
+    expect(result).to_contain_text('"signals_closed": true')
+    expect(result).to_contain_text('"caller_preserved": true')
+    tab(viewer,'Nodes');number(viewer,'Node size',28)
+    assert float(viewer.get_by_label('Node size',exact=True).input_value())==28

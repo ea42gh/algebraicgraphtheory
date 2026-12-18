@@ -61,4 +61,21 @@ verify 3D camera preservation and the last removal change. Maximum native build
 concurrency stays one, caller hooks restore exactly, and survivor controls edit.
 Fresh editable/isolated-wheel model/assets/cleanup smoke passes on both stacks.
 
-Pending: R69, R70, R71.
+### R69 - complete
+
+Lifetime allocation is separate from observable registration. The acquiring row
+retains the allocated object before attachment, so cancellation before publication
+or during registration can roll it back. Registration and source/root cleanup
+explicitly catch BaseException, finish independent cleanup and re-raise the
+original interruption with any rollback failures. CleanupErrors defaults remain
+Exception-only; acquisition opts in, and ordinary groups remain ExceptionGroup.
+
+All seven new cancellation regressions fail before the fix. Fourteen relevant
+Python tests pass locally and on each endpoint; all 99 frontend tests pass.
+Both endpoints execute the companion/lifecycle notebooks and pass seven native
+cases per engine, including 2D/3D KeyboardInterrupt/SystemExit recovery, prior
+registration recovery and scope isolation. Caller callbacks remain, all acquired
+signals close, and normal controls edit afterward. Fresh editable/wheel model,
+assets and cleanup smoke passes on both stacks.
+
+Pending: R70, R71.
