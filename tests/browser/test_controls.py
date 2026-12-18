@@ -1834,3 +1834,38 @@ def test_vertical_tabs_track_location_focus_disabled_targets_and_remount(viewer,
     assert viewer.evaluate("""()=>{const v=("""+_TAB_VIEW+""")('General'),host=v.el.getBoundingClientRect(),header=(v.headers_wrapper_el??v.header_el).getBoundingClientRect();return header.left>=host.left-1&&header.right<=host.right+1;}""")
     tab(viewer,'Nodes');assert float(viewer.get_by_label('Node size',exact=True).input_value())==32
     if dimension==3:assert coordinates(camera(viewer))==pytest.approx(coordinates(before),abs=1e-6)
+
+
+def test_queued_caller_tab_publication_survives_last_gui_close(page,viewer_url):
+    """R67: published caller content must render without a post-close repair request."""
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(viewer_url+'?shared_tabs=1')
+    expect(page.get_by_text('Away content',exact=True)).to_be_visible()
+    page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click();plot(page).wait_for()
+    page.evaluate("""()=>{
+      window.callerHost=("""+_TAB_VIEW+""")('Away');
+      const build=callerHost.build_child_views;window.callerBuilds=0;
+      callerHost.build_child_views=async function(...args){
+        callerBuilds++;const result=await build.apply(this,args);
+        if(callerBuilds===1)await new Promise(resolve=>window.releaseCallerBuild=resolve);
+        return result;
+      };
+      window.enteredCallerBuild=callerHost.update_children();
+    }""")
+    page.wait_for_function('()=>typeof releaseCallerBuild==="function"')
+    page.get_by_role('button',name='Append caller',exact=True).click()
+    expect(page.get_by_role('button',name='Append caller',exact=True)).to_be_disabled()
+    page.locator('.bk-tab').filter(has_text=re.compile('^Caller$')).click()
+    page.wait_for_function("()=>callerHost.model.tabs[3]?.child.text?.includes('Caller added')")
+    page.get_by_role('button',name='Close A',exact=True).click()
+    expect(page.get_by_role('button',name='Close A',exact=True)).to_be_disabled()
+    page.wait_for_function('()=>callerHost._alg_graphs_tab_headers?.disposed===true||!callerHost._alg_graphs_tab_headers')
+    page.evaluate('async()=>{releaseCallerBuild();await enteredCallerBuild;}')
+    expect(page.get_by_text('Caller added',exact=True)).to_be_visible()
+    assert page.evaluate('()=>callerHost.model.active')==3
+    assert page.evaluate('()=>callerBuilds')>=2
+    page.wait_for_function('()=>!callerHost._alg_graphs_tab_headers')
+    page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click();plot(page).wait_for()
+    tab(page,'Nodes');number(page,'Node size',29)
+    assert float(page.get_by_label('Node size',exact=True).input_value())==29
+    assert errors==[]

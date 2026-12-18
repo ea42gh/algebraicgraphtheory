@@ -470,12 +470,12 @@ test('legacy child construction is serialized and each failure remains visible w
   closeLifetime(l);assert.equal(tabs.update_children,original);
 });
 
-test('native child queues stay untouched and closing cancels work not yet started',async()=>{
+test('native child queues stay untouched and owner close preserves queued native work',async()=>{
   const current=nativeTabs();current._children_update=Promise.resolve();const original=current.update_children,l=tabLifetime('current');
   bindHeaders(l,current);assert.equal(current.update_children,original);closeLifetime(l);
   const legacy=nativeTabs(),other=tabLifetime('closed');bindHeaders(other,legacy);
-  const retained=legacy.update_children;const queued=legacy.update_children();closeLifetime(other);await queued;assert.equal(legacy.updates,0);
-  await retained.call(legacy);assert.equal(legacy.updates,1);
+  const retained=legacy.update_children;const queued=legacy.update_children();closeLifetime(other);await queued;assert.equal(legacy.updates,1);
+  await retained.call(legacy);assert.equal(legacy.updates,2);
 });
 
 test('native ancestor removal releases every owner ledger and calls original remove exactly once',()=>{
@@ -555,36 +555,36 @@ ${nativeTabs.toString()}
 });
 
 
-test('retirement serializes caller work behind an entered legacy build and cancels owned backlog',async()=>{
+test('retirement preserves caller work queued before and after close with visible failures',async()=>{
   for(const reject of [false,true]){
     const tabs=nativeTabs(),l=tabLifetime('in-flight'),calls=[],gates=[];
     tabs.update_children=function(value){calls.push(value);return new Promise((resolve,reject)=>gates.push({resolve,reject}));};
     const original=tabs.update_children;bindHeaders(l,tabs);const retained=tabs.update_children;
-    const first=tabs.update_children('entered'),cancelled=tabs.update_children('cancelled');
-    const firstOutcome=first.then(value=>({value}),error=>({error}));
+    const first=tabs.update_children('entered'),before=tabs.update_children('before close');
+    const outcome=first.then(value=>({value}),error=>({error}));
     await Promise.resolve();closeLifetime(l);
     const caller=tabs.update_children('caller'),composed=retained.call(tabs,'retained');
     await Promise.resolve();assert.deepEqual(calls,['entered']);
-    assert.notEqual(tabs.update_children,original,'gate must stay installed until quiescent');
     if(reject)gates[0].reject(new Error('entered build failed'));else gates[0].resolve(1);
-    const outcome=await firstOutcome;
-    if(reject)assert.match(outcome.error.message,/entered build failed/);else assert.equal(outcome.value,1);
-    assert.equal(await cancelled,undefined);
-    await Promise.resolve();assert.deepEqual(calls,['entered','caller']);
-    gates[1].resolve(2);assert.equal(await caller,2);
-    await Promise.resolve();assert.deepEqual(calls,['entered','caller','retained']);
-    gates[2].resolve(3);assert.equal(await composed,3);
+    const result=await outcome;
+    if(reject)assert.match(result.error.message,/entered build failed/);else assert.equal(result.value,1);
+    await Promise.resolve();assert.deepEqual(calls,['entered','before close']);
+    gates[1].resolve(2);assert.equal(await before,2);
+    await Promise.resolve();assert.deepEqual(calls,['entered','before close','caller']);
+    gates[2].resolve(3);assert.equal(await caller,3);
+    await Promise.resolve();assert.deepEqual(calls,['entered','before close','caller','retained']);
+    gates[3].resolve(4);assert.equal(await composed,4);
     assert.equal(tabs.update_children,original);assert.equal(tabs._alg_graphs_tab_headers,undefined);
   }
 });
 
-test('a remount during retirement reuses its gate without reviving cancelled work or overwriting callers',async()=>{
+test('a remount during retirement preserves native requests and caller hooks',async()=>{
   const tabs=nativeTabs(),a=tabLifetime('old'),b=tabLifetime('new'),calls=[];let finish;
   tabs.update_children=function(value){calls.push(value);return value==='first'?new Promise(resolve=>finish=resolve):Promise.resolve(value);};
   bindHeaders(a,tabs);const first=tabs.update_children('first'),old=tabs.update_children('old');
   await Promise.resolve();closeLifetime(a);bindHeaders(b,tabs);
   const next=tabs.update_children('new');finish(1);await first;await old;assert.equal(await next,'new');
-  assert.deepEqual(calls,['first','new']);
+  assert.deepEqual(calls,['first','old','new']);
   const owned=tabs.update_children;tabs.update_children=function(...args){return owned.apply(this,args);};
   const caller=tabs.update_children;closeLifetime(b);assert.equal(tabs.update_children,caller);
   assert.equal(await caller.call(tabs,'after'),'after');
@@ -701,4 +701,26 @@ test('live tab location invalidates native geometry only when location changes',
   f.tabsModel.tabs_location='left';f.state.reconcile();f.state.reconcile();assert.equal(calls,1);
   f.tabsModel.tabs_location='right';f.state.reconcile();assert.equal(calls,2);
   f.tabsModel.tabs[1].disabled=true;f.state.reconcile();assert.equal(calls,2);f.state.dispose();
+});
+
+
+test('native removal cancels unstarted builds but preserves the entered result',async()=>{
+  const tabs=nativeTabs(),life=tabLifetime('removed'),calls=[];let release;
+  tabs.update_children=function(value){calls.push(value);return value==='first'?new Promise(resolve=>release=resolve):Promise.resolve(value);};
+  bindHeaders(life,tabs);const retained=tabs.update_children;
+  const first=tabs.update_children('first'),backlog=tabs.update_children('cancel');
+  await Promise.resolve();tabs.remove();release(17);
+  assert.equal(await first,17);assert.equal(await backlog,undefined);
+  assert.deepEqual(calls,['first']);assert.equal(await retained.call(tabs,'after remove'),undefined);
+  assert.deepEqual(calls,['first']);closeLifetime(life);
+});
+
+test('queued caller rejection after last-owner close remains visible and permits recovery',async()=>{
+  const tabs=nativeTabs(),life=tabLifetime('caller-failure');let release;
+  tabs.update_children=value=>value==='gate'?new Promise(resolve=>release=resolve):
+    value==='fail'?Promise.reject(new Error('caller failed')):Promise.resolve(value);
+  bindHeaders(life,tabs);const first=tabs.update_children('gate');await Promise.resolve();
+  const second=tabs.update_children('fail');const rejected=assert.rejects(second,/caller failed/);
+  closeLifetime(life);release(1);await first;await rejected;
+  assert.equal(await tabs.update_children('recovery'),'recovery');
 });

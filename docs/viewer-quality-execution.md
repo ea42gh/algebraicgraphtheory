@@ -265,3 +265,5 @@ and cross-stack validation record.
 The next independent review findings are tracked in the [R61–R66 remediation plan](viewer-r61-r66-plan.md): generated-script scope isolation, in-flight queue retirement, callback acquisition rollback, caller ARIA restoration, disabled tabs and vertical navigation.
 
 R61-R66 are implemented and verified in order; the [final validation record](viewer-r61-r66-plan.md#final-validation-and-release-limits) distinguishes final-code rechecks, the broad baseline run and the still-blocked hosted/deployed release gates.
+
+The [R67-R71 remediation plan](viewer-r67-r71-plan.md) addresses shared native queue ownership, retained-hook generations, cancellation/reentrant acquisition and supplemental color attributes.

@@ -1,0 +1,47 @@
+# R67-R71 remediation plan
+
+Baseline: b86ddd7. Address the independent review in order; each step has its own
+regressions, notebook execution, native Chromium/WebKit checks on both pinned
+stacks, recorded results and commit/push. Preserve public APIs, caller roots/hooks,
+R61 isolated scope, native current-stack queue and dependency bounds.
+
+| Order | Change | Acceptance |
+| --- | --- | --- |
+| R67 | Treat native child updates as native-view work, not GUI-lifetime work. Preserve queued caller requests through last-owner close; cancel unstarted work only when the native view is removed. | Public caller append/select before close renders without a later repair request; success/failure remains observable; native removal cancels backlog; original methods restore at quiescence. |
+| R68 | Use one pure native-view queue across owner generations and retained hooks. Keep identity restoration; temporarily bridge unowned busy calls and avoid double queuing synchronous composed delegates. | Retained old handles, remount after quiescence, remount during work, unowned callers, synchronous composition, rejection/recovery and native removal remain serialized. No per-viewer closure capture or global registry. |
+| R69 | Make acquisition cancellation-safe. Separate allocation/registration and clean up before re-raising BaseException, preserving all rollback failures. | KeyboardInterrupt/SystemExit and cleanup faults leave no open signal or owned root callback; caller callbacks remain. |
+| R70 | Publish lifetime ownership before observable registration; reject construction that closes or disposes during caller callbacks. | Normal-return observers that close during registration cannot publish a live lifetime/model afterward; repeated close, shared roots and construction cleanup remain correct. |
+| R71 | Share attribute ownership for names, validation and supplemental color routes, including reflected tabindex. | Later caller edits/removals survive refresh, pair retirement and close; live paired picker remains supplemental; unrelated names/status and focus behavior remain correct. |
+
+## Verification
+
+Companion: notebooks/viewer_r67_r71_remediation.ipynb. Add sections as each step
+lands, with executable checks and displayed controls; keep committed outputs
+cleared. Execute the companion and lifecycle notebook per step on both stacks.
+Run all shipped frontend tests after JS changes and relevant Python tests. Native
+cases gate the real build boundary; use public host actions, normal clicks and
+keyboard actions, and verify rendered content/ownership rather than only errors.
+Run fresh editable/wheel model/assets/cleanup smoke for adapter changes. Finish
+with complete Python/integration checks, all notebook-source checks and affected
+combined native coverage, recheck hosted CI and restore task-started containers.
+
+The native queue retains native work rather than guessing its issuer. Arbitrary
+recursive async private-method decorators are not added as a supported API;
+composition coverage concerns synchronous delegates and async native completion.
+Hosted quota, deployed Safari/macOS, spoken AT, physical GPU and the separately
+tracked 100 ms p95 gate remain independent release requirements.
+
+## Results
+
+### R67 - complete
+
+Native child updates now remain view-owned through GUI retirement; only actual
+native removal cancels unstarted work. Revised regressions fail on b86ddd7 and
+all 92 frontend tests pass after the change, including caller failure/recovery,
+pre/post-close requests and removal. Both pinned endpoints pass the companion
+and lifecycle notebook executions, seven tab-lifetime tests, three native cases
+per engine (caller append/select/close with no repair, in-flight close and hidden
+close), plus fresh editable/isolated-wheel model, assets and cleanup smoke.
+The selected caller pane renders after close and the surviving GUI remains editable.
+
+Pending: R68, R69, R70, R71.

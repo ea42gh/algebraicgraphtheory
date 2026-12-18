@@ -13,7 +13,12 @@ if 'shared_tabs' in pn.state.session_args:
         owner.close();button.disabled=True
     close.on_click(close_a)
     pn.state.curdoc.on_session_destroyed(lambda context,resources=tuple(owners): [owner.close() for owner in resources])
-    pn.Column(host,close).servable()
+    append=pn.widgets.Button(name='Append caller')
+    def append_caller(event,container=host,button=append):
+        container.append(('Caller',pn.pane.Markdown('Caller added')))
+        button.disabled=True
+    append.on_click(append_caller)
+    pn.Column(host,close,append).servable()
 elif 'remediation' in pn.state.session_args:
     import json
     import networkx as nx
