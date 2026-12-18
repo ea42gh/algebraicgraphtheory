@@ -61,6 +61,7 @@ class _Mounts:
     def __init__(self, owner=None):
         self.owner = ref(owner) if owner is not None else lambda: None
         self.roots = {}
+        self.pending = {}
         self.disposing = False
 
     def add(self, root, doc, component):
@@ -90,10 +91,33 @@ class _Mounts:
         if not self.roots and not self.disposing and owner is not None:
             owner.close()
 
+    def pending_roots(self, component, attempt=None):
+        """Find roots allocated by Panel before its child construction returns."""
+        roots = {}
+        attempts = [attempt] if attempt is not None else list(self.pending.values())
+        for construction in attempts:
+            root, previous = construction["root"], construction["previous"]
+            if root is not None:
+                if root.id not in previous:
+                    roots[root.id] = root
+            else:
+                for key, (model, _) in list(component._models.items()):
+                    if key not in previous and key == model.id:
+                        # Keep the root after reentrant close clears _models:
+                        # an in-flight Panel build can still finish more children.
+                        construction["root"] = model
+                        roots[key] = model
+        return roots
+
+    def roots_for_cleanup(self, component):
+        roots = {key: entry[0] for key, entry in self.roots.items()}
+        roots.update(self.pending_roots(component))
+        return roots
+
     def dispose(self, component):
         self.disposing = True
         errors = CleanupErrors()
-        for key, (root, _, _) in list(self.roots.items()):
+        for key, root in self.roots_for_cleanup(component).items():
             errors.run(component._cleanup, root)
             errors.run(self.release, root, component)
             view = pn.state._views.get(key)
@@ -115,9 +139,35 @@ class _LifecycleRow(pn.Row):
         owner = self._mounts.owner()
         if owner is not None:
             owner._require_open()
-        model = super()._get_model(doc, root, parent, comm)
-        self._mounts.add(root or model, doc, self)
-        return model
+        token = object()
+        attempt = dict(root=root, previous=set(self._models),
+                       children=tuple(child for child in self.select() if child is not self))
+        self._mounts.pending[token] = attempt
+        try:
+            model = super()._get_model(doc, root, parent, comm)
+            if self._mounts.disposing or (owner is not None and owner.closed):
+                raise RuntimeError("Graph viewer closed during construction")
+            self._mounts.add(root or model, doc, self)
+            return model
+        except BaseException as error:
+            errors = CleanupErrors(catch=BaseException)
+            for pending_root in self._mounts.pending_roots(self, attempt).values():
+                errors.run(self._rollback_construction, pending_root, children=attempt["children"])
+            if errors.errors:
+                raise BaseExceptionGroup("Graph viewer construction and rollback failed",
+                                         [error, *errors.errors]) from None
+            raise
+        finally:
+            self._mounts.pending.pop(token, None)
+
+    def _rollback_construction(self, root, *, children):
+        errors = CleanupErrors(catch=BaseException)
+        errors.run(super()._cleanup, root)
+        # A child cleanup failure must not strand its independent siblings.
+        for child in children:
+            if root.id in getattr(child, "_models", {}):
+                errors.run(child._cleanup, root)
+        errors.raise_if_any()
 
     def _cleanup(self, root=None):
         super()._cleanup(root)

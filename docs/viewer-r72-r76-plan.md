@@ -56,3 +56,33 @@ the new cases gate real build_child_views, establish maximum concurrency one,
 preserve the 3D camera and edit surviving controls after remount. Current Panel's
 native queue remains unwrapped. Fresh editable/isolated-wheel model, assets and
 cleanup smoke passes on both stacks. Raw evidence: build/quality/r73-*.
+
+### R74 - complete
+
+Row construction owns a pending attempt before any child build. It records a
+new root as soon as Panel exposes it and retains the original component list
+until rollback finishes, including children that finish after reentrant close
+empties the live layout. Close includes pending roots; failed acquisition drains
+owned models and accessibility ownership without disposing an otherwise open
+service, preserving retry and unrelated mounted roots. Rollback finishes sibling
+cleanup and preserves original interruptions alongside cleanup failures.
+
+Twelve refresh-boundary cases fail before the fix. Two additional early-child
+cases exposed late models after close and fail before the retained-root/component
+snapshot correction. All 40 relevant lifetime cases now pass, including two
+independent cleanup-failure cases. Final complete Python suites pass 1,780 tests
+per stack. Both stacks execute the companion/lifecycle notebooks and pass fresh
+editable/wheel model/assets/cleanup smoke. Final matched native coverage passes
+14 cases per engine/stack, including eight new 2D/3D close/error/cancellation/early
+child cases, prior reentrant registration and automatic dedicated-page teardown.
+Rendered survivor values and a caller widget mounted outside the victim verify
+actual recovery and preservation; final server/browser error guards are clean.
+
+Earlier fixture attempts are retained as failed evidence: synthetic documents
+collided with minimum-stack shared stylesheets, transient added/removed roots
+produced unknown-model client references, and an early current-stack run logged
+shutdown/queued-patch assertions. The final fixture uses the existing live caller
+root and waits for the survivor's rendered update; it does not filter these errors.
+Final evidence: r74-local-final.log, r74-full-final-*, r74-clean-* and the executed
+r74-final notebooks under ignored build/. The initial broad 1,778-test pass is a
+pre-boundary checkpoint, superseded by the final 1,780-test runs above.

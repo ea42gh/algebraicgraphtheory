@@ -2077,3 +2077,22 @@ def test_retained_native_notifications_serialize_at_real_build_boundary(page, vi
     assert float(page.get_by_label('Node size', exact=True).input_value()) == 28
     page.get_by_role('button', name='Close B', exact=True).click()
     expect(page.get_by_role('button', name='Close B', exact=True)).to_be_disabled()
+
+@pytest.mark.parametrize('action', ['close', 'error', 'cancel', 'child'])
+def test_pending_construction_refresh_failure_preserves_caller_and_survivor(viewer, viewer_url, action):
+    """R74: pre-lifetime close/cancellation drains models and normal controls recover."""
+    dimension = diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url + f'?remediation=r74&dimension={dimension}&refresh_action={action}')
+    plot(viewer).wait_for()
+    viewer.get_by_role('button', name='Check remediation', exact=True).click()
+    result = viewer.locator('[data-remediation-state]')
+    expect(result).to_contain_text('"final_models_drained": true')
+    state = json.loads(result.inner_text())
+    assert state['error_type'] == {'close':'RuntimeError','error':'ValueError','cancel':'KeyboardInterrupt','child':'RuntimeError'}[action]
+    assert all(state[field] for field in ['error_preserved','models_drained','pending_drained','lifetime_drained','caller_preserved','recovered','final_models_drained','main_open'])
+    assert state['closed'] == (action in ('close','child'))
+    expect(viewer.locator('.r74-caller input')).to_have_value('caller after refresh failure')
+    tab(viewer, 'Nodes')
+    number(viewer, 'Node size', 25)
+    assert float(viewer.get_by_label('Node size', exact=True).input_value()) == 25
+    wait_plot(viewer, "p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===25:Array.from(s).every(v=>v===25)}")

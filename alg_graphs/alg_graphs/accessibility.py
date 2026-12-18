@@ -217,9 +217,9 @@ class _AccessibleViewerRow(_LifecycleRow):
         self._refresh_accessibility()
         return model
 
-    def _release_accessibility(self, root=None):
+    def _release_accessibility(self, root=None, *, rollback=False):
         """Drain registered and in-flight ownership, including roots not mounted yet."""
-        errors = CleanupErrors()
+        errors = CleanupErrors(catch=BaseException if rollback else Exception)
         keys = list(self._accessibility_initializers) if root is None else [root.ref["id"]]
         for key in keys:
             lifetime = self._tab_header_lifetimes.pop(key, None)
@@ -230,7 +230,16 @@ class _AccessibleViewerRow(_LifecycleRow):
             for disconnect in self._accessibility_watchers.values():
                 errors.run(disconnect)
             self._accessibility_watchers.clear()
-            errors.run(_dispose_initializer, self._accessibility_service)
+            if not rollback:
+                errors.run(_dispose_initializer, self._accessibility_service)
+        errors.raise_if_any()
+
+    def _rollback_construction(self, root, *, children):
+        errors = CleanupErrors(catch=BaseException)
+        errors.run(self._release_accessibility, root, rollback=True)
+        errors.run(super()._rollback_construction, root, children=children)
+        if self._accessibility_initializers:
+            errors.run(self._refresh_accessibility)
         errors.raise_if_any()
 
     def _cleanup(self, root=None):

@@ -42,6 +42,9 @@ elif 'remediation' in pn.state.session_args:
     result = pn.pane.HTML('')
     action = pn.widgets.Button(name='Check remediation')
     extra_views = []
+    if mode == 'r74':
+        pending_caller=pn.widgets.TextInput(name='Caller after rollback',value='caller',css_classes=['r74-caller'])
+        extra_views=[pending_caller]
     if mode == 'r70':
         reentrant_victim=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=300)
         reentrant_row=reentrant_victim.view()
@@ -130,6 +133,48 @@ elif 'remediation' in pn.state.session_args:
         pn.state.curdoc.on_session_destroyed(finish_session)
         pn.state.curdoc.on_session_destroyed(caller_callback)
     def verify_remediation(event):
+        if mode == 'r74':
+            from bokeh.document import Document
+            victim=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=300)
+            row=victim.view();service=row._accessibility_service;widget=victim._node_size_widget
+            caller=pending_caller
+            doc=pn.state.curdoc;root=doc.get_model_by_id(next(iter(caller._models)))
+            kind=pn.state.session_args.get('refresh_action',[b'close'])[0].decode()
+            original=KeyboardInterrupt('refresh cancelled') if kind=='cancel' else ValueError('refresh failed')
+            components=tuple(row.select())
+            fired=False
+            def during_refresh(event):
+                nonlocal fired
+                if fired:return
+                fired=True
+                if kind=='close':victim.close()
+                else:raise original
+            build=widget._get_model
+            def close_after_child(*args,**kwargs):
+                model=build(*args,**kwargs);victim.close();return model
+            watcher=service.param.watch(during_refresh,'labels') if kind!='child' else None
+            if kind=='child':widget._get_model=close_after_child
+            try:
+                try:row._get_model(doc,root,root)
+                except BaseException as error:
+                    payload=dict(error_type=type(error).__name__,error_preserved=kind in ('close','child') or error is original,
+                                 models_drained=all(not getattr(component,'_models',{}) for component in components),pending_drained=not row._mounts.pending,
+                                 lifetime_drained=not row._tab_header_lifetimes,closed=victim.closed)
+                caller.value='caller after refresh failure'
+                payload['caller_preserved']=caller._models[root.id][0].value==caller.value
+                if kind not in ('close','child'):
+                    retry=row.get_root(doc);widget.value=29
+                    payload['recovered']=not service.disposed and victim.vis.node_size==29 and retry.id in widget._models
+                else:payload['recovered']=True
+                victim.close();victim.close()
+                payload['final_models_drained']=not row._models and not widget._models
+                payload['main_open']=not gui.closed
+                result.object='<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
+            finally:
+                if watcher is not None:service.param.unwatch(watcher)
+                widget._get_model=build
+                victim.close()
+            return
         if mode == 'r70':
             from bokeh.document import Document
             from bokeh.models import Row,CustomJS

@@ -2929,7 +2929,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                       if top is not None for c in top.select()}
         roots = {}
         if layout is not None:
-            roots.update((entry[0].id, entry[0]) for entry in layout._mounts.roots.values())
+            roots.update(layout._mounts.roots_for_cleanup(layout))
             roots.update((life.root.id, life.root) for life in layout._tab_header_lifetimes.values())
         roots = list(roots.values())
         for component in components.values():

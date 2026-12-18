@@ -6273,3 +6273,132 @@ def test_tab_header_reentrant_close_cleans_pending_owned_widget_models_only(moun
         assert not row._tab_header_lifetimes and not row._accessibility_initializers
         gui.close()
     finally:container._cleanup(root);gui.close()
+
+@pytest.mark.parametrize('provided_root', [False, True])
+@pytest.mark.parametrize('mounted', [False, True])
+@pytest.mark.parametrize('action', ['close', 'error', 'cancel'])
+def test_pending_construction_refresh_failure_releases_owned_models(provided_root, mounted, action):
+    """R74: observable refresh before lifetime allocation cannot orphan child models."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos)
+    row = gui.view()
+    service, widget = row._accessibility_service, gui._node_size_widget
+    prior = row.get_root(Document()) if mounted else None
+    doc = Document()
+    caller = pn.widgets.TextInput(value='caller')
+    container = pn.Column(caller)
+    root = container.get_root(doc) if provided_root else None
+    if root is not None: doc.add_root(root)
+    original = KeyboardInterrupt('refresh cancelled') if action == 'cancel' else ValueError('refresh failed')
+    fired = False
+    def during_refresh(event):
+        nonlocal fired
+        if fired: return
+        fired = True
+        if action == 'close': gui.close()
+        else: raise original
+    watcher = service.param.watch(during_refresh, 'labels')
+    try:
+        with pytest.raises(RuntimeError if action == 'close' else type(original)) as result:
+            if root is None: row.get_root(doc)
+            else: row._get_model(doc, root, root)
+        assert fired
+        if action != 'close': assert result.value is original
+        expected = {prior.id} if prior is not None and action != 'close' else set()
+        assert set(row._models) == expected
+        assert set(widget._models) == expected
+        assert set(row._tab_header_lifetimes) == expected
+        assert set(row._mounts.roots) == expected
+        assert not row._mounts.pending
+        if root is not None:
+            caller.value = 'caller after failed construction'
+            assert caller._models[root.id][0].value == caller.value
+        if action != 'close':
+            assert not gui.closed and not service.disposed
+            retry = row.get_root(Document())
+            gui._node_size_widget.value = 29
+            assert gui.vis.node_size == 29 and retry.id in widget._models
+        gui.close(); gui.close()
+        assert not row._models and not widget._models
+    finally:
+        service.param.unwatch(watcher)
+        gui.close()
+        if root is not None:
+            container._cleanup(root)
+            doc.remove_root(root)
+
+@pytest.mark.parametrize('interrupt_type', [ValueError, KeyboardInterrupt])
+def test_pending_construction_preserves_error_and_independent_rollback_failures(monkeypatch, interrupt_type):
+    """R74: failed child cleanup cannot mask acquisition failure or strand siblings."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos)
+    row = gui.view()
+    service, widget, sibling = row._accessibility_service, gui._node_size_widget, gui._edge_width_widget
+    original = interrupt_type('refresh interrupted')
+    def fail_refresh(event): raise original
+    watcher = service.param.watch(fail_refresh, 'labels')
+    cleanup = widget._cleanup
+    fired = False
+    def fail_cleanup(root=None):
+        nonlocal fired
+        cleanup(root)
+        if not fired:
+            fired = True
+            raise RuntimeError('independent widget cleanup failure')
+    monkeypatch.setattr(widget, '_cleanup', fail_cleanup)
+    def leaves(error):
+        if isinstance(error, BaseExceptionGroup): return [leaf for child in error.exceptions for leaf in leaves(child)]
+        return [error]
+    try:
+        with pytest.raises(BaseExceptionGroup) as result: row.get_root(Document())
+        errors = leaves(result.value)
+        assert original in errors
+        assert any(str(error) == 'independent widget cleanup failure' for error in errors)
+        assert fired and not widget._models and not sibling._models and not row._models
+        assert not row._mounts.pending and not row._tab_header_lifetimes
+    finally:
+        service.param.unwatch(watcher)
+        monkeypatch.setattr(widget, '_cleanup', cleanup)
+        gui.close()
+
+@pytest.mark.parametrize('provided_root', [False, True])
+def test_pending_construction_close_during_child_build_drains_late_models(monkeypatch, provided_root):
+    """R74: Panel may finish captured child builds after close empties the row."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos)
+    row = gui.view()
+    components = list(row.select())
+    widget = gui._node_size_widget
+    build = widget._get_model
+    fired = False
+    def close_after_child(*args, **kwargs):
+        nonlocal fired
+        model = build(*args, **kwargs)
+        if not fired:
+            fired = True
+            gui.close()
+        return model
+    monkeypatch.setattr(widget, '_get_model', close_after_child)
+    doc = Document()
+    caller = pn.widgets.TextInput(value='caller')
+    host = pn.Column(caller)
+    root = host.get_root(doc) if provided_root else None
+    if root is not None: doc.add_root(root)
+    try:
+        with pytest.raises(RuntimeError, match='closed'):
+            if root is None: row.get_root(doc)
+            else: row._get_model(doc, root, root)
+        assert fired and gui.closed
+        assert all(not getattr(component, '_models', {}) for component in components)
+        assert not row._mounts.pending
+        if root is not None:
+            caller.value = 'caller after early close'
+            assert caller._models[root.id][0].value == caller.value
+    finally:
+        gui.close()
+        if root is not None:
+            host._cleanup(root)
+            doc.remove_root(root)
