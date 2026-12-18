@@ -173,3 +173,29 @@ r81-package-*.log, r81-final-package-minimum.log, r81-signals-*.log and
 r81-frontend.log. Executed per-step notebooks are saved under
 build/executed/r77-r81/; final server/package evidence is under
 build/quality/r77-r81-evidence/. Generated outputs stay untracked.
+
+
+## Completion and remaining release work
+
+Implemented, verified, committed and pushed in order: 952465c (R77), 604e453
+(R78), 3e2618f (R79), 1b74dcf (R80), 9a9d60f (R81). R79's original-minimum
+failure remains documented above; the replacement minimum passes its affected
+native checks in the final R81 run. Both pre-existing compatibility containers
+were restored to stopped state, and the task-created Python 3.12 container was
+stopped. The pre-existing course and build-helper containers remain running.
+
+[Hosted pipeline 3219940535](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3219940535)
+for final implementation 9a9d60f failed before execution: all seven required jobs
+report ci_quota_exceeded and have no start time. Its minimum jobs use the new
+Python 3.12.16 image. Billing, runners and required gates were not changed. Raw
+API evidence is retained in build/quality/r81-hosted-ci.json. This is a hosting
+blocker, not a local test failure or a hosted pass.
+
+The strongest remaining improvements to release confidence are to run the full
+required hosted matrix after quota is restored, then retain deployed-platform
+Safari/macOS, real spoken screen-reader and physical GPU lifecycle evidence.
+The separately tracked performance p95 target still needs representative-machine
+measurement. Address visible deprecation/sizing warnings in a focused follow-up
+with control/layout regressions before Panel 2.0 migration. These are separate
+from the completed R77-R81 fixes and prevent an unconditional five-star release
+claim from local targeted checks alone.

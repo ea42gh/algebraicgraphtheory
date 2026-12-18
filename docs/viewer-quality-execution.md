@@ -275,3 +275,11 @@ The [R72-R76 remediation plan](viewer-r72-r76-plan.md) addresses the independent
 R72-R76 are implemented and pushed in order. The [final validation and release limits](viewer-r72-r76-plan.md#final-validation-and-release-limits) record 1,809 Python passes per stack, 114 frontend passes, per-step notebook verification, matched native checks and acknowledged server shutdown. Hosted CI remains quota-blocked; deployed-platform and other independent release gates remain open.
 
 The [R77-R81 remediation plan](viewer-r77-r81-plan.md) addresses interrupted reaping, consumed delegation ownership, exact nested-root attribution, async diagnostics and in-flight disconnect compatibility.
+
+
+R77-R81 are complete in order. The [final validation record](viewer-r77-r81-plan.md#r81---complete-final-supported-stack-validation)
+records 1,848 Python passes per supported stack, 116 frontend passes, matched
+notebook and selected native Chromium/WebKit checks, and editable/wheel smoke.
+The approved supported floor is now Python 3.12 / Panel 1.11. Hosted pipeline
+3219940535 remains blocked before execution by ci_quota_exceeded; deployed,
+spoken-accessibility, physical-GPU and latency acceptance gates remain open.
