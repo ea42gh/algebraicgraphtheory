@@ -44,4 +44,21 @@ per engine (caller append/select/close with no repair, in-flight close and hidde
 close), plus fresh editable/isolated-wheel model, assets and cleanup smoke.
 The selected caller pane renders after close and the surviving GUI remains editable.
 
-Pending: R68, R69, R70, R71.
+### R68 - complete
+
+A pure queue now lives on each legacy native view across owner generations.
+Owner adapters still restore exact methods at idle. Retained unowned calls install
+reversible update/remove guards until quiescence; a remount absorbs that guard.
+Synchronous composed delegates run once inside the current job. Native removal
+wins even during delegation. Current Panel's native queue remains untouched.
+
+New regressions fail before the corresponding fixes; all 99 frontend tests pass,
+including the exact-concatenation scope/GC check. Both endpoints execute the
+companion and lifecycle notebooks and pass seven lifetime tests. Five native
+cases per engine pass (R67 publication, scope isolation and retained/remount,
+unowned, composed hooks); the final three generation cases per engine additionally
+verify 3D camera preservation and the last removal change. Maximum native build
+concurrency stays one, caller hooks restore exactly, and survivor controls edit.
+Fresh editable/isolated-wheel model/assets/cleanup smoke passes on both stacks.
+
+Pending: R69, R70, R71.

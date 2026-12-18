@@ -18,7 +18,11 @@ if 'shared_tabs' in pn.state.session_args:
         container.append(('Caller',pn.pane.Markdown('Caller added')))
         button.disabled=True
     append.on_click(append_caller)
-    pn.Column(host,close,append).servable()
+    close_b=pn.widgets.Button(name='Close B')
+    def close_b_viewer(event,owner=owners[1],button=close_b):
+        owner.close();button.disabled=True
+    close_b.on_click(close_b_viewer)
+    pn.Column(host,close,close_b,append).servable()
 elif 'remediation' in pn.state.session_args:
     import json
     import networkx as nx

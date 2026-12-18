@@ -1869,3 +1869,54 @@ def test_queued_caller_tab_publication_survives_last_gui_close(page,viewer_url):
     tab(page,'Nodes');number(page,'Node size',29)
     assert float(page.get_by_label('Node size',exact=True).input_value())==29
     assert errors==[]
+
+
+@pytest.mark.parametrize('mode',['remount','unowned','composed'])
+def test_retained_native_hooks_share_queue_across_owner_generations(page,viewer_url,mode):
+    """R68: old handles and new native callers must share one real build boundary."""
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(viewer_url+'?shared_tabs=1')
+    expect(page.get_by_text('Away content',exact=True)).to_be_visible()
+    page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click();plot(page).wait_for()
+    page.evaluate("""()=>{window.generationHost=("""+_TAB_VIEW+""")('Away');
+      window.retainedGenerationUpdate=generationHost.update_children;
+      window.expectedGenerationUpdate=generationHost._alg_graphs_tab_headers.methods.get('update_children')?.original??generationHost.update_children;
+    }""")
+    page.get_by_role('button',name='Close A',exact=True).click()
+    expect(page.get_by_role('button',name='Close A',exact=True)).to_be_disabled()
+    page.wait_for_function('()=>!generationHost._alg_graphs_tab_headers')
+    if mode=='composed':
+        page.evaluate("""()=>{window.generationHookCalls=0;generationHost.update_children=function(...args){generationHookCalls++;return retainedGenerationUpdate.apply(this,args);};expectedGenerationUpdate=generationHost.update_children;}""")
+    if mode!='unowned':
+        page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click();plot(page).wait_for()
+        page.wait_for_function('()=>generationHost._alg_graphs_tab_headers?.owners.size===1')
+    before_camera=camera(page) if mode!='unowned' else None
+    page.evaluate("""mode=>{const build=generationHost.build_child_views;window.generationCounts={entered:0,active:0,max:0};window.generationHookCalls=0;
+      generationHost.build_child_views=async function(...args){
+        generationCounts.entered++;generationCounts.active++;generationCounts.max=Math.max(generationCounts.max,generationCounts.active);
+        try{if(generationCounts.entered===1)await new Promise(resolve=>window.releaseGenerationBuild=resolve);return await build.apply(this,args);}
+        finally{generationCounts.active--;}
+      };
+      window.generationFirst=mode==='unowned'?retainedGenerationUpdate.call(generationHost):generationHost.update_children();
+    }""",mode)
+    page.wait_for_function('()=>generationCounts.entered===1')
+    entered=page.evaluate("""async mode=>{
+      window.generationSecond=mode==='unowned'?generationHost.update_children():retainedGenerationUpdate.call(generationHost);
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));return generationCounts.entered;
+    }""",mode)
+    assert entered==1
+    page.evaluate('async()=>{releaseGenerationBuild();await Promise.all([generationFirst,generationSecond]);}')
+    assert page.evaluate('()=>generationCounts.max')==1
+    if mode=='composed':assert page.evaluate('()=>generationHookCalls')==1
+    if mode=='unowned':
+        page.wait_for_function('()=>generationHost.update_children===expectedGenerationUpdate')
+        page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click();plot(page).wait_for()
+    tab(page,'Nodes');number(page,'Node size',26)
+    assert float(page.get_by_label('Node size',exact=True).input_value())==26
+    if before_camera is not None:assert coordinates(camera(page))==pytest.approx(coordinates(before_camera),abs=1e-6)
+    page.get_by_role('button',name='Close B',exact=True).click()
+    expect(page.get_by_role('button',name='Close B',exact=True)).to_be_disabled()
+    page.wait_for_function('()=>!generationHost._alg_graphs_tab_headers&&generationHost.update_children===expectedGenerationUpdate')
+    page.locator('.bk-tab').filter(has_text=re.compile('^Away$')).click()
+    expect(page.get_by_text('Away content',exact=True)).to_be_visible()
+    assert errors==[]
