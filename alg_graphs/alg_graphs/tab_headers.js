@@ -13,8 +13,16 @@ function bindTabHeaders(lifetime, owner) {
 function createTabHeaderBinding() {
   // Native record closures receive only their tab view, never a viewer/owner.
   function createTabHeaderRecord(current) {
-    const record = {owners: new Map(), methods: new Map(), disposed: false, tail: Promise.resolve()};
+    const record = {owners: new Map(), methods: new Map(), disposed: false, generation: 0, pending: 0, tail: Promise.resolve()};
     current._alg_graphs_tab_headers = record;
+    record.restore = () => {
+      if (!record.disposed || record.pending) return;
+      for (const [name, {original, wrapper, own}] of record.methods) {
+        if (current[name] !== wrapper) continue;
+        if (own) current[name] = original; else delete current[name];
+      }
+      if (current._alg_graphs_tab_headers === record) delete current._alg_graphs_tab_headers;
+    };
     const wrap = (name, make) => {
       const original = current[name], own = Object.prototype.hasOwnProperty.call(current, name);
       const wrapper = make(original);
@@ -41,8 +49,14 @@ function createTabHeaderBinding() {
     // build_views is not reentrant on the legacy endpoint.
     if (!('_children_update' in current) && typeof current.update_children === 'function') {
       wrap('update_children', original => function(...args) {
-        if (record.disposed) return original.apply(this, args);
-        const update = record.tail.then(() => record.disposed ? undefined : original.apply(this, args));
+        // Retiring ownership cancels only requests made by the departing owner.
+        // Caller requests and retained/composed hooks still share the active gate.
+        if (record.disposed && !record.pending) return original.apply(this, args);
+        const owned = !record.disposed, generation = record.generation;
+        record.pending++;
+        const update = record.tail.then(() =>
+          owned && (record.disposed || generation !== record.generation) ? undefined : original.apply(this, args)
+        ).finally(() => {record.pending--; record.restore();});
         record.tail = update.then(() => undefined, () => undefined);
         return update; // Each caller still receives its original failure.
       });
@@ -56,15 +70,13 @@ function createTabHeaderBinding() {
 
   function acquireTabHeaderBinding(current, lifetime, bindings) {
     const record = current._alg_graphs_tab_headers ?? createTabHeaderRecord(current);
+    record.disposed = false;
     const release = () => {
       bindings.delete(current); record.owners.delete(lifetime.id);
       if (record.owners.size) return;
       record.disposed = true;
-      for (const [name, {original, wrapper, own}] of record.methods) {
-        if (current[name] !== wrapper) continue;
-        if (own) current[name] = original; else delete current[name];
-      }
-      if (current._alg_graphs_tab_headers === record) delete current._alg_graphs_tab_headers;
+      record.generation++;
+      record.restore();
     };
     bindings.set(current, release); record.owners.set(lifetime.id, release);
   }

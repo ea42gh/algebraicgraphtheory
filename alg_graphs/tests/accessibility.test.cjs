@@ -553,3 +553,39 @@ ${nativeTabs.toString()}
   const result=spawnSync(process.execPath,['--expose-gc','-e',script],{encoding:'utf8'});
   assert.equal(result.status,0,result.stdout+result.stderr);
 });
+
+
+test('retirement serializes caller work behind an entered legacy build and cancels owned backlog',async()=>{
+  for(const reject of [false,true]){
+    const tabs=nativeTabs(),l=tabLifetime('in-flight'),calls=[],gates=[];
+    tabs.update_children=function(value){calls.push(value);return new Promise((resolve,reject)=>gates.push({resolve,reject}));};
+    const original=tabs.update_children;bindHeaders(l,tabs);const retained=tabs.update_children;
+    const first=tabs.update_children('entered'),cancelled=tabs.update_children('cancelled');
+    const firstOutcome=first.then(value=>({value}),error=>({error}));
+    await Promise.resolve();closeLifetime(l);
+    const caller=tabs.update_children('caller'),composed=retained.call(tabs,'retained');
+    await Promise.resolve();assert.deepEqual(calls,['entered']);
+    assert.notEqual(tabs.update_children,original,'gate must stay installed until quiescent');
+    if(reject)gates[0].reject(new Error('entered build failed'));else gates[0].resolve(1);
+    const outcome=await firstOutcome;
+    if(reject)assert.match(outcome.error.message,/entered build failed/);else assert.equal(outcome.value,1);
+    assert.equal(await cancelled,undefined);
+    await Promise.resolve();assert.deepEqual(calls,['entered','caller']);
+    gates[1].resolve(2);assert.equal(await caller,2);
+    await Promise.resolve();assert.deepEqual(calls,['entered','caller','retained']);
+    gates[2].resolve(3);assert.equal(await composed,3);
+    assert.equal(tabs.update_children,original);assert.equal(tabs._alg_graphs_tab_headers,undefined);
+  }
+});
+
+test('a remount during retirement reuses its gate without reviving cancelled work or overwriting callers',async()=>{
+  const tabs=nativeTabs(),a=tabLifetime('old'),b=tabLifetime('new'),calls=[];let finish;
+  tabs.update_children=function(value){calls.push(value);return value==='first'?new Promise(resolve=>finish=resolve):Promise.resolve(value);};
+  bindHeaders(a,tabs);const first=tabs.update_children('first'),old=tabs.update_children('old');
+  await Promise.resolve();closeLifetime(a);bindHeaders(b,tabs);
+  const next=tabs.update_children('new');finish(1);await first;await old;assert.equal(await next,'new');
+  assert.deepEqual(calls,['first','new']);
+  const owned=tabs.update_children;tabs.update_children=function(...args){return owned.apply(this,args);};
+  const caller=tabs.update_children;closeLifetime(b);assert.equal(tabs.update_children,caller);
+  assert.equal(await caller.call(tabs,'after'),'after');
+});

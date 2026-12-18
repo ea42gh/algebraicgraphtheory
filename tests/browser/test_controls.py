@@ -1677,3 +1677,39 @@ def test_shared_host_factory_has_no_viewer_scope_and_survives_owner_close(page,v
     page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click();plot(page).wait_for()
     tab(page,'Nodes');assert float(page.get_by_label('Node size',exact=True).input_value())==29
     assert errors==[]
+
+
+def test_last_owner_close_during_native_build_serializes_later_caller_update(page,viewer_url):
+    """R62: a gated real build must finish before caller work enters after close."""
+    import re
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(viewer_url+'?shared_tabs=1')
+    expect(page.get_by_text('Away content',exact=True)).to_be_visible()
+    page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click();plot(page).wait_for()
+    page.evaluate("""()=>{
+      const host=("""+_TAB_VIEW+""")('Away');window.retiringHost=host;
+      window.retiringOriginal=host._alg_graphs_tab_headers.methods.get('update_children')?.original??host.update_children;
+      const build=host.build_child_views;window.buildCounts={entered:0,active:0,max:0};
+      host.build_child_views=async function(...args){
+        buildCounts.entered++;buildCounts.active++;buildCounts.max=Math.max(buildCounts.max,buildCounts.active);
+        try{if(buildCounts.entered===1)await new Promise(resolve=>window.releaseBuild=resolve);return await build.apply(this,args);}
+        finally{buildCounts.active--;}
+      };
+      window.firstBuild=host.update_children();
+    }""")
+    page.wait_for_function('()=>buildCounts.entered===1')
+    page.get_by_role('button',name='Close A',exact=True).click()
+    expect(page.get_by_role('button',name='Close A',exact=True)).to_be_disabled()
+    entered=page.evaluate("""async()=>{
+      window.callerBuild=retiringHost.update_children();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return buildCounts.entered;
+    }""")
+    assert entered==1
+    page.evaluate('async()=>{releaseBuild();await Promise.all([firstBuild,callerBuild]);}')
+    assert page.evaluate('()=>buildCounts.max')==1
+    page.wait_for_function('()=>!retiringHost._alg_graphs_tab_headers&&retiringHost.update_children===retiringOriginal')
+    page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click();plot(page).wait_for()
+    tab(page,'Nodes');number(page,'Node size',31)
+    assert float(page.get_by_label('Node size',exact=True).input_value())==31
+    assert errors==[]
