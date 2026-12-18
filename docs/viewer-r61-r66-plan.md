@@ -72,4 +72,15 @@ cases per engine (2D/3D registration recovery, shared close/remount and hidden
 close). All 82 frontend tests and fresh editable/isolated-wheel model, assets and
 cleanup smoke pass. Raising Bokeh observers leave only caller callbacks behind.
 
-Pending: R64, R65, R66.
+### R64 - complete
+
+Before each owned semantic write, divergence from its previous applied value now
+updates the restoration baseline, including caller removal. The viewer supplies
+live names/validation while owned; clear, retirement and close restore the latest
+caller value. Immediate pre-release external edits remain untouched. Two new
+regressions fail before the fix and all 84 frontend tests pass afterwards. Both
+endpoints execute the notebook and pass seven tab-lifetime tests plus four native
+cases per engine (clear/close in 2D/3D), using real DOM edits and two actual layout
+script refreshes. Fresh editable/wheel model, asset and cleanup smoke passes.
+
+Pending: R65, R66.

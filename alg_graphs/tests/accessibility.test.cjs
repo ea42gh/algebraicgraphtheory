@@ -589,3 +589,38 @@ test('a remount during retirement reuses its gate without reviving cancelled wor
   const caller=tabs.update_children;closeLifetime(b);assert.equal(tabs.update_children,caller);
   assert.equal(await caller.call(tabs,'after'),'after');
 });
+
+
+test('refresh preserves later caller semantic values for clear retirement and disposal',()=>{
+  for(const action of ['clear','retire','dispose']){
+    const f=setup(),owned=f.owner.children();f.owner.children=()=>owned;
+    f.context.data.validation={size:'invalid'};f.state.reconcile();
+    for(const suffix of ['first','latest']){
+      f.input.setAttribute('aria-label','Caller '+suffix);
+      f.input.setAttribute('aria-invalid','false');
+      f.input.setAttribute('aria-description','Caller validation '+suffix);
+      f.up.setAttribute('aria-label','Caller increase '+suffix);
+      f.state.reconcile();f.state.reconcile();
+      assert.equal(f.input.attrs['aria-label'],'Node size');
+      assert.equal(f.input.attrs['aria-invalid'],'true');
+    }
+    if(action==='clear'){
+      f.context.data.labels.size='';owned[0].model.title='';f.context.data.validation.size='';f.state.reconcile();
+    }else if(action==='retire'){f.owner.children=()=>[f.tabsView];f.state.reconcile();}
+    else f.state.dispose();
+    assert.equal(f.input.attrs['aria-label'],'Caller latest',action);
+    assert.equal(f.input.attrs['aria-invalid'],'false',action);
+    assert.equal(f.input.attrs['aria-description'],'Caller validation latest',action);
+    assert.equal(f.up.attrs['aria-label'],'Caller increase latest',action);
+    f.state.dispose();
+  }
+});
+
+test('caller semantic removals survive a subsequent owned refresh and close',()=>{
+  const f=setup();f.state.dispose();
+  for(const name of ['aria-label','aria-invalid','aria-description'])f.input.setAttribute(name,'Original caller');
+  f.context.data.validation={size:'invalid'};vm.runInNewContext(`(function(){${source}\n})()`,f.context);
+  for(const name of ['aria-label','aria-invalid','aria-description'])f.input.removeAttribute(name);
+  f.state.reconcile();f.state.dispose();
+  for(const name of ['aria-label','aria-invalid','aria-description'])assert.equal(f.input.getAttribute(name),null);
+});

@@ -1726,3 +1726,38 @@ def test_registration_observer_failure_rolls_back_and_live_controls_recover(view
     expect(result).to_contain_text('"caller_preserved": true')
     tab(viewer,'Nodes');number(viewer,'Node size',28)
     assert float(viewer.get_by_label('Node size',exact=True).input_value())==28
+
+
+@pytest.mark.parametrize('release',['clear','close'])
+def test_caller_semantics_survive_real_refresh_and_release(viewer,viewer_url,release):
+    """R64: later native DOM edits become the restoration baseline after refresh."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?dimension={dimension}&tab_reliability=1');plot(viewer).wait_for()
+    tab(viewer,'Nodes')
+    viewer.get_by_label('Node size',exact=True).evaluate("""input=>{
+      window.callerSemanticInput=input;
+      const seen=new Set(),walk=v=>{
+        if(!v||seen.has(v))return null;seen.add(v);
+        if(v._state?.reconcile&&v.model.data?.fields?.node_size)return v;
+        const c=typeof v.children==='function'?v.children():(v.child_views??v._child_views??[]);
+        for(const child of (typeof c.values==='function'?c.values():(Symbol.iterator in Object(c)?c:Object.values(c)))){
+          const found=walk(child);if(found)return found;
+        }return null;
+      };
+      for(const root of Bokeh.index.roots){const found=walk(root);if(found){window.callerSemanticService=found;break;}}
+      const service=callerSemanticService;
+      window.callerSemanticId=service.model.data.fields.node_size[0];
+      service.model.data.validation={[callerSemanticId]:'invalid'};
+      input.setAttribute('aria-label','Caller custom name');
+      input.setAttribute('aria-invalid','false');
+      input.setAttribute('aria-description','Caller custom status');
+      service.run_script('after_layout');service.run_script('after_layout');
+    }""")
+    expect(viewer.get_by_label('Node size',exact=True)).to_have_attribute('aria-invalid','true')
+    if release=='clear':
+        viewer.evaluate("()=>{const s=callerSemanticService;s.model.data.labels={...s.model.data.labels,[callerSemanticId]:''};s.model.data.validation={};}")
+        expect(viewer.get_by_label('Caller custom name',exact=True)).to_have_attribute('aria-invalid','false')
+    else:
+        viewer.get_by_role('button',name='Close main viewer',exact=True).click()
+        expect(viewer.get_by_role('button',name='Close main viewer',exact=True)).to_be_disabled()
+    assert viewer.evaluate("()=>['aria-label','aria-invalid','aria-description'].map(name=>callerSemanticInput.getAttribute(name))")==['Caller custom name','false','Caller custom status']

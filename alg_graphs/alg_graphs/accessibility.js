@@ -101,8 +101,13 @@ const inputSemantics = new Map();
 const setSemantic = (input, name, value) => {
   let attributes = inputSemantics.get(input);
   if (!attributes) { attributes = new Map(); inputSemantics.set(input, attributes); }
-  if (!attributes.has(name)) attributes.set(name, {original: input.getAttribute(name)});
-  input.setAttribute(name, value); attributes.get(name).applied = String(value);
+  const current = input.getAttribute(name);
+  let saved = attributes.get(name);
+  if (!saved) { saved = {original: current}; attributes.set(name, saved); }
+  // Live viewer semantics remain authoritative while owned. Preserve a later
+  // caller write (including removal) as the value to restore on release.
+  else if (current !== saved.applied) saved.original = current;
+  input.setAttribute(name, value); saved.applied = String(value);
 };
 const restoreSemantic = (input, name) => {
   const attributes = inputSemantics.get(input), saved = attributes?.get(name);
