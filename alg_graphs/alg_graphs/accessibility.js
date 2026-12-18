@@ -104,12 +104,47 @@ const views = () => {
 };
 const rootOf = current => current.el?.shadowRoot ??
   (typeof current.shadow_el?.querySelector === "function" ? current.shadow_el : current.el);
+const buttonRenders = new Map();
+const restoreButtonRender = current => {
+  const saved = buttonRenders.get(current);
+  if (current.render === saved.wrapper) {
+    if (saved.own) current.render = saved.original;
+    else delete current.render;
+  }
+  buttonRenders.delete(current);
+};
+const ownButtonRender = current => {
+  if (buttonRenders.has(current) || typeof current.render !== 'function') return;
+  const original = current.render;
+  const wrapper = function(...args) {
+    const root = rootOf(this), button = root?.querySelector('button');
+    const focused = button && (root.activeElement === button || document.activeElement === button);
+    const result = original.apply(this, args);
+    if (!disposed) observe(rootOf(this));
+    const replacement = rootOf(this)?.querySelector('button');
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    // Native Bokeh recreates Button DOM on label/type updates. Restore only
+    // this same action when its old focus fell to the document, never a caller's.
+    if (!disposed && focused && replacement?.isConnected && !replacement.disabled &&
+        (!active || active === document.body)) replacement.focus({preventScroll: true});
+    return result;
+  };
+  buttonRenders.set(current, {original, wrapper, own: Object.prototype.hasOwnProperty.call(current, 'render')});
+  current.render = wrapper;
+};
 const focusable = "input:not([type=hidden]), select, textarea, [role=slider]";
 const observe = root => {
-  if (!root || roots.has(root)) return;
-  roots.add(root);
-  observer.observe(root, {childList: true, subtree: true});
-  if (listeners.has(root)) return;
+  if (!root) return;
+  if (!roots.has(root)) {
+    roots.add(root);
+    observer.observe(root, {childList: true, subtree: true});
+  }
+  if (listeners.has(root)) {
+    const {sheet} = listeners.get(root);
+    if (sheet.parentNode !== root) root.appendChild(sheet);
+    return;
+  }
   const sheet = document.createElement("style");
   sheet.dataset.gvAccessibility = "";
   sheet.textContent = style;
@@ -152,6 +187,12 @@ const reconcile = () => {
   if (disposed) return;
   const all = views();
   const liveModels = new Set(all.map(current => current.model));
+  for (const current of buttonRenders.keys()) {
+    if (!all.includes(current) || !data.focus_buttons?.includes(current.model?.id)) restoreButtonRender(current);
+  }
+  for (const current of all) {
+    if (data.focus_buttons?.includes(current.model?.id)) ownButtonRender(current);
+  }
   for (const [model, signals] of modelSignals) {
     if (!liveModels.has(model)) {
       for (const signal of signals) signal.disconnect(schedule);
@@ -292,6 +333,7 @@ state.dispose = () => {
     root.removeEventListener('click', click);
     sheet.remove(); delete root._gvTabs;
   }
+  for (const current of buttonRenders.keys()) restoreButtonRender(current);
   for (const root of tabOrders.keys()) restoreTabOrder(root);
   for (const input of inputSemantics.keys()) restoreInput(input);
   for (const input of supplementalColors.keys()) restoreColor(input);

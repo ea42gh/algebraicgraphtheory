@@ -3,16 +3,22 @@ from importlib.resources import files
 from weakref import ref
 import panel as pn
 import param
-from .lifecycle import _LifecycleRow, _dispose_initializer
+from .lifecycle import _LifecycleRow, _dispose_initializer, _cleanup_detached_widget_models
 from .widget_compat import SemanticLiteralInput, displayed_param_widgets, get_widget_label, literal_input_semantics
 
-# Ship primary contrast with each owned Button's initial model, before layout.
+# Ship action contrast with each owned Button's initial model, before layout.
 PRIMARY_ACTION_STYLE = """
 button.bk-btn-primary {
   color: #fff !important; background-color: #286090 !important; border-color: #204d74 !important;
 }
 button.bk-btn-primary:hover, button.bk-btn-primary:active {
   background-color: #204d74 !important;
+}
+button.bk-btn-success {
+  color: #fff !important; background-color: #2e7d32 !important; border-color: #1b5e20 !important;
+}
+button.bk-btn-success:hover, button.bk-btn-success:active {
+  background-color: #1b5e20 !important;
 }
 """
 
@@ -68,12 +74,13 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
     fields = param.Dict(default={})
     color_entries = param.Dict(default={})
     validation = param.Dict(default={})
+    focus_buttons = param.List(default=[])
     disposed = param.Boolean(default=False)
     _template = '<div id="accessibility" aria-hidden="true"></div>'
     _scripts = {"after_layout": _SCRIPT, "disposed": "state.dispose?.();",
                 "remove": "state.dispose?.();", "labels": "state.reconcile?.();",
                 "fields": "state.reconcile?.();", "color_entries": "state.reconcile?.();",
-                "validation": "state.reconcile?.();"}
+                "validation": "state.reconcile?.();", "focus_buttons": "state.reconcile?.();"}
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
         # Controls precede this owned child. Populate IDs before serializing its
@@ -109,15 +116,18 @@ class _AccessibleViewerRow(_LifecycleRow):
                 fields.append('label' if 'label' in component.param else 'name')
                 if isinstance(component, SemanticLiteralInput):
                     fields.append('literal_validation')
-            # Panel layouts share a list-valued objects parameter, including
-            # FlexBox and named containers that do not inherit Row/Column/Tabs.
-            if 'objects' in component.param and isinstance(component.param['objects'], param.List):
+            # Panel layouts expose list/mapping objects parameters, including
+            # FlexBox, GridSpec and named containers beyond Row/Column/Tabs.
+            if 'objects' in component.param and isinstance(component.param['objects'], (param.List, param.Dict)):
                 fields.append('objects')
             if fields:
                 targets[component] = fields
         for component in list(self._accessibility_watchers):
             if component not in targets:
                 self._accessibility_watchers.pop(component)()
+                if isinstance(component, pn.widgets.Widget):
+                    roots = {key: entry[0] for key, entry in self._mounts.roots.items()}
+                    _cleanup_detached_widget_models(component, roots)
         for component, field in targets.items():
             if component not in self._accessibility_watchers:
                 watcher = component.param.watch(self._accessibility_changed, field)
@@ -130,6 +140,7 @@ class _AccessibleViewerRow(_LifecycleRow):
             return
         self._sync_accessibility_watchers(owner)
         labels, fields, color_entries, validation = {}, {}, {}, {}
+        focus_buttons = []
         # A Panel child can have several mounted models. Each frontend service
         # walks only its parent view; the shared ID registry includes live roots.
         for root_id in self._accessibility_initializers:
@@ -142,6 +153,10 @@ class _AccessibleViewerRow(_LifecycleRow):
                         validation[entry[0].id] = status
                 if entry is not None:
                     labels[entry[0].id] = str(label)
+            for attribute in ('_force3d_button', '_camera_force3d_button', '_save_btn'):
+                entry = getattr(owner, attribute)._models.get(root_id)
+                if entry is not None:
+                    focus_buttons.append(entry[0].id)
             # Raw Bokeh sliders use their live frontend title, not a cached label.
             for field, attr in {"node_color":"_node_color_widget", "edge_color":"_edge_color_widget",
                                 "node_textfont.color":"_node_textfont_color_widget"}.items():
@@ -151,7 +166,7 @@ class _AccessibleViewerRow(_LifecycleRow):
                     color_entries[picker[0].id] = entry[0].id
             for field, identities in _field_model_ids(owner, root_id).items():
                 fields.setdefault(field, []).extend(i for i in identities if i not in fields.get(field, []))
-        self._accessibility_service.param.update(labels=labels, fields=fields, color_entries=color_entries, validation=validation)
+        self._accessibility_service.param.update(labels=labels, fields=fields, color_entries=color_entries, validation=validation, focus_buttons=focus_buttons)
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
         model = super()._get_model(doc, root, parent, comm)

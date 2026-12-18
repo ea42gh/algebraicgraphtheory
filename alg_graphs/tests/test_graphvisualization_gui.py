@@ -5846,7 +5846,7 @@ def test_accessibility_literal_wrong_type_is_explicit_and_retires_with_widget():
     finally:gui.close()
 
 
-@pytest.mark.parametrize('layout_type',[pn.FlexBox,pn.GridBox,pn.Accordion])
+@pytest.mark.parametrize('layout_type',[pn.FlexBox,pn.GridBox,pn.Accordion,pn.GridSpec])
 @pytest.mark.parametrize('action',['remove','replace','retire_container'])
 def test_nested_layout_mutations_release_accessibility_ownership_without_refresh(layout_type,action):
     """R59: nested insertion/retirement must not wait for unrelated label edits."""
@@ -5858,7 +5858,8 @@ def test_nested_layout_mutations_release_accessibility_ownership_without_refresh
     container=layout_type();outer=pn.Column(container)
     gui.controls.append(('Extension',outer))
     widget=make_widget(pn.widgets.TextInput,'Nested value')
-    container.append(('Nested',widget) if layout_type is pn.Accordion else widget)
+    if layout_type is pn.GridSpec:container[0,0]=widget
+    else:container.append(('Nested',widget) if layout_type is pn.Accordion else widget)
     try:
         model_id=widget._models[root.id][0].id
         assert widget in row._accessibility_watchers
@@ -5866,10 +5867,13 @@ def test_nested_layout_mutations_release_accessibility_ownership_without_refresh
         set_widget_label(widget,'Renamed nested value')
         assert row._accessibility_service.labels[model_id]=='Renamed nested value'
         reference=weakref.ref(widget)
-        if action=='remove':container.clear()
+        if action=='remove':
+            if layout_type is pn.GridSpec:del container[0,0]
+            else:container.clear()
         elif action=='replace':
             replacement=make_widget(pn.widgets.TextInput,'Replacement')
-            container[0]=('Replacement',replacement) if layout_type is pn.Accordion else replacement
+            if layout_type is pn.GridSpec:container[0,0]=replacement
+            else:container[0]=('Replacement',replacement) if layout_type is pn.Accordion else replacement
             assert replacement in row._accessibility_watchers
         else:
             outer.clear()
@@ -5884,7 +5888,7 @@ def test_nested_layout_mutations_release_accessibility_ownership_without_refresh
     finally:gui.close()
 
 
-@pytest.mark.parametrize('layout_type',[pn.FlexBox,pn.GridBox,pn.Accordion])
+@pytest.mark.parametrize('layout_type',[pn.FlexBox,pn.GridBox,pn.Accordion,pn.GridSpec])
 def test_nested_retirement_preserves_caller_label_callbacks(layout_type):
     """R59: removing a nested widget releases only the viewer's own watchers."""
     from bokeh.document import Document
@@ -5892,15 +5896,92 @@ def test_nested_retirement_preserves_caller_label_callbacks(layout_type):
     graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
     row=gui.view();row.get_root(Document())
     widget=make_widget(pn.widgets.TextInput,'Caller observed')
-    container=layout_type(('Nested',widget)) if layout_type is pn.Accordion else layout_type(widget)
+    container=layout_type()
+    if layout_type is pn.GridSpec:container[0,0]=widget
+    else:container.append(('Nested',widget) if layout_type is pn.Accordion else widget)
     gui.controls.append(('Extension',container))
     field='label' if 'label' in widget.param else 'name'
     calls=[];external=widget.param.watch(lambda event:calls.append(event.new),field)
     try:
-        container.clear()
+        if layout_type is pn.GridSpec:del container[0,0]
+        else:container.clear()
         assert widget not in row._accessibility_watchers
         set_widget_label(widget,'After retirement')
         assert calls==['After retirement']
     finally:
         widget.param.unwatch(external)
+        gui.close()
+
+
+
+def test_saved_success_contrast_is_available_in_the_initial_button_model():
+    """R60: success feedback has adequate text contrast before any layout script."""
+    import re
+    from bokeh.document import Document
+    from matplotlib.colors import to_rgb
+    from alg_graphs.widget_compat import get_widget_label
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos,force_3d=True)
+    button=gui._save_btn;model=button.get_root(Document())
+    try:
+        gui._mark_saved_state()
+        assert model.button_type=='success' and get_widget_label(button)=='SAVED'
+        css='\n'.join(sheet if isinstance(sheet,str) else getattr(sheet,'css','') for sheet in model.stylesheets)
+        rule=re.search(r'button\.bk-btn-success\s*\{([^}]+)\}',css)
+        assert rule,'Saved-success contrast must ship with the initial model'
+        values=dict(part.strip().split(':',1) for part in rule[1].split(';') if ':' in part)
+        def luminance(value):
+            rgb=to_rgb(value.split()[0])
+            return sum(weight*(channel/12.92 if channel<=.04045 else ((channel+.055)/1.055)**2.4)
+                       for weight,channel in zip((.2126,.7152,.0722),rgb))
+        a,b=luminance(values['color']),luminance(values['background-color'])
+        assert (max(a,b)+.05)/(min(a,b)+.05)>=4.5
+        gui._reset_save_feedback()
+        assert model.button_type=='primary' and get_widget_label(button)=='SAVE'
+    finally:
+        button._cleanup(model)
+        gui.close()
+
+
+
+def test_action_focus_boundary_targets_only_the_owned_gui_actions():
+    """R60: the native render boundary must not adopt a caller's extra Button."""
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import make_widget
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();root=row.get_root(Document())
+    caller=make_widget(pn.widgets.Button,'Caller action')
+    gui.controls.append(('Caller',pn.Column(caller)))
+    try:
+        expected={getattr(gui,name)._models[root.id][0].id for name in ('_force3d_button','_camera_force3d_button','_save_btn')}
+        assert set(row._accessibility_service.focus_buttons)==expected
+        assert caller._models[root.id][0].id not in expected
+    finally:gui.close()
+
+
+
+def test_mapping_retirement_preserves_attached_models_and_other_caller_roots():
+    """R59 audit: legacy detached-model cleanup must be scoped to owned roots."""
+    from bokeh.document import Document
+    from alg_graphs.lifecycle import _cleanup_detached_widget_models
+    from alg_graphs.widget_compat import make_widget
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();root=row.get_root(Document())
+    widget=make_widget(pn.widgets.TextInput,'Shared grid field')
+    grid=pn.GridSpec();grid[0,0]=widget
+    gui.controls.append(('Grid',grid))
+    caller=pn.Column(widget);caller_root=caller.get_root(Document())
+    caller_model=widget._models[caller_root.id][0]
+    try:
+        _cleanup_detached_widget_models(widget,{root.id:root})
+        assert root.id in widget._models
+        del grid[0,0]
+        assert root.id not in widget._models
+        assert caller_root.id in widget._models
+        widget.value='caller survives'
+        assert caller_model.value=='caller survives'
+        gui.close()
+        widget.value='after GUI close'
+        assert caller_model.value=='after GUI close'
+    finally:
+        caller._cleanup(caller_root)
         gui.close()

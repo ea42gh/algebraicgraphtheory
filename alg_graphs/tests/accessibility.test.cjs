@@ -24,7 +24,7 @@ function root() {
       if (selector === '.js-plotly-plot') return this.plots;
       return this.inputs;
     },
-    appendChild(sheet) {this.sheets.push(sheet);},
+    appendChild(sheet) {sheet.parentNode=this;this.sheets.push(sheet);},
     addEventListener(k,fn) {this.listeners[k]=fn;},
     removeEventListener(k,fn) {if(this.listeners[k]===fn) delete this.listeners[k];}};
 }
@@ -341,4 +341,63 @@ test('original caller input semantics survive owned validation and disposal',()=
   assert.equal(f.input.attrs['aria-label'],'Caller name');
   assert.equal(f.input.attrs['aria-invalid'],'true');
   assert.equal(f.input.attrs['aria-description'],'Caller validation');
+});
+
+
+function ownedAction(f) {
+  const host={isConnected:true},shadow=root();host.shadowRoot=shadow;
+  f.context.document.body=element();f.context.document.activeElement=f.context.document.body;
+  const makeButton=()=>{
+    const button={...element(),isConnected:true,disabled:false};
+    button.focus=()=>{button.focused=true;shadow.activeElement=button;f.context.document.activeElement=host;};
+    return button;
+  };
+  let button=makeButton();
+  shadow.querySelector=selector=>selector==='button'?button:null;
+  const action={el:host,model:{id:'saved-action'},children:()=>[],render(){
+    const focused=shadow.activeElement===button;
+    button.isConnected=false;button=makeButton();
+    for(const sheet of shadow.sheets) sheet.parentNode=null;shadow.sheets=[];
+    if(focused){shadow.activeElement=null;f.context.document.activeElement=f.context.document.body;}
+  }};
+  const children=f.owner.children();f.owner.children=()=>[...children,action];
+  f.context.data.focus_buttons=['saved-action'];
+  return {action,shadow,button:()=>button,original:action.render};
+}
+
+test('owned action rerenders retain native focus on the same action and restore the render hook',()=>{
+  const f=setup(),a=ownedAction(f);f.state.reconcile();
+  a.button().focus();a.action.render();assert.equal(a.button().focused,true);
+  assert.notEqual(a.action.render,a.original);
+  f.state.dispose();assert.equal(a.action.render,a.original);
+});
+
+test('action rerenders do not steal caller focus and retirement restores only owned hooks',()=>{
+  const f=setup(),a=ownedAction(f);f.state.reconcile();
+  const caller=element();f.context.document.activeElement=caller;
+  a.action.render();assert.equal(f.context.document.activeElement,caller);
+  assert.notEqual(a.button().focused,true);
+  const native=f.owner.children();f.owner.children=()=>native.filter(v=>v!==a.action);
+  f.state.reconcile();assert.equal(a.action.render,a.original);f.state.dispose();
+  const other=setup(),b=ownedAction(other);other.state.reconcile();
+  const replacement=()=>{};b.action.render=replacement;other.state.dispose();
+  assert.equal(b.action.render,replacement);
+});
+
+
+test('owned action hooks restore the original prototype lookup',()=>{
+  const f=setup(),a=ownedAction(f);
+  delete a.action.render;Object.setPrototypeOf(a.action,{render:a.original});
+  f.state.reconcile();assert.equal(Object.hasOwn(a.action,'render'),true);
+  f.state.dispose();assert.equal(Object.hasOwn(a.action,'render'),false);
+  assert.equal(a.action.render,a.original);
+});
+
+
+test('native action rerender restores the owned focus stylesheet once',()=>{
+  const f=setup(),a=ownedAction(f);f.state.reconcile();
+  const sheet=a.shadow.sheets[0];a.button().focus();a.action.render();
+  assert.deepEqual(a.shadow.sheets,[sheet]);
+  f.state.reconcile();f.state.reconcile();assert.equal(a.shadow.sheets.length,1);
+  f.state.dispose();assert.equal(sheet.removed,true);
 });

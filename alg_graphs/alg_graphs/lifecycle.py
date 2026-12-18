@@ -143,3 +143,20 @@ def cleanup_components(components, roots):
         if hasattr(component, "_callback_context"):
             component._callback_context = None
     errors.raise_if_any()
+
+
+
+def _cleanup_detached_widget_models(widget, roots):
+    """Finish stale per-root registrations only after a parent detached its model.
+
+    Legacy mapping-layout deletion can lose its old-object snapshot. Delegate
+    cleanup back to Panel for disconnected owned roots, never attached models or
+    another caller's root. This is retirement work, not an update-time scan.
+    """
+    for key, root in roots.items():
+        entry = widget._models.get(key)
+        if entry is None:
+            continue
+        model, parent = entry
+        if parent is not None and model not in parent.references():
+            widget._cleanup(root)

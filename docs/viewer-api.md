@@ -193,4 +193,7 @@ Weighted shortest paths normalize examined NumPy integer costs to exact Python i
 Owned signal literal editors delegate parsing/type conversion to Panel and retain caller labels independently of parser status decorations. Accessibility receives explicit literal-validation metadata; words such as `(invalid)` in labels never determine validity. Cleared/retired input semantics restore only attributes owned by the viewer, preserving later caller edits.
 
 
-Nested control ownership follows list-valued layout `objects` parameters, including FlexBox, GridBox and Accordion. Removal/replacement releases the viewer label/status subscriptions without waiting for an unrelated control edit; caller subscriptions are preserved.
+Nested control ownership follows list- or mapping-valued layout `objects` parameters, including FlexBox, GridBox, Accordion and GridSpec. Removal/replacement releases the viewer label/status subscriptions without waiting for an unrelated control edit; caller subscriptions are preserved.
+
+
+Owned action buttons retain native keyboard focus across framework label/type rerenders. Their per-view render adapter restores only the same action when native focus falls to the document, preserves caller focus/hooks, reinstalls owned focus styling if the native root is cleared, and releases its hook on retirement/close. Primary and saved-success colors ship in the button model; no custom Tab navigation is introduced.

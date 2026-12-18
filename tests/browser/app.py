@@ -16,8 +16,8 @@ if 'remediation' in pn.state.session_args:
         import gc
         from weakref import ref
         from alg_graphs.widget_compat import make_widget
-        nested_boxes = [pn.FlexBox(),pn.GridBox(ncols=1),pn.Accordion()]
-        nested_names = ['FlexBox','GridBox','Accordion']
+        nested_boxes = [pn.FlexBox(),pn.GridBox(ncols=1),pn.Accordion(),pn.GridSpec()]
+        nested_names = ['FlexBox','GridBox','Accordion','GridSpec']
         gui._tab_signal.append(pn.Column(*nested_boxes))
         nested_row = gui.view()
         nested_state = {'references':[], 'edits':set()}
@@ -28,14 +28,16 @@ if 'remediation' in pn.state.session_args:
                     nested_state['edits'].add(key)
                 widget.param.watch(edited,'value')
                 nested_state['references'].append(ref(widget))
-                box.append((name,widget) if isinstance(box,pn.Accordion) else widget)
+                if isinstance(box,pn.GridSpec):box[0,0]=widget
+                else:box.append((name,widget) if isinstance(box,pn.Accordion) else widget)
                 if isinstance(box,pn.Accordion):
                     box.active=[0]
         remove_nested = pn.widgets.Button(name='Remove nested controls')
         collect_nested = pn.widgets.Button(name='Check nested collection')
         def remove_nested_controls(event):
             for box in nested_boxes:
-                box.clear()
+                if isinstance(box,pn.GridSpec):del box[0,0]
+                else:box.clear()
             result.object='<pre data-remediation-state>'+escape(json.dumps({'removed':True}))+'</pre>'
         def check_nested_collection(event):
             gc.collect()
@@ -134,7 +136,7 @@ if 'remediation' in pn.state.session_args:
             payload=dict(rejected=rejected,figure_preserved=before==gui.vis.fig.to_json(),valid_diameter=compute_graph_diameter(good,weight='cost'))
         elif mode == 'r59':
             add_nested_controls()
-            payload=dict(added=3)
+            payload=dict(added=4)
         elif mode == 'r58':
             from alg_graphs.widget_compat import set_widget_label,displayed_param_widgets
             set_widget_label(gui._node_size_widget,'Gain (invalid) channel')
@@ -183,6 +185,7 @@ elif pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
     pn.extension('plotly')
     dimension = int(pn.state.session_args.get('dimension',[b'3'])[0])
     renderer = GraphVisualization(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},fig_size=(500,620))
+    renderer_owners = {'renderer':renderer}
     pane = renderer.view()
     host = pn.Column(pane)
     append = pn.widgets.Button(name='Append renderer legend')
@@ -197,6 +200,7 @@ elif pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
         renderer.node_textfont['size'] = 77
         renderer.arrow_params['style'] = 5
         renderer = GraphVisualization(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},fig_size=(500,620))
+        renderer_owners['renderer'] = renderer
         renderer.node_size = 26.
         host[0] = renderer.view()
     recreate.on_click(recreate_after_close)
@@ -208,7 +212,7 @@ elif pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
         renderer.update(nodes=True,edges=False,arrows=False,signal=False,refresh=True)
     edit.on_click(publish)
     close.on_click(lambda event: renderer.close())
-    pn.state.curdoc.on_session_destroyed(lambda context,renderer=renderer: renderer.close())
+    pn.state.curdoc.on_session_destroyed(lambda context,owners=renderer_owners: owners['renderer'].close())
     pn.Column(pn.Row(append,replace,remove,edit,close,recreate),host).servable()
 else:
     """Local, seeded integration fixture using the production viewer and controls."""

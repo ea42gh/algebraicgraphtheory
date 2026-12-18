@@ -1050,26 +1050,28 @@ def test_remote_benchmark_records_server_versions_and_preserves_caller_server(tm
         log.close()
 
 
+def _button_text_contrast(button):
+    return button.evaluate(r"""e => {
+      const s=getComputedStyle(e);
+      const luminance=color => {
+        const channels=color.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{
+          v/=255; return v<=.04045 ? v/12.92 : ((v+.055)/1.055)**2.4;
+        });
+        return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
+      };
+      const a=luminance(s.color), b=luminance(s.backgroundColor);
+      return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    }""")
+
+
 def test_primary_actions_have_sufficient_text_contrast(viewer):
     """Use computed styles: native platform defaults vary across Panel versions."""
-    def contrast(button):
-        return button.evaluate(r"""e => {
-          const s=getComputedStyle(e);
-          const luminance=color => {
-            const channels=color.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{
-              v/=255; return v<=.04045 ? v/12.92 : ((v+.055)/1.055)**2.4;
-            });
-            return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
-          };
-          const a=luminance(s.color), b=luminance(s.backgroundColor);
-          return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
-        }""")
     for tab in ("General", "Camera"):
         viewer.get_by_role("tab", name=tab, exact=True).click()
         actions = viewer.locator("button.bk-btn-primary:visible").all()
         assert actions, f"No primary action checked in {tab}"
         for action in actions:
-            assert contrast(action) >= 4.5
+            assert _button_text_contrast(action) >= 4.5
 
 
 @pytest.mark.parametrize('tab_name,label,layer',[('Nodes','Node color','nodes'),('Nodes','Text color','nodes'),('Edges','Edge color','edges')])
@@ -1496,20 +1498,50 @@ def test_nested_container_control_retirement_releases_without_unrelated_refresh(
     dimension=diagnostics(viewer)['dimension']
     viewer.goto(viewer_url+f'?remediation=r59&dimension={dimension}');plot(viewer).wait_for()
     viewer.get_by_role('button',name='Check remediation',exact=True).click()
-    expect(viewer.locator('[data-remediation-state]')).to_contain_text('"added": 3')
+    expect(viewer.locator('[data-remediation-state]')).to_contain_text('"added": 4')
     viewer.get_by_role('tab',name='Signal',exact=True).click()
-    for name in ('FlexBox','GridBox','Accordion'):
+    for name in ('FlexBox','GridBox','Accordion','GridSpec'):
         field=viewer.get_by_label('Nested '+name,exact=True)
         expect(field).to_be_visible()
         field.fill('edited');field.press('Tab')
     viewer.get_by_role('button',name='Remove nested controls',exact=True).click()
     expect(viewer.locator('[data-remediation-state]')).to_contain_text('"removed": true')
-    for name in ('FlexBox','GridBox','Accordion'):
+    for name in ('FlexBox','GridBox','Accordion','GridSpec'):
         expect(viewer.get_by_label('Nested '+name,exact=True)).to_have_count(0)
     viewer.get_by_role('button',name='Check nested collection',exact=True).click()
     state=viewer.locator('[data-remediation-state]')
-    expect(state).to_contain_text('"collected": 3')
+    expect(state).to_contain_text('"collected": 4')
     expect(state).to_contain_text('"owned_remaining": 0')
-    expect(state).to_contain_text('"edits": ["Accordion", "FlexBox", "GridBox"]')
+    expect(state).to_contain_text('"edits": ["Accordion", "FlexBox", "GridBox", "GridSpec"]')
     viewer.get_by_role('tab',name='Nodes',exact=True).click()
     expect(viewer.get_by_label('Node size',exact=True)).to_be_visible()
+
+
+def test_saved_feedback_contrast_survives_keyboard_restore_hover_and_reset(viewer):
+    """R60: the native saved-success state must meet the primary text threshold."""
+    dimension=diagnostics(viewer)['dimension']
+    tab(viewer,'Camera')
+    save=viewer.get_by_role('button',name='SAVE',exact=True)
+    if dimension==2:
+        expect(save).to_be_disabled()
+        viewer.get_by_role('button',name='Switch to 3D',exact=True).click()
+        wait_state(viewer,'dimension',3)
+    expect(save).to_be_enabled()
+    save.press('Enter')
+    saved=viewer.get_by_role('button',name='SAVED',exact=True)
+    expect(saved).to_be_focused()
+    assert _button_text_contrast(saved)>=4.5
+    saved.hover()
+    assert _button_text_contrast(saved)>=4.5
+    saved.press('Tab')
+    restore=viewer.get_by_role('button',name='RESTORE',exact=True)
+    expect(restore).to_be_focused()
+    restore.press('Enter')
+    expect(saved).to_be_visible()
+    assert _button_text_contrast(saved)>=4.5
+    restore.press('Shift+Tab')
+    expect(saved).to_be_focused()
+    assert saved.evaluate("e=>{const s=getComputedStyle(e);return s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2}")
+    viewer.get_by_label('Camera r',exact=True).press('ArrowRight')
+    expect(save).to_be_visible()
+    assert _button_text_contrast(save)>=4.5

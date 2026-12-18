@@ -50,7 +50,9 @@ def test_session_cleanup_callbacks_survive_cleared_application_globals(resource)
         def unregister(self,name):
             calls.append(name);self.pop(name)
     registry=Registry(owned=True,caller=True)
-    namespace={'gui':owner,'renderer':owner,'cleanup_victim':{'gui':owner},
+    old_owner=SimpleNamespace(close=lambda:calls.append('old owner'))
+    renderer_owners={'renderer':old_owner}
+    namespace={'gui':owner,'renderer':old_owner,'renderer_owners':renderer_owners,'cleanup_victim':{'gui':owner},
                'colormaps':registry,'runtime_name':'owned'}
     if resource=='palette':
         function=next(n for n in ast.walk(tree) if isinstance(n,ast.FunctionDef) and n.name=='remove_runtime_palette')
@@ -60,8 +62,10 @@ def test_session_cleanup_callbacks_survive_cleared_application_globals(resource)
                   if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute)
                   and n.func.attr=='on_session_destroyed' and n.args
                   and isinstance(n.args[0],ast.Lambda)
-                  and any(isinstance(v,ast.Name) and v.id==identifier for v in ast.walk(n.args[0])))
+                  and any(isinstance(v,ast.Name) and (v.id==identifier or (resource=='renderer' and v.id=='renderer_owners')) for v in ast.walk(n.args[0])))
     function=eval(compile(ast.Expression(callback),'app.py','eval'),namespace)
+    renderer_owners['renderer']=owner
+    namespace['renderer']=owner
     namespace.clear()
     function(None)
     assert calls==(['owned'] if resource=='palette' else ['closed'])
