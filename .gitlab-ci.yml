@@ -66,6 +66,7 @@ browser-interactions:
       - build/browser-accessibility/
       - build/browser-proof/
       - build/browser-server.log
+      - build/browser-server-logs/
     reports:
       junit: build/browser.xml
 

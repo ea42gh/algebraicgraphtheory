@@ -22,7 +22,7 @@ step. Run relevant Python and shipped frontend tests, actual native browser
 interactions in Chromium/WebKit on both stacks, and package smoke for library
 adapter changes. Finish with complete Python tests, notebook source validation,
 combined affected browser coverage, a hosted CI recheck and container restoration.
-Generated logs/executions stay under ignored build/. No timing sleeps, swallowed
+Generated logs/executions stay under ignored build/. No unconditional delays, swallowed
 errors, dependency patches or weakened release gates will replace ownership fixes.
 Prior hosted/deployed, spoken AT, physical GPU and latency gates remain separate.
 
@@ -106,3 +106,41 @@ Use public server/session APIs in an owned test launcher; successful process exi
 must follow that barrier and completed shutdown. Timeout/abnormal exit remains a
 failure after reaping and log preservation. Condition-based bounded waiting is
 permitted; unconditional timing delays are not a substitute for ownership.
+
+### R76 - complete
+
+The owned test launcher uses public Panel/Bokeh APIs. It waits on public session
+connection counts reaching zero, then unlistens and completes stop_async where
+available or the minimum stack's synchronous stop API. An owned stdin pipe
+requests shutdown; a successful process exits only after completion. The wait is
+bounded and yields to peer-close callbacks; it neither forces client disconnects
+nor substitutes a fixed delay. EOF retires a server whose parent disappears.
+
+The parent closes the pipe, waits and reaps, reports timeout/forced kill or any
+unexpected/premature exit, then preserves and checks logs. Independent shutdown,
+log and caller-body failures remain visible together, including cancellation.
+Each acquired server receives a unique archive even when directory basenames
+repeat. CI retains that directory as well as the historical latest-log path.
+
+All ten shutdown-failure cases fail against the previous helper. All 57
+configuration tests pass, covering the server-side completion barrier, both stop
+APIs, deadline failure, broken pipes, cancellation, forced kill, premature zero
+exit, abnormal exits and archive uniqueness. Both stacks also pass 40 relevant
+lifetime tests and execute both companion/lifecycle notebooks. Real WebKit
+smoke checks pass in both dimensions on each stack. Final matched native checks
+pass 19 cases per engine/stack; all eight main/dedicated server logs contain the
+zero-connection shutdown acknowledgement and pass the strict error guard.
+Final complete Python suites pass 1,809 tests per stack; all 114 frontend tests
+pass. Evidence: r76-local.log, r76-red.log, r76-clean-*, r72-r76-full-*,
+r72-r76-frontend.log and r72-r76-final-{current,minimum}/ under ignored build/quality/.
+
+The first minimum-stack R76 run exposed an unawaited WebSocket write failure
+when the automatic-close test ended before its node-size edit rendered. That
+test now checks the actual rendered marker value before normal pytest teardown.
+The failed log is retained, no exception is filtered, and both complete matched
+engine/stack runs were repeated afterward. The acknowledgement also covers the
+separate current-stack queued-patch/shutdown boundary found during R74.
+
+These changes govern owned browser-test servers. External servers, deployed
+hosts and notebook servers retain their own lifecycle responsibility; existing
+hosted/deployed, spoken AT, physical GPU and latency release gates remain separate.

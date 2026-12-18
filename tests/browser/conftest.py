@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+from uuid import uuid4
 import pytest
 
 
@@ -58,13 +59,15 @@ def _owned_viewer_server(directory, *, expiration_ms=None):
         port = sock.getsockname()[1]
     path = directory / 'server.log'
     log = path.open('w', encoding='utf-8')
-    app = Path(__file__).with_name('app.py')
-    command = [sys.executable, '-m', 'panel', 'serve', str(app),
-               '--address', '127.0.0.1', '--port', str(port), '--num-procs', '1']
+    launcher = Path(__file__).with_name('server.py')
+    command = [sys.executable, str(launcher), '--port', str(port)]
     if expiration_ms is not None:
-        command.extend(['--check-unused-sessions', '100', '--unused-session-lifetime', str(expiration_ms)])
-    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+        command.extend(['--expiration-ms', str(expiration_ms)])
+    process = None
+    body_error = None
     try:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, text=True,
+                                   stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
             if process.poll() is not None:
@@ -77,16 +80,55 @@ def _owned_viewer_server(directory, *, expiration_ms=None):
         else:
             raise TimeoutError('Panel integration server did not start')
         yield f'http://127.0.0.1:{port}/app'
+    except BaseException as error:
+        body_error = error
+        raise
     finally:
-        process.terminate()
-        try: process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            process.kill(); process.wait()
-        log.close()
+        errors = []
+        def finish(function, *args, **kwargs):
+            try:
+                return function(*args, **kwargs)
+            except BaseException as error:
+                errors.append(error)
+        if process is not None:
+            running = finish(process.poll) is None
+            pipe = getattr(process, 'stdin', None)
+            if running:
+                if pipe is None:
+                    errors.append(RuntimeError('Panel server has no shutdown pipe'))
+                else:
+                    finish(pipe.write, 'stop\n')
+                    finish(pipe.flush)
+            if pipe is not None:
+                finish(pipe.close)
+            try:
+                status = process.wait(timeout=10)
+            except subprocess.TimeoutExpired as error:
+                failure = TimeoutError('Panel server shutdown timed out; forced kill required')
+                failure.__cause__ = error
+                errors.append(failure)
+                finish(process.kill)
+                finish(process.wait, timeout=10)
+            except BaseException as error:
+                errors.append(error)
+            else:
+                if not running or status != 0:
+                    errors.append(RuntimeError(f'Panel server exited unexpectedly (status {status})'))
+        finish(log.close)
         import shutil
-        destination = Path('build/browser-server.log'); destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, destination)
-        _assert_clean_lifecycle_log(path)
+        destination = Path('build/browser-server.log')
+        finish(destination.parent.mkdir, parents=True, exist_ok=True)
+        finish(shutil.copyfile, path, destination)
+        archive = Path('build/browser-server-logs') / f'{directory.name}-{uuid4().hex}.log'
+        finish(archive.parent.mkdir, parents=True, exist_ok=True)
+        finish(shutil.copyfile, path, archive)
+        finish(_assert_clean_lifecycle_log, path)
+        if errors:
+            if body_error is not None:
+                errors.insert(0, body_error)
+            if len(errors) == 1:
+                raise errors[0]
+            raise BaseExceptionGroup('Owned browser server cleanup failed', errors) from None
 
 
 @pytest.fixture(scope='session')

@@ -75,15 +75,16 @@ def test_session_cleanup_callbacks_survive_cleared_application_globals(resource)
 def test_owned_browser_server_teardown_rejects_lifecycle_errors(tmp_path,monkeypatch):
     """R57: a green browser page cannot hide a failed backend cleanup callback."""
     import contextlib
+    import io
     globals_=FIXTURES['viewer_url'].__wrapped__.__globals__
     processes=[]
     class Process:
         def __init__(self,*args,**kwargs):
             kwargs['stdout'].write("WARNING DocumentLifecycleHandler on_session_destroyed callback failed: name 'gui' is not defined\n")
-            kwargs['stdout'].flush();self.stopped=False;processes.append(self)
+            kwargs['stdout'].flush();self.stopped=False;self.stdin=io.StringIO();processes.append(self)
         def poll(self):return None
         def terminate(self):self.stopped=True
-        def wait(self,timeout):return 0
+        def wait(self,timeout):self.stopped=True;return 0
     monkeypatch.setattr(globals_['subprocess'],'Popen',Process)
     monkeypatch.setattr(globals_['socket'],'create_connection',lambda *args,**kwargs:contextlib.nullcontext())
     monkeypatch.chdir(tmp_path)
@@ -202,3 +203,161 @@ def test_backend_log_guard_rejects_callback_error_without_a_traceback(tmp_path):
     path.write_text('ERROR Exception in callback functools.partial(...)\n', encoding='utf-8')
     with pytest.raises(AssertionError, match='backend session cleanup'):
         FIXTURES['_assert_clean_lifecycle_log'](path)
+
+@pytest.mark.parametrize('outcome', ['timeout', 'abnormal', 'early_exit', 'early_exit_zero', 'timeout_and_log'])
+@pytest.mark.parametrize('body_fails', [False, True])
+def test_owned_server_shutdown_failures_are_reported_after_reaping(tmp_path, monkeypatch, outcome, body_fails):
+    """R76: killing a hung server or losing its process cannot produce a green run."""
+    import contextlib
+    import io
+    globals_ = FIXTURES['_owned_viewer_server'].__wrapped__.__globals__
+    processes = []
+    class Process:
+        def __init__(self, *args, **kwargs):
+            self.stdin = io.StringIO()
+            self.killed = self.reaped = False
+            self.polls = 0
+            kwargs['stdout'].write('ERROR Exception in callback controlled fault\n' if outcome == 'timeout_and_log' else 'INFO controlled server\n')
+            kwargs['stdout'].flush()
+            processes.append(self)
+        def poll(self):
+            self.polls += 1
+            if outcome.startswith('early_exit') and self.polls > 1:
+                return 0 if outcome == 'early_exit_zero' else 7
+            return None
+        def terminate(self): pass
+        def kill(self): self.killed = True
+        def wait(self, timeout=None):
+            if outcome.startswith('timeout') and not self.killed:
+                raise globals_['subprocess'].TimeoutExpired('controlled server', timeout)
+            self.reaped = True
+            return -9 if self.killed else (0 if outcome == 'early_exit_zero' else 7)
+    monkeypatch.setattr(globals_['subprocess'], 'Popen', Process)
+    monkeypatch.setattr(globals_['socket'], 'create_connection', lambda *args, **kwargs: contextlib.nullcontext())
+    monkeypatch.chdir(tmp_path)
+    body = ValueError('caller body failure')
+    def leaves(error):
+        if isinstance(error, BaseExceptionGroup): return [leaf for child in error.exceptions for leaf in leaves(child)]
+        return [error]
+    with pytest.raises(BaseException) as result:
+        with FIXTURES['_owned_viewer_server'](tmp_path):
+            if body_fails: raise body
+    errors = leaves(result.value)
+    expected = TimeoutError if outcome.startswith('timeout') else RuntimeError
+    assert any(isinstance(error, expected) for error in errors), errors
+    if body_fails: assert body in errors
+    if outcome == 'timeout_and_log': assert any(isinstance(error, AssertionError) for error in errors)
+    assert processes[0].reaped and processes[0].stdin.closed
+    assert processes[0].killed == outcome.startswith('timeout')
+    assert (tmp_path / 'build/browser-server.log').exists()
+    archives = list((tmp_path / 'build/browser-server-logs').glob('*.log'))
+    assert len(archives) == 1 and 'controlled' in archives[0].read_text()
+
+
+def test_owned_server_shutdown_requests_cleanup_and_preserves_each_log(tmp_path, monkeypatch):
+    """R76: normal shutdown uses its pipe and one server cannot overwrite another's evidence."""
+    import contextlib
+    import io
+    globals_ = FIXTURES['_owned_viewer_server'].__wrapped__.__globals__
+    processes = []
+    class Pipe(io.StringIO):
+        def close(self): self.command = self.getvalue(); super().close()
+    class Process:
+        def __init__(self, *args, **kwargs):
+            self.stdin = Pipe(); self.reaped = False; processes.append(self)
+            kwargs['stdout'].write('INFO ' + Path(kwargs['stdout'].name).parent.parent.name + '\n')
+            kwargs['stdout'].flush()
+        def poll(self): return None
+        def wait(self, timeout=None): self.reaped = True; return 0
+        def kill(self): pytest.fail('A healthy server must not be killed')
+        def terminate(self): pytest.fail('Normal shutdown must await server cleanup')
+    monkeypatch.setattr(globals_['subprocess'], 'Popen', Process)
+    monkeypatch.setattr(globals_['socket'], 'create_connection', lambda *args, **kwargs: contextlib.nullcontext())
+    monkeypatch.chdir(tmp_path)
+    for name in ['main', 'lifecycle']:
+        directory = tmp_path / name / 'server'; directory.mkdir(parents=True)
+        with FIXTURES['_owned_viewer_server'](directory): pass
+    assert all(process.reaped and process.stdin.closed and process.stdin.command == 'stop\n' for process in processes)
+    archives = list((tmp_path / 'build/browser-server-logs').glob('server-*.log'))
+    assert len(archives) == 2
+    assert {archive.read_text() for archive in archives} == {'INFO main\n', 'INFO lifecycle\n'}
+
+
+@pytest.mark.parametrize('modern', [False, True])
+def test_owned_server_disconnect_barrier_precedes_public_stop(monkeypatch, modern):
+    """R76: shutdown waits for every peer callback before detaching Bokeh sessions."""
+    import asyncio
+    shutdown = runpy.run_path(str(Path(__file__).parent / 'browser/server.py'))['shutdown_server']
+    calls = []
+    active = True
+    def sessions():
+        calls.append('connections')
+        return [SimpleNamespace(connection_count=0), SimpleNamespace(connection_count=int(active))]
+    async def peer_close(delay):
+        nonlocal active
+        calls.append('peer-close'); active = False
+    server = SimpleNamespace(get_sessions=sessions, unlisten=lambda: calls.append('unlisten'),
+                             stop=lambda: calls.append('stop'))
+    if modern:
+        async def stop_async(): calls.extend(['stop-begin', 'stop-complete'])
+        server.stop_async = stop_async
+    monkeypatch.setattr(shutdown.__globals__['asyncio'], 'sleep', peer_close)
+    asyncio.run(shutdown(server))
+    assert calls == ['connections', 'peer-close', 'connections', 'unlisten', *(['stop-begin', 'stop-complete'] if modern else ['stop'])]
+
+
+def test_owned_server_disconnect_timeout_does_not_detach_live_sessions():
+    """R76: an unclosed peer is a timeout, never a successful forced disconnection."""
+    import asyncio
+    shutdown = runpy.run_path(str(Path(__file__).parent / 'browser/server.py'))['shutdown_server']
+    server = SimpleNamespace(get_sessions=lambda: [SimpleNamespace(connection_count=1)],
+                             unlisten=lambda: pytest.fail('Do not detach a live peer'),
+                             stop=lambda: pytest.fail('Do not detach a live session'))
+    with pytest.raises(TimeoutError, match='did not disconnect'):
+        asyncio.run(shutdown(server, timeout=0))
+
+
+@pytest.mark.parametrize('modern', [False, True])
+@pytest.mark.parametrize('error_type', [ValueError, KeyboardInterrupt])
+def test_owned_server_public_stop_failure_is_preserved(modern, error_type):
+    """R76: failures of either supported stop API remain observable."""
+    import asyncio
+    shutdown = runpy.run_path(str(Path(__file__).parent / 'browser/server.py'))['shutdown_server']
+    original = error_type('stop failed')
+    def fail(): raise original
+    server = SimpleNamespace(get_sessions=lambda: [], unlisten=lambda: None, stop=fail)
+    if modern:
+        async def stop_async(): raise original
+        server.stop_async = stop_async
+    with pytest.raises(error_type) as result: asyncio.run(shutdown(server))
+    assert result.value is original
+
+
+
+def test_owned_server_pipe_failure_preserves_cancellation_and_log_errors(tmp_path, monkeypatch):
+    """R76: a broken shutdown pipe cannot skip reaping, logs or the caller's interruption."""
+    import contextlib
+    import io
+    globals_ = FIXTURES['_owned_viewer_server'].__wrapped__.__globals__
+    processes = []
+    class Pipe(io.StringIO):
+        def write(self, text): raise BrokenPipeError('shutdown pipe broke')
+    class Process:
+        def __init__(self, *args, **kwargs):
+            self.stdin = Pipe(); self.reaped = False; processes.append(self)
+            kwargs['stdout'].write('ERROR Exception in callback controlled fault\n'); kwargs['stdout'].flush()
+        def poll(self): return None
+        def wait(self, timeout=None): self.reaped = True; return 7
+        def kill(self): pytest.fail('A reaped process needs no kill')
+    monkeypatch.setattr(globals_['subprocess'], 'Popen', Process)
+    monkeypatch.setattr(globals_['socket'], 'create_connection', lambda *args, **kwargs: contextlib.nullcontext())
+    monkeypatch.chdir(tmp_path)
+    original = KeyboardInterrupt('caller interrupted')
+    with pytest.raises(BaseExceptionGroup) as result:
+        with FIXTURES['_owned_viewer_server'](tmp_path): raise original
+    assert original in result.value.exceptions
+    assert any(isinstance(error, BrokenPipeError) for error in result.value.exceptions)
+    assert any(isinstance(error, RuntimeError) for error in result.value.exceptions)
+    assert any(isinstance(error, AssertionError) for error in result.value.exceptions)
+    assert processes[0].reaped and processes[0].stdin.closed
+    assert list((tmp_path / 'build/browser-server-logs').glob('*.log'))

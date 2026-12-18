@@ -2034,6 +2034,7 @@ def test_lifecycle_server_survives_automatic_page_close(page, lifecycle_viewer_u
     tab(page, 'Nodes')
     number(page, 'Node size', 24)
     assert float(page.get_by_label('Node size', exact=True).input_value()) == 24
+    wait_plot(page, "p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===24:Array.from(s).every(v=>v===24)}")
     assert errors == []
 
 @pytest.mark.parametrize('composed', [False, True])
