@@ -111,6 +111,8 @@ def _owned_viewer_server(directory, *, expiration_ms=None):
                 finish(process.wait, timeout=10)
             except BaseException as error:
                 errors.append(error)
+                finish(process.kill)
+                finish(process.wait, timeout=10)
             else:
                 if not running or status != 0:
                     errors.append(RuntimeError(f'Panel server exited unexpectedly (status {status})'))

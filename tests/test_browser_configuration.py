@@ -361,3 +361,42 @@ def test_owned_server_pipe_failure_preserves_cancellation_and_log_errors(tmp_pat
     assert any(isinstance(error, AssertionError) for error in result.value.exceptions)
     assert processes[0].reaped and processes[0].stdin.closed
     assert list((tmp_path / 'build/browser-server-logs').glob('*.log'))
+
+@pytest.mark.parametrize('error_type', [KeyboardInterrupt, OSError])
+@pytest.mark.parametrize('body_fails', [False, True])
+@pytest.mark.parametrize('log_fails', [False, True])
+def test_owned_server_interrupted_wait_reaps_before_reporting(tmp_path, monkeypatch, error_type, body_fails, log_fails):
+    """R77: every failed wait attempts bounded kill/reap before preserving all errors."""
+    import contextlib
+    import io
+    globals_ = FIXTURES['_owned_viewer_server'].__wrapped__.__globals__
+    processes = []
+    original = error_type('initial wait failed')
+    body = ValueError('caller body failed')
+    class Process:
+        def __init__(self, *args, **kwargs):
+            self.stdin = io.StringIO(); self.waits = []; self.killed = self.reaped = False
+            kwargs['stdout'].write('ERROR Exception in callback controlled fault\n' if log_fails else 'INFO controlled server\n')
+            kwargs['stdout'].flush(); processes.append(self)
+        def poll(self): return None
+        def wait(self, timeout=None):
+            self.waits.append(timeout)
+            if len(self.waits) == 1: raise original
+            self.reaped = True; return -9
+        def kill(self): self.killed = True
+    monkeypatch.setattr(globals_['subprocess'], 'Popen', Process)
+    monkeypatch.setattr(globals_['socket'], 'create_connection', lambda *args, **kwargs: contextlib.nullcontext())
+    monkeypatch.chdir(tmp_path)
+    def leaves(error):
+        if isinstance(error, BaseExceptionGroup): return [leaf for child in error.exceptions for leaf in leaves(child)]
+        return [error]
+    with pytest.raises(BaseException) as result:
+        with FIXTURES['_owned_viewer_server'](tmp_path):
+            if body_fails: raise body
+    errors = leaves(result.value)
+    assert original in errors
+    if body_fails: assert body in errors
+    if log_fails: assert any(isinstance(error, AssertionError) for error in errors)
+    assert processes[0].killed and processes[0].reaped
+    assert processes[0].waits == [10, 10] and processes[0].stdin.closed
+    assert list((tmp_path / 'build/browser-server-logs').glob('*.log'))

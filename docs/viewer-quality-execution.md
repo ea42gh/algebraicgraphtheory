@@ -273,3 +273,5 @@ R67-R71 are implemented and pushed in order. The [final validation and release l
 The [R72-R76 remediation plan](viewer-r72-r76-plan.md) addresses the independent review of owned server ordering, retained synchronous native updates, pending construction cleanup, grouped tracebacks and unsuccessful server shutdown.
 
 R72-R76 are implemented and pushed in order. The [final validation and release limits](viewer-r72-r76-plan.md#final-validation-and-release-limits) record 1,809 Python passes per stack, 114 frontend passes, per-step notebook verification, matched native checks and acknowledged server shutdown. Hosted CI remains quota-blocked; deployed-platform and other independent release gates remain open.
+
+The [R77-R81 remediation plan](viewer-r77-r81-plan.md) addresses interrupted reaping, consumed delegation ownership, exact nested-root attribution, async diagnostics and in-flight disconnect compatibility.
