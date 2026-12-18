@@ -10,6 +10,78 @@ from uuid import uuid4
 import pytest
 
 
+class _FrontendErrors:
+    """Observe every page until its owned context has completed closure."""
+
+    def __init__(self, context, test):
+        self.context, self.test = context, test
+        self.pages, self.errors, self.closed = {}, [], False
+        self._on_page = self._attach
+        self._on_close = lambda context: setattr(self, 'closed', True)
+        context.on('page', self._on_page)
+        context.on('close', self._on_close)
+        for page in context.pages:
+            self._attach(page)
+
+    def _attach(self, page):
+        if page in self.pages:
+            return
+        identity = len(self.pages)
+        def failed(error):
+            self.errors.append(dict(page=identity, url=page.url, message=str(error)))
+        self.pages[page] = failed
+        page.on('pageerror', failed)
+
+    def finish(self, path):
+        import json
+        errors = []
+        def finish(function, *args, **kwargs):
+            try: function(*args, **kwargs)
+            except BaseException as error: errors.append(error)
+        finish(path.parent.mkdir, parents=True, exist_ok=True)
+        finish(path.write_text, json.dumps(dict(test=self.test, closed=self.closed, errors=self.errors), indent=2), encoding='utf-8')
+        finish(self.context.remove_listener, 'page', self._on_page)
+        finish(self.context.remove_listener, 'close', self._on_close)
+        for page, callback in self.pages.items():
+            finish(page.remove_listener, 'pageerror', callback)
+        self.pages.clear()
+        self.context = None
+        if self.errors:
+            errors.append(AssertionError('Unexpected frontend page errors in '+str(path)+'\n'+'\n'.join(item['message'] for item in self.errors)))
+        if len(errors) == 1: raise errors[0]
+        if errors: raise BaseExceptionGroup('Frontend reporting and cleanup failed', errors)
+
+
+@pytest.fixture
+def frontend_error_recorder():
+    return _FrontendErrors
+
+
+@pytest.fixture
+def new_context(new_context, request):
+    """Close all owned contexts through Playwright's artifact wrapper before asserting errors."""
+    from hashlib import sha256
+    contexts = []
+    def create(**kwargs):
+        context = new_context(**kwargs)
+        recorder = _FrontendErrors(context, request.node.nodeid)
+        contexts.append((context, recorder))
+        return context
+    try:
+        yield create
+    finally:
+        errors = []
+        for context, recorder in contexts:
+            if not recorder.closed:
+                try: context.close()
+                except BaseException as error: errors.append(error)
+            path = Path('build/browser-proof') / ('frontend-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'-'+uuid4().hex+'.json')
+            try: recorder.finish(path)
+            except BaseException as error: errors.append(error)
+        if len(errors) == 1: raise errors[0]
+        if errors: raise BaseExceptionGroup('Owned browser context cleanup failed', errors)
+
+
 @pytest.fixture(scope="session")
 def browser(owned_server_stack, browser):
     """Keep the app server alive until Playwright finishes closing its browser."""

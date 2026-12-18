@@ -2194,6 +2194,9 @@ def test_inflight_disconnect_preserves_all_write_futures(page, lifecycle_viewer_
             if not victim.is_closed():
                 victim.close()
         await_file(audit.with_suffix('.published'))
+        packet=json.loads(audit.with_suffix('.published').read_text(encoding='utf-8'))
+        if kind=='plain':assert packet==dict(kind='plain',length=200000)
+        else:assert packet==dict(kind='viewer',dimension=int(kind),node_size=26.0,trace_size=26)
     # A subsequent live session proves callbacks and transport processing have resumed.
     page.goto(lifecycle_viewer_url + '?dimension=3')
     plot(page).wait_for()
@@ -2221,3 +2224,20 @@ def test_pane_acquisition_recovery_preserves_live_controls_and_survivor(viewer, 
         expect(child.locator('.js-plotly-plot:visible')).to_have_count(0)
     main=viewer.locator('.r79-main');tab(main,'Nodes');number(main,'Node size',26)
     viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===26:Array.from(s).every(v=>v===26)}",arg=plot(main).element_handle())
+
+
+@pytest.mark.parametrize('existing',[False,True],ids=['new-page','existing-page'])
+def test_frontend_guard_rejects_native_runtime_page_errors(browser,frontend_error_recorder,tmp_path,existing):
+    """R84: real frontend exceptions fail the guard even when no backend error exists."""
+    from contextlib import closing
+    with closing(browser.new_context()) as context:
+        page=context.new_page() if existing else None
+        recorder=frontend_error_recorder(context,'native-negative-probe')
+        if page is None:page=context.new_page()
+        page.goto('data:text/html,<title>Frontend negative probe</title>')
+        page.evaluate("()=>setTimeout(()=>{window.injected=true;throw new Error('expected frontend negative probe')},0)")
+        page.wait_for_function('()=>window.injected===true')
+    report=tmp_path/'expected-frontend-errors.json'
+    with pytest.raises(AssertionError,match='frontend'):recorder.finish(report)
+    packet=json.loads(report.read_text(encoding='utf-8'))
+    assert packet['closed'] and any('expected frontend negative probe' in error['message'] for error in packet['errors'])

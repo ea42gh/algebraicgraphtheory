@@ -1,5 +1,6 @@
 import panel as pn
 if 'disconnect_probe' in pn.state.session_args:
+    import json
     # Test-only barrier: close the real transport after callback entry, before publication.
     import time
     from pathlib import Path
@@ -13,6 +14,7 @@ if 'disconnect_probe' in pn.state.session_args:
         target = pn.pane.Markdown('Ready')
         def publish(target=target):
             target.object = 'updated ' * 25000
+            return dict(kind='plain', length=len(target.object))
         content = target
     else:
         import networkx as nx
@@ -21,18 +23,24 @@ if 'disconnect_probe' in pn.state.session_args:
         pn.extension('plotly')
         owner = GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=400)
         pn.state.curdoc.on_session_destroyed(lambda context,owner=owner:owner.close())
-        def publish(owner=owner):
-            owner.node_size = 26
+        import numpy as np
+        def publish(owner=owner, dimension=dimension, asarray=np.asarray):
+            owner._node_size_widget.value = 26
+            trace = next(trace for trace in owner.vis.fig.data if trace.meta['alg_graphs']['layer']=='nodes')
+            assert bool((asarray(trace.marker.size)==26).all())
+            return dict(kind='viewer', dimension=dimension, node_size=float(owner.vis.node_size), trace_size=26)
         content = owner.view()
-    def update(event, audit=audit, publish=publish, clock=time):
+    def update(event, audit=audit, publish=publish, clock=time, serialize=json.dumps):
         audit.with_suffix('.started').write_text('callback entered',encoding='utf-8')
         deadline = clock.monotonic() + 10
         while not audit.with_suffix('.release').exists():
             if clock.monotonic() >= deadline:
                 raise TimeoutError('Disconnect probe was not released')
             clock.sleep(.005)
-        publish()
-        audit.with_suffix('.published').write_text('publication returned',encoding='utf-8')
+        packet = publish()
+        temporary = audit.with_suffix('.publication.tmp')
+        temporary.write_text(serialize(packet),encoding='utf-8')
+        temporary.replace(audit.with_suffix('.published'))
     trigger.on_click(update)
     pn.Column(trigger,content).servable()
 elif 'shared_tabs' in pn.state.session_args:

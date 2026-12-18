@@ -503,3 +503,101 @@ async def test_panel_partial_message_disconnect_retains_earlier_futures(monkeypa
     finally:
         # A failing old dispatcher must not leak the test's intentionally failed futures.
         await asyncio.gather(*started, return_exceptions=True)
+
+
+class _BrowserEmitter:
+    def __init__(self): self.listeners = {}
+    def on(self, name, callback): self.listeners.setdefault(name, []).append(callback)
+    def remove_listener(self, name, callback): self.listeners[name].remove(callback)
+    def emit(self, name, value):
+        for callback in list(self.listeners.get(name, [])): callback(value)
+
+class _BrowserPage(_BrowserEmitter):
+    def __init__(self, url='about:blank'):
+        super().__init__();self.url=url
+
+class _BrowserContext(_BrowserEmitter):
+    def __init__(self):
+        super().__init__();self.pages=[_BrowserPage()];self.closes=0;self.close_error=None
+    def close(self):
+        self.closes+=1
+        self.pages[0].emit('pageerror',RuntimeError('frontend failed during close'))
+        self.emit('close',self)
+        if self.close_error:raise self.close_error
+
+
+def test_frontend_errors_cover_existing_new_and_closing_pages(tmp_path):
+    """R84: all context pages remain observed through closure; caller listeners survive."""
+    import json
+    context=_BrowserContext();caller=lambda error:None
+    context.pages[0].on('pageerror',caller)
+    recorder=FIXTURES['_FrontendErrors'](context,'multipage')
+    context.pages[0].emit('pageerror',ValueError('existing page failed'))
+    new=_BrowserPage('http://local/probe');context.pages.append(new);context.emit('page',new)
+    new.emit('pageerror',ValueError('new page failed'));context.close()
+    path=tmp_path/'frontend.json'
+    with pytest.raises(AssertionError,match='frontend'):
+        recorder.finish(path)
+    data=json.loads(path.read_text(encoding='utf-8'))
+    assert len(data['errors'])==3 and data['test']=='multipage'
+    assert data['errors'][1]['url']=='http://local/probe'
+    assert context.pages[0].listeners['pageerror']==[caller]
+    assert not new.listeners['pageerror'] and not context.listeners['page'] and not context.listeners['close']
+
+
+def test_frontend_context_fixture_closes_every_context_before_reporting(tmp_path,monkeypatch):
+    """R84: teardown observes close errors, drains all contexts and retains each failure."""
+    contexts=[];options=[]
+    def factory(**kwargs):
+        context=_BrowserContext();contexts.append(context);options.append(kwargs);return context
+    monkeypatch.chdir(tmp_path)
+    generator=FIXTURES['new_context'].__wrapped__(factory,SimpleNamespace(node=SimpleNamespace(nodeid='multipage-test')))
+    create=next(generator);first=create(locale='en-US');second=create()
+    original=OSError('context close failed');first.close_error=original
+    with pytest.raises(BaseExceptionGroup) as result:next(generator)
+    assert original in result.value.exceptions
+    assert first.closes==second.closes==1
+    assert options==[{'locale':'en-US'},{}]
+    assert len(list((tmp_path/'build/browser-proof').glob('frontend-*.json')))==2
+    assert all(not context.listeners['page'] for context in contexts)
+
+
+def test_frontend_context_fixture_does_not_close_an_already_closed_context(tmp_path,monkeypatch):
+    """R84: manually closed owned contexts are reported without double-closing plugin wrappers."""
+    context=_BrowserContext();monkeypatch.chdir(tmp_path)
+    generator=FIXTURES['new_context'].__wrapped__(lambda **kwargs:context,SimpleNamespace(node=SimpleNamespace(nodeid='closed-context')))
+    create=next(generator);assert create() is context;context.close()
+    with pytest.raises(AssertionError,match='frontend'):next(generator)
+    assert context.closes==1
+
+
+def test_frontend_context_fixture_accepts_clean_contexts_and_detaches(tmp_path,monkeypatch):
+    """R84: ordinary clean closure remains successful and releases only owned listeners."""
+    context=_BrowserContext();context.close=lambda:context.emit('close',context)
+    monkeypatch.chdir(tmp_path)
+    generator=FIXTURES['new_context'].__wrapped__(lambda **kwargs:context,SimpleNamespace(node=SimpleNamespace(nodeid='clean-context')))
+    create=next(generator);create()
+    with pytest.raises(StopIteration):next(generator)
+    assert not context.listeners['page'] and not context.listeners['close']
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_disconnect_probe_publishes_actual_viewer_trace(dimension):
+    """R84: the served disconnect probe must edit a real control and publish its node trace."""
+    import ast
+    import numpy as np
+    import networkx as nx
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3)
+    owner.view().get_root(Document());pane=owner._pane;published=[]
+    watcher=pane.param.watch(lambda event:published.append(event.new),'object',onlychanged=False)
+    tree=ast.parse((Path(__file__).parent/'browser/app.py').read_text(encoding='utf-8'))
+    function=next(node for node in ast.walk(tree) if isinstance(node,ast.FunctionDef) and node.name=='publish' and any(arg.arg=='owner' for arg in node.args.args))
+    namespace={'owner':owner,'dimension':dimension,'np':np}
+    exec(compile(ast.Module(body=[function],type_ignores=[]),'app.py','exec'),namespace)
+    try:
+        packet=namespace['publish']()
+        assert owner.vis.node_size==26 and len(published)==1
+        assert packet==dict(kind='viewer',dimension=dimension,node_size=26.0,trace_size=26)
+    finally:pane.param.unwatch(watcher);owner.close()

@@ -84,3 +84,34 @@ probe the same explicit 300-pixel height as adjacent fixtures resolves all four;
 no forced pointer action, product layout change or weakened assertion was used.
 Evidence: r83-red*, r83-registration-red.log, r83-local*, r83-final-tests-*,
 r83-verified-*, r83-final-package-* and r83-signals-* under build/quality/.
+
+
+### R84 - complete
+
+The public new_context fixture extension observes existing/new pages before
+interaction and keeps listeners through context closure. It closes every owned
+context through pytest-playwright's artifact wrapper before asserting errors,
+preserves close/report failures, avoids double-close after manual closure and
+releases only its own listeners. Per-context JSON reports retain test identity,
+page identity, URL, message and closure status. Borrowed server ownership and
+strict backend severity/async checks are unchanged.
+
+Four recorder/context regressions and two real-publication regressions pass;
+all 88 configuration and 107 focused lifecycle tests pass on both stacks. The
+independent injected-error workflow passed before the fix with 11 page errors;
+it now exits unsuccessfully with those errors in a retained JSON report, despite
+its body assertions and backend shutdown succeeding. Two native negative cases
+also verify real errors on existing/new pages without making the normal suite
+fail intentionally. Both notebooks plus the corrected prior R77-R81 notebook
+execute on both stacks. Eleven selected cases per Chromium/WebKit engine pass,
+covering negative guards, plain Panel/2D/3D in-flight disconnects, pane close and
+automatic closure, with clean unexpected-frontend/backend shutdown checks.
+
+The earlier viewer disconnect probe assigned an undeclared GUI attribute and
+therefore did not publish. It now edits the actual node-size control, checks the
+constructed node trace and writes an atomic JSON publication audit, which the
+browser test validates. The earlier R81 notebook cell now checks renderer state
+through the real control as well. This qualifies the original R81 viewer-probe
+evidence; its plain Panel reproducer and deterministic transport tests remain
+valid. All 48 notebook/template sources validate. Evidence: r84-* under
+build/quality/ and frontend-*.json under build/browser-proof/ in the containers.
