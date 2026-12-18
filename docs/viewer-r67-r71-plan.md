@@ -168,7 +168,10 @@ the pre-existing course and build-helper containers were left running.
 
 Follow-up: this observed harness error was subsequently isolated to server/browser
 fixture teardown ordering and corrected. See the [WebSocket teardown report](viewer-websocket-teardown.md)
-for the regression and cross-stack verification record. The observations below
+for the regression and cross-stack verification record. The subsequent
+[R72-R76 work](viewer-r72-r76-plan.md) covers every lazy owned test server,
+server-observed disconnect completion and unsuccessful shutdown reporting.
+The observations below
 preserve the original validation checkpoint.
 
 The current-stack WebKit UI assertions pass, but its final server log contains

@@ -144,3 +144,47 @@ separate current-stack queued-patch/shutdown boundary found during R74.
 These changes govern owned browser-test servers. External servers, deployed
 hosts and notebook servers retain their own lifecycle responsibility; existing
 hosted/deployed, spoken AT, physical GPU and latency release gates remain separate.
+
+## Final validation and release limits
+
+Final implementation: e69f405, following 5cb8bae (R72), 8140d3b (R73),
+fb59238 (R74) and 0d12b9e (R75). Each step was verified, committed and pushed
+in order. All five acceptance areas are implemented within the verified scope.
+
+| Final check | Minimum stack | Current stack |
+| --- | --- | --- |
+| Python | 3.11.18 | 3.15.3 |
+| Panel / Param | 1.7.5 / 2.1.0 | 1.11.2 / 2.5.0 |
+| Plotly / Bokeh | 5.24.0 / 3.5.2 | 7.2.0 / 3.10.2 |
+| Complete Python/integration suite | 1,809 passed; 13 visible warnings | 1,809 passed; 4,580 visible warnings |
+| Configuration / targeted lifetime tests | 57 / 40 passed | 57 / 40 passed |
+| Per-step companion/lifecycle notebook execution | Both passed each step | Both passed each step |
+| Final selected Chromium cases | 19 passed | 19 passed |
+| Final selected WebKit cases | 19 passed | 19 passed |
+| Final owned-server shutdown logs | Four acknowledged, no traceback | Four acknowledged, no traceback |
+| Fresh editable/isolated-wheel model/assets/cleanup smoke | Passed at R73 and final R74 library code | Passed at R73 and final R74 library code |
+
+All 114 shipped JavaScript tests pass with no skips/cancellations. Source checks
+validate all 45 cleared course/QA notebooks and the lesson template. Final native
+coverage is the 19 affected cases per engine, with 239 others deselected; the full
+258-case native suite was not rerun locally. The complete Python suites include
+all root integration and library tests. The last library changes are in R74;
+R75/R76 change validation and owned test-server infrastructure. No dependency
+bounds, public viewer APIs, course assets or license choices were changed.
+
+The companion is [viewer_r72_r76_remediation.ipynb](../notebooks/viewer_r72_r76_remediation.ipynb).
+Copied raw executions are under build/executed/r72-r76/{step}/{stack}/; final
+step is r76. Consolidated backend logs are under
+build/quality/r72-r76-final-{current,minimum}/ and package reports under
+build/quality/r72-r76-package-{current,minimum}/. Source/full/frontend/hosted
+records use build/quality/r72-r76-*; failed intermediate evidence remains there.
+All generated outputs remain ignored. Task-started compatibility containers were
+returned to stopped, preserving the pre-existing course/build-helper containers.
+
+[Hosted pipeline 3219552696](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3219552696)
+for e69f405 failed before execution: all seven jobs report ci_quota_exceeded,
+with no start time. Local checks do not replace hosted gates. Billing, runners
+and required checks were not changed. Deployed Safari/macOS, spoken assistive
+technology, physical GPU and the separately tracked 100 ms p95 acceptance gate
+remain unverified release requirements. The new acknowledged shutdown applies
+to the owned test launcher; it does not patch dependency or deployed-server code.

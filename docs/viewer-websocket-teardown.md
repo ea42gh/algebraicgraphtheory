@@ -4,6 +4,12 @@ Baseline: e71b1f0. Reproduce the current-stack WebKit failure, identify the
 ownership/order error, add regressions, verify both pinned stacks in notebooks
 and native browsers, and commit/push the fix and validation record.
 
+The subsequent [R72-R76 remediation](viewer-r72-r76-plan.md) generalizes the
+initial fix below: one stack owns all lazy test servers, and the owned launcher
+waits for server-observed disconnects and completed stop before successful exit.
+Its failure/log guards and final cross-stack evidence supersede this first fix's
+limited main-server lifetime coverage. Historical results below remain intact.
+
 ## Diagnosis and change
 
 Unbuffered diagnostic instrumentation records ServerConnection.detach_session
