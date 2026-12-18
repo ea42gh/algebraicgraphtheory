@@ -7,6 +7,16 @@ import param
 from .lifecycle import _LifecycleRow, _dispose_initializer
 from .widget_compat import displayed_param_widgets, get_widget_label
 
+# Ship primary contrast with each owned Button's initial model, before layout.
+PRIMARY_ACTION_STYLE = """
+button.bk-btn-primary {
+  color: #fff !important; background-color: #286090 !important; border-color: #204d74 !important;
+}
+button.bk-btn-primary:hover, button.bk-btn-primary:active {
+  background-color: #204d74 !important;
+}
+"""
+
 _SCRIPT = files(__package__).joinpath("accessibility.js").read_text(encoding="utf-8")
 
 

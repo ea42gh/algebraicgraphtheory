@@ -434,3 +434,59 @@ def test_runtime_plotly_numeric_color_lists_are_snapshotted(monkeypatch):
     assert before.sample([0.])[0] == 'rgb(255,0,0)'
     assert after.sample([0.])[0] == 'rgb(0,255,0)'
     assert after is not before
+
+
+@pytest.mark.parametrize('name',['viridis','matplotlib:viridis','colorcet:fire','plotly:Viridis'])
+@pytest.mark.parametrize('reverse',[False,True])
+@pytest.mark.parametrize('suffix',['_r','_R'])
+def test_reversal_suffix_case_uses_canonical_palette(name,reverse,suffix):
+    """R55: case folding covers the suffix and explicit reverse still toggles it."""
+    canonical=get_palette(name+'_r',reverse=reverse)
+    palette=get_palette(name.upper()+suffix,reverse=reverse)
+    assert palette is canonical
+    forward=get_palette(name)
+    assert palette.sample([0.,1.]) == forward.sample([0.,1.] if reverse else [1.,0.])
+
+
+@pytest.mark.parametrize('provider',['matplotlib','colorcet','plotly'])
+def test_reversal_case_fallback_for_live_registry_without_reversed_entry(provider,monkeypatch):
+    """R55: synthetic reversal also works for newly registered provider maps."""
+    from matplotlib import colormaps
+    from matplotlib.colors import LinearSegmentedColormap
+    import colorcet
+    from plotly.colors import qualitative
+    name='review_suffix_case'
+    cmap=LinearSegmentedColormap.from_list(name,['red','blue'])
+    if provider=='matplotlib':colormaps.register(cmap)
+    elif provider=='colorcet':monkeypatch.setitem(colorcet.cm,name,cmap)
+    else:monkeypatch.setattr(qualitative,name,['red','blue'],raising=False)
+    try:
+        for reverse in (False,True):
+            canonical=get_palette(f'{provider}:{name}_r',reverse=reverse)
+            result=get_palette(f'{provider.upper()}:{name.upper()}_R',reverse=reverse)
+            assert result is canonical
+            assert result.sample([0.,1.]) == (('rgb(255,0,0)','rgb(0,0,255)') if reverse else ('rgb(0,0,255)','rgb(255,0,0)'))
+    finally:
+        if provider=='matplotlib':colormaps.unregister(name)
+        clear_palette_cache()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_reversal_case_updates_live_renderer_without_resolving_data_or_camera(dimension):
+    """R55: a palette-only update preserves numeric data, layers and camera."""
+    renderer=GraphVisualization(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},
+                                node_color=np.array([0.,.5,1.]),node_color_mode='numeric',node_cmap='plotly:Viridis')
+    try:
+        renderer.create_figure()
+        values=renderer._color_channels['node_color'].values
+        uids=tuple(t.uid for t in renderer.fig.data)
+        camera=renderer.fig.layout.scene.camera.to_plotly_json()
+        renderer.node_cmap='PLOTLY:VIRIDIS_R'
+        renderer.update(nodes=True,edges=False,arrows=False,signal=False)
+        node=next(t for t in renderer.fig.data if t.name=='Nodes')
+        assert node.marker.colorscale[0][1]=='rgb(253,231,37)'
+        np.testing.assert_array_equal(node.marker.color,[0.,.5,1.])
+        assert renderer._color_channels['node_color'].values is values
+        assert tuple(t.uid for t in renderer.fig.data)==uids
+        assert renderer.fig.layout.scene.camera.to_plotly_json()==camera
+    finally:renderer.close()

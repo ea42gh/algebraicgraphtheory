@@ -245,3 +245,10 @@ record are in [the R45–R49 remediation plan](viewer-r45-r49-plan.md). That que
 covers interrupted close, exact weighted diameter, server-driven tab semantics,
 all-tab short-height containment and live palette registries. It preserves the
 separate hosted/deployed, latency and GPU allocation acceptance gates.
+
+
+The R50–R55 queue is recorded in [the ordered remediation plan](viewer-r50-r55-plan.md).
+It covers masked signals, live accessible names, consistent single-source paths,
+finite weighted costs, native tab order and case-insensitive palette reversal.
+Per-step notebook/browser evidence and the consolidated audit are recorded there;
+independent hosted/deployed, latency, speech and GPU gates remain separate.

@@ -51,6 +51,20 @@ if 'remediation' in pn.state.session_args:
                 rejected=False
             good=gui.G.copy();nx.set_edge_attributes(good,2,'cost')
             payload=dict(rejected=rejected,figure_preserved=before==gui.vis.fig.to_json(),valid_diameter=compute_graph_diameter(good,weight='cost'))
+        elif mode == 'r55':
+            with gui.transaction():
+                gui.vis.node_color=np.array([0.,.5,1.])
+                gui.vis.node_color_mode='numeric'
+                gui.vis.node_cmap='plotly:Viridis'
+                gui.update()
+            uids=tuple(t.uid for t in gui.vis.fig.data)
+            camera=gui.vis.fig.layout.scene.camera.to_plotly_json()
+            values=gui.vis._color_channels['node_color'].values
+            gui.vis.node_cmap='PLOTLY:VIRIDIS_R'
+            gui.update()
+            payload=dict(uids_preserved=uids==tuple(t.uid for t in gui.vis.fig.data),
+                         camera_preserved=camera==gui.vis.fig.layout.scene.camera.to_plotly_json(),
+                         values_preserved=values is gui.vis._color_channels['node_color'].values)
         else:
             raise ValueError('Unknown remediation mode')
         result.object = '<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'

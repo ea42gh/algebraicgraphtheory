@@ -159,7 +159,8 @@ def get_palette(cmap="viridis", resolution=256, reverse=False):
     prefixes remove ambiguity. Names resolve against live provider registries;
     bounded compilation keys contain immutable color content, never provider
     objects, callables or object IDs. Registration/removal/replacement needs no
-    explicit cache clear.
+    explicit cache clear. Names and reversal suffixes are case-insensitive;
+    explicit reverse=True toggles a reversed name back to its forward direction.
     """
     if not isinstance(resolution, int) or not 2 <= resolution <= 4096:
         raise ValueError("Palette resolution must be an integer from 2 to 4096")
@@ -183,7 +184,7 @@ def get_palette(cmap="viridis", resolution=256, reverse=False):
             if candidate.casefold() == requested.casefold():
                 return _compile_palette(_provider_palette_key(candidate_provider, candidate, resolution),
                                         resolution, bool(reverse))
-        if requested.endswith("_r"):
+        if requested.casefold().endswith("_r"):
             for candidate in _palette_names(candidate_provider):
                 if candidate.casefold() == requested[:-2].casefold():
                     return _compile_palette(_provider_palette_key(candidate_provider, candidate, resolution),

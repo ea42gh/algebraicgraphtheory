@@ -21,7 +21,7 @@ from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .slider_commits import _CameraSliderCommits
-from .accessibility import _AccessibleViewerRow
+from .accessibility import PRIMARY_ACTION_STYLE, _AccessibleViewerRow
 from .widget_compat import StyleFloatInput, make_widget, set_widget_label, displayed_param_widgets
 from html import escape
 from .viewer_settings import (export_color_settings, validate_color_settings, export_settings_fields,
@@ -336,8 +336,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._camera_r_pane = self._camera_r_widget
         self._camera_az_pane = self._camera_az_widget
         self._camera_el_pane = self._camera_el_widget
-        self._force3d_button = make_widget(pn.widgets.Button, "Switch to 3D", button_type="primary")
-        self._camera_force3d_button = make_widget(pn.widgets.Button, "Switch to 3D", button_type="primary")
+        self._force3d_button = make_widget(pn.widgets.Button, "Switch to 3D", button_type="primary", stylesheets=[PRIMARY_ACTION_STYLE])
+        self._camera_force3d_button = make_widget(pn.widgets.Button, "Switch to 3D", button_type="primary", stylesheets=[PRIMARY_ACTION_STYLE])
         self._settings_load_widget = make_widget(pn.widgets.FileInput,
             "Load settings",
             accept=".json",
@@ -403,7 +403,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._tab_signal.append(self._tab_signal_node)
         self._tab_signal.append(pn.Spacer(height=8))
         self._tab_signal.append(self._tab_signal_edge)
-        self._save_btn = make_widget(pn.widgets.Button, "SAVE", button_type="primary")
+        self._save_btn = make_widget(pn.widgets.Button, "SAVE", button_type="primary", stylesheets=[PRIMARY_ACTION_STYLE])
         self._save_btn_default_name = self._save_btn.name
         self._save_btn_default_type = self._save_btn.button_type
         self._restore_btn = make_widget(pn.widgets.Button, "RESTORE", button_type="default")

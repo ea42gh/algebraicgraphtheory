@@ -178,3 +178,10 @@ Literal validation decorations are separate status/error semantics. Raw Bokeh
 sliders use live model titles; direct Bokeh edits in a notebook require Panel's
 public pn.io.push_notebook utility, as for other direct model updates. Owned label,
 model-title and active-tab subscriptions are released on retirement or disposal.
+
+
+Named palette providers, names and `_r` reversal suffixes resolve without regard
+to case (for example, `PLOTLY:VIRIDIS_R`). Explicit `reverse=True` toggles the
+resolved direction. Synthetic reversal remains available for live registered maps
+that have no separate reversed registry entry; canonical names and color-content
+cache keys preserve palette reuse.

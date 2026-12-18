@@ -122,7 +122,9 @@ The preceding implementation fails the new minimum-stack header-entry regression
 The native browser test checks entry, reverse entry, bounded traversal with no
 focus cycle, panel exit/re-entry, geometry and static/dynamic caller composition
 across every tab in 2D and 3D. It includes actual native spinner button stops;
-DOM locator order alone is not used to infer the final native focus stop. The
+DOM locator order alone is not used to infer the final native focus stop. A
+browser-provided scroll-viewport stop is allowed before the first field; it must
+remain inside the selected panel and must not create a header cycle. The
 notebook verifies tab selection and stable pane identities and provides the live
 viewer for native keyboard inspection.
 
@@ -133,4 +135,103 @@ The broader first run exposed focus loss during current-stack arrow activation;
 the owned focus-preservation regression failed before its correction, and the
 complete selection was rerun on both stacks. Raw evidence: build/quality/r54-*.
 
-Pending: R55.
+### R55 — complete
+
+Reversal fallback recognizes `_r` case-insensitively, matching provider/name
+lookup. Canonical registry lookup still runs first and explicit reverse toggles
+the resolved direction. Immutable content-based bounded caching is unchanged.
+Twenty-one added cases cover named and provider variants, explicit reversal,
+live registries without reversed entries, cache identity, raw values, layer UIDs
+and cameras in 2D/3D. Seven failed against the preceding implementation.
+
+Each stack passes all 93 palette tests, two rendered cases in each browser and
+execution of the complete remediation notebook. The rendered check also edits
+node size after the uppercase reversed palette is published. Host palette checks
+also pass. Raw evidence: build/quality/r55-*.
+
+All R50–R55 implementation and verification steps are complete. The final R55 commit includes the consolidated audit and the initial-action contrast correction discovered during that audit.
+
+
+## Consolidated audit
+
+Both endpoints pass the complete 1,645-case Python suite (minimum 256.31 s,
+current 154.59 s), all 41 notebook/template source checks, and pip check.
+All 60 shipped frontend tests pass. The queue and audit add 82 Python cases, 14 native
+browser cases and six frontend cases. Existing dependency deprecation warnings
+remain visible. Timings here describe correctness runs, not viewer latency.
+
+The complete sequence of 40 notebooks executes successfully on both stacks,
+with the template also passing source validation. Both complete WebKit jobs pass all 187 cases (minimum 828.57 s; current
+760.65 s). Both complete Chromium jobs also pass all 187 cases. Focused notebook
+and both-browser verification for every individual step has already passed on
+both pinned endpoints. Source notebooks remain cleared; generated execution copies
+and raw evidence remain ignored under build/.
+
+
+Hosted CI remains blocked independently of local correctness. The R54 pipeline
+[3215782936](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3215782936)
+reports ci_quota_exceeded for all seven jobs, with no started_at value. No runner,
+billing, skip or required-gate configuration was changed. Raw API metadata is
+retained in build/quality/r54-hosted-pipeline.json. Recheck the final pushed SHA
+before relying on hosted results.
+
+The 100 ms browser p95 goal, spoken screen-reader testing, viewer-specific GPU
+allocation release, and actual Safari/macOS/deployed-platform certification remain
+open gates. WPE WebKit correctness does not establish those platform outcomes.
+These are existing limitations, not inferred local test passes.
+
+
+Reproduce the consolidated audit from the installed repository root on each
+pinned endpoint (use the corresponding ci/constraints-*.txt during installation):
+
+```text
+python -m pytest tests alg_graphs/tests -q
+node --test alg_graphs/tests/camera_pane.test.cjs alg_graphs/tests/benchmark_browser.test.cjs alg_graphs/tests/accessibility.test.cjs alg_graphs/tests/slider_commits.test.cjs
+python scripts/check_notebooks.py
+python scripts/check_notebooks.py --execute
+python -m pip check
+python -m pytest tests/browser --ui --browser webkit -v
+python -m pytest tests/browser --ui --browser chromium -v
+```
+
+The native ordering regression includes both static and dynamically embedded
+viewers; it checks every tab, not just whole-page reachability. Focused remediation
+browser cases use the existing server fixture with remediation=r50/r51/r52/r53/r55
+and dimension=2/3. These test-only query modes do not add production controls.
+
+
+The first complete current WebKit job exposed an initial-render contrast gap:
+186 passed and one primary-button check measured native blue at 3.63:1. The
+observer-installed contrast override could arrive after a new tab's Button.
+The existing primary colors now ship in the initial models of the three owned
+primary Buttons through Panel stylesheets; the deferred duplicate is removed.
+Three initial-model regressions fail before the correction. The 4.5:1 browser
+threshold is unchanged; no sleep, contrast polling, skip or assertion relaxation
+was added. This audit follow-up is rechecked on both stacks before completion.
+
+
+Superseded Chromium runs were stopped after the contrast source correction;
+both complete engines were then restarted against the final source on both
+stacks. The initial failure and interrupted runs remain in the raw evidence,
+separate from the final-browsers logs. Primary colors now have one owner on the
+three Buttons; focus-ring styling remains in the per-view accessibility service.
+
+Implementation history: R50 d57422c, R51 d068be1, R52 2a13bd3, R53 a2de3ef,
+R54 291a6ca. R55 and the consolidated audit accompany this report in the final
+implementation commit.
+
+
+## Final result
+
+| Check | Minimum | Current |
+| --- | --- | --- |
+| Complete Python suite | 1,645 passed | 1,645 passed |
+| Complete WebKit job | 187 passed | 187 passed |
+| Complete Chromium job | 187 passed | 187 passed |
+| Executed notebooks | 40 passed | 40 passed |
+| Notebook/template source checks | 41 passed | 41 passed |
+| pip check | Passed | Passed |
+
+All 60 shipped frontend tests pass on the host. Both final complete browser jobs run after the initial-action stylesheet correction. No failing controls are skipped or assertions weakened. Source notebooks remain cleared. Task-started compatibility containers have been returned to their initial stopped state; the course container and its kernels were left running.
+
+Final correctness-run durations: minimum WebKit 828.57 s and Chromium 706.02 s; current WebKit 760.65 s and Chromium 651.86 s. These are suite durations, not viewer update latency measurements. Raw final evidence is retained under build/quality/r50-r55-final-*, with the complete Python/notebook follow-up under r50-r55-contrast-*.

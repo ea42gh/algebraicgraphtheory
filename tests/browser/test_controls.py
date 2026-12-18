@@ -1400,3 +1400,18 @@ def test_tab_order_enters_active_panel_and_exits_without_header_cycle(viewer,vie
             handle.dispose()
         bounds=panel.bounding_box();hb=header.bounding_box()
         assert bounds['y']>=hb['y']+hb['height']-1,name
+
+
+def test_reversed_palette_case_renders_without_losing_values_layers_or_camera(viewer,viewer_url):
+    """R55: uppercase provider/name/suffix resolve in the live numeric pipeline."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r55&dimension={dimension}');plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    state=viewer.locator('[data-remediation-state]')
+    for key in ('uids_preserved','camera_preserved','values_preserved'):
+        expect(state).to_contain_text('"'+key+'": true')
+    wait_plot(viewer,"p=>{const m=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker;return m.colorscale[0][1]==='rgb(253,231,37)'&&JSON.stringify(Array.from(m.color))==='[0,0.5,1]'}")
+    viewer.get_by_role('tab',name='Nodes',exact=True).click()
+    field=viewer.get_by_label('Node size',exact=True)
+    field.fill('21');field.press('Tab')
+    wait_plot(viewer,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===21:Array.from(s).every(v=>v===21)}")

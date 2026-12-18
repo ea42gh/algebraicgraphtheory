@@ -5771,3 +5771,17 @@ def test_accessibility_raw_slider_title_updates_preserve_caller_handlers():
     finally:
         slider.remove_on_change('title',external)
         gui.close()
+
+
+@pytest.mark.parametrize('attribute',['_force3d_button','_camera_force3d_button','_save_btn'])
+def test_primary_action_contrast_style_is_in_initial_model_before_accessibility_layout(attribute):
+    """The primary action must not wait for an observer frame to receive its colors."""
+    from bokeh.document import Document
+    gui=GraphVisualizationGUI(nx.path_graph(3))
+    button=getattr(gui,attribute)
+    model=button.get_root(Document())
+    try:
+        assert any('background-color: #286090' in (sheet if isinstance(sheet,str) else getattr(sheet,'css','')) for sheet in model.stylesheets)
+    finally:
+        button._cleanup(model)
+        gui.close()
