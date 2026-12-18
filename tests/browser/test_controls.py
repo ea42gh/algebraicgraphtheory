@@ -1489,3 +1489,27 @@ def test_explicit_validation_preserves_status_words_and_clears_owned_names(viewe
     expect(viewer.get_by_label('Height',exact=True)).to_have_count(0)
     expect(viewer.get_by_label('Gain (invalid) channel',exact=True)).to_have_count(0)
     expect(viewer.get_by_label('Motor (invalid)',exact=True)).to_have_count(0)
+
+
+def test_nested_container_control_retirement_releases_without_unrelated_refresh(viewer,viewer_url):
+    """R59: dynamic nested fields edit normally and release after their own removal."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r59&dimension={dimension}');plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    expect(viewer.locator('[data-remediation-state]')).to_contain_text('"added": 3')
+    viewer.get_by_role('tab',name='Signal',exact=True).click()
+    for name in ('FlexBox','GridBox','Accordion'):
+        field=viewer.get_by_label('Nested '+name,exact=True)
+        expect(field).to_be_visible()
+        field.fill('edited');field.press('Tab')
+    viewer.get_by_role('button',name='Remove nested controls',exact=True).click()
+    expect(viewer.locator('[data-remediation-state]')).to_contain_text('"removed": true')
+    for name in ('FlexBox','GridBox','Accordion'):
+        expect(viewer.get_by_label('Nested '+name,exact=True)).to_have_count(0)
+    viewer.get_by_role('button',name='Check nested collection',exact=True).click()
+    state=viewer.locator('[data-remediation-state]')
+    expect(state).to_contain_text('"collected": 3')
+    expect(state).to_contain_text('"owned_remaining": 0')
+    expect(state).to_contain_text('"edits": ["Accordion", "FlexBox", "GridBox"]')
+    viewer.get_by_role('tab',name='Nodes',exact=True).click()
+    expect(viewer.get_by_label('Node size',exact=True)).to_be_visible()

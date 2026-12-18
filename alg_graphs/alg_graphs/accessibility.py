@@ -104,12 +104,17 @@ class _AccessibleViewerRow(_LifecycleRow):
     def _sync_accessibility_watchers(self, owner):
         targets = {}
         for component in owner.controls.select():
+            fields = []
             if isinstance(component, pn.widgets.Widget):
-                targets[component] = ['label' if 'label' in component.param else 'name']
+                fields.append('label' if 'label' in component.param else 'name')
                 if isinstance(component, SemanticLiteralInput):
-                    targets[component].append('literal_validation')
-            elif isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
-                targets[component] = 'objects'
+                    fields.append('literal_validation')
+            # Panel layouts share a list-valued objects parameter, including
+            # FlexBox and named containers that do not inherit Row/Column/Tabs.
+            if 'objects' in component.param and isinstance(component.param['objects'], param.List):
+                fields.append('objects')
+            if fields:
+                targets[component] = fields
         for component in list(self._accessibility_watchers):
             if component not in targets:
                 self._accessibility_watchers.pop(component)()

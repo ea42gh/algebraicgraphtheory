@@ -191,3 +191,6 @@ Weighted shortest paths normalize examined NumPy integer costs to exact Python i
 
 
 Owned signal literal editors delegate parsing/type conversion to Panel and retain caller labels independently of parser status decorations. Accessibility receives explicit literal-validation metadata; words such as `(invalid)` in labels never determine validity. Cleared/retired input semantics restore only attributes owned by the viewer, preserving later caller edits.
+
+
+Nested control ownership follows list-valued layout `objects` parameters, including FlexBox, GridBox and Accordion. Removal/replacement releases the viewer label/status subscriptions without waiting for an unrelated control edit; caller subscriptions are preserved.

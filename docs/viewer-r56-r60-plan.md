@@ -89,4 +89,21 @@ caught unchanged-title recovery; an explicit state event fixed it and the full
 selection was rerun on both endpoints. Backend lifecycle guards pass throughout.
 Raw results: build/quality/r58-*.
 
-Pending: R59, R60.
+### R59 — complete
+
+The subscription inventory discovers list-valued objects Params rather than
+naming layout classes. FlexBox, GridBox and Accordion insertion, removal,
+replacement and container retirement share the existing ownership path. Only
+owned watchers are released; caller label callbacks survive retirement.
+
+All 12 new regressions failed before the fix. Each stack passes 75 focused
+Python cases, six cases in each browser engine, and notebook execution. Weakref
+checks collect retired controls without another label edit or accessibility
+refresh. Browser checks edit all three nested layouts in the existing bounded
+Signal viewport, remove their fields, and check collection on the next request;
+notebook checks flush ordinary comm transport before GC. The initial browser
+fixture's extra unbounded tab/closed Accordion was corrected without changing
+production layout policy or bypassing pointer/visibility assertions. Session
+expiration and backend log guards remain clean. Raw evidence: build/quality/r59-*.
+
+Pending: R60.

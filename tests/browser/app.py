@@ -12,6 +12,40 @@ if 'remediation' in pn.state.session_args:
     result = pn.pane.HTML('')
     action = pn.widgets.Button(name='Check remediation')
     extra_views = []
+    if mode == 'r59':
+        import gc
+        from weakref import ref
+        from alg_graphs.widget_compat import make_widget
+        nested_boxes = [pn.FlexBox(),pn.GridBox(ncols=1),pn.Accordion()]
+        nested_names = ['FlexBox','GridBox','Accordion']
+        gui._tab_signal.append(pn.Column(*nested_boxes))
+        nested_row = gui.view()
+        nested_state = {'references':[], 'edits':set()}
+        def add_nested_controls():
+            for box,name in zip(nested_boxes,nested_names):
+                widget=make_widget(pn.widgets.TextInput,'Nested '+name,value='ready')
+                def edited(event,key=name):
+                    nested_state['edits'].add(key)
+                widget.param.watch(edited,'value')
+                nested_state['references'].append(ref(widget))
+                box.append((name,widget) if isinstance(box,pn.Accordion) else widget)
+                if isinstance(box,pn.Accordion):
+                    box.active=[0]
+        remove_nested = pn.widgets.Button(name='Remove nested controls')
+        collect_nested = pn.widgets.Button(name='Check nested collection')
+        def remove_nested_controls(event):
+            for box in nested_boxes:
+                box.clear()
+            result.object='<pre data-remediation-state>'+escape(json.dumps({'removed':True}))+'</pre>'
+        def check_nested_collection(event):
+            gc.collect()
+            payload=dict(collected=sum(reference() is None for reference in nested_state['references']),
+                         owned_remaining=sum(reference() in nested_row._accessibility_watchers for reference in nested_state['references'] if reference() is not None),
+                         edits=sorted(nested_state['edits']))
+            result.object='<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
+        remove_nested.on_click(remove_nested_controls)
+        collect_nested.on_click(check_nested_collection)
+        extra_views = [remove_nested,collect_nested]
     if mode == 'r58':
         from alg_graphs.widget_compat import SemanticLiteralInput
         typed_literal = SemanticLiteralInput(value={},type=dict,**({'label':'Object (invalid)'} if 'label' in SemanticLiteralInput.param else {'name':'Object (invalid)'}))
@@ -98,6 +132,9 @@ if 'remediation' in pn.state.session_args:
                 rejected=False
             good=gui.G.copy();nx.set_edge_attributes(good,2,'cost')
             payload=dict(rejected=rejected,figure_preserved=before==gui.vis.fig.to_json(),valid_diameter=compute_graph_diameter(good,weight='cost'))
+        elif mode == 'r59':
+            add_nested_controls()
+            payload=dict(added=3)
         elif mode == 'r58':
             from alg_graphs.widget_compat import set_widget_label,displayed_param_widgets
             set_widget_label(gui._node_size_widget,'Gain (invalid) channel')

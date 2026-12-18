@@ -5844,3 +5844,63 @@ def test_accessibility_literal_wrong_type_is_explicit_and_retires_with_widget():
         gui.controls.pop(-1)
         assert model.id not in row._accessibility_service.validation
     finally:gui.close()
+
+
+@pytest.mark.parametrize('layout_type',[pn.FlexBox,pn.GridBox,pn.Accordion])
+@pytest.mark.parametrize('action',['remove','replace','retire_container'])
+def test_nested_layout_mutations_release_accessibility_ownership_without_refresh(layout_type,action):
+    """R59: nested insertion/retirement must not wait for unrelated label edits."""
+    import gc,weakref
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import make_widget,set_widget_label
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();root=row.get_root(Document())
+    container=layout_type();outer=pn.Column(container)
+    gui.controls.append(('Extension',outer))
+    widget=make_widget(pn.widgets.TextInput,'Nested value')
+    container.append(('Nested',widget) if layout_type is pn.Accordion else widget)
+    try:
+        model_id=widget._models[root.id][0].id
+        assert widget in row._accessibility_watchers
+        assert row._accessibility_service.labels[model_id]=='Nested value'
+        set_widget_label(widget,'Renamed nested value')
+        assert row._accessibility_service.labels[model_id]=='Renamed nested value'
+        reference=weakref.ref(widget)
+        if action=='remove':container.clear()
+        elif action=='replace':
+            replacement=make_widget(pn.widgets.TextInput,'Replacement')
+            container[0]=('Replacement',replacement) if layout_type is pn.Accordion else replacement
+            assert replacement in row._accessibility_watchers
+        else:
+            outer.clear()
+            assert container not in row._accessibility_watchers
+            del container
+        assert widget not in row._accessibility_watchers
+        assert model_id not in row._accessibility_service.labels
+        assert not widget._models
+        del widget
+        gc.collect()
+        assert reference() is None
+    finally:gui.close()
+
+
+@pytest.mark.parametrize('layout_type',[pn.FlexBox,pn.GridBox,pn.Accordion])
+def test_nested_retirement_preserves_caller_label_callbacks(layout_type):
+    """R59: removing a nested widget releases only the viewer's own watchers."""
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import make_widget,set_widget_label
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();row.get_root(Document())
+    widget=make_widget(pn.widgets.TextInput,'Caller observed')
+    container=layout_type(('Nested',widget)) if layout_type is pn.Accordion else layout_type(widget)
+    gui.controls.append(('Extension',container))
+    field='label' if 'label' in widget.param else 'name'
+    calls=[];external=widget.param.watch(lambda event:calls.append(event.new),field)
+    try:
+        container.clear()
+        assert widget not in row._accessibility_watchers
+        set_widget_label(widget,'After retirement')
+        assert calls==['After retirement']
+    finally:
+        widget.param.unwatch(external)
+        gui.close()
