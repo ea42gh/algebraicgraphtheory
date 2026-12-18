@@ -624,3 +624,45 @@ test('caller semantic removals survive a subsequent owned refresh and close',()=
   f.state.reconcile();f.state.dispose();
   for(const name of ['aria-label','aria-invalid','aria-description'])assert.equal(f.input.getAttribute(name),null);
 });
+
+
+test('keyboard activation skips disabled TabPanels and all-disabled lists remain inert',()=>{
+  const f=setup(),models=f.tabsModel.tabs;
+  models[1].disabled=true;f.state.reconcile();
+  assert.equal(f.tabs[1].attrs['aria-disabled'],'true');
+  const key=(key,index=f.tabsModel.active)=>{let prevented=false;f.tabsRoot.listeners.keydown({key,target:{closest:()=>f.tabs[index]},preventDefault(){prevented=true;}});return prevented;};
+  key('ArrowRight');assert.equal(f.tabsModel.active,2);
+  key('ArrowLeft');assert.equal(f.tabsModel.active,0);
+  key('End');assert.equal(f.tabsModel.active,2);
+  models[0].disabled=true;f.state.reconcile();key('Home');assert.equal(f.tabsModel.active,2);
+  models[2].disabled=true;f.state.reconcile();
+  assert.deepEqual(f.tabs.map(t=>t.tabIndex),[-1,-1,-1]);
+  const active=f.tabsModel.active;
+  for(const name of ['ArrowRight','ArrowLeft','Home','End']){assert.equal(key(name),true);assert.equal(f.tabsModel.active,active);}
+  models[1].disabled=false;f.state.reconcile();assert.equal(f.tabsModel.active,1);
+  assert.deepEqual(f.tabs.map(t=>t.tabIndex),[-1,0,-1]);f.state.dispose();
+});
+
+test('live disabled changes repair active selection and release replaced TabPanel subscriptions',()=>{
+  const f=setup(),models=f.tabsModel.tabs;
+  const signal=()=>({listeners:new Set(),connect(fn){this.listeners.add(fn);},disconnect(fn){this.listeners.delete(fn);},emit(){for(const fn of this.listeners)fn();}});
+  const signals=models.map(model=>{const change=signal();model.properties={disabled:{change}};return change;});
+  const caller=()=>{};signals[0].connect(caller);f.state.reconcile();
+  models[0].disabled=true;signals[0].emit();assert.equal(f.frames.size,1);
+  const render=[...f.frames.values()][0];f.frames.clear();render();
+  assert.equal(f.tabsModel.active,1);assert.equal(f.tabs[0].attrs['aria-disabled'],'true');
+  f.tabsModel.tabs=models.map(model=>({child:model.child,disabled:false}));f.state.reconcile();
+  assert.deepEqual([...signals[0].listeners],[caller]);assert.equal(signals[1].listeners.size,0);
+  f.state.dispose();assert.equal(signals[2].listeners.size,0);
+});
+
+
+test('disabled metadata header rebuild transfers native tab focus to the enabled selection',()=>{
+  const f=setup();f.tabsRoot.activeElement=f.tabs[0];f.tabsView.header_els=f.tabs;
+  f.tabsView._update_headers=()=>{
+    f.tabs=Array.from({length:3},element);f.tabsRoot.headers.querySelectorAll=()=>f.tabs;
+    f.tabsView.header_els=f.tabs;f.tabsRoot.activeElement=null;
+  };
+  f.tabsModel.tabs[0].disabled=true;f.state.reconcile();
+  assert.equal(f.tabsModel.active,1);assert.equal(f.tabs[1].focused,true);f.state.dispose();
+});

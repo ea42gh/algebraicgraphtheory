@@ -83,4 +83,20 @@ endpoints execute the notebook and pass seven tab-lifetime tests plus four nativ
 cases per engine (clear/close in 2D/3D), using real DOM edits and two actual layout
 script refreshes. Fresh editable/wheel model, asset and cleanup smoke passes.
 
-Pending: R65, R66.
+### R65 - complete
+
+Keyboard targets now come from live enabled TabPanels. Arrows/Home/End skip
+disabled targets; disabling the active panel selects the next enabled panel.
+All-disabled retains the native active value without tab stops or key activation.
+Owned disabled subscriptions retire with replaced panels. Metadata refresh uses
+the existing signature adapter so native pointer CSS and keyboard semantics agree;
+rebuilding a focused header preserves focus on the enabled selection. The scope
+is TabPanel.disabled, with no unsupported pn.Tabs container parameter.
+
+Three regressions fail before their corresponding fixes; all 87 frontend tests
+pass. Both stacks pass the executed notebook and seven lifetime tests. The first
+native matrix passes nine cases per engine/stack; the final focus change passes
+five affected cases per engine/stack, including 2D/3D disabled controls and native
+pointer press/release. Fresh editable/wheel model, asset and cleanup smoke passes.
+
+Pending: R66.

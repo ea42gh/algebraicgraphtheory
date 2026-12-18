@@ -197,13 +197,20 @@ const observe = root => {
     if (tab && root._gvTabs) {
       const {tabs, model} = root._gvTabs;
       const index = tabs.indexOf(tab);
-      let next = index;
-      if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-      else if (event.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
-      else if (event.key === "Home") next = 0;
-      else if (event.key === "End") next = tabs.length - 1;
+      if (index < 0) return;
+      const enabled = tabs.map((_, i) => i).filter(i => model.tabs[i] && !model.tabs[i].disabled);
+      let next;
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+        const step = event.key === "ArrowRight" ? 1 : -1;
+        for (let offset = 1; offset <= tabs.length; offset++) {
+          const candidate = (index + step * offset + tabs.length) % tabs.length;
+          if (enabled.includes(candidate)) { next = candidate; break; }
+        }
+      } else if (event.key === "Home") next = enabled[0];
+      else if (event.key === "End") next = enabled.at(-1);
       else return;
       event.preventDefault();
+      if (next === undefined) return;
       model.active = next;
       tabs.forEach((item, i) => { item.tabIndex = i === next ? 0 : -1;
         item.setAttribute("aria-selected", String(i === next)); });
@@ -232,6 +239,10 @@ const reconcile = () => {
   if (disposed) return;
   const all = views();
   const liveModels = new Set(all.map(current => current.model));
+  // TabPanels have no separate view but own the live disabled signals.
+  for (const current of all)
+    if (Array.isArray(current.model?.tabs))
+      for (const panel of current.model.tabs) liveModels.add(panel);
   for (const current of buttonRenders.keys()) {
     if (!all.includes(current) || !data.focus_buttons?.includes(current.model?.id)) restoreButtonRender(current);
   }
@@ -321,10 +332,27 @@ const reconcile = () => {
         else restoreSemantic(button, 'aria-label');
       }
     }
+    // The owned native adapter skips unchanged metadata, preserving gestures.
+    // Refresh changed disabled metadata so native pointer CSS matches keyboard state.
+    const focusedHeader = current.header_els?.indexOf(root.activeElement) ?? -1;
+    if (current.model?.tabs && typeof current._update_headers === 'function') current._update_headers();
     const headers = root.querySelector('.bk-headers-wrapper, .bk-headers, .bk-header');
     const tabs = headers ? [...headers.querySelectorAll('.bk-tab')] : [];
     if (tabs.length && current.model?.tabs) {
       observeSignal(current.model, current.model.properties.active.change);
+      observeSignal(current.model, current.model.properties.tabs?.change);
+      for (const panel of current.model.tabs)
+        observeSignal(panel, panel.properties?.disabled?.change);
+      const enabled = tabs.map((_, i) => i).filter(i => current.model.tabs[i] && !current.model.tabs[i].disabled);
+      const previous = current.model.active;
+      if (enabled.length && !enabled.includes(previous)) {
+        current.model.active = enabled.find(i => i > previous) ?? enabled[0];
+        if (root.activeElement === tabs[previous]) tabs[current.model.active].focus();
+      }
+      if (focusedHeader >= 0 && enabled.length) {
+        const target = enabled.includes(focusedHeader) ? focusedHeader : current.model.active;
+        if (root.activeElement !== tabs[target]) tabs[target].focus({preventScroll: true});
+      }
       normalizeTabOrder(root, current, headers);
       headers.setAttribute("role", "tablist");
       headers.setAttribute("aria-label", "Viewer controls");
@@ -333,7 +361,8 @@ const reconcile = () => {
         tab.id = `gv-${current.model.id}-tab-${i}`;
         tab.setAttribute("role", "tab");
         tab.setAttribute("aria-selected", String(i === current.model.active));
-        tab.tabIndex = i === current.model.active ? 0 : -1;
+        tab.setAttribute("aria-disabled", String(Boolean(current.model.tabs[i]?.disabled)));
+        tab.tabIndex = i === current.model.active && enabled.includes(i) ? 0 : -1;
         const panel = children(current).find(child => child.model === current.model.tabs[i].child);
         if (panel?.el) {
           panel.el.id = `gv-${current.model.id}-panel-${i}`;

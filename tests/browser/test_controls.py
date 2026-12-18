@@ -1761,3 +1761,31 @@ def test_caller_semantics_survive_real_refresh_and_release(viewer,viewer_url,rel
         viewer.get_by_role('button',name='Close main viewer',exact=True).click()
         expect(viewer.get_by_role('button',name='Close main viewer',exact=True)).to_be_disabled()
     assert viewer.evaluate("()=>['aria-label','aria-invalid','aria-description'].map(name=>callerSemanticInput.getAttribute(name))")==['Caller custom name','false','Caller custom status']
+
+
+def test_disabled_tabs_skip_keyboard_targets_and_track_runtime_changes(viewer):
+    """R65: native pointer CSS, enabled-only activation and live repair agree."""
+    viewer.evaluate("()=>{window.disabledTabs=("+_TAB_VIEW+")('General');disabledTabs.model.tabs[1].disabled=true;}")
+    signal=viewer.get_by_role('tab',name='Signal',exact=True)
+    expect(signal).to_have_attribute('aria-disabled','true')
+    expect(signal).to_have_class(re.compile('bk-disabled'))
+    general=viewer.get_by_role('tab',name='General',exact=True)
+    general.focus();general.press('ArrowRight')
+    camera_tab=viewer.get_by_role('tab',name='Camera',exact=True)
+    expect(camera_tab).to_have_attribute('aria-selected','true');expect(camera_tab).to_be_focused()
+    camera_tab.press('ArrowLeft');expect(general).to_have_attribute('aria-selected','true')
+    general.press('End');expect(viewer.get_by_role('tab',name='Dense',exact=True)).to_be_focused()
+    viewer.get_by_role('tab',name='Dense',exact=True).press('Home');expect(general).to_be_focused()
+    viewer.evaluate('()=>{disabledTabs.model.tabs[0].disabled=true;}')
+    expect(camera_tab).to_have_attribute('aria-selected','true');expect(camera_tab).to_be_focused()
+    viewer.evaluate('()=>{for(const panel of disabledTabs.model.tabs)panel.disabled=true;}')
+    expect(viewer.locator('[role=tab][tabindex="0"]')).to_have_count(0)
+    active=viewer.evaluate('()=>disabledTabs.model.active')
+    camera_tab.focus();camera_tab.press('ArrowRight')
+    assert viewer.evaluate('()=>disabledTabs.model.active')==active
+    viewer.evaluate('()=>{disabledTabs.model.tabs[3].disabled=false;}')
+    nodes=viewer.get_by_role('tab',name='Nodes',exact=True)
+    expect(nodes).to_have_attribute('aria-disabled','false')
+    expect(nodes).to_have_attribute('aria-selected','true')
+    nodes.click();number(viewer,'Node size',30);wait_state(viewer,'node_size',30)
+    expect(nodes).to_have_attribute('tabindex','0')
