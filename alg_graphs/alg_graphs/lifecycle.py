@@ -73,8 +73,21 @@ class _Mounts:
             view = weak_component()
             if view is not None:
                 view._cleanup(root)
-        doc.on_session_destroyed(destroyed)
-        self.roots[key] = (root, doc, destroyed)
+        entry = (root, doc, destroyed)
+        self.roots[key] = entry
+        try:
+            doc.on_session_destroyed(destroyed)
+        except BaseException as error:
+            if self.roots.get(key) is entry:
+                self.roots.pop(key)
+            errors = CleanupErrors(catch=BaseException)
+            errors.run(setattr, doc, "session_destroyed_callbacks", doc.session_destroyed_callbacks - {destroyed})
+            if errors.errors:
+                raise BaseExceptionGroup("Mount registration and rollback failed", [error, *errors.errors]) from None
+            raise
+        if self.roots.get(key) is not entry:
+            # Reentrant close may finish before a caller's registration wrapper.
+            doc.session_destroyed_callbacks = doc.session_destroyed_callbacks - {destroyed}
 
     def discard(self, root, component):
         """Unregister an acquisition without treating rollback as final-view disposal."""
@@ -122,18 +135,12 @@ class _Mounts:
         errors.raise_if_any()
 
 
-class _LifecycleRow(pn.Row):
-    def __init__(self, owner, *objects, **params):
-        self._mounts = _Mounts(owner)
-        self._root_acquisitions = []
-        super().__init__(*objects, **params)
+class _RootAcquisitionMixin:
+    """Keep public preprocessing/publication inside the owning component's rollback."""
 
-    def _require_live(self):
-        if self._mounts.disposing:
-            raise RuntimeError("Graph viewer closed during construction")
-        owner = self._mounts.owner()
-        if owner is not None:
-            owner._require_open()
+    def __init__(self, *args, **kwargs):
+        self._root_acquisitions = []
+        super().__init__(*args, **kwargs)
 
     def get_root(self, doc=None, comm=None, preprocess=True):
         acquisition = {}
@@ -151,6 +158,19 @@ class _LifecycleRow(pn.Row):
             raise
         finally:
             self._root_acquisitions.pop()
+
+
+class _LifecycleRow(_RootAcquisitionMixin, pn.Row):
+    def __init__(self, owner, *objects, **params):
+        self._mounts = _Mounts(owner)
+        super().__init__(*objects, **params)
+
+    def _require_live(self):
+        if self._mounts.disposing:
+            raise RuntimeError("Graph viewer closed during construction")
+        owner = self._mounts.owner()
+        if owner is not None:
+            owner._require_open()
 
     def _finalize_model(self, model, root):
         """Complete subclass work before mount commitment and the final liveness check."""
@@ -173,6 +193,7 @@ class _LifecycleRow(pn.Row):
             self._finalize_model(model, root or model)
             self._require_live()
             self._mounts.add(root or model, doc, self)
+            self._require_live()
             if self._root_acquisitions:
                 self._root_acquisitions[-1].update(root=root or model, children=attempt["children"])
             return model

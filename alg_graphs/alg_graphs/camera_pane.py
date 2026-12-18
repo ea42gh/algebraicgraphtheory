@@ -10,7 +10,7 @@ import panel as pn
 import param
 
 
-from .lifecycle import CleanupErrors, _Mounts, _dispose_initializer, _reactive_data
+from .lifecycle import CleanupErrors, _Mounts, _dispose_initializer, _reactive_data, _RootAcquisitionMixin
 
 
 _CAMERA_LAYOUT = files(__package__).joinpath("camera_pane.js").read_text(encoding="utf-8")
@@ -52,7 +52,7 @@ const initial_revision = null;
 """ + _CAMERA_LAYOUT}
 
 
-class CameraPreservingPlotly(pn.pane.Plotly):
+class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
     """Keep frontend camera edits when publishing a style-only scene update.
 
     A zero-size lifecycle component initializes the view-owned adapter before
@@ -108,23 +108,49 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         self._mounts = _Mounts()
         super().__init__(object, **params)
 
+    def _require_live(self):
+        if self._disposed or self._mounts.disposing:
+            raise RuntimeError("Plot pane closed during construction")
+        owner = self._mounts.owner()
+        if owner is not None:
+            owner._require_open()
+
     def _get_model(self, doc, root=None, parent=None, comm=None):
-        if self._disposed:
-            raise RuntimeError("Plot pane is closed")
+        self._require_live()
+        if root is not None and any(item["root"] is root for item in self._mounts.pending.values()):
+            raise RuntimeError("Plot pane is already being constructed for this root")
         wrapper = Column(spacing=0, margin=0, sizing_mode=self.sizing_mode)
         root = root or wrapper
-        model = super()._get_model(doc, root, wrapper, comm)
-        initializer = CameraInitializer(target=model, camera_revision_only=self.camera_revision_only, height=0, width=0, margin=0)
-        bootstrap = initializer._get_model(doc, root, wrapper, comm)
-        wrapper.children = [model, bootstrap]
-        self._camera_initializers[root.ref["id"]] = initializer
-        self._camera_wrappers[root.ref["id"]] = wrapper
-        self._plot_models[root.ref["id"]] = (model, wrapper)
-        # Panel must reuse exactly the component returned to the parent. Plotly
-        # events/data belong to the inner model and are routed at these boundaries.
-        self._models[root.ref["id"]] = (wrapper, parent)
-        self._mounts.add(root, doc, self)
-        return wrapper
+        token = object()
+        attempt = dict(root=root, model=wrapper, plot_model=None, initializer=None)
+        self._mounts.pending[token] = attempt
+        try:
+            model = super()._get_model(doc, root, wrapper, comm)
+            attempt["plot_model"] = model
+            self._require_live()
+            initializer = CameraInitializer(target=model, camera_revision_only=self.camera_revision_only, height=0, width=0, margin=0)
+            attempt["initializer"] = initializer
+            bootstrap = initializer._get_model(doc, root, wrapper, comm)
+            self._require_live()
+            wrapper.children = [model, bootstrap]
+            self._camera_initializers[root.id] = initializer
+            self._camera_wrappers[root.id] = wrapper
+            self._plot_models[root.id] = (model, wrapper)
+            # Parent reuse sees the returned wrapper; events stay on the inner model.
+            self._models[root.id] = (wrapper, parent)
+            self._mounts.add(root, doc, self)
+            self._require_live()
+            if self._root_acquisitions:
+                self._root_acquisitions[-1].update(root=root, children=())
+            return wrapper
+        except BaseException as error:
+            errors = CleanupErrors(catch=BaseException)
+            errors.run(self._rollback_construction, root, children=())
+            if errors.errors:
+                raise BaseExceptionGroup("Plot pane construction and rollback failed", [error, *errors.errors]) from None
+            raise
+        finally:
+            self._mounts.pending.pop(token, None)
 
     def _update(self, ref, model):
         inner = self._plot_models.get(ref, (model, None))[0]
@@ -145,33 +171,60 @@ class CameraPreservingPlotly(pn.pane.Plotly):
         for ref, (model, _) in self._plot_models.copy().items():
             self._apply_update([], {"relayout": dict(relayout_data)}, model, ref)
 
-    def _cleanup(self, root=None):
-        keys = list(self._camera_initializers) if root is None else [root.ref["id"]]
+    def _cleanup_resources(self, root, *, catch=Exception):
+        errors = CleanupErrors(catch=catch)
+        keys = set(self._models) | set(self._camera_initializers) | set(self._camera_wrappers) | set(self._plot_models)
+        keys.update(item["root"].id for item in self._mounts.pending.values())
+        if root is not None:
+            keys = {root.id}
         for key in keys:
+            pending = [item for item in self._mounts.pending.values() if item["root"].id == key]
             model = self._plot_models.pop(key, (None,))[0]
-            if model is not None:
+            wrapper = self._camera_wrappers.pop(key, None)
+            initializer = self._camera_initializers.pop(key, None)
+            cached = self._models.get(key, (None,))[0]
+            models = [model, *[item["plot_model"] for item in pending]]
+            # A superclass can publish its exact-root cache before returning.
+            if cached is not None and hasattr(cached, 'data_sources'):
+                models.append(cached)
+            for model in {id(item):item for item in models if item is not None}.values():
                 for source in model.data_sources:
-                    source.data = {}
-                model.update(data_sources=[], data=[], layout={})
-                # Panel's normal cleanup clears the cached wrapper. Release the
-                # corresponding inner-model dispatch callbacks as well.
+                    errors.run(setattr, source, "data", {})
+                errors.run(model.update, data_sources=[], data=[], layout={})
                 model._callbacks.clear()
                 model._event_callbacks.clear()
-            wrapper = self._camera_wrappers.pop(key, None)
-            if wrapper is not None:
+            wrappers = [wrapper, *[item["model"] for item in pending]]
+            for wrapper in {id(item):item for item in wrappers if item is not None}.values():
                 for child in wrapper.children[1:]:
                     data = _reactive_data(child)
                     if data is not None:
-                        data.target = None
-                wrapper.children = []
-            initializer = self._camera_initializers.pop(key, None)
-            if initializer is not None:
-                _dispose_initializer(initializer)
-                initializer._cleanup(root)
+                        errors.run(setattr, data, "target", None)
+                errors.run(setattr, wrapper, "children", [])
+            initializers = [initializer, *[item["initializer"] for item in pending]]
+            for initializer in {id(item):item for item in initializers if item is not None}.values():
+                for bootstrap, _ in list(initializer._models.values()):
+                    data = _reactive_data(bootstrap)
+                    if data is not None:
+                        errors.run(setattr, data, "target", None)
+                errors.run(_dispose_initializer, initializer)
+                errors.run(initializer._cleanup, root)
                 with param.parameterized.discard_events(initializer):
-                    initializer.target = None
-        super()._cleanup(root)
-        self._mounts.release(root, self)
+                    errors.run(setattr, initializer, "target", None)
+        errors.raise_if_any()
+
+    def _rollback_construction(self, root, *, children):
+        errors = CleanupErrors(catch=BaseException)
+        errors.run(self._mounts.discard, root, self)
+        errors.run(self._cleanup_resources, root, catch=BaseException)
+        errors.run(super()._cleanup, root)
+        errors.raise_if_any()
+
+    def _cleanup(self, root=None):
+        errors = CleanupErrors()
+        errors.run(self._cleanup_resources, root)
+        errors.run(super()._cleanup, root)
+        errors.run(self._mounts.release, root, self)
+        errors.raise_if_any()
 
     def _restore_figure_links(self):
         for figure, name, original, installed in self._figure_links:

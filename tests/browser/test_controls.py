@@ -2199,3 +2199,25 @@ def test_inflight_disconnect_preserves_all_write_futures(page, lifecycle_viewer_
     plot(page).wait_for()
     tab(page,'Nodes');number(page,'Node size',28)
     wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===28:Array.from(s).every(v=>v===28)}")
+
+
+@pytest.mark.parametrize('action', ['error','cancel','close'])
+@pytest.mark.parametrize('pane_kind', ['standalone','gui'])
+def test_pane_acquisition_recovery_preserves_live_controls_and_survivor(viewer, viewer_url, action, pane_kind):
+    """R83: failed pane bootstraps cleanly roll back while prior/caller/survivor views work."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r83&dimension={dimension}&nested_action={action}&pane_kind={pane_kind}')
+    plot(viewer).wait_for();viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    result=viewer.locator('[data-remediation-state]');expect(result).to_contain_text('bootstrap_released')
+    state=json.loads(result.inner_text())
+    assert state['error_type']=={'error':'ValueError','cancel':'KeyboardInterrupt','close':'RuntimeError'}[action]
+    assert all(state[field] for field in ['error_preserved','exact_roots','pending_drained','bootstrap_released','caller_preserved'])
+    expect(viewer.locator('.r79-caller input')).to_have_value('caller after pane rollback')
+    if action!='close':
+        child=viewer.locator('.r79-inner');plot(child).wait_for()
+        viewer.get_by_role('button',name='Update probe style',exact=True).click()
+        viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===29:Array.from(s).every(v=>v===29)}",arg=plot(child).element_handle())
+        viewer.get_by_role('button',name='Close nested viewer',exact=True).click()
+        expect(child.locator('.js-plotly-plot:visible')).to_have_count(0)
+    main=viewer.locator('.r79-main');tab(main,'Nodes');number(main,'Node size',26)
+    viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===26:Array.from(s).every(v=>v===26)}",arg=plot(main).element_handle())

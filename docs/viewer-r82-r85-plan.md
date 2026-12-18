@@ -52,3 +52,35 @@ cleanup smoke passes on both stacks. All 48 notebook/template sources validate.
 Evidence: build/quality/r82-*. The notebook's initial node-size assignment was
 corrected to use the actual control and verify renderer state before recording
 successful execution. The same earlier probe no-op will be corrected in R84.
+
+
+### R83 - complete
+
+Pane acquisition records its exact wrapper/root, inner model and initializer
+before observable bootstrap work. Failure/cancellation rolls back partial resources;
+normal-return close cannot publish a disposed view. Pending resources participate
+in close and are cleaned again if an in-flight bootstrap returns late. Retained
+bootstrap targets and numerical sources are emptied. Independent cleanup stages
+finish before reporting original and cleanup failures together. Public root
+publication uses the same shared acquisition mixin as GUI rows. Mount ownership
+now precedes session-callback registration, with rollback and late-registration
+cleanup, preserving caller callbacks and terminal-state checks.
+
+The initial bootstrap/preprocessing baseline reproduced 26 failures (four existing
+GUI paths already passed). Registration-cancellation probes additionally reproduced
+two failures. All 36 pane histories now pass, covering standalone/GUI, first/
+additional roots, before/after bootstrap, error/cancellation/close, preprocessing,
+source-observer cleanup failure, mount registration, caller resources and retry.
+Both stacks pass 82 configuration and 107 focused lifecycle tests, execute the
+companion/lifecycle notebooks and the signal/camera notebook, and pass 18 native
+cases per Chromium/WebKit engine. New cases publish/edit/close recovered panes
+and preserve caller/survivor controls in 2D/3D; camera first-drag/style and explicit
+commands remain correct. Final editable/isolated-wheel model/assets/cleanup smoke
+passes on both stacks. Backend shutdown remains clean and acknowledged.
+
+The first broad browser run had four pointer failures in the new GUI probe
+fixture because its default height overlapped the following button. Giving this
+probe the same explicit 300-pixel height as adjacent fixtures resolves all four;
+no forced pointer action, product layout change or weakened assertion was used.
+Evidence: r83-red*, r83-registration-red.log, r83-local*, r83-final-tests-*,
+r83-verified-*, r83-final-package-* and r83-signals-* under build/quality/.

@@ -2738,3 +2738,137 @@ def test_masked_signal_rejection_preserves_accepted_data_and_allows_recovery(dim
         assert viewer.signal_values[0] == 2.
     finally:
         viewer.close()
+
+
+@pytest.mark.parametrize('gui_mode', [False, True])
+@pytest.mark.parametrize('mounted', [False, True])
+@pytest.mark.parametrize('action', ['error', 'cancel', 'close'])
+@pytest.mark.parametrize('after', [False, True])
+def test_pane_acquisition_drains_partial_resources_and_preserves_prior_roots(monkeypatch, gui_mode, mounted, action, after):
+    """R83: bootstrap failure/close cannot strand a pane or publish a disposed view."""
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    from alg_graphs.camera_pane import CameraInitializer
+    graph = nx.path_graph(3); pos = {i:(float(i),float(i%2),.2*i) for i in graph}
+    owner = (GraphVisualizationGUI if gui_mode else GraphVisualization)(graph,pos=pos)
+    surface = owner.view(); pane = owner._pane if gui_mode else surface
+    prior = surface.get_root(Document()) if mounted else None
+    doc = Document(); caller = pn.widgets.TextInput(value='caller'); host = pn.Column(caller)
+    caller_root = host.get_root(doc); doc.add_root(caller_root)
+    callback = lambda context: None; doc.on_session_destroyed(callback)
+    before_callbacks = set(doc.session_destroyed_callbacks)
+    build = CameraInitializer._get_model; captured = []; bootstraps = []
+    original = KeyboardInterrupt('bootstrap cancelled') if action == 'cancel' else ValueError('bootstrap failed')
+    def interrupted(self,*args,**kwargs):
+        captured.append(self)
+        model = build(self,*args,**kwargs) if after else None
+        if model is not None: bootstraps.append(model)
+        if action == 'close': owner.close()
+        else: raise original
+        return model if after else build(self,*args,**kwargs)
+    monkeypatch.setattr(CameraInitializer,'_get_model',interrupted)
+    try:
+        with pytest.raises(RuntimeError if action == 'close' else type(original)) as result: surface.get_root(doc)
+        if action != 'close': assert result.value is original
+        expected = {prior.id} if mounted and action != 'close' else set()
+        assert set(pane._models) == set(pane._plot_models) == set(pane._camera_wrappers) == set(pane._camera_initializers) == set(pane._mounts.roots) == expected
+        assert not pane._mounts.pending and all(not item._models and item.disposed for item in captured)
+        assert all(model.data.target is None for model in bootstraps)
+        assert doc.session_destroyed_callbacks == before_callbacks
+        caller.value = 'caller after bootstrap'; assert caller._models[caller_root.id][0].value == caller.value
+        assert all(view[0] is not surface or key in expected for key,view in pn.state._views.items())
+        monkeypatch.setattr(CameraInitializer,'_get_model',build)
+        if action != 'close':
+            retry = surface.get_root(doc); assert retry.id in pane._models
+            if gui_mode: owner._node_size_widget.value = 29
+            else: owner.node_size = 29; owner.update()
+            assert all(model.data for model,_ in pane._plot_models.values())
+        owner.close();owner.close()
+        assert not pane._models and not pane._mounts.roots and not pane._mounts.pending
+        assert not pane._camera_initializers and not pane._plot_models
+        assert doc.session_destroyed_callbacks == before_callbacks
+        assert list(graph) == list(pos)
+    finally:
+        monkeypatch.setattr(CameraInitializer,'_get_model',build)
+        owner.close();host._cleanup(caller_root);doc.remove_root(caller_root)
+
+
+@pytest.mark.parametrize('action', ['error', 'cancel', 'close'])
+@pytest.mark.parametrize('mounted', [False, True])
+def test_pane_acquisition_covers_public_preprocessing(monkeypatch, action, mounted):
+    """R83: standalone root preprocessing cannot retain failed or post-close ownership."""
+    from bokeh.document import Document
+    owner = GraphVisualization(nx.path_graph(3),pos={i:(float(i),0.) for i in range(3)})
+    pane = owner.view(); prior = pane.get_root(Document()) if mounted else None
+    doc = Document(); preprocess = pane._preprocess
+    original = KeyboardInterrupt('pane preprocessing cancelled') if action == 'cancel' else ValueError('pane preprocessing failed')
+    def finalize(*args,**kwargs):
+        preprocess(*args,**kwargs)
+        if action == 'close': owner.close()
+        else: raise original
+    monkeypatch.setattr(pane,'_preprocess',finalize)
+    try:
+        with pytest.raises(RuntimeError if action == 'close' else type(original)) as result: pane.get_root(doc)
+        if action != 'close': assert result.value is original
+        expected = {prior.id} if mounted and action != 'close' else set()
+        assert set(pane._models) == set(pane._mounts.roots) == expected
+        assert not doc.session_destroyed_callbacks
+        assert all(view[0] is not pane or key in expected for key,view in pn.state._views.items())
+    finally:
+        monkeypatch.setattr(pane,'_preprocess',preprocess);owner.close()
+
+
+@pytest.mark.parametrize('interrupt_type', [ValueError, KeyboardInterrupt])
+def test_pane_acquisition_preserves_original_and_independent_cleanup_errors(monkeypatch, interrupt_type):
+    """R83: a failed source observer must not prevent independent bootstrap/model rollback."""
+    from bokeh.document import Document
+    from alg_graphs.camera_pane import CameraInitializer
+    owner = GraphVisualization(nx.path_graph(3),pos={i:(float(i),0.) for i in range(3)})
+    pane = owner.view(); build = CameraInitializer._get_model; captured = []
+    original = interrupt_type('bootstrap interrupted'); cleanup_error = RuntimeError('source cleanup observer')
+    def interrupted(self,*args,**kwargs):
+        model = build(self,*args,**kwargs); inner = self.target
+        source = inner.data_sources[0]
+        def fail(attr,old,new): raise cleanup_error
+        source.on_change('data',fail)
+        captured.append((self,model,inner,source))
+        raise original
+    monkeypatch.setattr(CameraInitializer,'_get_model',interrupted)
+    def leaves(error):
+        return [leaf for item in error.exceptions for leaf in leaves(item)] if isinstance(error,BaseExceptionGroup) else [error]
+    try:
+        with pytest.raises(BaseException) as result: pane.get_root(Document())
+        assert isinstance(result.value, BaseExceptionGroup)
+        assert original in leaves(result.value) and cleanup_error in leaves(result.value)
+        assert not pane._models and not pane._mounts.pending and not pane._mounts.roots
+        for initializer,bootstrap,inner,source in captured:
+            assert initializer.disposed and not initializer._models
+            assert bootstrap.data.target is None and not inner.data_sources and not source.data
+    finally:
+        monkeypatch.setattr(CameraInitializer,'_get_model',build);owner.close()
+
+
+@pytest.mark.parametrize('gui_mode', [False, True])
+@pytest.mark.parametrize('action', ['cancel_after_registration','close_before_registration'])
+def test_pane_acquisition_tracks_observable_mount_registration(monkeypatch, gui_mode, action):
+    """R83: mount callback ownership precedes registration and survives late registration."""
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    owner=(GraphVisualizationGUI if gui_mode else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),0.) for i in range(3)})
+    surface=owner.view();pane=owner._pane if gui_mode else surface
+    doc=Document();caller=lambda context:None;doc.on_session_destroyed(caller)
+    register=doc.on_session_destroyed;original=KeyboardInterrupt('registration cancelled')
+    def interrupted(callback):
+        if action=='close_before_registration':owner.close()
+        register(callback)
+        if action=='cancel_after_registration':raise original
+    monkeypatch.setattr(doc,'on_session_destroyed',interrupted)
+    try:
+        with pytest.raises(KeyboardInterrupt if action=='cancel_after_registration' else RuntimeError) as result:surface.get_root(doc)
+        if action=='cancel_after_registration':assert result.value is original
+        assert doc.session_destroyed_callbacks=={caller}
+        assert not pane._models and not pane._mounts.pending and not pane._mounts.roots
+        monkeypatch.setattr(doc,'on_session_destroyed',register)
+        if not owner.closed:surface.get_root(doc)
+    finally:
+        monkeypatch.setattr(doc,'on_session_destroyed',register);owner.close()

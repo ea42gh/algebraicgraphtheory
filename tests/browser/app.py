@@ -78,7 +78,7 @@ elif 'remediation' in pn.state.session_args:
     result = pn.pane.HTML('')
     action = pn.widgets.Button(name='Check remediation')
     extra_views = []
-    if mode in ('r79', 'r82'):
+    if mode in ('r79', 'r82', 'r83'):
         nested_state={}
         nested_caller=pn.widgets.TextInput(name='Caller after nested rollback',value='caller',css_classes=['r79-caller'])
         nested_holder=pn.Column(css_classes=['r79-inner'])
@@ -181,6 +181,41 @@ elif 'remediation' in pn.state.session_args:
         pn.state.curdoc.on_session_destroyed(finish_session)
         pn.state.curdoc.on_session_destroyed(caller_callback)
     def verify_remediation(event):
+        if mode == 'r83':
+            from alg_graphs import GraphVisualization
+            from alg_graphs.camera_pane import CameraInitializer
+            gui_probe=pn.state.session_args.get('pane_kind',[b'standalone'])[0]==b'gui'
+            victim=(GraphVisualizationGUI if gui_probe else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},**({'force_3d':dimension==3,'height':300} if gui_probe else {}))
+            nested_state['owner']=victim
+            surface=victim.view();pane=victim._pane if gui_probe else surface
+            doc=pn.state.curdoc;prior=surface.get_root(doc)
+            kind=pn.state.session_args.get('nested_action',[b'error'])[0].decode()
+            original=KeyboardInterrupt('bootstrap cancelled') if kind=='cancel' else ValueError('bootstrap failed')
+            build=CameraInitializer._get_model;captured=[]
+            def interrupted(initializer,*args,**kwargs):
+                model=build(initializer,*args,**kwargs);captured.append((initializer,model))
+                if kind=='close':victim.close();return model
+                raise original
+            CameraInitializer._get_model=interrupted
+            try:
+                try:surface.get_root(doc)
+                except BaseException as error:
+                    expected=set() if kind=='close' else {prior.id}
+                    payload=dict(error_type=type(error).__name__,error_preserved=kind=='close' or error is original,
+                                 exact_roots=set(pane._models)==set(pane._plot_models)==set(pane._mounts.roots)==expected,
+                                 pending_drained=not pane._mounts.pending,closed=victim.closed,
+                                 bootstrap_released=all(not item._models and model.data.target is None for item,model in captured))
+            finally:CameraInitializer._get_model=build
+            nested_caller.value='caller after pane rollback';payload['caller_preserved']=bool(nested_caller._models)
+            if kind!='close':
+                nested_holder.append(surface);nested_close.disabled=False
+                update_probe=pn.widgets.Button(name='Update probe style')
+                def change_probe(event,owner=victim,is_gui=gui_probe):
+                    if is_gui:owner._node_size_widget.value=29
+                    else:owner.node_size=29;owner.update()
+                update_probe.on_click(change_probe);nested_holder.append(update_probe)
+            result.object='<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
+            return
         if mode == 'r82':
             victim=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=300)
             nested_state['owner']=victim
