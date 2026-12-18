@@ -1789,3 +1789,48 @@ def test_disabled_tabs_skip_keyboard_targets_and_track_runtime_changes(viewer):
     expect(nodes).to_have_attribute('aria-selected','true')
     nodes.click();number(viewer,'Node size',30);wait_state(viewer,'node_size',30)
     expect(nodes).to_have_attribute('tabindex','0')
+
+
+@pytest.mark.parametrize('location',['left','right'])
+def test_vertical_tabs_track_location_focus_disabled_targets_and_remount(viewer,viewer_url,location):
+    """R66: native orientation, activation, remounts and camera remain consistent."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?dimension={dimension}&dynamic=1');plot(viewer).wait_for()
+    before=camera(viewer) if dimension==3 else None
+    viewer.evaluate("location=>{window.orientedTabs=("+_TAB_VIEW+")('General');orientedTabs.model.tabs_location=location;}",location)
+    tablist=viewer.get_by_role('tablist',name='Viewer controls',exact=True)
+    expect(tablist).to_have_attribute('aria-orientation','vertical')
+    viewer.wait_for_function("location=>orientedTabs.el.classList.contains('bk-'+location)",arg=location)
+    general=viewer.get_by_role('tab',name='General',exact=True)
+    general.focus();general.press('ArrowDown')
+    signal=viewer.get_by_role('tab',name='Signal',exact=True)
+    expect(signal).to_have_attribute('aria-selected','true');expect(signal).to_be_focused()
+    signal.press('ArrowUp');expect(general).to_be_focused()
+    general.press('End');expect(viewer.get_by_role('tab',name='Dense',exact=True)).to_be_focused()
+    viewer.get_by_role('tab',name='Dense',exact=True).press('Home');expect(general).to_be_focused()
+    viewer.evaluate('()=>{orientedTabs.model.tabs[1].disabled=true;}')
+    expect(signal).to_have_attribute('aria-disabled','true')
+    general.press('ArrowDown')
+    camera_tab=viewer.get_by_role('tab',name='Camera',exact=True)
+    expect(camera_tab).to_have_attribute('aria-selected','true');expect(camera_tab).to_be_focused()
+    for horizontal in ('above','below'):
+        viewer.evaluate('location=>{orientedTabs.model.tabs_location=location;}',horizontal)
+        expect(tablist).to_have_attribute('aria-orientation','horizontal')
+        viewer.wait_for_function("location=>orientedTabs.el.classList.contains('bk-'+location)",arg=horizontal)
+        camera_tab.focus();camera_tab.press('ArrowDown')
+        expect(camera_tab).to_have_attribute('aria-selected','true')
+        camera_tab.press('ArrowRight')
+        nodes=viewer.get_by_role('tab',name='Nodes',exact=True)
+        expect(nodes).to_have_attribute('aria-selected','true');expect(nodes).to_be_focused()
+        nodes.press('ArrowLeft');expect(camera_tab).to_be_focused()
+    viewer.evaluate('location=>{orientedTabs.model.tabs_location=location;}',location)
+    expect(tablist).to_have_attribute('aria-orientation','vertical')
+    camera_tab.focus();camera_tab.press('ArrowDown')
+    number(viewer,'Node size',32);wait_state(viewer,'node_size',32)
+    viewer.locator('.bk-tab').filter(has_text='Away').click();plot(viewer).wait_for(state='hidden')
+    viewer.locator('.bk-tab').filter(has_text='Viewer').click();plot(viewer).wait_for()
+    expect(tablist).to_have_attribute('aria-orientation','vertical')
+    viewer.wait_for_function("location=>("+_TAB_VIEW+")('General').el.classList.contains('bk-'+location)",arg=location)
+    assert viewer.evaluate("""()=>{const v=("""+_TAB_VIEW+""")('General'),host=v.el.getBoundingClientRect(),header=(v.headers_wrapper_el??v.header_el).getBoundingClientRect();return header.left>=host.left-1&&header.right<=host.right+1;}""")
+    tab(viewer,'Nodes');assert float(viewer.get_by_label('Node size',exact=True).input_value())==32
+    if dimension==3:assert coordinates(camera(viewer))==pytest.approx(coordinates(before),abs=1e-6)

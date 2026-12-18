@@ -99,4 +99,25 @@ native matrix passes nine cases per engine/stack; the final focus change passes
 five affected cases per engine/stack, including 2D/3D disabled controls and native
 pointer press/release. Fresh editable/wheel model, asset and cleanup smoke passes.
 
-Pending: R66.
+### R66 - complete
+
+Tab lists publish live orientation and consume only the matching arrow axis:
+Up/Down for left/right, Left/Right for above/below. Home/End and enabled-only
+activation work on either axis. Location subscriptions retire by ownership.
+Native geometry is invalidated once per location change, including first mount;
+repeated semantic reconciliation does not request another layout. The minimum
+endpoint also exposed a 300px panel plus 63px header overflowing the fixed 320px
+control region into the graph. Native minimum-width sizing now reserves that
+intrinsic space without forced clicks or a stacking override.
+
+Three new regressions fail before the corresponding fixes, then all 90 frontend
+tests pass. The exact-script GC child now receives stdin instead of exceeding
+Windows command-line limits. Both endpoints execute the expanded companion and
+pass seven lifetime tests. Final native validation passes nine cases per engine
+and stack, covering actual native location, header containment, both vertical
+sides, live horizontal changes, disabled targets, native focus, pointer access,
+2D/3D edits, camera preservation and dynamic remount. Fresh editable/wheel model,
+packaged-assets and cleanup smoke passes on both stacks.
+
+All R61-R66 implementation steps are complete. Final broad validation and hosted
+CI status are recorded below after the release check finishes.

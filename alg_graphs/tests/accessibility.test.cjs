@@ -550,8 +550,8 @@ ${nativeTabs.toString()}
       b.context.state.dispose();bLife.data.closed[0]=true;bind(bLife);b=null;host=null;
     })().catch(error=>{console.error(error);process.exitCode=1;});
   `;
-  const result=spawnSync(process.execPath,['--expose-gc','-e',script],{encoding:'utf8'});
-  assert.equal(result.status,0,result.stdout+result.stderr);
+  const result=spawnSync(process.execPath,['--expose-gc'],{input:script,encoding:'utf8'});
+  assert.equal(result.status,0,(result.error?.stack??'')+result.stdout+result.stderr);
 });
 
 
@@ -665,4 +665,40 @@ test('disabled metadata header rebuild transfers native tab focus to the enabled
   };
   f.tabsModel.tabs[0].disabled=true;f.state.reconcile();
   assert.equal(f.tabsModel.active,1);assert.equal(f.tabs[1].focused,true);f.state.dispose();
+});
+
+
+test('tab orientation selects the matching arrow axis and leaves scrolling keys untouched',()=>{
+  const f=setup();
+  const key=name=>{let prevented=false;f.tabsRoot.listeners.keydown({key:name,target:{closest:()=>f.tabs[f.tabsModel.active]},preventDefault(){prevented=true;}});return prevented;};
+  for(const location of ['left','right','above','below']){
+    const vertical=['left','right'].includes(location);f.tabsModel.tabs_location=location;f.tabsModel.active=0;f.state.reconcile();
+    assert.equal(f.tabsRoot.headers.attrs['aria-orientation'],vertical?'vertical':'horizontal');
+    assert.equal(key(vertical?'ArrowRight':'ArrowDown'),false);assert.equal(f.tabsModel.active,0);
+    assert.equal(key(vertical?'ArrowDown':'ArrowRight'),true);assert.equal(f.tabsModel.active,1);
+    key(vertical?'ArrowUp':'ArrowLeft');assert.equal(f.tabsModel.active,0);
+    f.tabsModel.tabs[1].disabled=true;f.state.reconcile();
+    key(vertical?'ArrowDown':'ArrowRight');assert.equal(f.tabsModel.active,2);
+    key('Home');assert.equal(f.tabsModel.active,0);key('End');assert.equal(f.tabsModel.active,2);
+    f.tabsModel.tabs[1].disabled=false;
+  }
+  f.state.dispose();
+});
+
+test('live tab orientation signals update semantics and release only owned subscriptions',()=>{
+  const f=setup(),signal={listeners:new Set(),connect(fn){this.listeners.add(fn);},disconnect(fn){this.listeners.delete(fn);},emit(){for(const fn of this.listeners)fn();}};
+  const caller=()=>{};signal.connect(caller);f.tabsModel.properties.tabs_location={change:signal};f.state.reconcile();
+  f.tabsModel.tabs_location='right';signal.emit();assert.equal(f.frames.size,1);
+  const render=[...f.frames.values()][0];f.frames.clear();render();
+  assert.equal(f.tabsRoot.headers.attrs['aria-orientation'],'vertical');
+  f.owner.children=()=>[];f.state.reconcile();assert.deepEqual([...signal.listeners],[caller]);
+  f.state.dispose();assert.deepEqual([...signal.listeners],[caller]);
+});
+
+
+test('live tab location invalidates native geometry only when location changes',()=>{
+  const f=setup();let calls=0;f.tabsView.invalidate_layout=()=>calls++;
+  f.tabsModel.tabs_location='left';f.state.reconcile();f.state.reconcile();assert.equal(calls,1);
+  f.tabsModel.tabs_location='right';f.state.reconcile();assert.equal(calls,2);
+  f.tabsModel.tabs[1].disabled=true;f.state.reconcile();assert.equal(calls,2);f.state.dispose();
 });

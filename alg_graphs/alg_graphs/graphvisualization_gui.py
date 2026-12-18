@@ -738,7 +738,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         for _, viewport in self._tabs_all:
             viewport.param.update(scroll=True, sizing_mode="stretch_width",
                                   styles={**viewport.styles, "scroll-padding-block": "12px"})
-        self._controls = pn.Tabs(*self._tabs_all)
+        # Reserve intrinsic panel + side-header width instead of letting headers
+        # overflow the 320px baseline into the adjacent graph column.
+        self._controls = pn.Tabs(*self._tabs_all, width_policy="min")
         self.controls = self._controls
         self._apply_slider_bar_color()
         self._init_arrow_scale_defaults()

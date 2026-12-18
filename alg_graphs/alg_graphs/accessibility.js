@@ -199,9 +199,12 @@ const observe = root => {
       const index = tabs.indexOf(tab);
       if (index < 0) return;
       const enabled = tabs.map((_, i) => i).filter(i => model.tabs[i] && !model.tabs[i].disabled);
+      const vertical = model.tabs_location === 'left' || model.tabs_location === 'right';
+      const forward = vertical ? 'ArrowDown' : 'ArrowRight';
+      const backward = vertical ? 'ArrowUp' : 'ArrowLeft';
       let next;
-      if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-        const step = event.key === "ArrowRight" ? 1 : -1;
+      if (event.key === forward || event.key === backward) {
+        const step = event.key === forward ? 1 : -1;
         for (let offset = 1; offset <= tabs.length; offset++) {
           const candidate = (index + step * offset + tabs.length) % tabs.length;
           if (enabled.includes(candidate)) { next = candidate; break; }
@@ -341,6 +344,7 @@ const reconcile = () => {
     if (tabs.length && current.model?.tabs) {
       observeSignal(current.model, current.model.properties.active.change);
       observeSignal(current.model, current.model.properties.tabs?.change);
+      observeSignal(current.model, current.model.properties.tabs_location?.change);
       for (const panel of current.model.tabs)
         observeSignal(panel, panel.properties?.disabled?.change);
       const enabled = tabs.map((_, i) => i).filter(i => current.model.tabs[i] && !current.model.tabs[i].disabled);
@@ -355,8 +359,14 @@ const reconcile = () => {
       }
       normalizeTabOrder(root, current, headers);
       headers.setAttribute("role", "tablist");
+      headers.setAttribute("aria-orientation",
+        ['left', 'right'].includes(current.model.tabs_location) ? 'vertical' : 'horizontal');
       headers.setAttribute("aria-label", "Viewer controls");
-      root._gvTabs = {tabs, model: current.model};
+      const previousLocation = root._gvTabs?.location;
+      root._gvTabs = {tabs, model: current.model, location: current.model.tabs_location};
+      // Legacy native views do not invalidate geometry on tabs_location changes.
+      // Record first to avoid another invalidation when layout invokes this script.
+      if (previousLocation !== current.model.tabs_location) current.invalidate_layout?.();
       tabs.forEach((tab, i) => {
         tab.id = `gv-${current.model.id}-tab-${i}`;
         tab.setAttribute("role", "tab");
