@@ -306,3 +306,12 @@ notebook and editable/wheel smoke pass. Hosted pipeline 3220298722 remains block
 before execution by ci_quota_exceeded; deployed, speech, GPU and latency release
 gates remain separate. The legacy child-update backport is retired under the
 unchanged Python 3.12 / Panel 1.11 supported floor.
+
+
+The subsequent [R82-R85 independent review](viewer-r82-r85-review.md) rates the
+result 3.8/5 and records three remaining issues: R86 indirect nested parent mounts
+can overwrite public acquisition attribution; R87 same-root reuse can expose an
+unfinished inner pane model and strand a parent; R88 renderer crashes bypass the
+pageerror-only guard. Model/native probes reproduce these gaps on both supported
+stacks. Fresh focused tests and selected normal native workflows pass; R85's
+legacy-queue retirement is sound. Hosted/platform release gates remain separate.
