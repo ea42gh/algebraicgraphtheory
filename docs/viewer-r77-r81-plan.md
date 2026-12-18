@@ -100,3 +100,76 @@ automatic page close and real session expiration/caller cleanup in 2D/3D.
 This clean selected run does not erase R79's independently reproduced original
 minimum transport failure; R81 still replaces that unsupported endpoint.
 Evidence: build/quality/r80-* and executed r80 notebooks.
+
+
+### R81 - implementation and transport evidence
+
+The approved supported floor is Python >=3.12 and Panel >=1.11.0. The replacement
+minimum snapshot uses Python 3.12.16, Panel 1.11.0, Bokeh 3.10.0 and
+panel-material-ui 0.16.6; minimum Param 2.1.0, Plotly 5.24.0, NumPy 1.26.0 and
+SciPy 1.12.0 remain. Both CI matrices use the pinned official Python 3.12.16 image
+manifest. Root package metadata, setup checks and active compatibility guidance
+agree. Existing historical stack/results tables remain historical.
+
+The original dispatcher could start some frame writes, then lose their futures
+when a later write raised synchronously. Inspection of released source through
+1.10.2 found the same partial-write issue. The first corrected release checked,
+[Panel 1.11.0](https://github.com/holoviz/panel/blob/v1.11.0/panel/io/document.py),
+returns the earlier futures after a later frame closes; compare
+[1.10.2](https://github.com/holoviz/panel/blob/v1.10.2/panel/io/document.py).
+[Release metadata](https://pypi.org/pypi/panel/1.11.0/json) requires Python >=3.12.
+This is a Panel transport correction, not a local Bokeh patch. No dependency
+source is modified and no failure is filtered.
+
+Five deterministic regressions exercise header, metadata, content and both buffer
+frame boundaries through the installed dispatcher. All five fail on the original
+minimum, and pass on the replacement minimum. The test retrieves its own injected
+failed futures in a finally block so a failing baseline does not itself leak them.
+The earlier plain Panel native probe produced five unhandled write failures on
+the original minimum and none on the replacement minimum. The tracked native
+probe now uses callback-entry/release audit barriers, three close-during-work
+cycles for plain Panel and each viewer dimension, and a working surviving 3D
+session. Its original-minimum run passed this time; that intermittent result is
+retained alongside the deterministic failures rather than presented as a red
+native test. Strict launcher severity/async checks remain enabled throughout.
+Evidence: r81-red-unit.log, r81-red-native.log, review-disconnect evidence,
+r81-probe-disconnect.log and r81-upstream-version-survey.json under build/quality/.
+
+
+### R81 - complete; final supported-stack validation
+
+| Check | Replacement minimum | Current |
+| --- | --- | --- |
+| Python / Panel / Bokeh | 3.12.16 / 1.11.0 / 3.10.0 | 3.15.3 / 1.11.2 / 3.10.2 |
+| Complete Python suite | 1,848 passed | 1,848 passed |
+| Configuration / relevant lifetime regressions | 82 / 54 passed | 82 / 54 passed |
+| Companion and lifecycle notebooks | Executed | Executed |
+| Signal/camera notebook after floor change | Executed | Executed |
+| Notebook/template source checks | 47 passed | 47 passed |
+| Selected native Chromium cases | 29 passed | 29 passed |
+| Selected native WebKit cases | 29 passed | 29 passed |
+| Owned server shutdown logs in final browser run | Four clean, acknowledged | Four clean, acknowledged |
+| Editable/isolated-wheel model, assets and cleanup smoke | Passed | Passed |
+| Dependency consistency | pip check clean; installed snapshot matches all pins | pip check clean |
+
+All 116 shipped frontend tests pass. Minimum transitive additions nh3 0.3.8 and
+narwhals 2.31.0 are pinned; pip 25.0.1 matches the new official image. The isolated
+wheel check was repeated under the final minimum constraints. Native coverage is
+29 selected cases per engine/stack out of 269 collected cases, not a full browser
+suite claim. It includes actual callback-in-flight plain/2D/3D disconnects,
+nested/pending rollback, reentrant close, automatic closure, session expiration,
+first camera drag/style preservation and explicit camera commands. Unit tests
+still cover legacy hook ownership and all interruption/error permutations.
+
+Warnings remain visible: Panel button_type deprecations, layout sizing warnings
+and a pytest-playwright fixture deprecation. These are not treated as transport
+failures or silently filtered. No whole-course execution, deployed Safari/macOS,
+spoken assistive-technology or physical GPU qualification is claimed by this
+selected notebook/browser recheck. The independent hosted/deployed and 100 ms p95
+release gates remain open.
+
+Raw final logs: build/quality/r81-{current,minimum}.log, r81-full-*.log,
+r81-package-*.log, r81-final-package-minimum.log, r81-signals-*.log and
+r81-frontend.log. Executed per-step notebooks are saved under
+build/executed/r77-r81/; final server/package evidence is under
+build/quality/r77-r81-evidence/. Generated outputs stay untracked.

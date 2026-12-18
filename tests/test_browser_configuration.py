@@ -466,3 +466,40 @@ def test_owned_launcher_preserves_original_async_exception_without_stack():
     handler.handle(record)
     assert errors == [original]
     handler.close()
+
+@pytest.mark.parametrize('failed_frame', range(5), ids=['header','metadata','content','buffer-header','buffer-payload'])
+async def test_panel_partial_message_disconnect_retains_earlier_futures(monkeypatch, failed_frame):
+    """R81: the installed Panel dispatcher must return every started frame write on disconnect."""
+    import asyncio
+    from types import SimpleNamespace
+    from panel.io.document import dispatch_tornado
+    from tornado.websocket import WebSocketClosedError, WebSocketHandler
+
+    socket = object.__new__(WebSocketHandler)
+    socket.ws_connection = SimpleNamespace(is_closing=lambda: False)
+    connection = SimpleNamespace(_socket=socket)
+    message = SimpleNamespace(header_json='header',metadata_json='metadata',content_json='content',
+                              _buffers=[SimpleNamespace(ref={'id':'payload'},to_bytes=lambda:b'data')])
+    started = []
+    writes = []
+    def write_message(self, frame, binary=False):
+        assert self is socket
+        writes.append((frame,binary))
+        if len(started) == failed_frame:
+            raise WebSocketClosedError()
+        future = asyncio.get_running_loop().create_future()
+        future.set_exception(WebSocketClosedError())
+        started.append(future)
+        return future
+    monkeypatch.setattr(WebSocketHandler, 'write_message', write_message)
+    try:
+        returned = dispatch_tornado(connection, msg=message)
+        assert list(returned) == started
+        assert len(writes) == failed_frame + 1
+        results = await asyncio.gather(*returned, return_exceptions=True)
+        assert all(isinstance(error, WebSocketClosedError) for error in results)
+        if failed_frame == 4:
+            assert writes[-1] == (b'data', True)
+    finally:
+        # A failing old dispatcher must not leak the test's intentionally failed futures.
+        await asyncio.gather(*started, return_exceptions=True)

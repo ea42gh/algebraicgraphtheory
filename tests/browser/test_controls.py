@@ -2165,3 +2165,36 @@ def test_nested_construction_preserves_committed_roots_and_live_controls(viewer,
         expect(child.locator('.js-plotly-plot:visible')).to_have_count(0)
     main=viewer.locator('.r79-main');tab(main,'Nodes');number(main,'Node size',26)
     viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===26:Array.from(s).every(v=>v===26)}",arg=plot(main).element_handle())
+
+@pytest.mark.parametrize('kind', ['plain','2','3'], ids=['plain-Panel','viewer-2D','viewer-3D'])
+def test_inflight_disconnect_preserves_all_write_futures(page, lifecycle_viewer_url, kind):
+    """R81: close a native socket during real publication; strict owned logs must remain clean."""
+    import time
+    from uuid import uuid4
+    def await_file(path):
+        deadline = time.monotonic() + 15
+        while not path.exists():
+            assert time.monotonic() < deadline, f'Missing disconnect audit: {path}'
+            time.sleep(.01)
+    for _ in range(3):
+        token = str(uuid4())
+        audit = Path('build/browser-proof') / ('inflight-' + token)
+        audit.parent.mkdir(parents=True,exist_ok=True)
+        victim = page.context.new_page()
+        try:
+            victim.goto(lifecycle_viewer_url + f'?disconnect_probe={kind}&token={token}')
+            if kind != 'plain':
+                plot(victim).wait_for()
+            victim.get_by_role('button',name='Publish after disconnect',exact=True).click()
+            await_file(audit.with_suffix('.started'))
+            victim.close()
+        finally:
+            audit.with_suffix('.release').write_text('peer closed',encoding='utf-8')
+            if not victim.is_closed():
+                victim.close()
+        await_file(audit.with_suffix('.published'))
+    # A subsequent live session proves callbacks and transport processing have resumed.
+    page.goto(lifecycle_viewer_url + '?dimension=3')
+    plot(page).wait_for()
+    tab(page,'Nodes');number(page,'Node size',28)
+    wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===28:Array.from(s).every(v=>v===28)}")

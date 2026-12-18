@@ -1,4 +1,4 @@
-# Resolved Linux CI minimum environment, 2026-12-16.
+# Resolved Linux CI minimum environment, 2026-12-18 (R81 corrected transport floor).
 # Install the root project with -c this file; see docs/viewer-compatibility.md.
 Jinja2==3.1.6
 Markdown==3.11.4
@@ -16,7 +16,7 @@ attrs==26.1.0
 babel==2.19.0
 beautifulsoup4==4.15.0
 bleach==6.4.0
-bokeh==3.5.2
+bokeh==3.10.0
 build==1.6.1
 certifi==2026.11.20
 cffi==2.1.1
@@ -67,23 +67,26 @@ matplotlib==3.8.0
 mdit-py-plugins==0.8.0
 mdurl==0.1.2
 mistune==3.4.0
+narwhals==2.31.0
 nbclient==0.11.0
 nbconvert==7.16.6
 nbformat==5.11.1
 nest-asyncio2==1.7.4
 networkx==3.2
 notebook_shim==0.2.4
+nh3==0.3.8
 numpy==1.26.0
 overrides==7.7.0
 packaging==26.4
 pandas==3.0.6
 pandocfilters==1.5.1
-panel==1.7.5
+panel==1.11.0
+panel-material-ui==0.16.6
 param==2.1.0
 parso==0.8.8
 pexpect==4.9.0
 pillow==13.0.0
-pip==24.0
+pip==25.0.1
 platformdirs==4.15.1
 plotly==5.24.0
 pluggy==1.7.0

@@ -188,3 +188,10 @@ and required checks were not changed. Deployed Safari/macOS, spoken assistive
 technology, physical GPU and the separately tracked 100 ms p95 acceptance gate
 remain unverified release requirements. The new acknowledged shutdown applies
 to the owned test launcher; it does not patch dependency or deployed-server code.
+
+
+Supported-stack update: [R77-R81](viewer-r77-r81-plan.md) fixes the subsequent
+shutdown/ownership findings and replaces the historical Python 3.11 / Panel
+1.7.5 minimum with Python 3.12 / Panel 1.11.0. The independent partial-frame
+failure and its replacement-stack verification are recorded there; historical
+selected clean runs above are not an unconditional transport guarantee.

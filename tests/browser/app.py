@@ -1,5 +1,41 @@
 import panel as pn
-if 'shared_tabs' in pn.state.session_args:
+if 'disconnect_probe' in pn.state.session_args:
+    # Test-only barrier: close the real transport after callback entry, before publication.
+    import time
+    from pathlib import Path
+    from uuid import UUID
+    kind = pn.state.session_args['disconnect_probe'][0].decode()
+    token = str(UUID(pn.state.session_args['token'][0].decode()))
+    audit = Path('build/browser-proof') / ('inflight-' + token)
+    audit.parent.mkdir(parents=True,exist_ok=True)
+    trigger = pn.widgets.Button(name='Publish after disconnect')
+    if kind == 'plain':
+        target = pn.pane.Markdown('Ready')
+        def publish(target=target):
+            target.object = 'updated ' * 25000
+        content = target
+    else:
+        import networkx as nx
+        from alg_graphs import GraphVisualizationGUI
+        dimension = int(kind)
+        pn.extension('plotly')
+        owner = GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=400)
+        pn.state.curdoc.on_session_destroyed(lambda context,owner=owner:owner.close())
+        def publish(owner=owner):
+            owner.node_size = 26
+        content = owner.view()
+    def update(event, audit=audit, publish=publish, clock=time):
+        audit.with_suffix('.started').write_text('callback entered',encoding='utf-8')
+        deadline = clock.monotonic() + 10
+        while not audit.with_suffix('.release').exists():
+            if clock.monotonic() >= deadline:
+                raise TimeoutError('Disconnect probe was not released')
+            clock.sleep(.005)
+        publish()
+        audit.with_suffix('.published').write_text('publication returned',encoding='utf-8')
+    trigger.on_click(update)
+    pn.Column(trigger,content).servable()
+elif 'shared_tabs' in pn.state.session_args:
     import networkx as nx
     from alg_graphs import GraphVisualizationGUI
     pn.extension('plotly')

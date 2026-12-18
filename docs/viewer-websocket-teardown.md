@@ -10,6 +10,12 @@ waits for server-observed disconnects and completed stop before successful exit.
 Its failure/log guards and final cross-stack evidence supersede this first fix's
 limited main-server lifetime coverage. Historical results below remain intact.
 
+The later [R77-R81 remediation](viewer-r77-r81-plan.md) adds interrupted-wait
+reaping, complete async diagnostics and the approved Python 3.12 / Panel 1.11
+transport floor. Its supported-stack results supersede the historical minimum
+below; earlier clean selected runs do not establish that Panel 1.7.5 is safe
+for in-flight disconnects.
+
 ## Diagnosis and change
 
 Unbuffered diagnostic instrumentation records ServerConnection.detach_session

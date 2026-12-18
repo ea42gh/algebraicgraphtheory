@@ -42,8 +42,13 @@ def test_compatibility_jobs_have_distinct_pinned_endpoints():
             requirement = Requirement(dependency)
             assert pin_map[requirement.name.lower()] in requirement.specifier
         if row["COMPATIBILITY"] == "minimum":
-            assert pin_map["panel"] == "1.7.5" and pin_map["param"] == "2.1.0"
+            assert pin_map["panel"] == "1.11.0" and pin_map["param"] == "2.1.0"
             assert pin_map["plotly"] == "5.24.0"
+            from packaging.specifiers import SpecifierSet
+            supported = SpecifierSet(project["requires-python"])
+            assert "3.11.18" not in supported and "3.12.0" in supported
+            assert row["PYTHON_IMAGE"].startswith("python:3.12.")
+            assert pin_map["bokeh"] == "3.10.0"
     assert job.get("allow_failure", False) is False
     assert any("pip install --no-build-isolation" in command for command in job["script"])
     assert any("build --no-isolation" in command for command in job["script"])

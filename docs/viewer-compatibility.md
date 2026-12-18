@@ -9,10 +9,10 @@ when an upstream release appears.
 
 | Endpoint | Python | Panel | Param | Plotly | NumPy / SciPy | Bokeh |
 | --- | --- | --- | --- | --- | --- | --- |
-| minimum | 3.11.18 | 1.7.5 | 2.1.0 | 5.24.0 | 1.26.0 / 1.12.0 | 3.5.2 |
+| minimum | 3.12.16 | 1.11.0 | 2.1.0 | 5.24.0 | 1.26.0 / 1.12.0 | 3.10.0 |
 | current | 3.15.3 | 1.11.2 | 2.5.0 | 7.2.0 | 2.5.5 / 1.18.1 | 3.10.2 |
 
-Python 3.11 is the minimum minor series; the image uses its patched release.
+Python 3.12 is the minimum minor series; the image uses its patched release.
 The minimum snapshot pins every direct runtime library at its declared lower
 bound, including NetworkX 3.2, Matplotlib 3.8.0 and Colorcet 3.1.0. Transitive and
 test/notebook dependencies are pinned to resolved compatible versions; they are
@@ -57,9 +57,13 @@ The previously declared Panel 1.5.0 endpoint installs and imports, but failed
 16 existing regression cases. Its `pn.Param` throttled numeric binding attempts
 to write a constant `value_throttled` parameter during Python parameter batches
 and settings loads. Panel's changelog records the binding fix in 1.7.5 (#8057).
-The supported lower bound is now `panel>=1.7.5,<2`; 1.5.0 is explicitly unsupported.
-No global monkey patch or additional render watcher was added. Param's minimum
-stays 2.1 and Python's minimum stays 3.11.
+That checkpoint raised the bound to Panel 1.7.5 without a global monkey patch.
+R81 supersedes it: the supported floor is Python 3.12 and Panel 1.11.0, with
+Bokeh 3.10.0 resolved by Panel. Param remains 2.1.0 and Plotly remains 5.24.0.
+Earlier Panel releases can lose pending frame futures when a WebSocket closes
+mid-message. See the [R77-R81 results](viewer-r77-r81-plan.md) for reproduction,
+upstream evidence and matched minimum/current verification. Python 3.11 and
+Panel 1.7.5 remain historical evidence, not supported endpoints.
 
 Tests of numeric widgets now deliver the committed frontend event, including
 `value_throttled`, to the actual stored widget. Older Panel distinguishes that
