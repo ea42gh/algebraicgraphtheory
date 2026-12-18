@@ -2141,3 +2141,27 @@ def test_forwarded_native_notifications_stay_serialized(page, viewer_url, depth)
     page.get_by_role('button', name='Close B', exact=True).click()
     expect(page.get_by_role('button', name='Close B', exact=True)).to_be_disabled()
     page.wait_for_function('()=>!forwardHost._alg_graphs_tab_headers&&forwardHost.update_children===forwardExpected')
+
+@pytest.mark.parametrize('action', ['close', 'error', 'cancel'])
+def test_nested_construction_preserves_committed_roots_and_live_controls(viewer, viewer_url, action):
+    """R79: outer rollback preserves nested roots, caller controls and a live published view."""
+    dimension = diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url + f'?remediation=r79&dimension={dimension}&nested_action={action}')
+    plot(viewer).wait_for()
+    viewer.get_by_role('button', name='Check remediation', exact=True).click()
+    result=viewer.locator('[data-remediation-state]')
+    expect(result).to_contain_text('"inner_count": 2')
+    state=json.loads(result.inner_text())
+    assert state['error_type']=={'close':'RuntimeError','error':'ValueError','cancel':'KeyboardInterrupt'}[action]
+    assert all(state[field] for field in ['error_preserved','exact_roots','pending_drained','caller_preserved','inner_models_live'])
+    assert state['closed']==(action=='close')
+    expect(viewer.locator('.r79-caller input')).to_have_value('caller after nested rollback')
+    if action!='close':
+        child=viewer.locator('.r79-inner');plot(child).wait_for()
+        tab(child,'Nodes');number(child,'Node size',30)
+        viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===30:Array.from(s).every(v=>v===30)}",arg=plot(child).element_handle())
+        viewer.get_by_role('button',name='Close nested viewer',exact=True).click()
+        expect(viewer.get_by_role('button',name='Close nested viewer',exact=True)).to_be_disabled()
+        expect(child.locator('.js-plotly-plot:visible')).to_have_count(0)
+    main=viewer.locator('.r79-main');tab(main,'Nodes');number(main,'Node size',26)
+    viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===26:Array.from(s).every(v=>v===26)}",arg=plot(main).element_handle())

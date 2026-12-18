@@ -6402,3 +6402,72 @@ def test_pending_construction_close_during_child_build_drains_late_models(monkey
         if root is not None:
             host._cleanup(root)
             doc.remove_root(root)
+
+@pytest.mark.parametrize('action', ['close', 'error', 'cancel'])
+@pytest.mark.parametrize('depth', [1, 2])
+@pytest.mark.parametrize('mounted', [False, True])
+def test_nested_construction_preserves_exact_root_ownership(action, depth, mounted):
+    """R79: nested successful roots never become the outer attempt's rollback targets."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph()
+    gui = GraphVisualizationGUI(graph, pos=pos)
+    row = gui.view(); service = row._accessibility_service; widget = gui._node_size_widget
+    prior = row.get_root(Document()) if mounted else None
+    inner = []; entered = 0
+    original = KeyboardInterrupt('outer cancelled') if action == 'cancel' else ValueError('outer failed')
+    def nested(event):
+        nonlocal entered
+        if entered >= depth: return
+        entered += 1
+        level = entered
+        inner.append(row.get_root(Document()))
+        if level == 1:
+            if action == 'close': gui.close()
+            else: raise original
+    watcher = service.param.watch(nested, 'labels')
+    try:
+        with pytest.raises(RuntimeError if action == 'close' else type(original)) as result:
+            row.get_root(Document())
+        assert len(inner) == depth
+        if action != 'close': assert result.value is original
+        expected = set() if action == 'close' else {root.id for root in inner} | ({prior.id} if prior is not None else set())
+        assert set(row._models) == set(widget._models) == set(row._mounts.roots) == set(row._tab_header_lifetimes) == expected
+        assert not row._mounts.pending
+        if action != 'close':
+            assert not gui.closed and not service.disposed
+            assert all(not life.closed for life in row._tab_header_lifetimes.values())
+            widget.value = 29
+            assert gui.vis.node_size == 29
+            assert all(model.value == 29 for model, _ in widget._models.values())
+            retry = row.get_root(Document())
+            assert retry.id in row._models
+        gui.close(); gui.close()
+        assert not row._models and not widget._models and not row._mounts.roots
+    finally:
+        service.param.unwatch(watcher); gui.close()
+
+@pytest.mark.parametrize('mounted', [False, True])
+def test_nested_construction_rejects_reentrant_same_root_before_allocation(mounted):
+    """R79: colliding private same-root acquisition cannot overwrite an active attempt."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph(); gui = GraphVisualizationGUI(graph, pos=pos)
+    row = gui.view(); service = row._accessibility_service; widget = gui._node_size_widget
+    prior = row.get_root(Document()) if mounted else None
+    caller = pn.widgets.TextInput(value='caller'); host = pn.Column(caller)
+    doc = Document(); root = host.get_root(doc); doc.add_root(root)
+    fired = False
+    def nested(event):
+        nonlocal fired
+        if fired: return
+        fired = True; row._get_model(doc, root, root)
+    watcher = service.param.watch(nested, 'labels')
+    try:
+        with pytest.raises(RuntimeError, match='already being constructed for this root'):
+            row._get_model(doc, root, root)
+        expected = {prior.id} if prior is not None else set()
+        assert set(row._models) == set(widget._models) == set(row._mounts.roots) == expected
+        assert not row._mounts.pending and not gui.closed
+        caller.value = 'caller after collision'
+        assert caller._models[root.id][0].value == caller.value
+    finally:
+        service.param.unwatch(watcher); gui.close(); host._cleanup(root); doc.remove_root(root)

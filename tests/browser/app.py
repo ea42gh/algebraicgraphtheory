@@ -42,6 +42,18 @@ elif 'remediation' in pn.state.session_args:
     result = pn.pane.HTML('')
     action = pn.widgets.Button(name='Check remediation')
     extra_views = []
+    if mode == 'r79':
+        nested_state={}
+        nested_caller=pn.widgets.TextInput(name='Caller after nested rollback',value='caller',css_classes=['r79-caller'])
+        nested_holder=pn.Column(css_classes=['r79-inner'])
+        nested_close=pn.widgets.Button(name='Close nested viewer',disabled=True)
+        def close_nested(event,state=nested_state,button=nested_close):
+            if 'owner' in state:state['owner'].close()
+            button.disabled=True
+        nested_close.on_click(close_nested)
+        pn.state.curdoc.on_session_destroyed(lambda context,state=nested_state:state.get('owner') and state['owner'].close())
+        gui.view().css_classes=['r79-main']
+        extra_views=[nested_caller,nested_holder,nested_close]
     if mode == 'r74':
         pending_caller=pn.widgets.TextInput(name='Caller after rollback',value='caller',css_classes=['r74-caller'])
         extra_views=[pending_caller]
@@ -133,6 +145,39 @@ elif 'remediation' in pn.state.session_args:
         pn.state.curdoc.on_session_destroyed(finish_session)
         pn.state.curdoc.on_session_destroyed(caller_callback)
     def verify_remediation(event):
+        if mode == 'r79':
+            victim=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=300)
+            nested_state['owner']=victim
+            row=victim.view();service=row._accessibility_service;widget=victim._node_size_widget
+            kind=pn.state.session_args.get('nested_action',[b'error'])[0].decode()
+            original=KeyboardInterrupt('outer cancelled') if kind=='cancel' else ValueError('outer failed')
+            entered=0;inner=[];doc=pn.state.curdoc
+            def acquire_inner(event):
+                nonlocal entered
+                if entered>=2:return
+                entered+=1;level=entered
+                inner.append(row.get_root(doc))
+                if level==1:
+                    if kind=='close':victim.close()
+                    else:raise original
+            watcher=service.param.watch(acquire_inner,'labels')
+            try:
+                try:row.get_root(doc)
+                except BaseException as error:
+                    expected=set() if kind=='close' else {model.id for model in inner}
+                    payload=dict(error_type=type(error).__name__,error_preserved=kind=='close' or error is original,
+                                 exact_roots=set(row._models)==set(widget._models)==set(row._mounts.roots)==set(row._tab_header_lifetimes)==expected,
+                                 inner_count=len(inner),pending_drained=not row._mounts.pending,closed=victim.closed)
+            finally:service.param.unwatch(watcher)
+            nested_caller.value='caller after nested rollback'
+            payload['caller_preserved']=bool(nested_caller._models)
+            if kind!='close':
+                widget.value=29
+                payload['inner_models_live']=all(model.value==29 for model,_ in widget._models.values())
+                nested_holder.append(row);nested_close.disabled=False
+            else:payload['inner_models_live']=True
+            result.object='<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
+            return
         if mode == 'r74':
             from bokeh.document import Document
             victim=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=300)

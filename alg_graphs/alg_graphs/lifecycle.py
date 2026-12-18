@@ -92,22 +92,10 @@ class _Mounts:
             owner.close()
 
     def pending_roots(self, component, attempt=None):
-        """Find roots allocated by Panel before its child construction returns."""
-        roots = {}
+        """Return roots captured from each exact Panel model acquisition."""
         attempts = [attempt] if attempt is not None else list(self.pending.values())
-        for construction in attempts:
-            root, previous = construction["root"], construction["previous"]
-            if root is not None:
-                if root.id not in previous:
-                    roots[root.id] = root
-            else:
-                for key, (model, _) in list(component._models.items()):
-                    if key not in previous and key == model.id:
-                        # Keep the root after reentrant close clears _models:
-                        # an in-flight Panel build can still finish more children.
-                        construction["root"] = model
-                        roots[key] = model
-        return roots
+        return {construction["root"].id: construction["root"] for construction in attempts
+                if construction["model"] is not None}
 
     def roots_for_cleanup(self, component):
         roots = {key: entry[0] for key, entry in self.roots.items()}
@@ -139,8 +127,11 @@ class _LifecycleRow(pn.Row):
         owner = self._mounts.owner()
         if owner is not None:
             owner._require_open()
+        if root is not None and any(construction["root"] is root
+                                    for construction in self._mounts.pending.values()):
+            raise RuntimeError("Graph viewer is already being constructed for this root")
         token = object()
-        attempt = dict(root=root, previous=set(self._models),
+        attempt = dict(root=root, model=None, previous_models=dict(self._models),
                        children=tuple(child for child in self.select() if child is not self))
         self._mounts.pending[token] = attempt
         try:
@@ -159,6 +150,17 @@ class _LifecycleRow(pn.Row):
             raise
         finally:
             self._mounts.pending.pop(token, None)
+
+    def _get_objects(self, model, old_objects, doc, root, comm=None):
+        if self._mounts.pending:
+            construction = next(reversed(self._mounts.pending.values()))
+            previous = construction["previous_models"].get(root.id)
+            if construction["model"] is None and (previous is None or previous[0] is not model):
+                # Panel calls this hook with the newly allocated model/root before
+                # acquiring children. Regular updates to prior roots are excluded.
+                construction["root"] = root
+                construction["model"] = model
+        return super()._get_objects(model, old_objects, doc, root, comm)
 
     def _rollback_construction(self, root, *, children):
         errors = CleanupErrors(catch=BaseException)

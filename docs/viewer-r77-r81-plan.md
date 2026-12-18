@@ -59,3 +59,25 @@ Python 3.12 and Panel 1.11 after metadata/source investigation showed that the
 first upstream partial-frame correction requires Python >=3.12. R77-R80 remain
 verified on the original minimum/current stacks; R81 will verify the replacement
 minimum stack and current stack, preserving evidence of the original failure.
+
+### R79 - complete; original minimum transport gate carried to R81
+
+Each attempt captures its exact model/root from Panel's child-acquisition hook;
+regular updates of prior models cannot claim ownership. Cache-key scanning is
+removed. Successful nested roots survive outer rollback, and close drains each
+pending/committed root independently. Distinct public nested roots are supported;
+a colliding reentrant private acquisition of the same root is rejected before
+allocation. Original failures, prior mounts, caller models and retry are retained.
+
+Twelve nested close/error/cancellation cases and two same-root collision cases
+fail before their corresponding fixes. All 54 relevant lifetime tests and all
+1,831 Python tests pass on each original stack. Both notebooks execute, and fresh
+editable/wheel model/assets/cleanup smoke passes on both stacks. All 20 native
+interaction assertions pass per engine/stack, including live publication/editing
+of a preserved nested view, caller controls and survivor rendering. Current-stack
+and original minimum Chromium teardown are clean. Original minimum WebKit reports
+one unhandled WebSocket write failure at teardown (20 UI passes, one teardown
+error), independently reproduced by the plain Panel R81 probe. This gate remains
+failed, unfiltered, and will be rechecked on the approved replacement minimum
+stack in R81; it is not counted as a clean browser pass here.
+Evidence: r79-*, r79-full-* and the captured failed server log under build/quality/.
