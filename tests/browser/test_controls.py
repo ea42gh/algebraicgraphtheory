@@ -2035,3 +2035,45 @@ def test_lifecycle_server_survives_automatic_page_close(page, lifecycle_viewer_u
     number(page, 'Node size', 24)
     assert float(page.get_by_label('Node size', exact=True).input_value()) == 24
     assert errors == []
+
+@pytest.mark.parametrize('composed', [False, True])
+def test_retained_native_notifications_serialize_at_real_build_boundary(page, viewer_url, composed):
+    """R73: notifications emitted by native builds queue old handles across remounts."""
+    page.goto(viewer_url + '?shared_tabs=1')
+    expect(page.get_by_text('Away content', exact=True)).to_be_visible()
+    page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click()
+    plot(page).wait_for()
+    page.evaluate("()=>{window.notifyHost=(" + _TAB_VIEW + ")('Away');window.notifyRetained=notifyHost.update_children;}")
+    page.get_by_role('button', name='Close A', exact=True).click()
+    expect(page.get_by_role('button', name='Close A', exact=True)).to_be_disabled()
+    page.wait_for_function('()=>!notifyHost._alg_graphs_tab_headers')
+    if composed:
+        page.evaluate('()=>{notifyHost.update_children=function(...args){return notifyRetained.apply(this,args);};}')
+    page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click()
+    plot(page).wait_for()
+    before = camera(page)
+    page.evaluate("""()=>{
+      const build=notifyHost.build_child_views;window.notifyCounts={entered:0,active:0,max:0};
+      notifyHost.build_child_views=async function(...args){
+        notifyCounts.entered++;notifyCounts.active++;notifyCounts.max=Math.max(notifyCounts.max,notifyCounts.active);
+        try{
+          if(notifyCounts.entered===1){
+            window.notifySecond=notifyRetained.call(notifyHost);
+            await new Promise(resolve=>window.releaseNotify=resolve);
+          }
+          return await build.apply(this,args);
+        }finally{notifyCounts.active--;}
+      };
+      window.notifyFirst=notifyHost.update_children();
+    }""")
+    page.wait_for_function('()=>typeof releaseNotify==="function"')
+    entered = page.evaluate('()=>notifyCounts.entered')
+    page.evaluate('async()=>{releaseNotify();await Promise.all([notifyFirst,notifySecond]);}')
+    assert entered == 1
+    assert page.evaluate('()=>notifyCounts.max') == 1
+    assert coordinates(camera(page)) == pytest.approx(coordinates(before), abs=1e-6)
+    tab(page, 'Nodes')
+    number(page, 'Node size', 28)
+    assert float(page.get_by_label('Node size', exact=True).input_value()) == 28
+    page.get_by_role('button', name='Close B', exact=True).click()
+    expect(page.get_by_role('button', name='Close B', exact=True)).to_be_disabled()

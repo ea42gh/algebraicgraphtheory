@@ -42,3 +42,17 @@ tests pass on both stacks. Both companion/lifecycle notebooks execute, and six
 native cases per engine/stack pass: automatic dedicated-page teardown in 2D/3D,
 actual session expiration/caller cleanup in 2D/3D and the original shared-host
 and native-removal cases. Strict server-log validation reports no teardown error.
+
+### R73 - complete
+
+Legacy queues distinguish forwarding decorators from the captured native entry.
+The forwarding window closes during that entry's synchronous notifications;
+old/current handles then submit separate jobs. Two new synchronous-notification
+regressions fail before the fix, including a composed hook. All 114 frontend
+tests pass afterward, including isolated scope, caller failures/removal and exact
+restoration. Both stacks pass 28 configuration and 24 lifetime tests and execute
+both companion/lifecycle notebooks. Nine native cases per engine/stack pass;
+the new cases gate real build_child_views, establish maximum concurrency one,
+preserve the 3D camera and edit surviving controls after remount. Current Panel's
+native queue remains unwrapped. Fresh editable/isolated-wheel model, assets and
+cleanup smoke passes on both stacks. Raw evidence: build/quality/r73-*.

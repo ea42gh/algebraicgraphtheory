@@ -13,6 +13,7 @@ function bindTabHeaders(lifetime, owner) {
 function createTabHeaderBinding() {
   // One pure queue per native view, independent of GUI ownership generations.
   function createNativeQueue(current) {
+    const nativeEntry = current.update_children;
     const queue = {pending: 0, tail: Promise.resolve(), removed: false,
                    delegating: false, temporary: null};
     const restore = saved => {
@@ -26,11 +27,19 @@ function createTabHeaderBinding() {
       restore(queue.temporary); queue.temporary = null;
     };
     queue.wrap = original => {
+      const invoke = (receiver, args) => {
+        const previous = queue.delegating;
+        // A decorator may delegate through older adapters until it reaches the
+        // captured native entry. Notifications emitted by that entry are new jobs.
+        queue.delegating = original !== nativeEntry;
+        try { return original.apply(receiver, args); }
+        finally { queue.delegating = previous; }
+      };
       const wrapper = function(...args) {
         // Synchronous decorators can delegate through a retained adapter. Their
         // native call already belongs to the running job; do not enqueue twice.
         if (queue.removed || current.is_destroyed) return Promise.resolve();
-        if (queue.delegating && current.update_children !== wrapper) return original.apply(this, args);
+        if (queue.delegating && current.update_children !== wrapper) return invoke(this, args);
         if (!current._alg_graphs_tab_headers && !queue.temporary) {
           const saved = new Map(); queue.temporary = saved;
           const install = (name, make) => {
@@ -45,9 +54,7 @@ function createTabHeaderBinding() {
         queue.pending++;
         const update = queue.tail.then(() => {
           if (queue.removed || current.is_destroyed) return;
-          queue.delegating = true;
-          try { return original.apply(this, args); }
-          finally { queue.delegating = false; }
+          return invoke(this, args);
         }).finally(() => {
           queue.pending--;
           current._alg_graphs_tab_headers?.restore();

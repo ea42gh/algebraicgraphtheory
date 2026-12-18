@@ -828,3 +828,26 @@ test('idle native destruction retires a retained adapter after hook restoration'
   assert.equal(await old.call(tabs),undefined);assert.equal(tabs.updates,0);
   assert.equal(tabs.update_children,original);assert.equal(tabs._alg_graphs_tab_queue.temporary,null);
 });
+
+for (const composed of [false, true]) {
+  test(`retained synchronous native notifications stay queued, composed=${composed}`, {timeout:3000}, async()=>{
+    const tabs=nativeTabs(),a=tabLifetime('notify-old'),b=tabLifetime('notify-new');
+    let retained,later,release,active=0,max=0;const calls=[];
+    tabs.update_children=function(value){
+      calls.push(value);active++;max=Math.max(max,active);
+      if(value==='first'){
+        later=retained.call(tabs,'second');
+        return new Promise(resolve=>release=()=>{active--;resolve(1);});
+      }
+      active--;return Promise.resolve(2);
+    };
+    bindHeaders(a,tabs);retained=tabs.update_children;closeLifetime(a);
+    let hooks=0;
+    if(composed)tabs.update_children=function(...args){hooks++;return retained.apply(this,args);};
+    bindHeaders(b,tabs);
+    const first=tabs.update_children('first');await Promise.resolve();
+    const entered=calls.slice();release();await first;await later;closeLifetime(b);
+    assert.deepEqual(entered,['first']);assert.equal(max,1);
+    assert.deepEqual(calls,['first','second']);assert.equal(hooks,composed?1:0);
+  });
+}
