@@ -527,3 +527,29 @@ test('layout callbacks during a native press reuse its ownership and defer heade
   g.doc.emit('pointerup',{pointerId:1});g.flush();assert.equal(d.moves(),1);
   f.state.dispose();assert.equal(g.doc.count(),0);assert.equal(g.doc.defaultView.count(),0);
 });
+
+
+test('actual concatenated script releases a closed owner while a shared host stays active',()=>{
+  const {spawnSync}=require('node:child_process');
+  const script=`
+    const vm=require('node:vm'),assert=require('node:assert/strict');
+    const source=${JSON.stringify(source)},helper=${JSON.stringify(tabHeaderSource)};
+    ${element.toString()}
+${root.toString()}
+${setup.toString()}
+${nativeTabs.toString()}
+    const initialize=new Function('view','data','state','document','MutationObserver','requestAnimationFrame','cancelAnimationFrame',helper+'\\nbindTabHeaders(data.tab_lifetime,view.parent);\\n'+source);
+    const bind=new Function(helper+';return bindTabHeaders;')();
+    const prepare=(host,life)=>{const f=setup();f.state.dispose();f.context.state={};f.owner.parent=host;f.context.data.tab_lifetime=life;
+      initialize(f.context.view,f.context.data,f.context.state,f.context.document,f.context.MutationObserver,f.context.requestAnimationFrame,f.context.cancelAnimationFrame);return f;};
+    (async()=>{
+      let host=nativeTabs(),aLife={id:'a',data:{closed:[false]}},bLife={id:'b',data:{closed:[false]}},a=prepare(host,aLife),b=prepare(host,bLife);
+      const ref=new WeakRef(a.owner);a.context.state.dispose();aLife.data.closed[0]=true;bind(aLife);a=null;
+      for(let i=0;i<15;i++){await new Promise(setImmediate);global.gc();}
+      assert.equal(ref.deref(),undefined,'A is retained by the shared host generated-script environment');
+      b.context.state.dispose();bLife.data.closed[0]=true;bind(bLife);b=null;host=null;
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+  `;
+  const result=spawnSync(process.execPath,['--expose-gc','-e',script],{encoding:'utf8'});
+  assert.equal(result.status,0,result.stdout+result.stderr);
+});

@@ -1,0 +1,51 @@
+# R61â€“R66 remediation plan
+
+Baseline: 1f37b76. Implement in the order below, with an individual commit/push,
+failing-before-fix regressions, executed notebook cells and native Chromium/WebKit
+checks on the pinned minimum/current endpoints for each step. Preserve public
+APIs, caller roots/hooks, graph/figure state, dependency bounds and cleared sources.
+
+| Order | Finding | Implementation and acceptance |
+| --- | --- | --- |
+| R61 | Per-view scope retained by shared-host adapters | Compile the trusted packaged binding factory in an independent execution environment, once per root lifetime. Retained native functions must have no per-view lexical parent. Test the actual concatenated script with two owners and forced GC, inspect native Chromium scopes, and exercise shared-host close/remount on both browsers/stacks. No claim that all unrelated framework/browser retainers or GPU bytes are resolved. |
+| R62 | In-flight legacy queue retirement | Retire ownership immediately but keep a native-view serialization gate until already-started work settles. Cancel unstarted owned requests; serialize new caller work behind active builds. Restore by identity only at quiescence. Test success, rejection/recovery, retained/composed hooks and a caller edit immediately after close during a gated build. |
+| R63 | Registration failure before ownership tracking | Separate allocation from observable registration, or roll back inside acquisition. Root callback insertion followed by an observer error must leave no owned callback or open signal. Preserve caller callbacks and report original/cleanup errors. Test registration, model-build and close observer faults. |
+| R64 | Later caller ARIA writes lost on refresh | Before an owned write, detect divergence from the last applied value and retain the new caller value for restoration. Define refresh/clear/retire/close behavior consistently for names and validation attributes. Keep typed validation independent of title text. |
+| R65 | Disabled tab activation through keyboard | Derive enabled navigation targets from live TabPanel disabled state. Arrows/Home/End and automatic activation must not select disabled targets; handle all-disabled safely and publish disabled semantics. Test runtime disabling and native pointer/keyboard agreement. |
+| R66 | Vertical tab semantics | Derive orientation from tabs_location, publish aria-orientation and use Up/Down for vertical groups while preserving horizontal scrolling keys. Verify runtime location changes, disabled targets, native order/focus and both dimensions. |
+
+## Verification
+
+Companion: notebooks/viewer_r61_r66_remediation.ipynb. Each step adds executable
+checks and displayed controls; generated executions, traces and raw logs stay in
+ignored build/. Browser cases use real native pointer/keyboard actions and inspect
+selection, controls, camera and ownership. GC is a separate correctness probe,
+not a timing/performance measurement. Run all shipped frontend tests after JS
+changes and appropriate Python tests. Finish with complete Python/source checks,
+broad WebKit and affected Chromium coverage on both stacks, notebook executions,
+fresh source/wheel smoke and a hosted-CI recheck. Keep quota, actual Safari/macOS,
+spoken accessibility, GPU allocation and 100 ms p95 gates separate.
+
+The factory isolation uses the same Function-constructor capability already needed
+by ReactiveHTML, with static trusted package code only, never caller data. The
+factory is compiled once per lifetime and cached only there; no global graph/viewer
+registry or repeated per-edit compilation is introduced.
+
+Restore task-started compatibility containers to their initial stopped state;
+leave the course container/kernels and buildx helper running.
+
+## Results
+
+### R61 — complete
+
+The synchronous packaged factory is compiled once per root lifetime in an
+independent lexical environment. The exact production concatenation fails its GC
+regression at baseline and passes after isolation (80/80 frontend tests). Native
+Chromium scope inspection finds no view/owner/state/data capture. Both pinned
+stacks pass the executed companion notebook, four tab-lifetime Python tests,
+shared-host close/edit/remount in Chromium and WebKit (one case per engine), and
+fresh editable/isolated-wheel import, packaged-assets, 2D/3D model/cleanup smoke.
+This removes the proven binding-scope retention; other native framework retainers
+observed during review remain outside this collection claim.
+
+Pending: R62, R63, R64, R65, R66.

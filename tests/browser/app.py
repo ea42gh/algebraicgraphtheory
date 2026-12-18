@@ -1,5 +1,20 @@
 import panel as pn
-if 'remediation' in pn.state.session_args:
+if 'shared_tabs' in pn.state.session_args:
+    import networkx as nx
+    from alg_graphs import GraphVisualizationGUI
+    pn.extension('plotly')
+    owners = [GraphVisualizationGUI(nx.path_graph(3), pos={i:(float(i),float(i%2),.2*i) for i in range(3)},force_3d=True,height=400) for _ in range(2)]
+    rows = [owner.view() for owner in owners]
+    for row,name in zip(rows,('scope-a','scope-b')):
+        row.tags = [name]
+    host = pn.Tabs(('A',rows[0]),('B',rows[1]),('Away',pn.pane.Markdown('Away content')),dynamic=True,active=2)
+    close = pn.widgets.Button(name='Close A')
+    def close_a(event,owner=owners[0],button=close):
+        owner.close();button.disabled=True
+    close.on_click(close_a)
+    pn.state.curdoc.on_session_destroyed(lambda context,resources=tuple(owners): [owner.close() for owner in resources])
+    pn.Column(host,close).servable()
+elif 'remediation' in pn.state.session_args:
     import json
     import networkx as nx
     import numpy as np

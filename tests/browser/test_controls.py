@@ -1643,3 +1643,37 @@ def test_control_header_reordering_waits_for_native_pointer_release(page,viewer_
     assert not moved,'Header normalization detached the pressed header before native release'
     expect(page.get_by_label('Node size',exact=True)).to_be_visible()
     assert errors==[]
+
+
+def test_shared_host_factory_has_no_viewer_scope_and_survives_owner_close(page,viewer_url,browser_name):
+    """R61: hot-mount owners after document-ready; retain B while releasing A."""
+    import re
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(viewer_url+'?shared_tabs=1')
+    expect(page.get_by_text('Away content',exact=True)).to_be_visible()
+    page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click();plot(page).wait_for()
+    page.evaluate("()=>{window.sharedTabHost=("+_TAB_VIEW+")('Away');}")
+    page.wait_for_function('()=>sharedTabHost._alg_graphs_tab_headers?.owners.size===1')
+    if browser_name=='chromium':
+        cdp=page.context.new_cdp_session(page)
+        remote=cdp.send('Runtime.evaluate',{'expression':"sharedTabHost._alg_graphs_tab_headers.methods.get('_update_headers').wrapper",'objectGroup':'binding-scopes'})
+        props=cdp.send('Runtime.getProperties',{'objectId':remote['result']['objectId']})
+        scopes=next(prop['value']['objectId'] for prop in props['internalProperties'] if prop['name']=='[[Scopes]]')
+        chain=cdp.send('Runtime.getProperties',{'objectId':scopes,'ownProperties':True})
+        for scope in chain['result']:
+            obj=scope.get('value',{}).get('objectId')
+            if not obj or scope['value'].get('description')=='Global':continue
+            names={prop['name'] for prop in cdp.send('Runtime.getProperties',{'objectId':obj,'ownProperties':True})['result']}
+            assert not names.intersection({'view','owner','state','data'}),names
+        cdp.send('Runtime.releaseObjectGroup',{'objectGroup':'binding-scopes'});cdp.detach()
+    page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click();plot(page).wait_for()
+    page.wait_for_function('()=>sharedTabHost._alg_graphs_tab_headers?.owners.size===2')
+    page.get_by_role('button',name='Close A',exact=True).click()
+    expect(page.get_by_role('button',name='Close A',exact=True)).to_be_disabled()
+    page.wait_for_function('()=>sharedTabHost._alg_graphs_tab_headers?.owners.size===1')
+    tab(page,'Nodes');number(page,'Node size',29)
+    page.locator('.bk-tab').filter(has_text=re.compile('^Away$')).click()
+    expect(page.get_by_text('Away content',exact=True)).to_be_visible()
+    page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click();plot(page).wait_for()
+    tab(page,'Nodes');assert float(page.get_by_label('Node size',exact=True).input_value())==29
+    assert errors==[]

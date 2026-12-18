@@ -261,3 +261,5 @@ addresses the retained minimum-stack tab-selection/remount failures with stable
 native header identity, scoped child-build serialization and root-owned cleanup
 across temporary view removal. See its notebook, deterministic pointer regressions
 and cross-stack validation record.
+
+The next independent review findings are tracked in the [R61–R66 remediation plan](viewer-r61-r66-plan.md): generated-script scope isolation, in-flight queue retirement, callback acquisition rollback, caller ARIA restoration, disabled tabs and vertical navigation.
