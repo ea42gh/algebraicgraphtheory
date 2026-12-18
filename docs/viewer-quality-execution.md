@@ -269,3 +269,5 @@ R61-R66 are implemented and verified in order; the [final validation record](vie
 The [R67-R71 remediation plan](viewer-r67-r71-plan.md) addresses shared native queue ownership, retained-hook generations, cancellation/reentrant acquisition and supplemental color attributes.
 
 R67-R71 are implemented and pushed in order. The [final validation and release limits](viewer-r67-r71-plan.md#final-validation-and-release-limits) record the complete Python/notebook checks, selected cross-stack browser coverage, package checks and hosted quota block. The observed current-stack WebKit transport assertion was subsequently isolated to test-server teardown ordering; see the [WebSocket teardown follow-up](viewer-websocket-teardown.md) for the correction, failing regressions and cross-stack verification. Hosted and deployed-platform release gates remain separate.
+
+The [R72-R76 remediation plan](viewer-r72-r76-plan.md) addresses the independent review of owned server ordering, retained synchronous native updates, pending construction cleanup, grouped tracebacks and unsuccessful server shutdown.

@@ -1,5 +1,5 @@
 """Launch or borrow a Panel server; drive public controls in installed browsers."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import re
 import socket
@@ -10,9 +10,16 @@ import pytest
 
 
 @pytest.fixture(scope="session")
-def browser(viewer_url, browser):
+def browser(owned_server_stack, browser):
     """Keep the app server alive until Playwright finishes closing its browser."""
     return browser
+
+
+@pytest.fixture(scope="session")
+def owned_server_stack():
+    """Own lazy server acquisitions until every dependent browser has closed."""
+    with ExitStack() as stack:
+        yield stack
 
 
 @pytest.fixture(scope="session")
@@ -82,7 +89,7 @@ def _owned_viewer_server(directory, *, expiration_ms=None):
 
 
 @pytest.fixture(scope='session')
-def viewer_url(tmp_path_factory, request):
+def viewer_url(tmp_path_factory, request, owned_server_stack):
     supplied = request.config.getoption('--viewer-url')
     if supplied:
         from urllib.parse import urlsplit
@@ -91,16 +98,16 @@ def viewer_url(tmp_path_factory, request):
             raise ValueError('--viewer-url must be an HTTP(S) app URL without a query or fragment')
         yield supplied.rstrip('/')
         return
-    with _owned_viewer_server(tmp_path_factory.mktemp('viewer-server')) as url:
-        yield url
+    yield owned_server_stack.enter_context(
+        _owned_viewer_server(tmp_path_factory.mktemp('viewer-server')))
 
 
 @pytest.fixture(scope='session')
-def lifecycle_viewer_url(tmp_path_factory):
+def lifecycle_viewer_url(tmp_path_factory, owned_server_stack):
     # This harness check owns only its dedicated local server, even when the
     # other workflows borrow an external endpoint through --viewer-url.
-    with _owned_viewer_server(tmp_path_factory.mktemp('lifecycle-server'), expiration_ms=2000) as url:
-        yield url
+    yield owned_server_stack.enter_context(
+        _owned_viewer_server(tmp_path_factory.mktemp('lifecycle-server'), expiration_ms=2000))
 
 
 @pytest.fixture(autouse=True)

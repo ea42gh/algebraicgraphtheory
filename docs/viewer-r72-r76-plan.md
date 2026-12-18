@@ -1,0 +1,44 @@
+# R72-R76 remediation plan
+
+Baseline: 6ba03ab. Implement in order. Each step receives failing regression
+evidence, minimum/current notebook execution and Chromium/WebKit checks,
+documented results, and a separate commit/push. Preserve caller-owned servers,
+roots, hooks and controls, current Panel native queues and dependency bounds.
+
+| Order | Change | Acceptance |
+| --- | --- | --- |
+| R72 | Give all lazily acquired owned browser servers a shared context stack that outlives Playwright. | Main/dedicated endpoints, either fixture request order, early return and test failure finish browser close before server stop. Borrowed endpoints remain caller-owned; unused servers are not started. |
+| R73 | Distinguish native entry from synchronous decorator delegation in retained legacy update handles. | Synchronous notifications through old/current handles stay queued across generations; synchronous composed hooks still delegate once; errors, removal and restoration remain correct. |
+| R74 | Track pending row construction before child acquisition and observable accessibility refresh. | Reentrant close or cancellation before lifetime allocation releases owned row/widget models, preserves caller models and original failures, and repeated close remains safe. |
+| R75 | Detect real ordinary/grouped Python traceback formats in owned server logs. | ExceptionGroup/BaseExceptionGroup and prefixed/indented traceback headers fail the guard; ordinary informational/deprecation warnings pass. |
+| R76 | Reap hung/abnormal owned servers and report unsuccessful shutdown. | Timeout/forced kill and unexpected exit status fail after preserving logs; independent cleanup/log checks finish; normal shutdown and borrowed endpoints remain correct. |
+
+## Verification
+
+Companion: notebooks/viewer_r72_r76_remediation.ipynb. Add executable sections as
+steps land; display affected 2D/3D viewers and keep committed outputs cleared.
+Execute this companion and viewer_step6_lifecycle.ipynb on both pinned stacks per
+step. Run relevant Python and shipped frontend tests, actual native browser
+interactions in Chromium/WebKit on both stacks, and package smoke for library
+adapter changes. Finish with complete Python tests, notebook source validation,
+combined affected browser coverage, a hosted CI recheck and container restoration.
+Generated logs/executions stay under ignored build/. No timing sleeps, swallowed
+errors, dependency patches or weakened release gates will replace ownership fixes.
+Prior hosted/deployed, spoken AT, physical GPU and latency gates remain separate.
+
+## Results
+
+Implementation and per-step results follow as each step completes.
+
+### R72 - complete
+
+A shared ExitStack owns lazily acquired main/dedicated servers. Playwright's
+browser depends on that stack; endpoint fixtures do not stop their own servers.
+Unused endpoints remain unstarted and borrowed endpoints remain caller-owned.
+Four dedicated-server fixture-order regressions fail before the change, while
+four main-server cases pass; all eight pass afterward, including both request
+orders and deliberate body failures. All 28 configuration tests and 24 lifetime
+tests pass on both stacks. Both companion/lifecycle notebooks execute, and six
+native cases per engine/stack pass: automatic dedicated-page teardown in 2D/3D,
+actual session expiration/caller cleanup in 2D/3D and the original shared-host
+and native-removal cases. Strict server-log validation reports no teardown error.

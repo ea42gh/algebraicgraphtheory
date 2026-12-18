@@ -2023,3 +2023,15 @@ def test_idle_native_destruction_retires_legacy_handles_without_wrapping_current
     page.get_by_role('button',name='Close B',exact=True).click()
     expect(page.get_by_role('button',name='Close B',exact=True)).to_be_disabled()
     assert errors==[]
+
+@pytest.mark.parametrize('dimension', [2, 3], ids=['2D', '3D'])
+def test_lifecycle_server_survives_automatic_page_close(page, lifecycle_viewer_url, dimension):
+    """R72: leave a live dedicated-server page for ordinary pytest teardown."""
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.goto(lifecycle_viewer_url + f'?dimension={dimension}')
+    plot(page).wait_for()
+    tab(page, 'Nodes')
+    number(page, 'Node size', 24)
+    assert float(page.get_by_label('Node size', exact=True).input_value()) == 24
+    assert errors == []
