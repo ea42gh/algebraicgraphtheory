@@ -14,7 +14,7 @@ browser rendering or widget interaction works.
 Copy `templates/lesson.ipynb` when authoring a lesson and follow
 `docs/notebook-guide.md`. Keep exercises executable: use Markdown prompts or
 empty code cells rather than deliberate exceptions. Clear outputs before
-committing; in JupyterLab use Edit â†’ Clear Outputs of All Cells, then save.
+committing; in JupyterLab use Edit → Clear Outputs of All Cells, then save.
 Executed validation copies go under ignored `build/executed/`.
 
 Declare dependencies in root `pyproject.toml`. Keep optional teaching backends

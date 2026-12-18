@@ -44,7 +44,7 @@ are documented rather than disguised as an unrelated rewrite.
 Results follow as each block completes.
 
 
-### Block 1 â€” native slider commit identity
+### Block 1 — native slider commit identity
 
 The repeat-target RESTORE browser regression failed on the baseline with host
 throttling both off/on. Panel documents `value_throttled` as release-updated;
@@ -79,7 +79,7 @@ installed with existing dependencies constrained for native target-browser work;
 core dependency ranges/pins were not changed.
 
 
-### Block 2 â€” settings projection and transport policy
+### Block 2 — settings projection and transport policy
 
 Mixed node-size/edge-width loads previously notified observers with fabricated
 scalar defaults before the final mixed value. Two observer regressions reproduced
@@ -110,7 +110,7 @@ pass afterward. This preserves stale-revision/replay rejection and model/view
 counter lifetime. Minimum-stack real first-drag checks are rerun before commit.
 
 
-### Block 3 â€” measured validation optimization and platform observations
+### Block 3 — measured validation optimization and platform observations
 
 A mounted 1,000-node/2,000-edge, eight-style 3D cProfile run identified repeated
 256-stop Plotly colorscale preflight as a material Python cost. The existing
@@ -157,7 +157,7 @@ accounting, including persistent renderer/driver caches, **not viewer VRAM** or 
 proof of reclaimed physical allocation. Raw native reports include before/after
 process working sets, private bytes, heap and DOM counters.
 
-### Blocks 4â€“5 â€” final checks and independent review
+### Blocks 4–5 — final checks and independent review
 
 Windows, minimum and current stacks each pass 1,505 Python tests; all 50 shipped
 JavaScript tests pass. Both endpoints execute the full source notebook/template
@@ -185,25 +185,25 @@ failed before execution; hosted job reasons are recorded separately below.
 
 All five hosted jobs report `ci_quota_exceeded`; none executed. Temporary
 compatibility/proxy containers were returned to their initial stopped state.
-The userâ€™s running course container and existing kernels remain running.
+The user’s running course container and existing kernels remain running.
 
 R39 follow-up: the [parent-owned teardown fix](viewer-r39-teardown.md) resolves
 the minimum-stack unknown-reference failure. Both endpoints now pass all 136
-browser cases, 1,507 Python tests and notebook/package checks. R40â€“R42 remain open.
+browser cases, 1,507 Python tests and notebook/package checks. R40–R42 remain open.
 
 R40 follow-up: the [projection failure fix](viewer-r40-projection.md) removes
 silent projection retries and artificial notifications, restores nested suppression,
 and keeps observer failures outside expected frontend render validation. Both
 endpoints pass 1,520 Python tests, 144 browser cases and all 35 notebook/template
 checks; Windows, shipped JavaScript and isolated package checks also pass.
-R41â€“R42 remain open.
+R41–R42 remain open.
 
 
 R41 follow-up: [matched notebook/native-browser profiling](viewer-r41-performance.md)
 identified repeated Plotly property traversal and unused widget restoration work.
 Read-only stored-layout matching retains the original default-property fallback;
 public Param batching retains observer semantics. Final ABBA runs on both stacks
-show lower 3D kernel medians (about 4â€“24%), with mixed native browser outcomes and
+show lower 3D kernel medians (about 4–24%), with mixed native browser outcomes and
 slower candidate observations retained. The 100 ms p95 goal is still unmet.
 All 1,525 Python tests, 50 JS tests, 145 browser cases per stack, 36 notebook/template
 checks per stack and fresh package smoke pass; the course project kernel also
@@ -240,21 +240,21 @@ settings, model identity and cleanup on both stacks. See the report for final
 verification counts; independent hosted, spoken and performance gates remain open.
 
 
-The subsequent R45â€“R49 findings and their ordered implementation/verification
-record are in [the R45â€“R49 remediation plan](viewer-r45-r49-plan.md). That queue
+The subsequent R45–R49 findings and their ordered implementation/verification
+record are in [the R45–R49 remediation plan](viewer-r45-r49-plan.md). That queue
 covers interrupted close, exact weighted diameter, server-driven tab semantics,
 all-tab short-height containment and live palette registries. It preserves the
 separate hosted/deployed, latency and GPU allocation acceptance gates.
 
 
-The R50â€“R55 queue is recorded in [the ordered remediation plan](viewer-r50-r55-plan.md).
+The R50–R55 queue is recorded in [the ordered remediation plan](viewer-r50-r55-plan.md).
 It covers masked signals, live accessible names, consistent single-source paths,
 finite weighted costs, native tab order and case-insensitive palette reversal.
 Per-step notebook/browser evidence and the consolidated audit are recorded there;
 independent hosted/deployed, latency, speech and GPU gates remain separate.
 
 
-The next independent review findings are tracked in [the R56â€“R60 plan](viewer-r56-r60-plan.md): shortest-path arithmetic, trustworthy backend cleanup checks, explicit validation semantics, nested subscription retirement and saved-state contrast.
+The next independent review findings are tracked in [the R56–R60 plan](viewer-r56-r60-plan.md): shortest-path arithmetic, trustworthy backend cleanup checks, explicit validation semantics, nested subscription retirement and saved-state contrast.
 
 The subsequent [WebKit tab reliability fix](viewer-webkit-tab-reliability.md)
 addresses the retained minimum-stack tab-selection/remount failures with stable
@@ -262,7 +262,7 @@ native header identity, scoped child-build serialization and root-owned cleanup
 across temporary view removal. See its notebook, deterministic pointer regressions
 and cross-stack validation record.
 
-The next independent review findings are tracked in the [R61â€“R66 remediation plan](viewer-r61-r66-plan.md): generated-script scope isolation, in-flight queue retirement, callback acquisition rollback, caller ARIA restoration, disabled tabs and vertical navigation.
+The next independent review findings are tracked in the [R61–R66 remediation plan](viewer-r61-r66-plan.md): generated-script scope isolation, in-flight queue retirement, callback acquisition rollback, caller ARIA restoration, disabled tabs and vertical navigation.
 
 R61-R66 are implemented and verified in order; the [final validation record](viewer-r61-r66-plan.md#final-validation-and-release-limits) distinguishes final-code rechecks, the broad baseline run and the still-blocked hosted/deployed release gates.
 
@@ -329,3 +329,10 @@ explicit Chromium crash probes), with acknowledged clean shutdown. The R87
 Cartesian shared-view compatibility boundary is local and covered by regression
 tests. Hosted/deployed, spoken-AT, physical-GPU and latency gates remain separate;
 the earlier intermittent minimum-WebKit camera timeout is retained in the report.
+
+
+The R88 implementation [hosted pipeline 3220860439](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3220860439)
+was rechecked: all seven jobs failed before starting with ci_quota_exceeded.
+Local matched-stack validation passes; hosted green CI remains unestablished.
+Task-started compatibility containers are stopped and pre-existing services remain
+running. Per-step commits and raw-evidence locations are recorded in the plan.
