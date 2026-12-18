@@ -21,7 +21,7 @@ def smoke(expected_root):
     assert len(exports) == len(set(exports))
     assert {"GraphVisualization", "GraphVisualizationGUI"} <= set(exports)
     assert all(hasattr(alg_graphs, name) for name in exports)
-    assets = ["camera_pane.js", "benchmark_browser.js", "accessibility.js", "tab_headers.js"]
+    assets = ["camera_pane.js", "benchmark_browser.js", "accessibility.js", "tab_headers.js", "viewport.js"]
     for asset in assets:
         if not files("alg_graphs").joinpath(asset).read_text(encoding="utf-8").strip():
             raise RuntimeError(f"Empty packaged JavaScript: {asset}")

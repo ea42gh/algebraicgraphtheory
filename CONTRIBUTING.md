@@ -14,7 +14,7 @@ browser rendering or widget interaction works.
 Copy `templates/lesson.ipynb` when authoring a lesson and follow
 `docs/notebook-guide.md`. Keep exercises executable: use Markdown prompts or
 empty code cells rather than deliberate exceptions. Clear outputs before
-committing; in JupyterLab use Edit → Clear Outputs of All Cells, then save.
+committing; in JupyterLab use Edit â†’ Clear Outputs of All Cells, then save.
 Executed validation copies go under ignored `build/executed/`.
 
 Declare dependencies in root `pyproject.toml`. Keep optional teaching backends
@@ -26,7 +26,7 @@ Document sources, units, licenses, and preprocessing for future external data.
 The project license remains an author decision.
 
 When changing the camera adapter, also run
-`node --test alg_graphs/tests/camera_pane.test.cjs` with Node 22 or newer.
+`node --test alg_graphs/tests/camera_pane.test.cjs alg_graphs/tests/viewport.test.cjs` with Node 22 or newer.
 This tests the shipped JavaScript; Node is a development tool and is not required
 to execute the Python notebooks. Repeat the first-drag and explicit-reset browser
 checks in `notebooks/viewer_step3_signals.ipynb` after dependency changes.

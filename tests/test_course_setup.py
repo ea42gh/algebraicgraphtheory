@@ -76,7 +76,7 @@ def test_installed_package_smoke_covers_both_dimensions_and_shipped_javascript()
     script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_viewer.py"
     result = runpy.run_path(str(script))["smoke"](Path(alg_graphs.__file__).resolve().parent)
     assert result["dimensions"] == [2, 3]
-    assert set(result["javascript"]) == {"camera_pane.js", "benchmark_browser.js", "accessibility.js", "tab_headers.js"}
+    assert set(result["javascript"]) == {"camera_pane.js", "benchmark_browser.js", "accessibility.js", "tab_headers.js", "viewport.js"}
     assert result["gui_publications"] == [1, 1]
 
 
@@ -102,6 +102,7 @@ def test_browser_ci_requires_real_interactions_and_preserves_failure_artifacts()
     assert job["artifacts"]["when"] == "always"
     browser = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]["browser"]
     assert all("==" in dependency for dependency in browser)
+    assert "viewport.test.cjs" in "\n".join(pipeline["camera-javascript"]["script"])
     assert "accessibility.test.cjs" in "\n".join(pipeline["camera-javascript"]["script"])
 
 

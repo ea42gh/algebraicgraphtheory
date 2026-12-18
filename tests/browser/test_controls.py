@@ -2264,3 +2264,30 @@ def test_primary_acquisition_preserves_indirect_parent_controls(viewer,viewer_ur
         expect(child.locator('.js-plotly-plot:visible')).to_have_count(0)
     main=viewer.locator('.r79-main');tab(main,'Nodes');number(main,'Node size',26)
     viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===26:Array.from(s).every(v=>v===26)}",arg=plot(main).element_handle())
+
+
+@pytest.mark.parametrize('pane_kind',['standalone','gui'])
+@pytest.mark.parametrize('outcome',['recover','cancel','remove'])
+def test_pending_reuse_keeps_shared_wrapper_and_final_cleanup(viewer,viewer_url,pane_kind,outcome):
+    """R87: pending reentry rejects safely; committed sharing and final-parent cleanup remain native."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r87&dimension={dimension}&pane_kind={pane_kind}&outcome={outcome}')
+    plot(viewer).wait_for();viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    result=viewer.locator('[data-remediation-state]');expect(result).to_contain_text('wrapper_shared')
+    state=json.loads(result.inner_text())
+    assert all(state[field] for field in ['rejected','error_preserved','wrapper_shared','pending_drained','open']) and state['parents']==2
+    plot(viewer.locator('.r87-left')).wait_for();plot(viewer.locator('.r87-right')).wait_for()
+    if dimension==2:
+        plot(viewer.locator('.r87-left')).evaluate("p=>Plotly.relayout(p,{'xaxis.range':[0.25,1.75]})")
+        viewer.wait_for_function("p=>JSON.stringify(p._fullLayout.xaxis.range)===JSON.stringify([0.25,1.75])",arg=plot(viewer.locator('.r87-right')).element_handle())
+    viewer.get_by_role('button',name='Remove first parent',exact=True).click()
+    state=viewer.locator('[data-shared-state]');expect(state).to_contain_text('one-parent')
+    assert json.loads(state.inner_text())['parents']==1 and not json.loads(state.inner_text())['closed']
+    viewer.get_by_role('button',name='Edit remaining graph',exact=True).click();expect(state).to_contain_text('edited')
+    viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===29:Array.from(s).every(v=>v===29)}",arg=plot(viewer.locator('.r87-right')).element_handle())
+    viewer.get_by_role('button',name='Remove final parent',exact=True).click();expect(state).to_contain_text('removed')
+    packet=json.loads(state.inner_text());assert packet['closed'] and packet['models']==packet['mounts']==packet['parents']==0 and packet['pending_drained']
+    expect(viewer.locator('.r87-right .js-plotly-plot:visible')).to_have_count(0)
+    viewer.get_by_label('Shared caller control',exact=True).fill('caller survives')
+    main=viewer.locator('.r87-main');tab(main,'Nodes');number(main,'Node size',26)
+    viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===26:Array.from(s).every(v=>v===26)}",arg=plot(main).element_handle())

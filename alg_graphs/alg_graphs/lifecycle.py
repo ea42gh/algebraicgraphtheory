@@ -151,6 +151,39 @@ class _RootAcquisitionMixin:
         self._root_acquisitions = []
         super().__init__(*args, **kwargs)
 
+    def _pending_model_acquisition(self, root):
+        if root is None:
+            return None
+        return next((item for item in self._mounts.pending.values() if item["root"] is root), None)
+
+    def _require_model_root_available(self, root):
+        self._require_live()
+        if self._pending_model_acquisition(root) is not None:
+            raise RuntimeError("Graph viewer is already being constructed for this root")
+
+    def _require_model_acquisition_live(self, attempt):
+        self._require_live()
+        if attempt["released"]:
+            raise RuntimeError("Graph viewer model acquisition was released during construction")
+
+    def _acquire_model(self, doc, root, parent=None, comm=None):
+        self._require_model_root_available(root)
+        return super()._acquire_model(doc, root, parent, comm)
+
+    def _release_model(self, root, parent=None):
+        attempt = self._pending_model_acquisition(root)
+        if attempt is not None:
+            # A rejected parent never acquired this pending model. Its removal
+            # must not invoke Panel's unregistered-model cleanup fallback.
+            if attempt["parent"] is parent:
+                attempt["released"] = True
+                self._rollback_construction(root, children=attempt.get("children", ()))
+            return
+        if (root is not None and root.id not in self._models
+                and root.id not in self._model_parents and root.id not in self._mounts.roots):
+            return
+        return super()._release_model(root, parent)
+
     def _claim_root_acquisition(self, token):
         if not self._root_acquisitions:
             return None
@@ -203,23 +236,17 @@ class _LifecycleRow(_RootAcquisitionMixin, pn.Row):
     def _get_model(self, doc, root=None, parent=None, comm=None):
         token = object()
         acquisition = self._claim_root_acquisition(token)
-        if self._mounts.disposing:
-            raise RuntimeError("Graph viewer is closed")
-        owner = self._mounts.owner()
-        if owner is not None:
-            owner._require_open()
-        if root is not None and any(construction["root"] is root
-                                    for construction in self._mounts.pending.values()):
-            raise RuntimeError("Graph viewer is already being constructed for this root")
-        attempt = dict(root=root, model=None, previous_models=dict(self._models),
+        self._require_model_root_available(root)
+        attempt = dict(root=root, parent=parent, released=False, model=None, previous_models=dict(self._models),
                        children=tuple(child for child in self.select() if child is not self))
         self._mounts.pending[token] = attempt
         try:
             model = super()._get_model(doc, root, parent, comm)
+            self._require_model_acquisition_live(attempt)
             self._finalize_model(model, root or model)
-            self._require_live()
+            self._require_model_acquisition_live(attempt)
             self._mounts.add(root or model, doc, self)
-            self._require_live()
+            self._require_model_acquisition_live(attempt)
             self._commit_root_acquisition(acquisition, token, root or model, attempt["children"])
             return model
         except BaseException as error:

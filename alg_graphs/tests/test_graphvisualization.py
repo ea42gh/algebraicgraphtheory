@@ -2951,3 +2951,69 @@ def test_primary_root_acquisition_preserves_independent_rollback_errors(monkeypa
     finally:
         monkeypatch.setattr(pane,'_preprocess',preprocess);owner.close()
         for root in inner:host._cleanup(root);pn.state._views.pop(root.id,None)
+
+
+@pytest.mark.parametrize('gui_mode',[False,True])
+@pytest.mark.parametrize('mounted',[False,True])
+@pytest.mark.parametrize('outcome',['recover','error','cancel','remove'])
+def test_pending_same_root_reuse_rejects_without_parent_leaks(monkeypatch,gui_mode,mounted,outcome):
+    """R87: rejected pending reuse and its removal cannot acquire or release the primary model."""
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    from alg_graphs.camera_pane import CameraInitializer
+    owner=(GraphVisualizationGUI if gui_mode else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2)) for i in range(3)})
+    surface=owner.view();pane=owner._pane if gui_mode else surface
+    prior=surface.get_root(Document()) if mounted else None
+    caller=pn.widgets.TextInput(value='caller');left=pn.Column();right=pn.Column();host=pn.Row(caller,left,right)
+    doc=Document();root=host.get_root(doc);doc.add_root(root)
+    build=CameraInitializer._get_model;fired=False
+    original=KeyboardInterrupt('primary cancelled') if outcome=='cancel' else ValueError('primary failed')
+    def bootstrap(initializer,*args,**kwargs):
+        nonlocal fired
+        model=build(initializer,*args,**kwargs)
+        if fired:return model
+        fired=True
+        with pytest.raises(RuntimeError,match='already being constructed'):
+            right.append(surface)
+        right.clear()
+        if outcome=='remove':left.clear()
+        elif outcome in ('error','cancel'):raise original
+        return model
+    monkeypatch.setattr(CameraInitializer,'_get_model',bootstrap)
+    try:
+        if outcome=='recover':left.append(surface)
+        else:
+            with pytest.raises(BaseException) as result:left.append(surface)
+            if outcome=='remove':assert isinstance(result.value,RuntimeError) and 'released' in str(result.value)
+            else:assert result.value is original
+        assert fired and not owner.closed
+        assert not surface._mounts.pending and not pane._mounts.pending
+        if gui_mode:assert not surface._accessibility_service.disposed
+        monkeypatch.setattr(CameraInitializer,'_get_model',build)
+        if outcome!='recover':
+            left.clear();right.clear()
+            expected={prior.id} if prior is not None else set()
+            assert set(surface._models)==set(pane._models)==expected
+            if gui_mode:assert not surface._accessibility_service.disposed
+            left.append(surface)
+        right.append(surface)
+        model=surface._models[root.id][0]
+        assert left._models[root.id][0].children[0] is model
+        assert right._models[root.id][0].children[0] is model
+        assert len(surface._model_parents[root.id])==2
+        left.clear();assert not owner.closed and root.id in surface._models
+        if gui_mode:owner._node_size_widget.value=29
+        else:owner.node_size=29;owner.update()
+        assert pane._plot_models[root.id][0].data
+        caller.value='caller after shared removal';assert caller._models[root.id][0].value==caller.value
+        right.clear()
+        if prior is None:
+            assert owner.closed and not surface._models and not pane._models
+        else:
+            assert not owner.closed and set(surface._models)=={prior.id}
+            surface._cleanup(prior);assert owner.closed
+        assert not surface._mounts.roots and not pane._mounts.roots
+        owner.close();owner.close()
+    finally:
+        monkeypatch.setattr(CameraInitializer,'_get_model',build)
+        owner.close();host._cleanup(root);doc.remove_root(root);pn.state._views.pop(root.id,None)

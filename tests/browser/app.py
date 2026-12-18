@@ -98,6 +98,32 @@ elif 'remediation' in pn.state.session_args:
         pn.state.curdoc.on_session_destroyed(lambda context,state=nested_state:state.get('owner') and state['owner'].close())
         gui.view().css_classes=['r79-main']
         extra_views=[nested_caller,nested_close,nested_holder] if mode=='r86' else [nested_caller,nested_holder,nested_close]
+    if mode == 'r87':
+        shared_state={}
+        shared_left=pn.Column(height=350,sizing_mode='stretch_width',css_classes=['r87-left'])
+        shared_right=pn.Column(height=350,sizing_mode='stretch_width',css_classes=['r87-right'])
+        shared_caller=pn.widgets.TextInput(label='Shared caller control',value='caller')
+        remove_left=pn.widgets.Button(label='Remove first parent',disabled=True)
+        edit_shared=pn.widgets.Button(label='Edit remaining graph',disabled=True)
+        remove_right=pn.widgets.Button(label='Remove final parent',disabled=True)
+        def publish_shared(phase,state=shared_state,result=result,serialize=json.dumps,escape=escape):
+            surface,pane=state['surface'],state['pane'];key=state['key']
+            packet=dict(phase=phase,closed=state['owner'].closed,models=len(surface._models),mounts=len(surface._mounts.roots),
+                        parents=len(surface._model_parents.get(key,[])),pending_drained=not surface._mounts.pending and not pane._mounts.pending)
+            result.object='<pre data-shared-state>'+escape(serialize(packet))+'</pre>'
+        def release_left(event,state=shared_state,left=shared_left,publish=publish_shared):
+            left.clear();publish('one-parent')
+        def change_shared(event,state=shared_state,publish=publish_shared):
+            owner=state['owner']
+            if state['gui']:owner._node_size_widget.value=29
+            else:owner.node_size=29;owner.update()
+            publish('edited')
+        def release_right(event,state=shared_state,right=shared_right,publish=publish_shared):
+            right.clear();publish('removed')
+        remove_left.on_click(release_left);edit_shared.on_click(change_shared);remove_right.on_click(release_right)
+        pn.state.curdoc.on_session_destroyed(lambda context,state=shared_state:state.get('owner') and state['owner'].close())
+        gui.view().css_classes=['r87-main']
+        extra_views=[shared_caller,pn.Row(remove_left,edit_shared,remove_right),pn.Row(shared_left,shared_right,height=350,sizing_mode='stretch_width')]
     if mode == 'r74':
         pending_caller=pn.widgets.TextInput(name='Caller after rollback',value='caller',css_classes=['r74-caller'])
         extra_views=[pending_caller]
@@ -189,6 +215,46 @@ elif 'remediation' in pn.state.session_args:
         pn.state.curdoc.on_session_destroyed(finish_session)
         pn.state.curdoc.on_session_destroyed(caller_callback)
     def verify_remediation(event):
+        if mode == 'r87':
+            from alg_graphs import GraphVisualization
+            from alg_graphs.camera_pane import CameraInitializer
+            gui_probe=pn.state.session_args.get('pane_kind',[b'standalone'])[0]==b'gui'
+            outcome=pn.state.session_args.get('outcome',[b'recover'])[0].decode()
+            victim=(GraphVisualizationGUI if gui_probe else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},**({'force_3d':dimension==3,'height':300} if gui_probe else {}))
+            surface=victim.view();pane=victim._pane if gui_probe else surface
+            shared_state.update(owner=victim,surface=surface,pane=pane,gui=gui_probe)
+            build=CameraInitializer._get_model;original=KeyboardInterrupt('bootstrap cancelled');rejected=False
+            def bootstrap(initializer,*args,**kwargs):
+                nonlocal rejected
+                model=build(initializer,*args,**kwargs)
+                try:shared_right.append(surface)
+                except RuntimeError as error:
+                    if 'already being constructed' not in str(error):raise
+                    rejected=True
+                else:raise AssertionError('Pending root reuse was accepted')
+                shared_right.clear()
+                if outcome=='cancel':raise original
+                if outcome=='remove':shared_left.clear()
+                return model
+            CameraInitializer._get_model=bootstrap
+            try:
+                try:shared_left.append(surface)
+                except BaseException as error:
+                    expected=outcome=='cancel' and error is original or outcome=='remove' and isinstance(error,RuntimeError) and 'released' in str(error)
+                    if not expected:raise
+                    preserved=True
+                else:preserved=outcome=='recover'
+            finally:CameraInitializer._get_model=build
+            if outcome!='recover':
+                shared_left.clear();shared_right.clear();shared_left.append(surface)
+            shared_right.append(surface)
+            key=next(iter(surface._models));shared_state['key']=key
+            model=surface._models[key][0]
+            packet=dict(rejected=rejected,error_preserved=preserved,wrapper_shared=shared_left._models[key][0].children[0] is model and shared_right._models[key][0].children[0] is model,
+                        parents=len(surface._model_parents[key]),pending_drained=not surface._mounts.pending and not pane._mounts.pending,open=not victim.closed)
+            remove_left.disabled=False;edit_shared.disabled=False;remove_right.disabled=False
+            result.object='<pre data-remediation-state>'+escape(json.dumps(packet))+'</pre>'
+            return
         if mode == 'r86':
             from alg_graphs import GraphVisualization
             gui_probe=pn.state.session_args.get('pane_kind',[b'standalone'])[0]==b'gui'

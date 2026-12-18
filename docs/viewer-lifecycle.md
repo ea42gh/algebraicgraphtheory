@@ -151,3 +151,14 @@ construction can return a live view. Partial bootstrap targets and numerical
 sources are cleared even when an independent cleanup observer fails. Original
 construction failures and independent rollback failures remain visible together.
 See the [R82-R85 results](viewer-r82-r85-plan.md) for regression and native scope.
+
+
+Public root rollback is attributed to the primary construction attempt, so a
+successful indirect caller parent is not adopted by a failed outer invocation.
+Same-root reuse during construction raises RuntimeError before a temporary model
+can be shared. As with Panel's other failed dynamic appends, remove the rejected
+item from the caller container before retrying; that removal does not release the
+primary pending acquisition. Removing the primary item cancels its acquisition
+and leaves an otherwise open viewer available for retry. Once committed, native
+same-root parent sharing and final-parent disposal remain supported. See the
+[R86-R88 results](viewer-r86-r88-plan.md) for coverage and compatibility details.

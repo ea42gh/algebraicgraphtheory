@@ -13,6 +13,9 @@ import param
 from .lifecycle import CleanupErrors, _Mounts, _dispose_initializer, _reactive_data, _RootAcquisitionMixin
 
 
+_VIEWPORT_LAYOUT = files(__package__).joinpath("viewport.js").read_text(encoding="utf-8")
+
+
 _CAMERA_LAYOUT = files(__package__).joinpath("camera_pane.js").read_text(encoding="utf-8")
 
 
@@ -31,7 +34,7 @@ class CameraInitializer(pn.reactive.ReactiveHTML):
     camera_revision_only = param.Boolean(default=False)
     camera_sequence = param.Integer(default=0, bounds=(0, None))
     _template = '<div id="camera_init"></div>'
-    _scripts = {"after_layout": """
+    _scripts = {"render": _VIEWPORT_LAYOUT, "after_layout": """
 const plot = data.target;
 const sequence_state = data;
 if (!plot) return;
@@ -49,7 +52,7 @@ const dispose_camera = data.disposed;
 const revision_camera = data.camera_revision_only;
 const initial_camera = "null";
 const initial_revision = null;
-""" + _CAMERA_LAYOUT}
+""" + _CAMERA_LAYOUT + _VIEWPORT_LAYOUT}
 
 
 class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
@@ -118,21 +121,19 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
     def _get_model(self, doc, root=None, parent=None, comm=None):
         token = object()
         acquisition = self._claim_root_acquisition(token)
-        self._require_live()
-        if root is not None and any(item["root"] is root for item in self._mounts.pending.values()):
-            raise RuntimeError("Plot pane is already being constructed for this root")
+        self._require_model_root_available(root)
         wrapper = Column(spacing=0, margin=0, sizing_mode=self.sizing_mode)
         root = root or wrapper
-        attempt = dict(root=root, model=wrapper, plot_model=None, initializer=None)
+        attempt = dict(root=root, parent=parent, released=False, model=wrapper, plot_model=None, initializer=None)
         self._mounts.pending[token] = attempt
         try:
             model = super()._get_model(doc, root, wrapper, comm)
             attempt["plot_model"] = model
-            self._require_live()
+            self._require_model_acquisition_live(attempt)
             initializer = CameraInitializer(target=model, camera_revision_only=self.camera_revision_only, height=0, width=0, margin=0)
             attempt["initializer"] = initializer
             bootstrap = initializer._get_model(doc, root, wrapper, comm)
-            self._require_live()
+            self._require_model_acquisition_live(attempt)
             wrapper.children = [model, bootstrap]
             self._camera_initializers[root.id] = initializer
             self._camera_wrappers[root.id] = wrapper
@@ -140,7 +141,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
             # Parent reuse sees the returned wrapper; events stay on the inner model.
             self._models[root.id] = (wrapper, parent)
             self._mounts.add(root, doc, self)
-            self._require_live()
+            self._require_model_acquisition_live(attempt)
             self._commit_root_acquisition(acquisition, token, root)
             return wrapper
         except BaseException as error:

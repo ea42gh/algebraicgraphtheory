@@ -61,3 +61,48 @@ covered the following Close control. The fixture now places actions before the
 graph and bounds its caller container; no product layout change, forced click
 or weakened assertion was used. Evidence: r86-red.log, r86-local.log,
 r86-verified-*, r86-package-*, r86-signals-* under build/quality/.
+
+
+### R87 - implementation and compatibility boundary
+
+Pending acquisitions now reject same-root reuse at Panel's `_acquire_model`
+boundary, before its cache fast path can return a temporary inner Plotly model.
+A release from the rejected parent is a no-op; release from the primary parent
+cancels and rolls back that attempt. Liveness checks prevent late bootstrap
+publication. Removing a rejected eager Panel container item after rollback does
+not dispose an unmounted viewer service. Ordinary committed acquisitions retain
+Panel's native parent-reference ownership and final-parent cleanup.
+
+Sixteen regression histories cover standalone/GUI, prior roots, recovery,
+exception/cancellation and primary-parent removal; all fail on the baseline.
+They check retained live widgets, exact shared wrapper identity, two-to-one-to-zero
+parent ownership, retry and final cleanup rather than only registry counts.
+
+The first native run exposed an independent Panel 1.11 Cartesian sharing defect:
+`_updateViewportFromProperty` calls Plotly.relayout with the host element `el`,
+although Plotly renders into `container`. Initial viewport publication from one
+view can also reach its sibling before that sibling is initialized. Fixed display
+sizes did not resolve it. The viewer's small `viewport.js` compatibility adapter
+installs at render time, uses the actual Plotly container, guards uninitialized/
+reacting views, clones viewport requests, propagates relayout failures and resets
+its reentrancy flag in finally. It restores exact owned methods on removal or
+explicit disposal, preserving later caller replacements. Scene views keep Panel's viewport methods. It is per native Cartesian view;
+no dependency source, global prototype, polling or error filter is modified.
+Ten shipped-source JavaScript regressions cover that boundary; CI and isolated
+package smoke now include the new asset. This additional scope is necessary to
+verify genuine 2D shared views rather than accepting model-only sharing proof.
+
+
+R87 validation: both stacks pass 88 configuration tests, 148 focused lifecycle
+cases, the companion/lifecycle and signal/camera notebooks, fresh editable/
+isolated-wheel smoke, and 12 R87 native histories per Chromium/WebKit engine.
+Those final histories also publish a Cartesian range from one native plot to its
+shared sibling, edit the remaining plot after removing a parent, and verify final
+cleanup and caller/main controls. All 115 frontend tests pass; 49 notebook/template
+sources validate. Camera selections pass on current and minimum Chromium; current
+WebKit passes all 16 selected cases. Minimum WebKit initially passed 15/16 with
+one explicit-camera timeout after rapid arrow presses; its isolated unchanged
+camera selection then passed both dimensions. This intermittent result is
+retained, not counted as an uninterrupted green run or hidden by retries.
+Evidence: r87-red/local/verified-*, r87-viewport-final-*, r87-camera-isolated-*,
+r87-all-js.log, r87-viewport-package-*, r87-viewport-signals-* under build/quality/.
