@@ -2241,3 +2241,26 @@ def test_frontend_guard_rejects_native_runtime_page_errors(browser,frontend_erro
     with pytest.raises(AssertionError,match='frontend'):recorder.finish(report)
     packet=json.loads(report.read_text(encoding='utf-8'))
     assert packet['closed'] and any('expected frontend negative probe' in error['message'] for error in packet['errors'])
+
+
+@pytest.mark.parametrize('pane_kind',['standalone','gui'])
+@pytest.mark.parametrize('phase,action',[('preprocess','error'),('registration','cancel'),('preprocess','close')])
+def test_primary_acquisition_preserves_indirect_parent_controls(viewer,viewer_url,pane_kind,phase,action):
+    """R86: public caller parents remain live after failure of the outer invocation."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r86&dimension={dimension}&pane_kind={pane_kind}&phase={phase}&nested_action={action}')
+    plot(viewer).wait_for();viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    result=viewer.locator('[data-remediation-state]');expect(result).to_contain_text('caller_live')
+    state=json.loads(result.inner_text())
+    assert state['error_type']=={'error':'ValueError','cancel':'KeyboardInterrupt','close':'RuntimeError'}[action]
+    assert all(state[field] for field in ['error_preserved','exact_roots','callbacks_exact','public_drained','pending_drained','caller_live'])
+    expect(viewer.get_by_label('Nested parent caller',exact=True)).to_have_value('caller after indirect rollback')
+    viewer.get_by_label('Nested parent caller',exact=True).fill('caller still editable')
+    child=viewer.locator('.r79-inner')
+    if action!='close':
+        plot(child).wait_for();viewer.get_by_role('button',name='Update retained graph',exact=True).click()
+        viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===29:Array.from(s).every(v=>v===29)}",arg=plot(child).element_handle())
+        viewer.get_by_role('button',name='Close nested viewer',exact=True).click()
+        expect(child.locator('.js-plotly-plot:visible')).to_have_count(0)
+    main=viewer.locator('.r79-main');tab(main,'Nodes');number(main,'Node size',26)
+    viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===26:Array.from(s).every(v=>v===26)}",arg=plot(main).element_handle())

@@ -116,12 +116,13 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
             owner._require_open()
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
+        token = object()
+        acquisition = self._claim_root_acquisition(token)
         self._require_live()
         if root is not None and any(item["root"] is root for item in self._mounts.pending.values()):
             raise RuntimeError("Plot pane is already being constructed for this root")
         wrapper = Column(spacing=0, margin=0, sizing_mode=self.sizing_mode)
         root = root or wrapper
-        token = object()
         attempt = dict(root=root, model=wrapper, plot_model=None, initializer=None)
         self._mounts.pending[token] = attempt
         try:
@@ -140,8 +141,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
             self._models[root.id] = (wrapper, parent)
             self._mounts.add(root, doc, self)
             self._require_live()
-            if self._root_acquisitions:
-                self._root_acquisitions[-1].update(root=root, children=())
+            self._commit_root_acquisition(acquisition, token, root)
             return wrapper
         except BaseException as error:
             errors = CleanupErrors(catch=BaseException)

@@ -2872,3 +2872,82 @@ def test_pane_acquisition_tracks_observable_mount_registration(monkeypatch, gui_
         if not owner.closed:surface.get_root(doc)
     finally:
         monkeypatch.setattr(doc,'on_session_destroyed',register);owner.close()
+
+
+@pytest.mark.parametrize('gui_mode',[False,True])
+@pytest.mark.parametrize('phase',['preprocess','registration'])
+@pytest.mark.parametrize('mounted',[False,True])
+@pytest.mark.parametrize('action',['error','cancel','close'])
+def test_primary_root_acquisition_preserves_indirect_parent_mount(monkeypatch,gui_mode,phase,mounted,action):
+    """R86: indirect caller mounts cannot adopt another public invocation's rollback record."""
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    owner=(GraphVisualizationGUI if gui_mode else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2)) for i in range(3)})
+    surface=owner.view();pane=owner._pane if gui_mode else surface
+    prior=surface.get_root(Document()) if mounted else None
+    doc=Document();inner_doc=Document();caller=lambda context:None
+    doc.on_session_destroyed(caller);inner_doc.on_session_destroyed(caller)
+    caller_input=pn.widgets.TextInput(value='caller');host=pn.Column(caller_input,surface)
+    preprocess=surface._preprocess;register=doc.on_session_destroyed;inner=[];fired=False
+    original=KeyboardInterrupt('primary cancelled') if action=='cancel' else ValueError('primary failed')
+    def nested():
+        nonlocal fired
+        if fired:return
+        fired=True;inner.append(host.get_root(inner_doc))
+        if action=='close':owner.close()
+        else:raise original
+    if phase=='preprocess':
+        def finalize(*args,**kwargs):preprocess(*args,**kwargs);nested()
+        monkeypatch.setattr(surface,'_preprocess',finalize)
+    else:
+        def registration(callback):register(callback);nested()
+        monkeypatch.setattr(doc,'on_session_destroyed',registration)
+    try:
+        with pytest.raises(RuntimeError if action=='close' else type(original)) as result:surface.get_root(doc)
+        if action!='close':assert result.value is original
+        expected=set() if action=='close' else {inner[0].id}|({prior.id} if prior is not None else set())
+        assert set(surface._models)==set(surface._mounts.roots)==set(pane._models)==expected
+        assert not surface._root_acquisitions and not surface._mounts.pending and not pane._mounts.pending
+        assert doc.session_destroyed_callbacks=={caller}
+        caller_input.value='caller after rollback'
+        assert caller_input._models[inner[0].id][0].value==caller_input.value
+        assert pn.state._views[inner[0].id][0] is host
+        monkeypatch.setattr(surface,'_preprocess',preprocess);monkeypatch.setattr(doc,'on_session_destroyed',register)
+        if action!='close':
+            assert inner_doc.session_destroyed_callbacks>{caller}
+            if gui_mode:
+                owner._node_size_widget.value=29
+                assert owner._node_size_widget._models[inner[0].id][0].value==29
+            else:owner.node_size=29;owner.update()
+            assert pane._plot_models[inner[0].id][0].data
+            retry=surface.get_root(doc);assert retry.id in surface._models
+        owner.close();owner.close()
+        assert not pane._models and not surface._mounts.roots
+    finally:
+        monkeypatch.setattr(surface,'_preprocess',preprocess);monkeypatch.setattr(doc,'on_session_destroyed',register)
+        owner.close()
+        for root in inner:host._cleanup(root);pn.state._views.pop(root.id,None)
+
+
+def test_primary_root_acquisition_preserves_independent_rollback_errors(monkeypatch):
+    """R86: rollback errors stay visible without destroying a successful indirect mount."""
+    from bokeh.document import Document
+    owner=GraphVisualization(nx.path_graph(3),pos={i:(float(i),0.) for i in range(3)})
+    pane=owner.view();doc=Document();inner_doc=Document();host=pn.Column(pane);inner=[]
+    preprocess=pane._preprocess;original=ValueError('preprocessing failed');cleanup=RuntimeError('source cleanup failed')
+    def finalize(root,*args,**kwargs):
+        preprocess(root,*args,**kwargs);inner.append(host.get_root(inner_doc))
+        source=pane._plot_models[root.id][0].data_sources[0]
+        def fail(attr,old,new):raise cleanup
+        source.on_change('data',fail);raise original
+    monkeypatch.setattr(pane,'_preprocess',finalize)
+    def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+    try:
+        with pytest.raises(BaseException) as result:pane.get_root(doc)
+        assert isinstance(result.value,BaseExceptionGroup)
+        assert original in leaves(result.value) and cleanup in leaves(result.value)
+        assert set(pane._models)=={inner[0].id} and pane._plot_models[inner[0].id][0].data
+        assert not doc.session_destroyed_callbacks
+    finally:
+        monkeypatch.setattr(pane,'_preprocess',preprocess);owner.close()
+        for root in inner:host._cleanup(root);pn.state._views.pop(root.id,None)

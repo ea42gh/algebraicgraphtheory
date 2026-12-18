@@ -1,6 +1,8 @@
 """Per-view lifecycle bookkeeping; no global viewer or graph registry."""
 
+from dataclasses import dataclass
 from weakref import ref
+from bokeh.model import Model
 from bokeh.core.property.descriptors import UnsetValueError
 import panel as pn
 import param
@@ -135,6 +137,13 @@ class _Mounts:
         errors.raise_if_any()
 
 
+@dataclass
+class _RootAcquisition:
+    primary_attempt: object | None = None
+    root: Model | None = None
+    children: tuple = ()
+
+
 class _RootAcquisitionMixin:
     """Keep public preprocessing/publication inside the owning component's rollback."""
 
@@ -142,17 +151,33 @@ class _RootAcquisitionMixin:
         self._root_acquisitions = []
         super().__init__(*args, **kwargs)
 
+    def _claim_root_acquisition(self, token):
+        if not self._root_acquisitions:
+            return None
+        acquisition = self._root_acquisitions[-1]
+        if acquisition.primary_attempt is not None:
+            return None
+        acquisition.primary_attempt = token
+        return acquisition
+
+    def _commit_root_acquisition(self, acquisition, token, root, children=()):
+        if acquisition is None:
+            return
+        if acquisition.primary_attempt is not token:
+            raise RuntimeError("Public root acquisition belongs to another model attempt")
+        acquisition.root, acquisition.children = root, children
+
     def get_root(self, doc=None, comm=None, preprocess=True):
-        acquisition = {}
+        acquisition = _RootAcquisition()
         self._root_acquisitions.append(acquisition)
         try:
             root = super().get_root(doc, comm, preprocess)
             self._require_live()
             return root
         except BaseException as error:
-            if acquisition:
+            if acquisition.root is not None:
                 errors = CleanupErrors(catch=BaseException)
-                errors.run(self._rollback_construction, acquisition["root"], children=acquisition["children"])
+                errors.run(self._rollback_construction, acquisition.root, children=acquisition.children)
                 if errors.errors:
                     raise BaseExceptionGroup("Graph viewer publication and rollback failed", [error, *errors.errors]) from None
             raise
@@ -176,6 +201,8 @@ class _LifecycleRow(_RootAcquisitionMixin, pn.Row):
         """Complete subclass work before mount commitment and the final liveness check."""
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
+        token = object()
+        acquisition = self._claim_root_acquisition(token)
         if self._mounts.disposing:
             raise RuntimeError("Graph viewer is closed")
         owner = self._mounts.owner()
@@ -184,7 +211,6 @@ class _LifecycleRow(_RootAcquisitionMixin, pn.Row):
         if root is not None and any(construction["root"] is root
                                     for construction in self._mounts.pending.values()):
             raise RuntimeError("Graph viewer is already being constructed for this root")
-        token = object()
         attempt = dict(root=root, model=None, previous_models=dict(self._models),
                        children=tuple(child for child in self.select() if child is not self))
         self._mounts.pending[token] = attempt
@@ -194,8 +220,7 @@ class _LifecycleRow(_RootAcquisitionMixin, pn.Row):
             self._require_live()
             self._mounts.add(root or model, doc, self)
             self._require_live()
-            if self._root_acquisitions:
-                self._root_acquisitions[-1].update(root=root or model, children=attempt["children"])
+            self._commit_root_acquisition(acquisition, token, root or model, attempt["children"])
             return model
         except BaseException as error:
             errors = CleanupErrors(catch=BaseException)

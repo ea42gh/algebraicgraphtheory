@@ -315,3 +315,7 @@ unfinished inner pane model and strand a parent; R88 renderer crashes bypass the
 pageerror-only guard. Model/native probes reproduce these gaps on both supported
 stacks. Fresh focused tests and selected normal native workflows pass; R85's
 legacy-queue retirement is sound. Hosted/platform release gates remain separate.
+
+
+The [R86-R88 remediation plan](viewer-r86-r88-plan.md) addresses primary public
+acquisition identity, pending same-root reuse and renderer-crash detection.

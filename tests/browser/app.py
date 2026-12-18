@@ -86,7 +86,7 @@ elif 'remediation' in pn.state.session_args:
     result = pn.pane.HTML('')
     action = pn.widgets.Button(name='Check remediation')
     extra_views = []
-    if mode in ('r79', 'r82', 'r83'):
+    if mode in ('r79', 'r82', 'r83', 'r86'):
         nested_state={}
         nested_caller=pn.widgets.TextInput(name='Caller after nested rollback',value='caller',css_classes=['r79-caller'])
         nested_holder=pn.Column(css_classes=['r79-inner'])
@@ -97,7 +97,7 @@ elif 'remediation' in pn.state.session_args:
         nested_close.on_click(close_nested)
         pn.state.curdoc.on_session_destroyed(lambda context,state=nested_state:state.get('owner') and state['owner'].close())
         gui.view().css_classes=['r79-main']
-        extra_views=[nested_caller,nested_holder,nested_close]
+        extra_views=[nested_caller,nested_close,nested_holder] if mode=='r86' else [nested_caller,nested_holder,nested_close]
     if mode == 'r74':
         pending_caller=pn.widgets.TextInput(name='Caller after rollback',value='caller',css_classes=['r74-caller'])
         extra_views=[pending_caller]
@@ -189,6 +189,54 @@ elif 'remediation' in pn.state.session_args:
         pn.state.curdoc.on_session_destroyed(finish_session)
         pn.state.curdoc.on_session_destroyed(caller_callback)
     def verify_remediation(event):
+        if mode == 'r86':
+            from alg_graphs import GraphVisualization
+            gui_probe=pn.state.session_args.get('pane_kind',[b'standalone'])[0]==b'gui'
+            victim=(GraphVisualizationGUI if gui_probe else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},**({'force_3d':dimension==3,'height':300} if gui_probe else {}))
+            nested_state['owner']=victim
+            surface=victim.view();pane=victim._pane if gui_probe else surface
+            caller_input=pn.widgets.TextInput(label='Nested parent caller',value='caller')
+            host=pn.Column(caller_input,surface,height=400,sizing_mode='stretch_width')
+            kind=pn.state.session_args.get('nested_action',[b'error'])[0].decode()
+            phase=pn.state.session_args.get('phase',[b'preprocess'])[0].decode()
+            original=KeyboardInterrupt('outer cancelled') if kind=='cancel' else ValueError('outer failed')
+            doc=pn.state.curdoc;before_callbacks=set(doc.session_destroyed_callbacks)
+            preprocess=surface._preprocess;register=doc.on_session_destroyed;inner=[];fired=False
+            def nested():
+                nonlocal fired
+                if fired:return
+                fired=True;inner.append(host.get_root(doc))
+                if kind=='close':victim.close()
+                else:raise original
+            if phase=='preprocess':
+                def finalize(*args,**kwargs):preprocess(*args,**kwargs);nested()
+                surface._preprocess=finalize
+            else:
+                def registration(callback):register(callback);nested()
+                doc.on_session_destroyed=registration
+            try:
+                try:surface.get_root(doc)
+                except BaseException as error:
+                    expected=set() if kind=='close' else {inner[0].id}
+                    owned={entry[2] for component in (surface,pane) for entry in component._mounts.roots.values()}
+                    payload=dict(error_type=type(error).__name__,error_preserved=kind=='close' or error is original,
+                                 exact_roots=set(surface._models)==set(pane._models)==set(surface._mounts.roots)==expected,
+                                 callbacks_exact=set(doc.session_destroyed_callbacks)==before_callbacks|owned,
+                                 public_drained=not surface._root_acquisitions,pending_drained=not surface._mounts.pending and not pane._mounts.pending)
+            finally:surface._preprocess=preprocess;doc.on_session_destroyed=register
+            caller_input.value='caller after indirect rollback';nested_caller.value='caller after indirect rollback'
+            payload['caller_live']=caller_input._models[inner[0].id][0].value==caller_input.value
+            if kind=='close':host.remove(surface)
+            nested_holder.append(host)
+            if kind!='close':
+                nested_close.disabled=False
+                update_probe=pn.widgets.Button(name='Update retained graph')
+                def update_retained(event,owner=victim,is_gui=gui_probe):
+                    if is_gui:owner._node_size_widget.value=29
+                    else:owner.node_size=29;owner.update()
+                update_probe.on_click(update_retained);nested_holder.insert(0,update_probe)
+            result.object='<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
+            return
         if mode == 'r83':
             from alg_graphs import GraphVisualization
             from alg_graphs.camera_pane import CameraInitializer
