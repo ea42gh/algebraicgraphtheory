@@ -169,3 +169,22 @@ cleanup. Final camera cases pass in both engines/stacks. Owned viewer/lifecycle
 server logs acknowledge shutdown with connections=0 and pass strict frontend/
 backend checks. No skips, forced clicks, error filtering or gesture delays were
 introduced to obtain this result.
+
+
+Implementation commits were pushed in order:
+
+| Step | Commit |
+| --- | --- |
+| R86 | [fb3a788](https://gitlab.com/ea42gh/algebraicgraphtheory/-/commit/fb3a788) |
+| R87 | [772bba9](https://gitlab.com/ea42gh/algebraicgraphtheory/-/commit/772bba9) |
+| R88 | [4719c3f](https://gitlab.com/ea42gh/algebraicgraphtheory/-/commit/4719c3f) |
+
+[Hosted pipeline 3220860439](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3220860439)
+for R88 implementation HEAD was rechecked through GitLab's API. All seven required
+jobs failed before execution with ci_quota_exceeded and started_at=null. The raw
+response is build/quality/r88-hosted-ci.json. This is a hosted execution blocker,
+not a green CI result; no billing, runner or required-gate configuration changed.
+The two task-started compatibility containers were restored to stopped state.
+Only the pre-existing course container optimistic_thompson and build helper
+buildx_buildkit_gifted_chandrasekhar0 remain running. Unrelated checkout edits and
+legacy notebooks remain untouched.
