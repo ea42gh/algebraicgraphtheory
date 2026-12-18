@@ -6471,3 +6471,73 @@ def test_nested_construction_rejects_reentrant_same_root_before_allocation(mount
         assert caller._models[root.id][0].value == caller.value
     finally:
         service.param.unwatch(watcher); gui.close(); host._cleanup(root); doc.remove_root(root)
+
+
+@pytest.mark.parametrize('action', ['error', 'cancel', 'close'])
+@pytest.mark.parametrize('mounted', [False, True])
+@pytest.mark.parametrize('nested', [False, True])
+def test_final_accessibility_refresh_is_inside_acquisition(action, mounted, nested):
+    """R82: final labels observers cannot strand an acquisition or publish after close."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph(); gui = GraphVisualizationGUI(graph, pos=pos)
+    row = gui.view(); service = row._accessibility_service; widget = gui._node_size_widget
+    prior = row.get_root(Document()) if mounted else None
+    doc = Document(); caller = lambda context: None; doc.on_session_destroyed(caller)
+    original = KeyboardInterrupt('final refresh cancelled') if action == 'cancel' else ValueError('final refresh failed')
+    calls = 0; inner = []; fired = False
+    def final(event):
+        nonlocal calls, fired
+        calls += 1
+        if calls != 2 or fired: return
+        fired = True
+        if nested: inner.append(row.get_root(Document()))
+        if action == 'close': gui.close()
+        else: raise original
+    watcher = service.param.watch(final, 'labels', onlychanged=False)
+    try:
+        with pytest.raises(RuntimeError if action == 'close' else type(original)) as result:
+            row.get_root(doc)
+        if action != 'close': assert result.value is original
+        expected = set() if action == 'close' else {r.id for r in inner} | ({prior.id} if prior is not None else set())
+        assert set(row._models) == set(widget._models) == set(row._mounts.roots) == set(row._tab_header_lifetimes) == expected
+        assert doc.session_destroyed_callbacks == {caller}
+        assert not row._mounts.pending
+        assert all(view[0] is not row or key in expected for key, view in pn.state._views.items())
+        service.param.unwatch(watcher); watcher = None
+        if action != 'close':
+            widget.value = 28
+            assert all(model.value == 28 for model, _ in widget._models.values())
+            retry = row.get_root(doc); assert retry.id in row._mounts.roots
+        gui.close(); gui.close()
+        assert not row._models and not row._mounts.roots
+    finally:
+        if watcher is not None: service.param.unwatch(watcher)
+        gui.close()
+
+
+@pytest.mark.parametrize('action', ['error', 'cancel', 'close'])
+@pytest.mark.parametrize('mounted', [False, True])
+def test_public_root_preprocessing_is_inside_acquisition(monkeypatch, action, mounted):
+    """R82: root preprocessing has the same rollback and terminal-publication contract."""
+    from bokeh.document import Document
+    graph, pos = _sample_graph(); gui = GraphVisualizationGUI(graph, pos=pos)
+    row = gui.view(); prior = row.get_root(Document()) if mounted else None
+    doc = Document(); preprocess = row._preprocess
+    original = KeyboardInterrupt('preprocess cancelled') if action == 'cancel' else ValueError('preprocess failed')
+    def finalize(*args, **kwargs):
+        preprocess(*args, **kwargs)
+        if action == 'close': gui.close()
+        else: raise original
+    monkeypatch.setattr(row, '_preprocess', finalize)
+    try:
+        with pytest.raises(RuntimeError if action == 'close' else type(original)) as result: row.get_root(doc)
+        if action != 'close': assert result.value is original
+        expected = {prior.id} if mounted and action != 'close' else set()
+        assert set(row._models) == set(row._mounts.roots) == expected
+        assert not doc.session_destroyed_callbacks
+        assert all(view[0] is not row or key in expected for key, view in pn.state._views.items())
+        monkeypatch.setattr(row, '_preprocess', preprocess)
+        if action != 'close': assert row.get_root(doc).id in row._models
+    finally:
+        monkeypatch.setattr(row, '_preprocess', preprocess)
+        gui.close()

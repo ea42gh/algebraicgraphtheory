@@ -210,12 +210,9 @@ class _AccessibleViewerRow(_LifecycleRow):
                 fields.setdefault(field, []).extend(i for i in identities if i not in fields.get(field, []))
         self._accessibility_service.param.update(labels=labels, fields=fields, color_entries=color_entries, validation=validation, focus_buttons=focus_buttons)
 
-    def _get_model(self, doc, root=None, parent=None, comm=None):
-        model = super()._get_model(doc, root, parent, comm)
-        root = root or model
+    def _finalize_model(self, model, root):
         self._accessibility_initializers[root.ref["id"]] = self._accessibility_service
         self._refresh_accessibility()
-        return model
 
     def _release_accessibility(self, root=None, *, rollback=False):
         """Drain registered and in-flight ownership, including roots not mounted yet."""

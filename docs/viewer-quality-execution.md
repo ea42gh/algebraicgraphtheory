@@ -291,3 +291,8 @@ camera-pane construction, multipage frontend-error assertions and a pre-forward
 legacy queue stall. The approved Python 3.12 / Panel 1.11 floor is sound; ordinary
 selected controls passed on both supported stacks and both browser engines.
 The review rates the result 3.7/5 and preserves the separate hosted/platform gates.
+
+
+The [R82-R85 remediation plan](viewer-r82-r85-plan.md) tracks complete acquisition
+finalization, partial pane ownership, multipage frontend-error assertions and
+retirement of the superseded legacy update queue.

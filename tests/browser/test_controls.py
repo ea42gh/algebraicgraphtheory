@@ -2143,10 +2143,11 @@ def test_forwarded_native_notifications_stay_serialized(page, viewer_url, depth)
     page.wait_for_function('()=>!forwardHost._alg_graphs_tab_headers&&forwardHost.update_children===forwardExpected')
 
 @pytest.mark.parametrize('action', ['close', 'error', 'cancel'])
-def test_nested_construction_preserves_committed_roots_and_live_controls(viewer, viewer_url, action):
+@pytest.mark.parametrize('remediation', ['r79', 'r82'])
+def test_nested_construction_preserves_committed_roots_and_live_controls(viewer, viewer_url, action, remediation):
     """R79: outer rollback preserves nested roots, caller controls and a live published view."""
     dimension = diagnostics(viewer)['dimension']
-    viewer.goto(viewer_url + f'?remediation=r79&dimension={dimension}&nested_action={action}')
+    viewer.goto(viewer_url + f'?remediation={remediation}&dimension={dimension}&nested_action={action}')
     plot(viewer).wait_for()
     viewer.get_by_role('button', name='Check remediation', exact=True).click()
     result=viewer.locator('[data-remediation-state]')

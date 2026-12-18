@@ -76,17 +76,23 @@ class _Mounts:
         doc.on_session_destroyed(destroyed)
         self.roots[key] = (root, doc, destroyed)
 
-    def release(self, root, component):
+    def discard(self, root, component):
+        """Unregister an acquisition without treating rollback as final-view disposal."""
         if root is None:
-            return
+            return False
         entry = self.roots.pop(root.ref["id"], None)
-        if entry is None:
-            return
         view = pn.state._views.get(root.ref["id"])
         if view is not None and view[0] is component:
             pn.state._views.pop(root.ref["id"], None)
+        if entry is None:
+            return False
         _, doc, callback = entry
         doc.session_destroyed_callbacks = doc.session_destroyed_callbacks - {callback}
+        return True
+
+    def release(self, root, component):
+        if not self.discard(root, component):
+            return
         owner = self.owner()
         if not self.roots and not self.disposing and owner is not None:
             owner.close()
@@ -119,7 +125,35 @@ class _Mounts:
 class _LifecycleRow(pn.Row):
     def __init__(self, owner, *objects, **params):
         self._mounts = _Mounts(owner)
+        self._root_acquisitions = []
         super().__init__(*objects, **params)
+
+    def _require_live(self):
+        if self._mounts.disposing:
+            raise RuntimeError("Graph viewer closed during construction")
+        owner = self._mounts.owner()
+        if owner is not None:
+            owner._require_open()
+
+    def get_root(self, doc=None, comm=None, preprocess=True):
+        acquisition = {}
+        self._root_acquisitions.append(acquisition)
+        try:
+            root = super().get_root(doc, comm, preprocess)
+            self._require_live()
+            return root
+        except BaseException as error:
+            if acquisition:
+                errors = CleanupErrors(catch=BaseException)
+                errors.run(self._rollback_construction, acquisition["root"], children=acquisition["children"])
+                if errors.errors:
+                    raise BaseExceptionGroup("Graph viewer publication and rollback failed", [error, *errors.errors]) from None
+            raise
+        finally:
+            self._root_acquisitions.pop()
+
+    def _finalize_model(self, model, root):
+        """Complete subclass work before mount commitment and the final liveness check."""
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
         if self._mounts.disposing:
@@ -136,9 +170,11 @@ class _LifecycleRow(pn.Row):
         self._mounts.pending[token] = attempt
         try:
             model = super()._get_model(doc, root, parent, comm)
-            if self._mounts.disposing or (owner is not None and owner.closed):
-                raise RuntimeError("Graph viewer closed during construction")
+            self._finalize_model(model, root or model)
+            self._require_live()
             self._mounts.add(root or model, doc, self)
+            if self._root_acquisitions:
+                self._root_acquisitions[-1].update(root=root or model, children=attempt["children"])
             return model
         except BaseException as error:
             errors = CleanupErrors(catch=BaseException)
@@ -169,6 +205,7 @@ class _LifecycleRow(pn.Row):
         for child in children:
             if root.id in getattr(child, "_models", {}):
                 errors.run(child._cleanup, root)
+        errors.run(self._mounts.discard, root, self)
         errors.raise_if_any()
 
     def _cleanup(self, root=None):
