@@ -1713,3 +1713,16 @@ def test_last_owner_close_during_native_build_serializes_later_caller_update(pag
     tab(page,'Nodes');number(page,'Node size',31)
     assert float(page.get_by_label('Node size',exact=True).input_value())==31
     assert errors==[]
+
+
+def test_registration_observer_failure_rolls_back_and_live_controls_recover(viewer,viewer_url):
+    """R63: exercise transactional Bokeh attachment alongside mounted controls."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r63&dimension={dimension}');plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    result=viewer.locator('[data-remediation-state]')
+    expect(result).to_contain_text('"error": "registration observer"')
+    expect(result).to_contain_text('"signals_closed": true')
+    expect(result).to_contain_text('"caller_preserved": true')
+    tab(viewer,'Nodes');number(viewer,'Node size',28)
+    assert float(viewer.get_by_label('Node size',exact=True).input_value())==28

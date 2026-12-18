@@ -101,11 +101,18 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
             model = super()._get_model(doc, root, parent, comm)
             if row is not None and root is not None:
                 model.data.tab_lifetime = row._tab_header_lifetimes[root.id].signal
-        except BaseException:
-            if created:
-                row._tab_header_lifetimes.pop(root.id).close()
+        except BaseException as error:
+            # Clear every ledger even if rollback observers fail, and preserve
+            # the construction error alongside independent cleanup failures.
+            lifetime = row._tab_header_lifetimes.pop(root.id) if created else None
             if not initialized and root is not None and row is not None:
                 row._accessibility_initializers.pop(root.id, None)
+            errors = CleanupErrors()
+            if lifetime is not None:
+                errors.run(lifetime.close)
+            if errors.errors:
+                raise BaseExceptionGroup("Accessibility construction and rollback failed",
+                                         [error, *errors.errors]) from None
             raise
         return model
 

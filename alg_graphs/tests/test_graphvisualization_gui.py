@@ -6051,3 +6051,56 @@ def test_tab_header_cleanup_observer_failure_still_releases_owned_root_callback(
     assert row._accessibility_watchers=={}
     assert gui.closed and renderer.closed and gui.vis is None
     gui.close()
+
+
+@pytest.mark.parametrize("rollback_fails", [False, True])
+def test_tab_header_registration_observer_failure_rolls_back_partial_acquisition(rollback_fails):
+    """R63: callbacks are inserted before Bokeh notifies a raising observer."""
+    from bokeh.document import Document
+    from bokeh.events import DocumentReady
+    from bokeh.models import Row, CustomJS
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    root=Row();doc=Document();doc.add_root(root)
+    caller=CustomJS(code='void 0');root.js_on_event(DocumentReady,caller)
+    acquired=[]
+    def fail(attr,old,new):
+        owned=[callback for callback in new.get('document_ready',[]) if callback is not caller]
+        if owned:
+            acquired.extend(owned)
+            raise RuntimeError('registration observer')
+        if rollback_fails:
+            raise ValueError('rollback observer')
+    root.on_change('js_event_callbacks',fail)
+    try:
+        expected=ExceptionGroup if rollback_fails else RuntimeError
+        with pytest.raises(expected) as result:
+            row._accessibility_service._get_model(doc,root,root)
+        errors=result.value.exceptions if rollback_fails else [result.value]
+        assert any('registration observer' in str(error) for error in errors)
+        if rollback_fails:assert any('rollback observer' in str(error) for error in errors)
+        assert acquired and all(callback.args['lifetime'].data=={'closed':[True]} for callback in acquired)
+        assert root.js_event_callbacks=={'document_ready':[caller]}
+        assert row._tab_header_lifetimes=={}
+        assert row._accessibility_initializers=={}
+    finally:
+        root.remove_on_change('js_event_callbacks',fail)
+        gui.close();gui.close()
+
+
+def test_tab_header_service_build_and_cleanup_errors_are_both_reported(monkeypatch):
+    """R63: cleanup errors must not mask a model-construction failure."""
+    from bokeh.document import Document
+    from bokeh.models import Row
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    root=Row();doc=Document();doc.add_root(root)
+    def fail_build(*args,**kwargs):
+        def fail(attr,old,new):raise ValueError('rollback source observer')
+        row._tab_header_lifetimes[root.id].signal.on_change('data',fail)
+        raise RuntimeError('service build failure')
+    monkeypatch.setattr(pn.reactive.ReactiveHTML,'_get_model',fail_build)
+    try:
+        with pytest.raises(ExceptionGroup) as result:row._accessibility_service._get_model(doc,root,root)
+        assert {str(error) for error in result.value.exceptions}=={'service build failure','rollback source observer'}
+        assert not row._tab_header_lifetimes and not row._accessibility_initializers
+        assert not root.js_event_callbacks
+    finally:gui.close()

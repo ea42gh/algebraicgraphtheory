@@ -21,9 +21,17 @@ const model = cb_obj.document?.get_model_by_id(owner_id);
 const owners = model ? [...Bokeh.index.find(model)] : [];
 bindTabHeaders(lifetime, owners[0]);
 """)
-        self.signal.js_on_change("data", self.callback)
-        root.js_on_event(DocumentReady, self.callback)
+        # Observable Bokeh assignment can mutate the root and then raise from a
+        # caller observer. Own the signal before attaching, and undo partial work.
         self.closed = False
+        try:
+            self.signal.js_on_change("data", self.callback)
+            root.js_on_event(DocumentReady, self.callback)
+        except Exception as error:
+            errors = CleanupErrors()
+            errors.errors.append(error)
+            errors.run(self.close)
+            errors.raise_if_any()
 
     def close(self):
         if self.closed:

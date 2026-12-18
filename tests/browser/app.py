@@ -110,6 +110,26 @@ elif 'remediation' in pn.state.session_args:
         pn.state.curdoc.on_session_destroyed(finish_session)
         pn.state.curdoc.on_session_destroyed(caller_callback)
     def verify_remediation(event):
+        if mode == 'r63':
+            from bokeh.models import Row,CustomJS
+            from bokeh.events import DocumentReady
+            from alg_graphs.tab_headers import TabHeaderLifetime
+            root=Row();caller=CustomJS(code='void 0');root.js_on_event(DocumentReady,caller)
+            acquired=[]
+            def fail(attr,old,new):
+                owned=[callback for callback in new.get('document_ready',[]) if callback is not caller]
+                if owned:
+                    acquired.extend(owned)
+                    raise RuntimeError('registration observer')
+            root.on_change('js_event_callbacks',fail)
+            try:
+                TabHeaderLifetime(root,root)
+            except RuntimeError as error:
+                payload=dict(error=str(error),signals_closed=all(callback.args['lifetime'].data['closed'][0] for callback in acquired),caller_preserved=root.js_event_callbacks=={'document_ready':[caller]})
+            finally:root.remove_on_change('js_event_callbacks',fail)
+            gui._node_size_widget.value=26.
+            payload['node_size']=gui.vis.node_size
+            result.object='<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
         if mode == 'r50':
             gui.vis.set_signal([1.,2.,3.])
             accepted = gui.vis.signal_values
