@@ -14,6 +14,43 @@ const observeSignal = (model, signal) => {
     signal.connect(schedule); signals.add(signal); modelSignals.set(model, signals);
   }
 };
+const tabOrders = new Map();
+const moveTabHeader = (root, header, before) => {
+  const focused = root.activeElement;
+  const preserve = focused && header.contains?.(focused);
+  root.insertBefore(header, before);
+  // Reparenting detaches focus in browsers without state-preserving DOM moves.
+  if (preserve && root.activeElement !== focused) focused.focus({preventScroll: true});
+};
+const restoreTabOrder = root => {
+  const saved = tabOrders.get(root);
+  if (!saved) return;
+  const {header, parent, next, firstPanel} = saved;
+  // Restore only the exact arrangement we installed, preserving later caller edits.
+  if (header.parentNode === parent && header.nextSibling === firstPanel)
+    moveTabHeader(parent, header, next?.parentNode === parent ? next : null);
+  tabOrders.delete(root);
+};
+const normalizeTabOrder = (root, current, headers) => {
+  const top = node => {
+    while (node?.parentNode && node.parentNode !== root) node = node.parentNode;
+    return node?.parentNode === root ? node : null;
+  };
+  const header = top(headers);
+  const panels = new Set(children(current).map(child => top(child.el)).filter(Boolean));
+  const siblings = [...(root.children ?? [])];
+  const firstPanel = siblings.find(node => panels.has(node) && node !== header);
+  if (!header || !firstPanel) return;
+  const saved = tabOrders.get(root);
+  if (saved && saved.header !== header) restoreTabOrder(root);
+  if (siblings.indexOf(header) > siblings.indexOf(firstPanel)) {
+    if (!tabOrders.has(root)) tabOrders.set(root, {header, parent: root, next: header.nextSibling});
+    moveTabHeader(root, header, firstPanel);
+    tabOrders.get(root).firstPanel = firstPanel;
+  } else if (tabOrders.has(root) && header.nextSibling === firstPanel) {
+    tabOrders.get(root).firstPanel = firstPanel;
+  }
+};
 const supplementalColors = new Map();
 const restoreColor = input => {
   const previous = supplementalColors.get(input);
@@ -114,6 +151,7 @@ const reconcile = () => {
     observer.disconnect(); roots.clear();
     for (const [root, {sheet, keydown, click}] of listeners) {
       if (alive.has(root)) continue;
+      restoreTabOrder(root);
       root.removeEventListener('keydown', keydown);
       root.removeEventListener('click', click);
       sheet.remove(); delete root._gvTabs; listeners.delete(root);
@@ -179,6 +217,7 @@ const reconcile = () => {
     const tabs = headers ? [...headers.querySelectorAll('.bk-tab')] : [];
     if (tabs.length && current.model?.tabs) {
       observeSignal(current.model, current.model.properties.active.change);
+      normalizeTabOrder(root, current, headers);
       headers.setAttribute("role", "tablist");
       headers.setAttribute("aria-label", "Viewer controls");
       root._gvTabs = {tabs, model: current.model};
@@ -230,6 +269,7 @@ state.dispose = () => {
     root.removeEventListener('click', click);
     sheet.remove(); delete root._gvTabs;
   }
+  for (const root of tabOrders.keys()) restoreTabOrder(root);
   for (const input of supplementalColors.keys()) restoreColor(input);
   for (const signals of modelSignals.values())
     for (const signal of signals) signal.disconnect(schedule);

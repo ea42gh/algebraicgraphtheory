@@ -233,3 +233,65 @@ test('immediate label reconciliation cancels an already scheduled owned frame',(
   assert.equal(f.frames.size,0);
   f.state.dispose();assert.equal(f.frames.size,0);
 });
+
+
+function tabDOM(f, ordered=false) {
+  const parent=f.tabsRoot, header=parent.headers, panels=f.panels.map(p=>p.el), foreign=element();
+  parent.children=ordered?[header,...panels,foreign]:[...panels,header,foreign];
+  let moves=0;
+  const attach=node=>{
+    node.parentNode=parent;
+    Object.defineProperty(node,'nextSibling',{configurable:true,get(){return parent.children[parent.children.indexOf(this)+1]??null;}});
+    node.remove=function(){this.removed=true;const i=parent.children.indexOf(this);if(i>=0)parent.children.splice(i,1);this.parentNode=null;};
+  };
+  parent.children.forEach(attach);
+  parent.insertBefore=(node,before)=>{
+    const i=parent.children.indexOf(node);if(i>=0)parent.children.splice(i,1);
+    const j=before===null?parent.children.length:parent.children.indexOf(before);
+    assert.ok(j>=0);parent.children.splice(j,0,node);attach(node);moves++;
+  };
+  const append=parent.appendChild.bind(parent);
+  parent.appendChild=node=>{append(node);parent.insertBefore(node,null);};
+  return {parent,header,panels,foreign,moves:()=>moves,order:()=>parent.children.filter(n=>n===header||panels.includes(n)||n===foreign)};
+}
+
+test('native tab order normalization moves only the owned header and restores it on disposal',()=>{
+  const f=setup(),d=tabDOM(f),original=d.order();
+  f.state.reconcile();
+  assert.deepEqual(d.order(),[d.header,...d.panels,d.foreign]);
+  assert.equal(d.moves(),1);
+  f.state.reconcile();assert.equal(d.moves(),1);
+  f.state.dispose();assert.deepEqual(d.order(),original);
+});
+
+test('already ordered tabs stay untouched and retired tab roots restore their owned move',()=>{
+  const correct=setup(),d1=tabDOM(correct,true),original=d1.order();
+  correct.state.reconcile();correct.state.dispose();
+  assert.equal(d1.moves(),0);assert.deepEqual(d1.order(),original);
+  const f=setup(),d=tabDOM(f),before=d.order();f.state.reconcile();
+  const field=f.owner.children()[0];f.owner.children=()=>[field];
+  f.state.reconcile();assert.deepEqual(d.order(),before);f.state.dispose();
+});
+
+test('tab order disposal preserves a later caller DOM change',()=>{
+  const f=setup(),d=tabDOM(f);f.state.reconcile();
+  d.parent.insertBefore(d.foreign,d.panels[0]);
+  const callerOrder=d.order();f.state.dispose();
+  assert.deepEqual(d.order(),callerOrder);
+});
+
+
+test('moving a tab header preserves focus only within that moved header',()=>{
+  const f=setup(),d=tabDOM(f),tab=f.tabs[1];
+  d.header.contains=node=>f.tabs.includes(node);
+  tab.focus=options=>{f.tabsRoot.activeElement=tab;assert.equal(options.preventScroll,true);};
+  const insert=d.parent.insertBefore;
+  d.parent.insertBefore=(node,before)=>{insert(node,before);f.tabsRoot.activeElement=null;};
+  f.tabsRoot.activeElement=tab;
+  f.state.reconcile();assert.equal(f.tabsRoot.activeElement,tab);
+  f.state.dispose();assert.equal(f.tabsRoot.activeElement,tab);
+  const other=setup(),d2=tabDOM(other),input=other.input;
+  d2.header.contains=()=>false;other.tabsRoot.activeElement=input;
+  other.state.reconcile();assert.equal(other.tabsRoot.activeElement,input);
+  other.state.dispose();
+});

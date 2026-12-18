@@ -106,4 +106,31 @@ callable edges, arbitrary-size integers and wider floating rejection are covered
 The browser checks that a rejected helper query leaves the plot usable and valid
 recovery returns diameter 4. Raw logs: build/quality/r53-*.
 
-Pending: R54, R55.
+### R54 — complete
+
+The owned compatibility boundary moves an existing tab header before its panel
+hosts only when native DOM order requires it. Current Panel's already ordered
+hosts are untouched. No synthetic Tab handler, positive tabindex, version test,
+cloned widget or replacement model is introduced. Retirement/disposal restores
+only the exact owned arrangement, preserving later caller DOM edits. Four Node
+regressions cover idempotence, already-correct ordering, retirement, restoration
+and preservation of focus within the moved header. Moving a focused DOM subtree
+can detach browser focus, so the boundary restores that same focused element
+without scrolling; it never chooses a different control or intercepts Tab.
+The preceding implementation fails the new minimum-stack header-entry regression.
+
+The native browser test checks entry, reverse entry, bounded traversal with no
+focus cycle, panel exit/re-entry, geometry and static/dynamic caller composition
+across every tab in 2D and 3D. It includes actual native spinner button stops;
+DOM locator order alone is not used to infer the final native focus stop. The
+notebook verifies tab selection and stable pane identities and provides the live
+viewer for native keyboard inspection.
+
+Each stack passes 62 focused Python cases, 26 selected Chromium cases, 26
+selected WebKit cases and execution of the extended remediation notebook.
+All 60 frontend tests and 41 cleared notebook/template source checks pass.
+The broader first run exposed focus loss during current-stack arrow activation;
+the owned focus-preservation regression failed before its correction, and the
+complete selection was rerun on both stacks. Raw evidence: build/quality/r54-*.
+
+Pending: R55.

@@ -1355,3 +1355,48 @@ def test_diameter_weight_remediation_rejects_nonfinite_cost_and_recovers(viewer,
     expect(state).to_contain_text('"valid_diameter": 4')
     viewer.get_by_role('tab',name='Nodes',exact=True).click()
     expect(viewer.get_by_label('Node size',exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize('dynamic',[False,True],ids=['static','dynamic'])
+def test_tab_order_enters_active_panel_and_exits_without_header_cycle(viewer,viewer_url,dynamic):
+    """R54: native Tab/Shift+Tab follow header, active content, then following content."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?dimension={dimension}&dynamic={int(dynamic)}');plot(viewer).wait_for()
+    if dynamic:
+        viewer.locator('.bk-tab').filter(has_text='Away').click()
+        viewer.locator('.bk-tab').filter(has_text='Viewer').click()
+        plot(viewer).wait_for()
+    selector='input:visible:not([type=hidden]):not(:disabled):not([aria-hidden=true]):not([tabindex="-1"]), select:visible:not(:disabled), textarea:visible:not(:disabled), button:visible:not(:disabled):not(.bk-spin-btn):not([tabindex="-1"]), [role=slider]:visible:not([aria-disabled=true]):not([tabindex="-1"])'
+    def panel_focused(panel):
+        return panel.evaluate("e=>{let a=document.activeElement;while(a?.shadowRoot?.activeElement)a=a.shadowRoot.activeElement;return a===e}")
+    def inside(panel):
+        return panel.evaluate("e=>{let a=document.activeElement;while(a?.shadowRoot?.activeElement)a=a.shadowRoot.activeElement;while(a){if(a===e)return true;a=a.parentElement??a.getRootNode()?.host;}return false}")
+    for name in TABS:
+        header=viewer.get_by_role('tab',name=name,exact=True);header.click()
+        panel=viewer.get_by_role('tabpanel',name=name,exact=True);expect(panel).to_be_visible()
+        fields=panel.locator(selector);assert fields.count()>0,name
+        header.focus();viewer.keyboard.press('Tab')
+        if panel_focused(panel):viewer.keyboard.press('Tab')
+        expect(fields.first).to_be_focused()
+        viewer.keyboard.press('Shift+Tab')
+        if panel_focused(panel):viewer.keyboard.press('Shift+Tab')
+        expect(header).to_be_focused()
+        viewer.keyboard.press('Tab')
+        budget=viewer.locator('input, select, textarea, button, a[href], summary, [tabindex]').count()+2
+        visited=[]
+        for _ in range(budget):
+            if not inside(panel):
+                break
+            active=viewer.evaluate_handle("()=>{let e=document.activeElement;while(e?.shadowRoot?.activeElement)e=e.shadowRoot.activeElement;return e}")
+            assert not any(previous.evaluate('e=>e.getRootNode().activeElement===e') for previous in visited),name
+            visited.append(active)
+            viewer.keyboard.press('Tab')
+        assert visited,name
+        assert not inside(panel),name
+        expect(header).not_to_be_focused()
+        viewer.keyboard.press('Shift+Tab')
+        assert visited[-1].evaluate('e=>e.getRootNode().activeElement===e'),name
+        for handle in visited:
+            handle.dispose()
+        bounds=panel.bounding_box();hb=header.bounding_box()
+        assert bounds['y']>=hb['y']+hb['height']-1,name
