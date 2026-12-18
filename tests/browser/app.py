@@ -36,6 +36,11 @@ elif 'remediation' in pn.state.session_args:
     result = pn.pane.HTML('')
     action = pn.widgets.Button(name='Check remediation')
     extra_views = []
+    if mode == 'r70':
+        reentrant_victim=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=300)
+        reentrant_row=reentrant_victim.view()
+        extra_views=[reentrant_row]
+        pn.state.curdoc.on_session_destroyed(lambda context,owner=reentrant_victim:owner.close())
     if mode == 'r59':
         import gc
         from weakref import ref
@@ -119,6 +124,39 @@ elif 'remediation' in pn.state.session_args:
         pn.state.curdoc.on_session_destroyed(finish_session)
         pn.state.curdoc.on_session_destroyed(caller_callback)
     def verify_remediation(event):
+        if mode == 'r70':
+            from bokeh.document import Document
+            from bokeh.models import Row,CustomJS
+            from bokeh.events import DocumentReady
+            from alg_graphs.tab_headers import TabHeaderLifetime
+            root=Row();doc=Document();doc.add_root(root)
+            caller=CustomJS(code='void 0');root.js_on_event(DocumentReady,caller)
+            signals=[life.signal for life in reentrant_row._tab_header_lifetimes.values()]
+            original_register=TabHeaderLifetime.register
+            def close_on_root(attr,old,new):
+                owned=[cb for cb in new.get('document_ready',[]) if cb is not caller]
+                if owned:
+                    signals.extend(cb.args['lifetime'] for cb in owned);reentrant_victim.close()
+            def close_on_source(life):
+                signals.append(life.signal)
+                life.signal.on_change('js_property_callbacks',lambda attr,old,new:reentrant_victim.close())
+                return original_register(life)
+            stage=pn.state.session_args.get('close_stage',[b'root'])[0]
+            if stage==b'root':root.on_change('js_event_callbacks',close_on_root)
+            else:TabHeaderLifetime.register=close_on_source
+            try:
+                reentrant_row._accessibility_service._get_model(doc,root,root)
+            except RuntimeError as error:
+                payload=dict(error=str(error),signals_closed=bool(signals) and all(signal.data['closed'][0] for signal in signals),
+                             victim_closed=reentrant_victim.closed,ownership_drained=not reentrant_row._tab_header_lifetimes and not reentrant_row._accessibility_initializers,
+                             models_drained=not reentrant_row._accessibility_service._models,
+                             caller_preserved=root.js_event_callbacks=={'document_ready':[caller]},main_open=not gui.closed)
+            finally:
+                TabHeaderLifetime.register=original_register
+                if stage==b'root':root.remove_on_change('js_event_callbacks',close_on_root)
+            reentrant_victim.close()
+            result.object='<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
+            return
         if mode in ('r63','r69'):
             from bokeh.models import Row,CustomJS
             from bokeh.events import DocumentReady
@@ -141,6 +179,7 @@ elif 'remediation' in pn.state.session_args:
             gui._node_size_widget.value=26.
             payload['node_size']=gui.vis.node_size
             result.object='<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
+            return
         if mode == 'r50':
             gui.vis.set_signal([1.,2.,3.])
             accepted = gui.vis.signal_values

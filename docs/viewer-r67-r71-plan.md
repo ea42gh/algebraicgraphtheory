@@ -78,4 +78,24 @@ registration recovery and scope isolation. Caller callbacks remain, all acquired
 signals close, and normal controls edit afterward. Fresh editable/wheel model,
 assets and cleanup smoke passes on both stacks.
 
-Pending: R70, R71.
+### R70 - complete
+
+Close now drains lifetime ownership for roots whose model construction has not
+finished, and includes those roots when cleaning only owned component models.
+Registration and model publication check for disposal after observable calls;
+new service caches roll back on failure. Reentrant callback detachment waits
+until Bokeh's outer attachment setter unwinds, avoiding mutation of its in-flight
+reference set. Normal mounted-root teardown ordering is preserved.
+
+Six source/root/model boundary regressions and two pending-widget regressions
+fail before their corresponding fixes. Twenty-four relevant Python tests pass
+locally and on both endpoints; all 99 frontend tests pass. Both stacks execute
+the companion/lifecycle notebooks and pass nine native cases per engine, including
+source/root close in 2D/3D with a mounted victim, cancellation recovery and hidden
+close. The victim disappears, pending signals/models clear, caller roots/widgets
+survive and a separate GUI remains editable. Fresh editable/wheel model, assets
+and cleanup smoke passes. Supported registration verification modes now return
+normally; a fixture fallthrough that logged Unknown remediation mode was removed
+and the validation runner checks for that error.
+
+Pending: R71.

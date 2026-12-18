@@ -6172,3 +6172,104 @@ def test_cleanup_errors_cancellation_is_explicit_and_preserves_base_exception_gr
     errors.run(lambda:(_ for _ in ()).throw(ValueError('ordinary failure')))
     with pytest.raises(BaseExceptionGroup) as result:errors.raise_if_any()
     assert [type(error) for error in result.value.exceptions]==[KeyboardInterrupt,ValueError]
+
+
+@pytest.mark.parametrize('stage',['source','root','model'])
+@pytest.mark.parametrize('mounted',[False,True])
+def test_tab_header_reentrant_close_aborts_publication_and_drains_pending_ownership(monkeypatch,stage,mounted):
+    """R70: normal-return observers cannot create an open lifetime after GUI close."""
+    from bokeh.document import Document
+    from bokeh.events import DocumentReady
+    from bokeh.models import Row,CustomJS
+    from alg_graphs.tab_headers import TabHeaderLifetime
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view();renderer=gui.vis
+    prior=row.get_root(Document()) if mounted else None
+    prior_signals=[life.signal for life in row._tab_header_lifetimes.values()]
+    root=Row();doc=Document();doc.add_root(root);caller=CustomJS(code='void 0');root.js_on_event(DocumentReady,caller)
+    observed=[]
+    if stage=='source':
+        register=TabHeaderLifetime.register
+        def watch_then_register(life):
+            observed.append(life.signal)
+            life.signal.on_change('js_property_callbacks',lambda attr,old,new:gui.close())
+            return register(life)
+        monkeypatch.setattr(TabHeaderLifetime,'register',watch_then_register)
+    elif stage=='root':
+        def close_on_attach(attr,old,new):
+            callbacks=[cb for cb in new.get('document_ready',[]) if cb is not caller]
+            if callbacks:
+                observed.extend(cb.args['lifetime'] for cb in callbacks);gui.close()
+        root.on_change('js_event_callbacks',close_on_attach)
+    else:
+        build=pn.reactive.ReactiveHTML._get_model
+        def close_after_build(*args,**kwargs):
+            model=build(*args,**kwargs);observed.append(model.data.tab_lifetime or row._tab_header_lifetimes[root.id].signal)
+            gui.close();return model
+        monkeypatch.setattr(pn.reactive.ReactiveHTML,'_get_model',close_after_build)
+    with pytest.raises(RuntimeError,match='closed'):
+        row._accessibility_service._get_model(doc,root,root)
+    assert gui.closed and renderer.closed and gui.vis is None
+    assert observed and all(signal.data=={'closed':[True]} for signal in [*observed,*prior_signals])
+    assert root.js_event_callbacks=={'document_ready':[caller]}
+    assert doc.roots==[root]
+    assert not row._tab_header_lifetimes and not row._accessibility_initializers
+    assert not row._accessibility_watchers and not row._mounts.roots
+    assert not row._accessibility_service._models
+    if prior is not None:assert prior.id not in row._models
+    gui.close();assert root.js_event_callbacks=={'document_ready':[caller]}
+
+
+def test_tab_header_reentrant_close_preserves_later_observer_failure():
+    """R70: an error after reentrant close remains visible without orphan ownership."""
+    from bokeh.document import Document
+    from bokeh.events import DocumentReady
+    from bokeh.models import Row,CustomJS
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    root=Row();doc=Document();doc.add_root(root);caller=CustomJS(code='void 0');root.js_on_event(DocumentReady,caller)
+    original=ValueError('observer after close')
+    def close_then_fail(attr,old,new):
+        if any(cb is not caller for cb in new.get('document_ready',[])):
+            gui.close();raise original
+    root.on_change('js_event_callbacks',close_then_fail)
+    with pytest.raises(ValueError) as result:row._accessibility_service._get_model(doc,root,root)
+    assert result.value is original
+    assert gui.closed and not row._tab_header_lifetimes and not row._accessibility_initializers
+    assert root.js_event_callbacks=={'document_ready':[caller]}
+    gui.close()
+
+
+def test_tab_header_deferred_lifetime_cannot_register_after_close():
+    """R70: explicit pre-registration close is final and never attaches to callers."""
+    from bokeh.models import Row
+    from alg_graphs.tab_headers import TabHeaderLifetime
+    root=Row();life=TabHeaderLifetime(root,root,register=False);life.close()
+    with pytest.raises(RuntimeError,match='closed'):life.register()
+    assert life.signal.data=={'closed':[True]} and not root.js_event_callbacks
+    life.close()
+
+
+@pytest.mark.parametrize('mounted',[False,True])
+def test_tab_header_reentrant_close_cleans_pending_owned_widget_models_only(mounted):
+    """R70: pending roots count for owned cleanup without destroying caller models."""
+    from bokeh.document import Document
+    from bokeh.events import DocumentReady
+    from bokeh.models import CustomJS
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos);row=gui.view()
+    if mounted:row.get_root(Document())
+    doc=Document();caller=pn.widgets.TextInput(value='caller');container=pn.Column(caller)
+    root=container.get_root(doc);doc.add_root(root);caller_model=caller._models[root.id][0]
+    caller.value='before close';assert caller_model.value=='before close'
+    owned=gui._node_size_widget;owned._get_model(doc,root,root)
+    callback=CustomJS(code='void 0');root.js_on_event(DocumentReady,callback)
+    def close_on_attach(attr,old,new):
+        if any(cb is not callback for cb in new.get('document_ready',[])):gui.close()
+    root.on_change('js_event_callbacks',close_on_attach)
+    try:
+        with pytest.raises(RuntimeError,match='closed'):row._accessibility_service._get_model(doc,root,root)
+        assert root.id not in owned._models
+        assert root.id in caller._models and caller._models[root.id][0] is caller_model
+        caller.value='caller survives';assert caller_model.value=='caller survives'
+        assert root.js_event_callbacks=={'document_ready':[callback]} and doc.roots==[root]
+        assert not row._tab_header_lifetimes and not row._accessibility_initializers
+        gui.close()
+    finally:container._cleanup(root);gui.close()

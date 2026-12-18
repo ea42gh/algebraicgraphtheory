@@ -90,18 +90,29 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
         # first model so the initial frontend script has stable labels/fields.
         row = self._row()
         created = None
+        previous_model = self._models.get(root.id) if root is not None else None
+        def require_live():
+            if row is not None:
+                owner = row._mounts.owner()
+                if row._mounts.disposing or self.disposed or (owner is not None and owner.closed):
+                    raise RuntimeError("Graph viewer closed during accessibility construction")
         initialized = root is not None and row is not None and root.id in row._accessibility_initializers
         try:
+            require_live()
             if root is not None and row is not None:
                 row._accessibility_initializers[root.id] = self
                 row._refresh_accessibility()
+                require_live()
                 if root.id not in row._tab_header_lifetimes:
                     created = TabHeaderLifetime(root, parent, register=False)
                     row._tab_header_lifetimes[root.id] = created
                     created.register()
+                require_live()
             model = super()._get_model(doc, root, parent, comm)
+            require_live()
             if row is not None and root is not None:
                 model.data.tab_lifetime = row._tab_header_lifetimes[root.id].signal
+                require_live()
         except BaseException as error:
             # Clear every ledger even if rollback observers fail, and preserve
             # the construction error alongside independent cleanup failures.
@@ -113,6 +124,8 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
             errors = CleanupErrors(catch=BaseException)
             if lifetime is not None:
                 errors.run(lifetime.close)
+            if root is not None and self._models.get(root.id) is not previous_model and root.id in self._models:
+                errors.run(super()._cleanup, root)
             if errors.errors:
                 raise BaseExceptionGroup("Accessibility construction and rollback failed",
                                          [error, *errors.errors]) from None
@@ -204,7 +217,8 @@ class _AccessibleViewerRow(_LifecycleRow):
         self._refresh_accessibility()
         return model
 
-    def _cleanup(self, root=None):
+    def _release_accessibility(self, root=None):
+        """Drain registered and in-flight ownership, including roots not mounted yet."""
         errors = CleanupErrors()
         keys = list(self._accessibility_initializers) if root is None else [root.ref["id"]]
         for key in keys:
@@ -217,6 +231,11 @@ class _AccessibleViewerRow(_LifecycleRow):
                 errors.run(disconnect)
             self._accessibility_watchers.clear()
             errors.run(_dispose_initializer, self._accessibility_service)
+        errors.raise_if_any()
+
+    def _cleanup(self, root=None):
+        errors = CleanupErrors()
+        errors.run(self._release_accessibility, root)
         errors.run(super()._cleanup, root)
         if self._accessibility_initializers:
             errors.run(self._refresh_accessibility)

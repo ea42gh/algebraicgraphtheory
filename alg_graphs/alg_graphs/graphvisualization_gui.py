@@ -2927,7 +2927,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         layout = self._view_layout
         components = {id(c): c for top in (self.controls, self._pane, self._prewarm_pane)
                       if top is not None for c in top.select()}
-        roots = [entry[0] for entry in layout._mounts.roots.values()] if layout is not None else []
+        roots = {}
+        if layout is not None:
+            roots.update((entry[0].id, entry[0]) for entry in layout._mounts.roots.values())
+            roots.update((life.root.id, life.root) for life in layout._tab_header_lifetimes.values())
+        roots = list(roots.values())
         for component in components.values():
             if isinstance(component, pn.Param):
                 errors.run(detach_param_pane, component)
@@ -2946,6 +2950,9 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         errors.run(cleanup_components, components.values(), roots)
         if layout is not None:
             errors.run(layout._mounts.dispose, layout)
+            # A caller observer can close during model acquisition, before that
+            # root enters _mounts. Retire its already-published lifetime as well.
+            errors.run(layout._release_accessibility)
         for component in components.values():
             if isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
                 errors.run(setattr, component, "objects", [])

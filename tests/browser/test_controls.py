@@ -1934,3 +1934,19 @@ def test_cancelled_registration_controls_recover_and_preserve_caller(viewer,view
     expect(result).to_contain_text('"caller_preserved": true')
     tab(viewer,'Nodes');number(viewer,'Node size',28)
     assert float(viewer.get_by_label('Node size',exact=True).input_value())==28
+
+
+@pytest.mark.parametrize('stage',['source','root'])
+def test_reentrant_registration_close_drains_victim_and_preserves_survivor(viewer,viewer_url,stage):
+    """R70: close during acquisition removes the mounted victim and its pending root."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r70&dimension={dimension}&close_stage={stage}')
+    expect(viewer.locator('.js-plotly-plot:visible')).to_have_count(2)
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    result=viewer.locator('[data-remediation-state]')
+    expect(result).to_contain_text('closed')
+    for key in ('signals_closed','victim_closed','ownership_drained','models_drained','caller_preserved','main_open'):
+        expect(result).to_contain_text('"'+key+'": true')
+    expect(viewer.locator('.js-plotly-plot:visible')).to_have_count(1)
+    tab(viewer,'Nodes');number(viewer,'Node size',27)
+    assert float(viewer.get_by_label('Node size',exact=True).input_value())==27

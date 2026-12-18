@@ -23,6 +23,7 @@ bindTabHeaders(lifetime, owners[0]);
 """)
         self.closed = False
         self._registered = False
+        self._registering = False
         if register:
             self.register()
 
@@ -33,14 +34,26 @@ bindTabHeaders(lifetime, owners[0]);
         if self._registered:
             return
         self._registered = True
+        self._registering = True
+        errors = CleanupErrors(catch=BaseException)
         try:
-            self.signal.js_on_change("data", self.callback)
-            self.root.js_on_event(DocumentReady, self.callback)
-        except BaseException as error:
-            errors = CleanupErrors(catch=BaseException)
-            errors.errors.append(error)
-            errors.run(self.close)
-            errors.raise_if_any()
+            try:
+                self.signal.js_on_change("data", self.callback)
+                if self.closed:
+                    raise RuntimeError("Tab header lifetime closed during registration")
+                self.root.js_on_event(DocumentReady, self.callback)
+                if self.closed:
+                    raise RuntimeError("Tab header lifetime closed during registration")
+            except BaseException as error:
+                errors.errors.append(error)
+                errors.run(self.close)
+        finally:
+            self._registering = False
+            # Bokeh is still reconciling its model-reference set inside an
+            # attachment observer. Detach after that setter has unwound.
+            if self.closed:
+                errors.run(self._detach_callback)
+        errors.raise_if_any()
 
     def close(self):
         if self.closed:
@@ -50,7 +63,8 @@ bindTabHeaders(lifetime, owners[0]);
         # when the viewer currently has no frontend view in a dynamic host.
         errors = CleanupErrors(catch=BaseException)
         errors.run(setattr, self.signal, "data", {"closed": [True]})
-        errors.run(self._detach_callback)
+        if not self._registering:
+            errors.run(self._detach_callback)
         errors.raise_if_any()
 
     def _detach_callback(self):
