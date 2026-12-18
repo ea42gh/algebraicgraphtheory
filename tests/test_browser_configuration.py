@@ -113,7 +113,7 @@ def test_backend_lifecycle_log_guard_detects_failures(tmp_path,line):
 def test_backend_lifecycle_log_guard_accepts_informational_and_deprecation_messages(tmp_path):
     """R57: ordinary framework warnings are not session cleanup failures."""
     path=tmp_path/'server.log'
-    path.write_text('INFO session cleanup complete\nWARNING button_type is deprecated\nWARNING FIXED_SIZING_MODE\n',encoding='utf-8')
+    path.write_text('INFO session cleanup complete\nWARNING button_type is deprecated\nWARNING FIXED_SIZING_MODE\nINFO ExceptionGroup support enabled\nWARNING traceback rendering is deprecated\n',encoding='utf-8')
     FIXTURES['_assert_clean_lifecycle_log'](path)
 
 
@@ -177,3 +177,28 @@ def test_owned_server_outlives_playwright_browser(tmp_path, endpoint, server_fir
     events = log.read_text().splitlines()
     assert events.count('server-start') == events.count('server-stop') == 1
     assert events.index('browser-close') < events.index('server-stop'), events
+
+@pytest.mark.parametrize('kind', ['ordinary', 'group', 'base_group'])
+@pytest.mark.parametrize('prefix', ['', '    ', '2026-12-18 ERROR '])
+def test_backend_log_guard_rejects_formatted_tracebacks(tmp_path, kind, prefix):
+    """R75: real ordinary/grouped tracebacks fail even with indentation/log prefixes."""
+    import traceback
+    error = ValueError('ordinary failure')
+    if kind == 'group': error = ExceptionGroup('independent failures', [error, RuntimeError('second')])
+    elif kind == 'base_group': error = BaseExceptionGroup('cancelled cleanup', [error, KeyboardInterrupt('cancel')])
+    try:
+        raise error
+    except BaseException as caught:
+        rendered = ''.join(traceback.format_exception(caught))
+    path = tmp_path / 'server.log'
+    path.write_text(''.join(prefix + line + '\n' for line in rendered.splitlines()), encoding='utf-8')
+    with pytest.raises(AssertionError, match='backend session cleanup'):
+        FIXTURES['_assert_clean_lifecycle_log'](path)
+
+
+def test_backend_log_guard_rejects_callback_error_without_a_traceback(tmp_path):
+    """R75: a truncated callback-error log is still an unsuccessful backend run."""
+    path = tmp_path / 'server.log'
+    path.write_text('ERROR Exception in callback functools.partial(...)\n', encoding='utf-8')
+    with pytest.raises(AssertionError, match='backend session cleanup'):
+        FIXTURES['_assert_clean_lifecycle_log'](path)

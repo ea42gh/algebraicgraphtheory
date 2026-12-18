@@ -46,7 +46,8 @@ def _assert_clean_lifecycle_log(path):
               if (lifecycle.search(line) and failure.search(line))
               or 'Error running application handler' in line
               or 'Uncaught exception' in line
-              or line.startswith('Traceback (most recent call last):')]
+              or 'Traceback (most recent call last):' in line
+              or 'Exception in callback' in line]
     assert not errors, 'Unexpected backend session cleanup failures in '+str(path)+'\n'+'\n'.join(errors)
 
 

@@ -86,3 +86,23 @@ root and waits for the survivor's rendered update; it does not filter these erro
 Final evidence: r74-local-final.log, r74-full-final-*, r74-clean-* and the executed
 r74-final notebooks under ignored build/. The initial broad 1,778-test pass is a
 pre-boundary checkpoint, superseded by the final 1,780-test runs above.
+
+### R75 - complete
+
+The server-log guard detects traceback headers anywhere on the line, covering
+ordinary and grouped Python formatting with indentation/logger prefixes. It also
+rejects callback-error headers when traceback output is truncated. Nine of ten
+new format cases fail against the previous guard; the already-covered ordinary
+header passes. All 38 configuration tests pass afterward, including accepted
+informational/deprecation warnings. Both stacks pass 40 relevant lifetime tests,
+execute both companion/lifecycle notebooks and pass eight native cases per
+engine: automatic page teardown, actual session expiration and handled
+cancellation/recovery in 2D/3D. Final native logs are clean under the stronger
+guard. Evidence: build/quality/r75-* and executed r75 notebooks.
+
+R76 qualification: the early R74 queued-patch/shutdown assertion also motivates
+an explicit server-side disconnect completion barrier before stopping Bokeh.
+Use public server/session APIs in an owned test launcher; successful process exit
+must follow that barrier and completed shutdown. Timeout/abnormal exit remains a
+failure after reaping and log preservation. Condition-based bounded waiting is
+permitted; unconditional timing delays are not a substitute for ownership.
