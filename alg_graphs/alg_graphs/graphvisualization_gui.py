@@ -22,7 +22,7 @@ from .subscriptions import _OwnedBokeh, _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .slider_commits import _CameraSliderCommits
 from .accessibility import PRIMARY_ACTION_STYLE, _AccessibleViewerRow
-from .widget_compat import StyleFloatInput, make_widget, set_widget_label, displayed_param_widgets
+from .widget_compat import SemanticLiteralInput, StyleFloatInput, make_widget, set_widget_label, displayed_param_widgets
 from html import escape
 from .viewer_settings import (export_color_settings, validate_color_settings, export_settings_fields,
                               decode_settings_fields, GUI_SETTINGS_FIELDS, VIS_SETTINGS_FIELDS)
@@ -438,6 +438,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
         if gv is not None:
             gv_widgets = {
+                'signal_node_color': SemanticLiteralInput,
+                'signal_edge_color': SemanticLiteralInput,
                 'edge_width': {'throttled': True},
                 'signal_node_scalefactor': {'throttled': True},
                 'signal_edge_scalefactor': {'throttled': True},

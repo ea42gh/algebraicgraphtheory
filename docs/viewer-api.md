@@ -188,3 +188,6 @@ cache keys preserve palette reuse.
 
 
 Weighted shortest paths normalize examined NumPy integer costs to exact Python integers without rewriting graph attributes. Named costs must be finite nonnegative reals (missing means one; named None rejects); callable None hides an edge. Nonrepresentable floating path lengths raise ValueError. Validation follows the single-source search and does not pre-scan unreachable components.
+
+
+Owned signal literal editors delegate parsing/type conversion to Panel and retain caller labels independently of parser status decorations. Accessibility receives explicit literal-validation metadata; words such as `(invalid)` in labels never determine validity. Cleared/retired input semantics restore only attributes owned by the viewer, preserving later caller edits.

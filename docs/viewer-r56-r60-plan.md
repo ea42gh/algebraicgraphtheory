@@ -70,4 +70,23 @@ and waits for that exact session's root/palette/caller-callback results. Backend
 log guards remain enabled for all local browser workflows. Notebook execution
 passes on both stacks. Raw evidence: build/quality/r57-*.
 
-Pending: R58, R59, R60.
+### R58 — complete
+
+Accessibility now receives explicit LiteralInput validation metadata; no title
+substring determines invalidity. The owned signal literal adapter delegates
+parsing and conversion to Panel while preserving caller labels independently of
+native decorations. An explicit state Param covers recovery without a label
+change, including rename-while-invalid. The adapter uses the existing name/label
+capability boundary and does not replace mounted widgets or parser behavior.
+
+Input and spinner ARIA names/status are owned and restored on clearing,
+retirement and disposal; subsequent caller edits survive. Six new Python
+regressions failed before the fix. Four frontend regressions cover typed state,
+blank/retired names, caller edits and original semantic restoration. All 64
+shipped frontend tests pass. Each stack passes 63 focused Python cases, 12 cases
+in each browser engine, and notebook execution. The initial cross-stack run
+caught unchanged-title recovery; an explicit state event fixed it and the full
+selection was rerun on both endpoints. Backend lifecycle guards pass throughout.
+Raw results: build/quality/r58-*.
+
+Pending: R59, R60.

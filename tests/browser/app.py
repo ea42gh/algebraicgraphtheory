@@ -12,6 +12,18 @@ if 'remediation' in pn.state.session_args:
     result = pn.pane.HTML('')
     action = pn.widgets.Button(name='Check remediation')
     extra_views = []
+    if mode == 'r58':
+        from alg_graphs.widget_compat import SemanticLiteralInput
+        typed_literal = SemanticLiteralInput(value={},type=dict,**({'label':'Object (invalid)'} if 'label' in SemanticLiteralInput.param else {'name':'Object (invalid)'}))
+        gui._tab_signal.append(typed_literal)
+        clear_labels = pn.widgets.Button(name='Clear review labels')
+        def clear_review_labels(event):
+            from alg_graphs.widget_compat import set_widget_label,displayed_param_widgets
+            set_widget_label(gui._node_size_widget,'')
+            set_widget_label(displayed_param_widgets(gui.tab_signal_vis)['signal_node_color'],'')
+            gui._height_widget.title=''
+        clear_labels.on_click(clear_review_labels)
+        extra_views = [clear_labels]
     if mode == 'r57':
         from pathlib import Path
         from uuid import UUID
@@ -86,6 +98,11 @@ if 'remediation' in pn.state.session_args:
                 rejected=False
             good=gui.G.copy();nx.set_edge_attributes(good,2,'cost')
             payload=dict(rejected=rejected,figure_preserved=before==gui.vis.fig.to_json(),valid_diameter=compute_graph_diameter(good,weight='cost'))
+        elif mode == 'r58':
+            from alg_graphs.widget_compat import set_widget_label,displayed_param_widgets
+            set_widget_label(gui._node_size_widget,'Gain (invalid) channel')
+            set_widget_label(displayed_param_widgets(gui.tab_signal_vis)['signal_node_color'],'Motor (invalid)')
+            payload=dict(renamed=True)
         elif mode == 'r57':
             payload=dict(owners=3,expires_on_disconnect=True,session_key=cleanup_session_key)
         elif mode == 'r56':

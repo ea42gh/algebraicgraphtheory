@@ -295,3 +295,50 @@ test('moving a tab header preserves focus only within that moved header',()=>{
   other.state.reconcile();assert.equal(other.tabsRoot.activeElement,input);
   other.state.dispose();
 });
+
+
+test('validation state comes from typed metadata, never title words',()=>{
+  const f=setup(),owned=f.owner.children();f.owner.children=()=>owned;
+  owned[0].model.title='Reading (invalid) channel';f.context.data.labels.size=owned[0].model.title;
+  f.state.reconcile();assert.equal(f.input.attrs['aria-invalid'],undefined);
+  f.context.data.validation={size:'invalid'};f.state.reconcile();
+  assert.equal(f.input.attrs['aria-invalid'],'true');
+  f.context.data.validation.size='';f.state.reconcile();
+  assert.equal(f.input.attrs['aria-invalid'],undefined);
+  f.state.dispose();
+});
+
+test('empty names and retired roots restore only owned input semantics',()=>{
+  const f=setup(),owned=f.owner.children();f.owner.children=()=>owned;
+  f.context.data.validation={size:'invalid'};f.state.reconcile();
+  f.context.data.labels.size='';owned[0].model.title='';f.context.data.validation.size='';f.state.reconcile();
+  assert.equal(f.input.attrs['aria-label'],undefined);
+  assert.equal(f.input.attrs['aria-invalid'],undefined);
+  assert.equal(f.input.attrs['aria-description'],undefined);
+  assert.equal(f.up.attrs['aria-label'],undefined);
+  assert.equal(f.down.attrs['aria-label'],undefined);
+  f.context.data.labels.size='Restored name';f.state.reconcile();
+  f.owner.children=()=>[f.tabsView];f.state.reconcile();
+  assert.equal(f.input.attrs['aria-label'],undefined);
+  f.state.dispose();
+});
+
+test('disposal preserves a later caller input semantic edit',()=>{
+  const f=setup();f.input.setAttribute('aria-label','Caller edit');f.state.dispose();
+  assert.equal(f.input.attrs['aria-label'],'Caller edit');
+});
+
+
+test('original caller input semantics survive owned validation and disposal',()=>{
+  const f=setup();f.state.dispose();
+  f.input.setAttribute('aria-label','Caller name');f.input.setAttribute('aria-invalid','true');
+  f.input.setAttribute('aria-description','Caller validation');
+  f.context.data.validation={size:'invalid'};
+  vm.runInNewContext(`(function(){${source}\n})()`,f.context);
+  assert.equal(f.input.attrs['aria-label'],'Node size');
+  assert.notEqual(f.input.attrs['aria-description'],'Caller validation');
+  f.state.dispose();
+  assert.equal(f.input.attrs['aria-label'],'Caller name');
+  assert.equal(f.input.attrs['aria-invalid'],'true');
+  assert.equal(f.input.attrs['aria-description'],'Caller validation');
+});

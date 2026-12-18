@@ -1456,3 +1456,36 @@ def test_session_expiration_releases_owned_resources_and_preserves_caller_resour
     assert json.loads(path.read_text(encoding='utf-8'))==dict(closed=True,roots_released=True,owned_palette_removed=True,caller_palette_preserved=True)
     assert json.loads(caller.read_text(encoding='utf-8'))=={'caller_callback_ran':True}
     assert errors==[]
+
+
+def test_explicit_validation_preserves_status_words_and_clears_owned_names(viewer,viewer_url):
+    """R58: labels are independent of real literal errors, type errors and recovery."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?remediation=r58&dimension={dimension}');plot(viewer).wait_for()
+    viewer.get_by_role('button',name='Check remediation',exact=True).click()
+    viewer.get_by_role('tab',name='Nodes',exact=True).click()
+    number=viewer.get_by_label('Gain (invalid) channel',exact=True)
+    expect(number).not_to_have_attribute('aria-invalid','true')
+    number.fill('24');number.press('Tab')
+    wait_plot(viewer,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===24:Array.from(s).every(v=>v===24)}")
+    viewer.get_by_role('tab',name='Signal',exact=True).click()
+    literal=viewer.get_by_label('Motor (invalid)',exact=True)
+    expect(literal).not_to_have_attribute('aria-invalid','true')
+    literal.fill('not-a-literal');literal.press('Tab')
+    expect(literal).to_have_attribute('aria-invalid','true')
+    expect(viewer.get_by_text('Motor (invalid) (invalid)',exact=True)).to_be_visible()
+    literal.fill("'red'");literal.press('Tab')
+    expect(literal).not_to_have_attribute('aria-invalid','true')
+    expect(viewer.get_by_text('Motor (invalid)',exact=True)).to_be_visible()
+    typed=viewer.get_by_label('Object (invalid)',exact=True)
+    typed.fill('5');typed.press('Tab')
+    expect(typed).to_have_attribute('aria-invalid','true')
+    expect(typed).to_have_attribute('aria-description',re.compile('required type'))
+    typed.fill('{}');typed.press('Tab')
+    expect(typed).not_to_have_attribute('aria-invalid','true')
+    viewer.get_by_role('tab',name='General',exact=True).click()
+    expect(viewer.get_by_label('Height',exact=True)).to_be_visible()
+    viewer.get_by_role('button',name='Clear review labels',exact=True).click()
+    expect(viewer.get_by_label('Height',exact=True)).to_have_count(0)
+    expect(viewer.get_by_label('Gain (invalid) channel',exact=True)).to_have_count(0)
+    expect(viewer.get_by_label('Motor (invalid)',exact=True)).to_have_count(0)

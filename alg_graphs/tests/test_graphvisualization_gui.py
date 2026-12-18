@@ -5785,3 +5785,62 @@ def test_primary_action_contrast_style_is_in_initial_model_before_accessibility_
     finally:
         button._cleanup(model)
         gui.close()
+
+
+@pytest.mark.parametrize('label',['Motor (invalid)','Motor (wrong type)','Reading (invalid) channel',''])
+def test_accessibility_literal_labels_preserve_user_text_and_explicit_valid_state(label):
+    """R58: names containing status words are data, never validation signals."""
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import set_widget_label,displayed_param_widgets
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();root=row.get_root(Document())
+    widget=displayed_param_widgets(gui.tab_signal_vis)['signal_node_color']
+    try:
+        set_widget_label(widget,label)
+        model=widget._models[root.id][0]
+        assert row._accessibility_service.labels[model.id]==label
+        assert row._accessibility_service.validation[model.id]==''
+    finally:gui.close()
+
+
+def test_owned_literal_validation_and_recovery_preserve_caller_label_suffixes():
+    """R58: native parsing must not delete user text matching its status suffix."""
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import set_widget_label,displayed_param_widgets,get_widget_label
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();root=row.get_root(Document())
+    widget=displayed_param_widgets(gui.tab_signal_vis)['signal_node_color']
+    try:
+        set_widget_label(widget,'Motor (invalid)')
+        model=widget._models[root.id][0]
+        for raw,state in [('not-a-literal','invalid'),("'red'",'')]:
+            widget.param.update(**widget._process_property_change({'value':raw}))
+            assert row._accessibility_service.labels[model.id]=='Motor (invalid)'
+            assert row._accessibility_service.validation[model.id]==state
+        assert get_widget_label(widget)=='Motor (invalid)'
+        widget.param.update(**widget._process_property_change({'value':'not-a-literal'}))
+        set_widget_label(widget,'Fresh (wrong type)')
+        widget.param.update(**widget._process_property_change({'value':"'blue'"}))
+        assert get_widget_label(widget)=='Fresh (wrong type)'
+        assert row._accessibility_service.labels[model.id]=='Fresh (wrong type)'
+        assert row._accessibility_service.validation[model.id]==''
+    finally:gui.close()
+
+
+def test_accessibility_literal_wrong_type_is_explicit_and_retires_with_widget():
+    """R58: actual type errors remain observable and release their metadata."""
+    from bokeh.document import Document
+    from alg_graphs.widget_compat import make_widget
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
+    row=gui.view();root=row.get_root(Document())
+    widget=make_widget(pn.widgets.LiteralInput,'Object (invalid)',value={},type=dict)
+    gui.controls.append(('Validation',pn.Column(widget)))
+    model=widget._models[root.id][0]
+    try:
+        widget.param.update(**widget._process_property_change({'value':'5'}))
+        assert row._accessibility_service.validation[model.id]=='wrong_type'
+        widget.param.update(**widget._process_property_change({'value':'{}'}))
+        assert row._accessibility_service.validation[model.id]==''
+        gui.controls.pop(-1)
+        assert model.id not in row._accessibility_service.validation
+    finally:gui.close()

@@ -59,6 +59,26 @@ const restoreColor = input => {
   }
   supplementalColors.delete(input);
 };
+const inputSemantics = new Map();
+const setSemantic = (input, name, value) => {
+  let attributes = inputSemantics.get(input);
+  if (!attributes) { attributes = new Map(); inputSemantics.set(input, attributes); }
+  if (!attributes.has(name)) attributes.set(name, {original: input.getAttribute(name)});
+  input.setAttribute(name, value); attributes.get(name).applied = String(value);
+};
+const restoreSemantic = (input, name) => {
+  const attributes = inputSemantics.get(input), saved = attributes?.get(name);
+  if (!saved) return;
+  if (input.getAttribute(name) === saved.applied) {
+    if (saved.original === null) input.removeAttribute(name);
+    else input.setAttribute(name, saved.original);
+  }
+  attributes.delete(name);
+  if (!attributes.size) inputSemantics.delete(input);
+};
+const restoreInput = input => {
+  for (const name of [...(inputSemantics.get(input)?.keys() ?? [])]) restoreSemantic(input, name);
+};
 const style = `
 button:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible, [tabindex]:focus-visible {
@@ -139,6 +159,7 @@ const reconcile = () => {
     }
   }
   const pairedColors = new Set();
+  const liveSemanticNodes = new Set();
   const alive = new Set(all.map(rootOf).filter(root => typeof root?.querySelector === 'function'));
   if ([...roots].some(root => !alive.has(root))) {
     observer.disconnect(); roots.clear();
@@ -165,10 +186,15 @@ const reconcile = () => {
       observeSignal(current.model, current.model.properties?.title?.change);
     const label = data.labels[current.model?.id] ?? current.model?.title ?? "";
     const inputs = [...root.querySelectorAll(focusable)];
-    const literalInvalid = /\(invalid\)|\(wrong type\)/i.test(String(current.model?.title ?? ""));
-    const literalMessage = `${label}: enter a valid literal. Text values need quotes, for example 'red'.`;
-    if (label) inputs.forEach((input, i) => {
-      input.setAttribute("aria-label", label);
+    const literalState = data.validation?.[current.model?.id] ?? '';
+    const literalInvalid = Boolean(literalState);
+    const literalMessage = literalState === 'wrong_type' ?
+      `${label}: enter a literal of the required type.` :
+      `${label}: enter a valid literal. Text values need quotes, for example 'red'.`;
+    inputs.forEach((input, i) => {
+      liveSemanticNodes.add(input);
+      if (label) setSemantic(input, 'aria-label', label);
+      else restoreSemantic(input, 'aria-label');
       // The paired text entry provides the full keyboard/AT color-editing route.
       // Keep native picking available to pointers without a duplicate inaccessible stop.
       const entry = data.color_entries?.[current.model?.id];
@@ -188,11 +214,11 @@ const reconcile = () => {
       if (visibleLabel && inputs.length === 1) visibleLabel.htmlFor = input.id;
       const invalid = error && error.field && (data.fields?.[error.field] ?? []).includes(current.model?.id);
       if (invalid || literalInvalid) {
-        input.setAttribute("aria-invalid", "true");
-        input.setAttribute("aria-description", invalid ? error.text : literalMessage);
+        setSemantic(input, "aria-invalid", "true");
+        setSemantic(input, "aria-description", invalid ? error.text : literalMessage);
       } else {
-        input.removeAttribute("aria-invalid");
-        input.removeAttribute("aria-description");
+        restoreSemantic(input, "aria-invalid");
+        restoreSemantic(input, "aria-description");
       }
     });
     if (current.model?.properties?._transfers) {
@@ -200,11 +226,12 @@ const reconcile = () => {
         if (button.querySelector('a')) button.setAttribute('data-gv-download', '');
       }
     }
-    if (label) {
-      for (const button of root.querySelectorAll('.bk-spin-btn-up'))
-        button.setAttribute('aria-label', `Increase ${label}`);
-      for (const button of root.querySelectorAll('.bk-spin-btn-down'))
-        button.setAttribute('aria-label', `Decrease ${label}`);
+    for (const [selector, action] of [['.bk-spin-btn-up', 'Increase'], ['.bk-spin-btn-down', 'Decrease']]) {
+      for (const button of root.querySelectorAll(selector)) {
+        liveSemanticNodes.add(button);
+        if (label) setSemantic(button, 'aria-label', `${action} ${label}`);
+        else restoreSemantic(button, 'aria-label');
+      }
     }
     const headers = root.querySelector('.bk-headers-wrapper, .bk-headers, .bk-header');
     const tabs = headers ? [...headers.querySelectorAll('.bk-tab')] : [];
@@ -244,6 +271,9 @@ const reconcile = () => {
       }
     }
   }
+  for (const input of inputSemantics.keys()) {
+    if (!liveSemanticNodes.has(input)) restoreInput(input);
+  }
   for (const input of supplementalColors.keys()) {
     if (!pairedColors.has(input)) restoreColor(input);
   }
@@ -263,6 +293,7 @@ state.dispose = () => {
     sheet.remove(); delete root._gvTabs;
   }
   for (const root of tabOrders.keys()) restoreTabOrder(root);
+  for (const input of inputSemantics.keys()) restoreInput(input);
   for (const input of supplementalColors.keys()) restoreColor(input);
   for (const signals of modelSignals.values())
     for (const signal of signals) signal.disconnect(schedule);

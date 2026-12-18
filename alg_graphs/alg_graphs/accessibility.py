@@ -1,11 +1,10 @@
 """Per-view frontend semantics for Panel controls; no global DOM hooks."""
 from importlib.resources import files
 from weakref import ref
-import re
 import panel as pn
 import param
 from .lifecycle import _LifecycleRow, _dispose_initializer
-from .widget_compat import displayed_param_widgets, get_widget_label
+from .widget_compat import SemanticLiteralInput, displayed_param_widgets, get_widget_label, literal_input_semantics
 
 # Ship primary contrast with each owned Button's initial model, before layout.
 PRIMARY_ACTION_STYLE = """
@@ -68,11 +67,13 @@ class AccessibilityInitializer(pn.reactive.ReactiveHTML):
     labels = param.Dict(default={})
     fields = param.Dict(default={})
     color_entries = param.Dict(default={})
+    validation = param.Dict(default={})
     disposed = param.Boolean(default=False)
     _template = '<div id="accessibility" aria-hidden="true"></div>'
     _scripts = {"after_layout": _SCRIPT, "disposed": "state.dispose?.();",
                 "remove": "state.dispose?.();", "labels": "state.reconcile?.();",
-                "fields": "state.reconcile?.();", "color_entries": "state.reconcile?.();"}
+                "fields": "state.reconcile?.();", "color_entries": "state.reconcile?.();",
+                "validation": "state.reconcile?.();"}
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
         # Controls precede this owned child. Populate IDs before serializing its
@@ -104,7 +105,9 @@ class _AccessibleViewerRow(_LifecycleRow):
         targets = {}
         for component in owner.controls.select():
             if isinstance(component, pn.widgets.Widget):
-                targets[component] = 'label' if 'label' in component.param else 'name'
+                targets[component] = ['label' if 'label' in component.param else 'name']
+                if isinstance(component, SemanticLiteralInput):
+                    targets[component].append('literal_validation')
             elif isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
                 targets[component] = 'objects'
         for component in list(self._accessibility_watchers):
@@ -121,7 +124,7 @@ class _AccessibleViewerRow(_LifecycleRow):
         if owner is None or owner.closed:
             return
         self._sync_accessibility_watchers(owner)
-        labels, fields, color_entries = {}, {}, {}
+        labels, fields, color_entries, validation = {}, {}, {}, {}
         # A Panel child can have several mounted models. Each frontend service
         # walks only its parent view; the shared ID registry includes live roots.
         for root_id in self._accessibility_initializers:
@@ -129,9 +132,10 @@ class _AccessibleViewerRow(_LifecycleRow):
                 entry = widget._models.get(root_id)
                 label = get_widget_label(widget)
                 if isinstance(widget, pn.widgets.LiteralInput):
-                    # Panel decorates validation state onto the visible title.
-                    label = re.sub(r" \((?:invalid|wrong type)\)$", "", label)
-                if entry is not None and label:
+                    label, status = literal_input_semantics(widget)
+                    if entry is not None:
+                        validation[entry[0].id] = status
+                if entry is not None:
                     labels[entry[0].id] = str(label)
             # Raw Bokeh sliders use their live frontend title, not a cached label.
             for field, attr in {"node_color":"_node_color_widget", "edge_color":"_edge_color_widget",
@@ -142,7 +146,7 @@ class _AccessibleViewerRow(_LifecycleRow):
                     color_entries[picker[0].id] = entry[0].id
             for field, identities in _field_model_ids(owner, root_id).items():
                 fields.setdefault(field, []).extend(i for i in identities if i not in fields.get(field, []))
-        self._accessibility_service.param.update(labels=labels, fields=fields, color_entries=color_entries)
+        self._accessibility_service.param.update(labels=labels, fields=fields, color_entries=color_entries, validation=validation)
 
     def _get_model(self, doc, root=None, parent=None, comm=None):
         model = super()._get_model(doc, root, parent, comm)
