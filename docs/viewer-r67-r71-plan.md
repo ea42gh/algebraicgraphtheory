@@ -166,6 +166,11 @@ the pre-existing course and build-helper containers were left running.
 
 ### Backend transport error found during final log inspection
 
+Follow-up: this observed harness error was subsequently isolated to server/browser
+fixture teardown ordering and corrected. See the [WebSocket teardown report](viewer-websocket-teardown.md)
+for the regression and cross-stack verification record. The observations below
+preserve the original validation checkpoint.
+
 The current-stack WebKit UI assertions pass, but its final server log contains
 an uncaught AssertionError while closing /app/ws?shared_tabs=1 (close code 1001).
 The traceback runs through Tornado WebSocket close, Bokeh ws.py on_close,
@@ -204,4 +209,5 @@ no billing, runner or required-gate settings were changed. Previously documented
 deployed Safari/macOS, spoken assistive technology, physical GPU and 100 ms p95
 acceptance requirements remain open. R67-R71 correctness work is complete within
 its tested scope; these release gates and the newly observed transport error
-remain explicit limitations.
+remain explicit limitations at this checkpoint. The subsequent transport follow-up
+above supersedes its unresolved status for owned browser-test server shutdown.

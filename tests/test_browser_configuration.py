@@ -113,3 +113,53 @@ def test_backend_lifecycle_log_guard_accepts_informational_and_deprecation_messa
     path=tmp_path/'server.log'
     path.write_text('INFO session cleanup complete\nWARNING button_type is deprecated\nWARNING FIXED_SIZING_MODE\n',encoding='utf-8')
     FIXTURES['_assert_clean_lifecycle_log'](path)
+
+
+@pytest.mark.parametrize('message', [
+    'ERROR Uncaught exception GET /app/ws?shared_tabs=1 (127.0.0.1)',
+    'Traceback (most recent call last):\n    assert self._session is not None\nAssertionError',
+])
+def test_backend_log_guard_rejects_websocket_teardown_errors(tmp_path, message):
+    """A WebSocket teardown failure must fail validation even if UI tests pass."""
+    path = tmp_path / 'server.log'
+    path.write_text(message, encoding='utf-8')
+    with pytest.raises(AssertionError, match='backend session cleanup'):
+        FIXTURES['_assert_clean_lifecycle_log'](path)
+
+
+def test_owned_server_outlives_playwright_browser(tmp_path):
+    """The dependency graph must finish browser close before stopping its server."""
+    import os
+    import subprocess
+    import sys
+    log = tmp_path / 'order.txt'
+    (tmp_path / 'conftest.py').write_text(
+        'import pytest\n'
+        f'from pathlib import Path\nlog = Path({str(log)!r})\n'
+        'def record(event):\n    with log.open("a") as stream: stream.write(event + "\\n")\n'
+        '@pytest.fixture(scope="session")\ndef browser():\n'
+        '    record("browser-start")\n    yield object()\n    record("browser-close")\n'
+        '@pytest.fixture(scope="session")\ndef viewer_url():\n'
+        '    record("server-start")\n    yield "http://test/app"\n    record("server-stop")\n',
+        encoding='utf-8',
+    )
+    child = tmp_path / 'child'
+    child.mkdir()
+    fixtures = Path(__file__).parent / 'browser' / 'conftest.py'
+    (child / 'conftest.py').write_text(
+        f'import runpy\nfixtures = runpy.run_path({str(fixtures)!r})\n'
+        'if "browser" in fixtures: browser = fixtures["browser"]\n', encoding='utf-8',
+    )
+    (child / 'test_order.py').write_text(
+        'def test_client(browser, viewer_url): assert browser is not None\n', encoding='utf-8',
+    )
+    result = subprocess.run(
+        [sys.executable, '-m', 'pytest', '-q', '--rootdir', str(tmp_path),
+         '--confcutdir', str(tmp_path), str(child)],
+        cwd=tmp_path, env={**os.environ, 'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1'},
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert log.read_text().splitlines() == [
+        'server-start', 'browser-start', 'browser-close', 'server-stop',
+    ]

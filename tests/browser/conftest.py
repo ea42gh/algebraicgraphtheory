@@ -10,6 +10,12 @@ import pytest
 
 
 @pytest.fixture(scope="session")
+def browser(viewer_url, browser):
+    """Keep the app server alive until Playwright finishes closing its browser."""
+    return browser
+
+
+@pytest.fixture(scope="session")
 def browser_type_launch_args(browser_type_launch_args, browser_name, request):
     if browser_name != "chromium":
         return browser_type_launch_args
@@ -31,7 +37,9 @@ def _assert_clean_lifecycle_log(path):
     lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
     errors = [f'{index}: {line}' for index, line in enumerate(lines, 1)
               if (lifecycle.search(line) and failure.search(line))
-              or 'Error running application handler' in line]
+              or 'Error running application handler' in line
+              or 'Uncaught exception' in line
+              or line.startswith('Traceback (most recent call last):')]
     assert not errors, 'Unexpected backend session cleanup failures in '+str(path)+'\n'+'\n'.join(errors)
 
 
