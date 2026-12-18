@@ -42,13 +42,16 @@ def _assert_clean_lifecycle_log(path):
     """A browser pass is not a pass when owned backend session cleanup failed."""
     lifecycle = re.compile(r'on_session_destroyed|DocumentLifecycleHandler|session[_ -]?(?:destroy|cleanup)', re.I)
     failure = re.compile(r'failed|error|exception|traceback', re.I)
+    error_record = re.compile(r'^\s*(?:ERROR|CRITICAL)(?::|\s)')
+    async_failure = re.compile(r'^\s*(?:Task|Future) (?:exception was never retrieved|was destroyed but it is pending)')
     lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
     errors = [f'{index}: {line}' for index, line in enumerate(lines, 1)
               if (lifecycle.search(line) and failure.search(line))
               or 'Error running application handler' in line
               or 'Uncaught exception' in line
               or 'Traceback (most recent call last):' in line
-              or 'Exception in callback' in line]
+              or 'Exception in callback' in line
+              or error_record.search(line) or async_failure.search(line)]
     assert not errors, 'Unexpected backend session cleanup failures in '+str(path)+'\n'+'\n'.join(errors)
 
 

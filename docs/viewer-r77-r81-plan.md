@@ -81,3 +81,22 @@ error), independently reproduced by the plain Panel R81 probe. This gate remains
 failed, unfiltered, and will be rechecked on the approved replacement minimum
 stack in R81; it is not counted as a clean browser pass here.
 Evidence: r79-*, r79-full-* and the captured failed server log under build/quality/.
+
+
+### R80 - complete
+
+The owned child launcher records ERROR/CRITICAL log records independently of
+traceback formatting and retains original exception objects. Its explicit log
+format makes severity visible to the parent guard, which also rejects bare
+Future/Task unhandled exceptions and pending-task destruction. Warning records
+remain accepted; application logging configuration is unchanged.
+
+Six missing-diagnostic regressions fail before the fix; two traceback-bearing
+async cases already failed correctly. Four recorder regressions check severity
+and original exception identity. All 77 configuration and 54 relevant lifetime
+tests pass on both original stacks. Both notebooks execute; ten native cases per
+engine/stack pass with clean acknowledged shutdown, covering nested rollback,
+automatic page close and real session expiration/caller cleanup in 2D/3D.
+This clean selected run does not erase R79's independently reproduced original
+minimum transport failure; R81 still replaces that unsupported endpoint.
+Evidence: build/quality/r80-* and executed r80 notebooks.

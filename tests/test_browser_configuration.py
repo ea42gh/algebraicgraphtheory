@@ -114,7 +114,7 @@ def test_backend_lifecycle_log_guard_detects_failures(tmp_path,line):
 def test_backend_lifecycle_log_guard_accepts_informational_and_deprecation_messages(tmp_path):
     """R57: ordinary framework warnings are not session cleanup failures."""
     path=tmp_path/'server.log'
-    path.write_text('INFO session cleanup complete\nWARNING button_type is deprecated\nWARNING FIXED_SIZING_MODE\nINFO ExceptionGroup support enabled\nWARNING traceback rendering is deprecated\n',encoding='utf-8')
+    path.write_text('INFO session cleanup complete\nWARNING button_type is deprecated\nWARNING FIXED_SIZING_MODE\nINFO ExceptionGroup support enabled\nWARNING traceback rendering is deprecated\nWARNING:transport:retrying a normal close\nINFO:server:Future support enabled\n',encoding='utf-8')
     FIXTURES['_assert_clean_lifecycle_log'](path)
 
 
@@ -400,3 +400,69 @@ def test_owned_server_interrupted_wait_reaps_before_reporting(tmp_path, monkeypa
     assert processes[0].killed and processes[0].reaped
     assert processes[0].waits == [10, 10] and processes[0].stdin.closed
     assert list((tmp_path / 'build/browser-server-logs').glob('*.log'))
+
+@pytest.mark.parametrize('kind', ['future', 'task', 'pending_task'])
+@pytest.mark.parametrize('prefix', ['', 'ERROR:asyncio:'])
+def test_backend_log_guard_rejects_actual_async_diagnostics(tmp_path, kind, prefix):
+    """R80: real asyncio diagnostics are errors even when no traceback is attached."""
+    import asyncio
+    import gc
+    import io
+    import logging
+    buffer = io.StringIO(); logger = logging.getLogger('asyncio')
+    previous = logger.handlers, logger.propagate, logger.level
+    logger.handlers = [logging.StreamHandler(buffer)]; logger.propagate = False; logger.setLevel(logging.ERROR)
+    loop = asyncio.new_event_loop()
+    try:
+        if kind == 'future':
+            future = loop.create_future(); future.set_exception(RuntimeError('unobserved future')); del future
+        elif kind == 'task':
+            async def fail(): raise RuntimeError('unobserved task')
+            task = loop.create_task(fail()); loop.run_until_complete(asyncio.sleep(0)); del task
+        else:
+            async def wait_forever(): await asyncio.Future()
+            task = loop.create_task(wait_forever()); loop.run_until_complete(asyncio.sleep(0)); del task
+        gc.collect()
+    finally:
+        loop.close(); logger.handlers, logger.propagate, logger.level = previous
+    text = buffer.getvalue()
+    assert text and ('never retrieved' in text or 'destroyed but it is pending' in text)
+    path = tmp_path / 'server.log'; path.write_text(prefix + text, encoding='utf-8')
+    with pytest.raises(AssertionError, match='backend session cleanup'):
+        FIXTURES['_assert_clean_lifecycle_log'](path)
+
+
+@pytest.mark.parametrize('message', ['ERROR:transport:write failed', 'CRITICAL:server:resource failure'])
+def test_backend_log_guard_rejects_error_records_without_tracebacks(tmp_path, message):
+    """R80: structured error severity does not depend on traceback text."""
+    path = tmp_path / 'server.log'; path.write_text(message, encoding='utf-8')
+    with pytest.raises(AssertionError, match='backend session cleanup'):
+        FIXTURES['_assert_clean_lifecycle_log'](path)
+
+
+@pytest.mark.parametrize('level', ['WARNING', 'ERROR', 'CRITICAL'])
+def test_owned_launcher_records_error_severity_independently_of_text(level):
+    """R80: error records fail the owned process while ordinary warnings remain warnings."""
+    import logging
+    handler_type = runpy.run_path(str(Path(__file__).parent / 'browser/server.py'))['_BackendErrors']
+    errors = []; handler = handler_type(errors)
+    logger = logging.getLogger('alg_graphs_test_backend_records')
+    previous = logger.handlers, logger.propagate, logger.level
+    logger.handlers = [handler]; logger.propagate = False; logger.setLevel(logging.DEBUG)
+    try: logger.log(getattr(logging, level), 'controlled %s record', level)
+    finally: logger.handlers, logger.propagate, logger.level = previous; handler.close()
+    assert len(errors) == (0 if level == 'WARNING' else 1)
+    if errors: assert 'controlled '+level+' record' in str(errors[0])
+
+
+def test_owned_launcher_preserves_original_async_exception_without_stack():
+    """R80: structured exception records retain the underlying failure object."""
+    import logging
+    handler_type = runpy.run_path(str(Path(__file__).parent / 'browser/server.py'))['_BackendErrors']
+    original = RuntimeError('future failed without stack')
+    errors = []; handler = handler_type(errors)
+    record = logging.LogRecord('asyncio', logging.ERROR, __file__, 0, 'Future exception was never retrieved', (),
+                               (type(original), original, None))
+    handler.handle(record)
+    assert errors == [original]
+    handler.close()

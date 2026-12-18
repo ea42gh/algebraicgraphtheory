@@ -1,12 +1,25 @@
 """Owned Panel test server with an acknowledged, bounded shutdown protocol."""
 import argparse
 import asyncio
+import logging
 from pathlib import Path
 import sys
 from threading import Thread
 import traceback
 
 import panel as pn
+
+
+class _BackendErrors(logging.Handler):
+    """Retain error records independently of their rendered traceback format."""
+    def __init__(self, errors):
+        super().__init__(level=logging.ERROR)
+        self.errors = errors
+
+    def emit(self, record):
+        error = record.exc_info[1] if record.exc_info else None
+        self.errors.append(error if isinstance(error, BaseException) else
+                           RuntimeError(f"{record.name}: {record.getMessage()}"))
 
 
 async def shutdown_server(server, *, timeout=8):
@@ -34,11 +47,13 @@ def main():
     if args.expiration_ms is not None:
         options.update(check_unused_sessions_milliseconds=100,
                        unused_session_lifetime_milliseconds=args.expiration_ms)
+    errors = []
+    logging.basicConfig(level=logging.WARNING, format='%(levelname)s:%(name)s:%(message)s', force=True)
+    logging.getLogger().addHandler(_BackendErrors(errors))
     app = Path(__file__).with_name('app.py')
     server = pn.serve({'/app': str(app)}, address='127.0.0.1', port=args.port,
                       show=False, start=False, num_procs=1, **options)
     server.start()
-    errors = []
     completed = False
 
     async def finish():
