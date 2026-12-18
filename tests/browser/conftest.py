@@ -1,5 +1,7 @@
 """Launch or borrow a Panel server; drive public controls in installed browsers."""
+from contextlib import contextmanager
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -22,37 +24,43 @@ def browser_context_args(browser_context_args):
     return {**browser_context_args, "viewport": {"width": 1440, "height": 1100}, "accept_downloads": True}
 
 
-@pytest.fixture(scope="session")
-def viewer_url(tmp_path_factory, request):
-    supplied = request.config.getoption("--viewer-url")
-    if supplied:
-        from urllib.parse import urlsplit
-        parsed = urlsplit(supplied)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.query or parsed.fragment:
-            raise ValueError("--viewer-url must be an HTTP(S) app URL without a query or fragment")
-        yield supplied.rstrip("/")
-        return
-    directory = tmp_path_factory.mktemp("viewer-server")
+def _assert_clean_lifecycle_log(path):
+    """A browser pass is not a pass when owned backend session cleanup failed."""
+    lifecycle = re.compile(r'on_session_destroyed|DocumentLifecycleHandler|session[_ -]?(?:destroy|cleanup)', re.I)
+    failure = re.compile(r'failed|error|exception|traceback', re.I)
+    lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
+    errors = [f'{index}: {line}' for index, line in enumerate(lines, 1)
+              if (lifecycle.search(line) and failure.search(line))
+              or 'Error running application handler' in line]
+    assert not errors, 'Unexpected backend session cleanup failures in '+str(path)+'\n'+'\n'.join(errors)
+
+
+@contextmanager
+def _owned_viewer_server(directory, *, expiration_ms=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    log = (directory / "server.log").open("w", encoding="utf-8")
-    app = Path(__file__).with_name("app.py")
-    process = subprocess.Popen([sys.executable, "-m", "panel", "serve", str(app),
-        "--address", "127.0.0.1", "--port", str(port), "--num-procs", "1"], stdout=log, stderr=subprocess.STDOUT)
+    path = directory / 'server.log'
+    log = path.open('w', encoding='utf-8')
+    app = Path(__file__).with_name('app.py')
+    command = [sys.executable, '-m', 'panel', 'serve', str(app),
+               '--address', '127.0.0.1', '--port', str(port), '--num-procs', '1']
+    if expiration_ms is not None:
+        command.extend(['--check-unused-sessions', '100', '--unused-session-lifetime', str(expiration_ms)])
+    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                raise RuntimeError((directory / "server.log").read_text(encoding="utf-8"))
+                raise RuntimeError(path.read_text(encoding='utf-8'))
             try:
-                with socket.create_connection(("127.0.0.1", port), timeout=.2):
+                with socket.create_connection(('127.0.0.1', port), timeout=.2):
                     break
             except OSError:
                 time.sleep(.1)
         else:
-            raise TimeoutError("Panel integration server did not start")
-        yield f"http://127.0.0.1:{port}/app"
+            raise TimeoutError('Panel integration server did not start')
+        yield f'http://127.0.0.1:{port}/app'
     finally:
         process.terminate()
         try: process.wait(timeout=10)
@@ -61,7 +69,30 @@ def viewer_url(tmp_path_factory, request):
         log.close()
         import shutil
         destination = Path('build/browser-server.log'); destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(directory / 'server.log', destination)
+        shutil.copyfile(path, destination)
+        _assert_clean_lifecycle_log(path)
+
+
+@pytest.fixture(scope='session')
+def viewer_url(tmp_path_factory, request):
+    supplied = request.config.getoption('--viewer-url')
+    if supplied:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(supplied)
+        if parsed.scheme not in {'http', 'https'} or not parsed.netloc or parsed.query or parsed.fragment:
+            raise ValueError('--viewer-url must be an HTTP(S) app URL without a query or fragment')
+        yield supplied.rstrip('/')
+        return
+    with _owned_viewer_server(tmp_path_factory.mktemp('viewer-server')) as url:
+        yield url
+
+
+@pytest.fixture(scope='session')
+def lifecycle_viewer_url(tmp_path_factory):
+    # This harness check owns only its dedicated local server, even when the
+    # other workflows borrow an external endpoint through --viewer-url.
+    with _owned_viewer_server(tmp_path_factory.mktemp('lifecycle-server'), expiration_ms=2000) as url:
+        yield url
 
 
 @pytest.fixture(autouse=True)

@@ -11,6 +11,41 @@ if 'remediation' in pn.state.session_args:
     gui = GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=500)
     result = pn.pane.HTML('')
     action = pn.widgets.Button(name='Check remediation')
+    extra_views = []
+    if mode == 'r57':
+        from pathlib import Path
+        from uuid import UUID
+        from hashlib import sha256
+        from matplotlib import colormaps
+        from matplotlib.colors import LinearSegmentedColormap
+        from alg_graphs import GraphVisualization
+        token = UUID(pn.state.session_args['cleanup_audit'][0].decode()).hex
+        cleanup_session_key = sha256(pn.state.curdoc.session_context.id.encode()).hexdigest()[:16]
+        resource_key = token+'_'+cleanup_session_key
+        audit_path = Path(__file__).resolve().parents[2] / 'build' / 'browser-lifecycle' / (token+'.'+cleanup_session_key+'.json')
+        audit_path.parent.mkdir(parents=True,exist_ok=True)
+        caller_path = audit_path.with_suffix('.caller.json')
+        renderer = GraphVisualization(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)})
+        victim = GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=400)
+        gui_row, renderer_pane, victim_row = gui.view(), renderer.view(), victim.view()
+        extra_views = [renderer_pane,victim_row]
+        owned_name,caller_name = 'session_owned_'+resource_key,'session_caller_'+resource_key
+        colormaps.register(LinearSegmentedColormap.from_list(owned_name,['red','blue']))
+        colormaps.register(LinearSegmentedColormap.from_list(caller_name,['black','white']))
+        def finish_session(context,owners=(gui,renderer,victim),views=(gui_row,renderer_pane,victim_row),
+                           registry=colormaps,owned=owned_name,caller=caller_name,path=audit_path,serialize=json.dumps):
+            for owner in owners:
+                owner.close()
+            if owned in registry:
+                registry.unregister(owned)
+            result=dict(closed=all(owner.closed for owner in owners),
+                        roots_released=not views[0]._mounts.roots and not views[1]._models and not views[2]._mounts.roots,
+                        owned_palette_removed=owned not in registry,caller_palette_preserved=caller in registry)
+            path.write_text(serialize(result),encoding='utf-8')
+        def caller_callback(context,path=caller_path):
+            path.write_text('{"caller_callback_ran": true}',encoding='utf-8')
+        pn.state.curdoc.on_session_destroyed(finish_session)
+        pn.state.curdoc.on_session_destroyed(caller_callback)
     def verify_remediation(event):
         if mode == 'r50':
             gui.vis.set_signal([1.,2.,3.])
@@ -51,6 +86,8 @@ if 'remediation' in pn.state.session_args:
                 rejected=False
             good=gui.G.copy();nx.set_edge_attributes(good,2,'cost')
             payload=dict(rejected=rejected,figure_preserved=before==gui.vis.fig.to_json(),valid_diameter=compute_graph_diameter(good,weight='cost'))
+        elif mode == 'r57':
+            payload=dict(owners=3,expires_on_disconnect=True,session_key=cleanup_session_key)
         elif mode == 'r56':
             from alg_graphs import compute_shortest_paths
             route=nx.DiGraph();route.add_edge(0,1,cost=np.int64(2**62));route.add_edge(1,2,cost=np.int64(2**62))
@@ -84,8 +121,8 @@ if 'remediation' in pn.state.session_args:
             raise ValueError('Unknown remediation mode')
         result.object = '<pre data-remediation-state>'+escape(json.dumps(payload))+'</pre>'
     action.on_click(verify_remediation)
-    pn.state.curdoc.on_session_destroyed(lambda context:gui.close())
-    pn.Column(gui.view(),action,result).servable(title='Remediation verification')
+    pn.state.curdoc.on_session_destroyed(lambda context,gui=gui:gui.close())
+    pn.Column(gui.view(),*extra_views,action,result).servable(title='Remediation verification')
 elif pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
     import networkx as nx
     from alg_graphs import GraphVisualization
@@ -117,7 +154,7 @@ elif pn.state.session_args.get('standalone', [b'0'])[0] == b'1':
         renderer.update(nodes=True,edges=False,arrows=False,signal=False,refresh=True)
     edit.on_click(publish)
     close.on_click(lambda event: renderer.close())
-    pn.state.curdoc.on_session_destroyed(lambda context: renderer.close())
+    pn.state.curdoc.on_session_destroyed(lambda context,renderer=renderer: renderer.close())
     pn.Column(pn.Row(append,replace,remove,edit,close,recreate),host).servable()
 else:
     """Local, seeded integration fixture using the production viewer and controls."""
@@ -315,10 +352,10 @@ else:
     runtime_name = 'viewer_runtime_' + uuid4().hex
     palette_result = pn.pane.HTML('')
     palette_actions = []
-    def remove_runtime_palette():
-        if runtime_name in colormaps:
-            colormaps.unregister(runtime_name)
-    pn.state.curdoc.on_session_destroyed(lambda context: remove_runtime_palette())
+    def remove_runtime_palette(registry=colormaps,name=runtime_name):
+        if name in registry:
+            registry.unregister(name)
+    pn.state.curdoc.on_session_destroyed(lambda context,remove=remove_runtime_palette: remove())
     for stage in ('Register', 'Replace', 'Remove'):
         action = pn.widgets.Button(name=stage+' runtime palette')
         def change_runtime_palette(event, stage=stage):
@@ -373,7 +410,7 @@ else:
         cleanup_check.disabled = False
         cleanup_mount.disabled = True
     cleanup_mount.on_click(mount_cleanup_victim)
-    pn.state.curdoc.on_session_destroyed(lambda context: cleanup_victim.get('gui') and cleanup_victim['gui'].close())
+    pn.state.curdoc.on_session_destroyed(lambda context,victims=cleanup_victim: victims.get('gui') and victims['gui'].close())
     cleanup_result = pn.pane.HTML('')
     def check_cleanup(event):
         victim = cleanup_victim.pop('gui')

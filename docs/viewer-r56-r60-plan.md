@@ -52,4 +52,22 @@ The already reviewed R57 test-app lifecycle errors remain at this step; these
 browser passes are not claimed as clean session-teardown evidence. Raw results:
 build/quality/r56-*.
 
-Pending: R57, R58, R59, R60.
+### R57 — complete
+
+Session callbacks capture their owners, dictionaries, registry and palette name;
+no cleanup action depends on cleared script globals. The owned-server context
+checks lifecycle failures and application startup failures after teardown, while
+retaining unrelated deprecation/sizing warnings and preserving borrowed servers.
+Nine initial regressions failed before the fix; all 18 harness tests now pass.
+
+Each pinned stack passes eight selected Chromium cases and eight WebKit cases,
+including true session expiration of GUI/standalone/child renderers, runtime
+registry recovery, interrupted cleanup and the R56 route. Audits identify the
+connected session rather than accepting an earlier HTTP-created session's report.
+The dedicated server uses a 2-second unused-session lifetime to allow initial
+document delivery; the test verifies the session is alive before disconnecting
+and waits for that exact session's root/palette/caller-callback results. Backend
+log guards remain enabled for all local browser workflows. Notebook execution
+passes on both stacks. Raw evidence: build/quality/r57-*.
+
+Pending: R58, R59, R60.

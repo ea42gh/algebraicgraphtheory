@@ -1430,3 +1430,29 @@ def test_shortest_path_cost_arithmetic_rejects_overflow_and_keeps_viewer_usable(
     field=viewer.get_by_label('Node size',exact=True)
     field.fill('22');field.press('Tab')
     wait_plot(viewer,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===22:Array.from(s).every(v=>v===22)}")
+
+
+@pytest.mark.parametrize('dimension',[2,3],ids=['2D','3D'])
+def test_session_expiration_releases_owned_resources_and_preserves_caller_resources(page,lifecycle_viewer_url,dimension):
+    """R57: actual session destruction releases owners and reports backend failures."""
+    import time
+    from uuid import uuid4
+    token=uuid4().hex
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(lifecycle_viewer_url+f'?remediation=r57&dimension={dimension}&cleanup_audit={token}')
+    expect(page.locator('.js-plotly-plot:visible')).to_have_count(3)
+    page.get_by_role('button',name='Check remediation',exact=True).click()
+    state=page.locator('[data-remediation-state]')
+    expect(state).to_contain_text('"owners": 3')
+    session_key=json.loads(state.inner_text())['session_key']
+    path=Path(__file__).resolve().parents[2]/'build'/'browser-lifecycle'/(token+'.'+session_key+'.json')
+    caller=path.with_suffix('.caller.json')
+    assert not path.exists(),'The connected session was already disposed'
+    page.close()
+    deadline=time.monotonic()+10
+    while time.monotonic()<deadline and not (path.exists() and caller.exists()):
+        time.sleep(.02)
+    assert path.exists() and caller.exists(),'Session cleanup did not complete'
+    assert json.loads(path.read_text(encoding='utf-8'))==dict(closed=True,roots_released=True,owned_palette_removed=True,caller_palette_preserved=True)
+    assert json.loads(caller.read_text(encoding='utf-8'))=={'caller_callback_ran':True}
+    assert errors==[]
