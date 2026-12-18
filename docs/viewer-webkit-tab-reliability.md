@@ -190,3 +190,11 @@ initial stopped state after evidence collection. The course container/kernels
 and buildx helper remained running. Generated notebooks, logs, traces and wheel
 artifacts stay ignored; only cleared notebook source and curated results are
 committed.
+
+
+Supported-floor update: [R85](viewer-r82-r85-plan.md) removes the historical
+legacy child-update queue backport after the Python 3.12 / Panel 1.11 floor
+change. Native Panel now owns serialization and retained update promises.
+Header identity, per-root ownership, shared-host cleanup and exact caller-hook
+restoration remain; the historical backport evidence above is not a current
+custom-view queue guarantee.

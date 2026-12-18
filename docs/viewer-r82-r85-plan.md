@@ -115,3 +115,33 @@ through the real control as well. This qualifies the original R81 viewer-probe
 evidence; its plain Panel reproducer and deterministic transport tests remain
 valid. All 48 notebook/template sources validate. Evidence: r84-* under
 build/quality/ and frontend-*.json under build/browser-proof/ in the containers.
+
+
+### R85 - complete
+
+Removed the superseded legacy child-update queue, forwarding inference, temporary
+bridges and generation state. Supported Panel >=1.11 owns native serialization;
+the adapter never replaces update_children. Header identity, per-root/shared-host
+ownership, removal and exact caller-hook restoration remain scoped. Custom views
+retain their own child-update contract; private post-destruction behavior is not
+extended. API/compatibility guidance and the historical tab report clarify this
+boundary.
+
+Six replacement contract tests exercise method identity, retained before/after
+notifications through one/two caller layers, visible rejection and recovery. Five
+reject the old backport (including the two stalled pre-forward cases); one was
+already correct. All 105 shipped frontend tests now pass with zero skips. Seventeen
+obsolete backport-only cases were retired with the deleted implementation, rather
+than retained as unsupported compatibility promises. Existing header, gesture,
+ARIA, isolation/collection, disposal, camera and benchmark tests remain enabled.
+
+Both stacks pass 88 configuration and 107 focused lifecycle tests and execute the
+companion/lifecycle notebooks. Fifteen native cases per Chromium/WebKit engine
+pass, including real before/during/after notifications across one/two caller
+layers, gated native builds (maximum concurrency one), preserved camera/styles,
+retained handles, remount, queued caller work, removal and automatic closure.
+Native method identity remains untouched during ownership and after close, and
+no legacy queue is allocated. Unexpected frontend/backend error checks remain
+strict with acknowledged server shutdown. Fresh editable/isolated-wheel assets,
+models and cleanup smoke passes on both stacks. Evidence: r85-* under
+build/quality/. Complete Python and final cross-step browser checks follow below.

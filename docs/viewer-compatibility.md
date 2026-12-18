@@ -92,6 +92,13 @@ Plotly 7.2.0 passes the current endpoint. The declared bound expands from `<7` t
 | Param watcher handles, `pn.Param._widgets`, widget `_in_process__events` | Owned subscriptions release handles; control tests use stored widgets and frontend events. Only an owned active frontend event suppresses rethrow after a persistent validation alert; Python calls still raise in the same document. |
 | Bokeh/Panel frontend child views and Plotly promise/camera hooks | The shipped JavaScript tests verify adapters; live notebook first-drag/refresh/reset checks remain required after dependency changes. Python-only model tests do not establish browser compatibility. |
 
+The supported Panel >=1.11 floor supplies native child-update serialization.
+R85 retires the legacy queue backport: the scoped tab adapter owns header identity
+and lifetime cleanup only, never update_children. It neither guesses forwarding
+calls nor extends post-destruction/private custom-view update semantics. Native
+queue promises, errors, caller hooks and recovery remain framework-owned.
+See [R82-R85 verification](viewer-r82-r85-plan.md).
+
 ## Reproduction and maintenance
 
 Use the exact Python image from `.gitlab-ci.yml`. From the repository root in

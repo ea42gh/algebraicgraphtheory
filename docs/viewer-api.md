@@ -203,5 +203,7 @@ A per-root lifetime owns scoped adapters on the viewer's descendant/containing
 Tabs; changed header metadata still uses native rendering. Temporary hiding keeps
 containing bindings alive, while close releases them even when hidden. Shared
 hosts retain other viewers' ownership. Caller callbacks/hooks and sibling tabs
-remain untouched; the legacy child-build queue preserves errors and recovery.
+remain untouched. Supported Panel versions own native child-update serialization,
+including retained caller handles; the header adapter never wraps child updates.
+Custom native views retain responsibility for their own update contract.
 See [tab reliability and ownership](viewer-webkit-tab-reliability.md).

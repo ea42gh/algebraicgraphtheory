@@ -1992,18 +1992,18 @@ def test_supplemental_color_attributes_restore_later_caller_state(viewer,viewer_
         number(viewer,'Node size',24);wait_state(viewer,'node_size',24)
 
 
-def test_idle_native_destruction_retires_legacy_handles_without_wrapping_current_queue(page,viewer_url):
+def test_idle_native_destruction_preserves_native_update_identity(page,viewer_url):
     """R68 final boundary: native destruction remains final after idle hook restoration."""
     errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
     page.goto(viewer_url+'?shared_tabs=1')
     expect(page.get_by_text('Away content',exact=True)).to_be_visible()
     page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click();plot(page).wait_for()
-    legacy=page.evaluate("""()=>{window.destroyedHost=("""+_TAB_VIEW+""")('Away');
+    page.evaluate("""()=>{window.destroyedHost=("""+_TAB_VIEW+""")('Away');
       window.retainedDestroyUpdate=destroyedHost.update_children;
       window.originalDestroyUpdate=destroyedHost._alg_graphs_tab_headers.methods.get('update_children')?.original??destroyedHost.update_children;
       window.destroyedBuilds=0;const build=destroyedHost.build_child_views;
       destroyedHost.build_child_views=function(...args){destroyedBuilds++;return build.apply(this,args);};
-      return !('_children_update' in destroyedHost);
+      if(destroyedHost._alg_graphs_tab_headers.methods.has('update_children'))throw new Error('Child update method was wrapped');
     }""")
     page.get_by_role('button',name='Close A',exact=True).click()
     expect(page.get_by_role('button',name='Close A',exact=True)).to_be_disabled()
@@ -2011,13 +2011,7 @@ def test_idle_native_destruction_retires_legacy_handles_without_wrapping_current
     page.get_by_role('button',name='Remove caller host',exact=True).click()
     expect(page.get_by_role('button',name='Remove caller host',exact=True)).to_be_disabled()
     page.wait_for_function('()=>destroyedHost.is_destroyed')
-    if legacy:
-        page.evaluate('async()=>{await retainedDestroyUpdate.call(destroyedHost);}')
-        assert page.evaluate('()=>destroyedHost._alg_graphs_tab_queue.temporary') is None
-    else:
-        # The unwrapped current-stack method belongs to Panel; its private
-        # post-destruction calls are not extended by our legacy adapter.
-        assert page.evaluate('()=>retainedDestroyUpdate===originalDestroyUpdate&&!destroyedHost._alg_graphs_tab_queue')
+    assert page.evaluate('()=>retainedDestroyUpdate===originalDestroyUpdate&&!destroyedHost._alg_graphs_tab_queue')
     assert page.evaluate('()=>destroyedBuilds')==0
     assert page.evaluate('()=>destroyedHost.update_children===originalDestroyUpdate')
     page.get_by_role('button',name='Close B',exact=True).click()
@@ -2099,8 +2093,9 @@ def test_pending_construction_refresh_failure_preserves_caller_and_survivor(view
     wait_plot(viewer, "p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===25:Array.from(s).every(v=>v===25)}")
 
 @pytest.mark.parametrize('depth', [1, 2])
-def test_forwarded_native_notifications_stay_serialized(page, viewer_url, depth):
-    """R78: callbacks after forwarding cannot reopen native entry across remounts."""
+@pytest.mark.parametrize('phase', ['before','during','after'])
+def test_forwarded_native_notifications_stay_serialized(page, viewer_url, depth, phase):
+    """R85: native queues own before/during/after notifications across composed caller hooks."""
     page.goto(viewer_url + '?shared_tabs=1')
     expect(page.get_by_text('Away content', exact=True)).to_be_visible()
     page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click(); plot(page).wait_for()
@@ -2108,16 +2103,19 @@ def test_forwarded_native_notifications_stay_serialized(page, viewer_url, depth)
     page.get_by_role('button', name='Close A', exact=True).click()
     expect(page.get_by_role('button', name='Close A', exact=True)).to_be_disabled()
     page.wait_for_function('()=>!forwardHost._alg_graphs_tab_headers')
-    page.evaluate("""depth=>{
+    page.evaluate("""({depth,phase})=>{
+      window.forwardPhase=phase;
+      const notify=receiver=>{if(window.forwardProbe&&!window.forwardNotified){forwardNotified=true;window.forwardSecond=forwardRetained.call(receiver);}};
       const decorate=delegate=>function(...args){
+        if(phase==='before')notify(this);
         const result=delegate.apply(this,args);
-        if(window.forwardProbe&&!window.forwardNotified){forwardNotified=true;window.forwardSecond=forwardRetained.call(this);}
+        if(phase==='after')notify(this);
         return result;
       };
       let hook=forwardRetained;
       for(let i=0;i<depth;i++)hook=decorate(hook);
       forwardHost.update_children=hook;window.forwardExpected=hook;
-    }""", depth)
+    }""", dict(depth=depth,phase=phase))
     page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click(); plot(page).wait_for()
     before = camera(page)
     page.evaluate("""()=>{
@@ -2125,6 +2123,7 @@ def test_forwarded_native_notifications_stay_serialized(page, viewer_url, depth)
       forwardHost.build_child_views=async function(...args){
         forwardCounts.entered++;forwardCounts.active++;forwardCounts.max=Math.max(forwardCounts.max,forwardCounts.active);
         try{
+          if(forwardPhase==='during'&&!forwardNotified){forwardNotified=true;window.forwardSecond=forwardRetained.call(forwardHost);}
           if(forwardCounts.entered===1)await new Promise(resolve=>window.releaseForward=resolve);
           return await build.apply(this,args);
         }finally{forwardCounts.active--;}
@@ -2135,6 +2134,7 @@ def test_forwarded_native_notifications_stay_serialized(page, viewer_url, depth)
     entered = page.evaluate('()=>forwardCounts.entered')
     page.evaluate('async()=>{releaseForward();await Promise.all([forwardFirst,forwardSecond]);forwardProbe=false;}')
     assert entered == 1 and page.evaluate('()=>forwardCounts.max') == 1
+    assert page.evaluate("()=>forwardHost.update_children===forwardExpected&&!forwardHost._alg_graphs_tab_queue&&!forwardHost._alg_graphs_tab_headers.methods.has('update_children')")
     assert coordinates(camera(page)) == pytest.approx(coordinates(before), abs=1e-6)
     tab(page, 'Nodes'); number(page, 'Node size', 27)
     wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===27:Array.from(s).every(v=>v===27)}")

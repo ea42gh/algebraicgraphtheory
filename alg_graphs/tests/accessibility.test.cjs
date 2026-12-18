@@ -461,23 +461,13 @@ test('retirement preserves caller hook changes and leaves unrelated sibling tabs
   const before=host.calls;host._update_headers();assert.equal(calls,1);assert.equal(host.calls,before+1);
 });
 
-test('legacy child construction is serialized and each failure remains visible with recovery',async()=>{
-  const tabs=nativeTabs(),l=tabLifetime('queue'),calls=[],gates=[];
-  tabs.update_children=function(value){calls.push(value);return new Promise((resolve,reject)=>gates.push({resolve,reject}));};
-  const original=tabs.update_children;bindHeaders(l,tabs);
-  const first=tabs.update_children('first'),second=tabs.update_children('second');
-  await Promise.resolve();assert.deepEqual(calls,['first']);
-  gates[0].reject(new Error('native build failure'));await assert.rejects(first,/native build failure/);
-  await Promise.resolve();assert.deepEqual(calls,['first','second']);gates[1].resolve(2);assert.equal(await second,2);
-  closeLifetime(l);assert.equal(tabs.update_children,original);
-});
 
 test('native child queues stay untouched and owner close preserves queued native work',async()=>{
   const current=nativeTabs();current._children_update=Promise.resolve();const original=current.update_children,l=tabLifetime('current');
   bindHeaders(l,current);assert.equal(current.update_children,original);closeLifetime(l);
-  const legacy=nativeTabs(),other=tabLifetime('closed');bindHeaders(other,legacy);
-  const retained=legacy.update_children;const queued=legacy.update_children();closeLifetime(other);await queued;assert.equal(legacy.updates,1);
-  await retained.call(legacy);assert.equal(legacy.updates,2);
+  const plain=nativeTabs(),other=tabLifetime('closed');bindHeaders(other,plain);
+  const retained=plain.update_children;const queued=plain.update_children();closeLifetime(other);await queued;assert.equal(plain.updates,1);
+  await retained.call(plain);assert.equal(plain.updates,2);
 });
 
 test('native ancestor removal releases every owner ledger and calls original remove exactly once',()=>{
@@ -554,42 +544,6 @@ ${nativeTabs.toString()}
   `;
   const result=spawnSync(process.execPath,['--expose-gc'],{input:script,encoding:'utf8'});
   assert.equal(result.status,0,(result.error?.stack??'')+result.stdout+result.stderr);
-});
-
-
-test('retirement preserves caller work queued before and after close with visible failures',async()=>{
-  for(const reject of [false,true]){
-    const tabs=nativeTabs(),l=tabLifetime('in-flight'),calls=[],gates=[];
-    tabs.update_children=function(value){calls.push(value);return new Promise((resolve,reject)=>gates.push({resolve,reject}));};
-    const original=tabs.update_children;bindHeaders(l,tabs);const retained=tabs.update_children;
-    const first=tabs.update_children('entered'),before=tabs.update_children('before close');
-    const outcome=first.then(value=>({value}),error=>({error}));
-    await Promise.resolve();closeLifetime(l);
-    const caller=tabs.update_children('caller'),composed=retained.call(tabs,'retained');
-    await Promise.resolve();assert.deepEqual(calls,['entered']);
-    if(reject)gates[0].reject(new Error('entered build failed'));else gates[0].resolve(1);
-    const result=await outcome;
-    if(reject)assert.match(result.error.message,/entered build failed/);else assert.equal(result.value,1);
-    await Promise.resolve();assert.deepEqual(calls,['entered','before close']);
-    gates[1].resolve(2);assert.equal(await before,2);
-    await Promise.resolve();assert.deepEqual(calls,['entered','before close','caller']);
-    gates[2].resolve(3);assert.equal(await caller,3);
-    await Promise.resolve();assert.deepEqual(calls,['entered','before close','caller','retained']);
-    gates[3].resolve(4);assert.equal(await composed,4);
-    assert.equal(tabs.update_children,original);assert.equal(tabs._alg_graphs_tab_headers,undefined);
-  }
-});
-
-test('a remount during retirement preserves native requests and caller hooks',async()=>{
-  const tabs=nativeTabs(),a=tabLifetime('old'),b=tabLifetime('new'),calls=[];let finish;
-  tabs.update_children=function(value){calls.push(value);return value==='first'?new Promise(resolve=>finish=resolve):Promise.resolve(value);};
-  bindHeaders(a,tabs);const first=tabs.update_children('first'),old=tabs.update_children('old');
-  await Promise.resolve();closeLifetime(a);bindHeaders(b,tabs);
-  const next=tabs.update_children('new');finish(1);await first;await old;assert.equal(await next,'new');
-  assert.deepEqual(calls,['first','old','new']);
-  const owned=tabs.update_children;tabs.update_children=function(...args){return owned.apply(this,args);};
-  const caller=tabs.update_children;closeLifetime(b);assert.equal(tabs.update_children,caller);
-  assert.equal(await caller.call(tabs,'after'),'after');
 });
 
 
@@ -706,98 +660,6 @@ test('live tab location invalidates native geometry only when location changes',
 });
 
 
-test('native removal cancels unstarted builds but preserves the entered result',async()=>{
-  const tabs=nativeTabs(),life=tabLifetime('removed'),calls=[];let release;
-  tabs.update_children=function(value){calls.push(value);return value==='first'?new Promise(resolve=>release=resolve):Promise.resolve(value);};
-  bindHeaders(life,tabs);const retained=tabs.update_children;
-  const first=tabs.update_children('first'),backlog=tabs.update_children('cancel');
-  await Promise.resolve();tabs.remove();release(17);
-  assert.equal(await first,17);assert.equal(await backlog,undefined);
-  assert.deepEqual(calls,['first']);assert.equal(await retained.call(tabs,'after remove'),undefined);
-  assert.deepEqual(calls,['first']);closeLifetime(life);
-});
-
-test('queued caller rejection after last-owner close remains visible and permits recovery',async()=>{
-  const tabs=nativeTabs(),life=tabLifetime('caller-failure');let release;
-  tabs.update_children=value=>value==='gate'?new Promise(resolve=>release=resolve):
-    value==='fail'?Promise.reject(new Error('caller failed')):Promise.resolve(value);
-  bindHeaders(life,tabs);const first=tabs.update_children('gate');await Promise.resolve();
-  const second=tabs.update_children('fail');const rejected=assert.rejects(second,/caller failed/);
-  closeLifetime(life);release(1);await first;await rejected;
-  assert.equal(await tabs.update_children('recovery'),'recovery');
-});
-
-
-test('retained hooks share the new generation queue after quiescent restoration',{timeout:3000},async()=>{
-  const tabs=nativeTabs(),a=tabLifetime('first-owner'),b=tabLifetime('second-owner'),calls=[],gates=[];
-  tabs.update_children=function(value){calls.push(value);return new Promise((resolve,reject)=>gates.push({resolve,reject}));};
-  const original=tabs.update_children;bindHeaders(a,tabs);const old=tabs.update_children;closeLifetime(a);
-  assert.equal(tabs.update_children,original);bindHeaders(b,tabs);
-  const first=tabs.update_children('new'),second=old.call(tabs,'retained');
-  await Promise.resolve();assert.deepEqual(calls,['new']);gates[0].resolve(1);await first;
-  await Promise.resolve();assert.deepEqual(calls,['new','retained']);gates[1].resolve(2);assert.equal(await second,2);
-  closeLifetime(b);assert.equal(tabs.update_children,original);
-});
-
-test('retained unowned work temporarily gates native callers and restores exact identity',{timeout:3000},async()=>{
-  const tabs=nativeTabs(),life=tabLifetime('retired'),calls=[],gates=[];
-  tabs.update_children=function(value){calls.push(value);return new Promise(resolve=>gates.push(resolve));};
-  const original=tabs.update_children;bindHeaders(life,tabs);const old=tabs.update_children;closeLifetime(life);
-  const first=old.call(tabs,'retained'),second=tabs.update_children('native caller');
-  await Promise.resolve();assert.deepEqual(calls,['retained']);gates[0](1);await first;
-  await Promise.resolve();assert.deepEqual(calls,['retained','native caller']);gates[1](2);await second;
-  assert.equal(tabs.update_children,original);assert.equal(tabs._alg_graphs_tab_headers,undefined);
-});
-
-test('remount absorbs a temporary gate and synchronous caller composition delegates once',{timeout:3000},async()=>{
-  const tabs=nativeTabs(),a=tabLifetime('a'),b=tabLifetime('b'),calls=[];let release;
-  tabs.update_children=function(value){calls.push(value);return value==='first'?new Promise(resolve=>release=resolve):Promise.resolve(value);};
-  bindHeaders(a,tabs);const old=tabs.update_children;closeLifetime(a);
-  let hooks=0;const caller=function(...args){hooks++;return old.apply(this,args);};tabs.update_children=caller;
-  const first=old.call(tabs,'first');await Promise.resolve();bindHeaders(b,tabs);
-  const second=tabs.update_children('second');release(1);await first;assert.equal(await second,'second');
-  assert.deepEqual(calls,['first','second']);assert.equal(hooks,1);
-  closeLifetime(b);assert.equal(tabs.update_children,caller);
-  assert.equal(await tabs.update_children('after'),'after');assert.equal(hooks,2);
-});
-
-test('temporary unowned queue observes native removal and cancels its backlog',{timeout:3000},async()=>{
-  const tabs=nativeTabs(),life=tabLifetime('gone'),calls=[];let release;
-  tabs.update_children=function(value){calls.push(value);return new Promise(resolve=>release=resolve);};
-  bindHeaders(life,tabs);const old=tabs.update_children;closeLifetime(life);
-  const first=old.call(tabs,'first');await Promise.resolve();const second=tabs.update_children('cancel');
-  tabs.remove();release(1);await first;assert.equal(await second,undefined);
-  assert.deepEqual(calls,['first']);assert.equal(tabs.removed,1);
-  assert.equal(await old.call(tabs,'after remove'),undefined);
-});
-
-test('retained-generation rejection reaches its caller and does not poison recovery',{timeout:3000},async()=>{
-  const tabs=nativeTabs(),a=tabLifetime('old'),b=tabLifetime('new');let release;
-  tabs.update_children=value=>value==='gate'?new Promise(resolve=>release=resolve):value==='fail'?Promise.reject(new Error('retained failure')):Promise.resolve(value);
-  bindHeaders(a,tabs);const old=tabs.update_children;closeLifetime(a);bindHeaders(b,tabs);
-  const first=tabs.update_children('gate');await Promise.resolve();
-  const failed=old.call(tabs,'fail');const rejected=assert.rejects(failed,/retained failure/);
-  release(1);await first;await rejected;assert.equal(await tabs.update_children('recover'),'recover');closeLifetime(b);
-});
-
-
-test('removal during a composed hook prevents its retained native delegate',{timeout:3000},async()=>{
-  const tabs=nativeTabs(),a=tabLifetime('before'),b=tabLifetime('after');let builds=0;
-  tabs.update_children=()=>{builds++;return Promise.resolve();};
-  bindHeaders(a,tabs);const old=tabs.update_children;closeLifetime(a);
-  tabs.update_children=function(){tabs.remove();return old.call(this);};bindHeaders(b,tabs);
-  await tabs.update_children();assert.equal(builds,0);assert.equal(tabs.removed,1);closeLifetime(b);
-});
-
-test('synchronous native notifications enqueue the currently installed method',{timeout:3000},async()=>{
-  const tabs=nativeTabs(),life=tabLifetime('nested'),calls=[];let release,later;
-  tabs.update_children=function(value){calls.push(value);if(value==='first'){later=tabs.update_children('second');return new Promise(resolve=>release=resolve);}return Promise.resolve(value);};
-  bindHeaders(life,tabs);const first=tabs.update_children('first');await Promise.resolve();
-  assert.deepEqual(calls,['first']);release(1);await first;assert.equal(await later,'second');
-  assert.deepEqual(calls,['first','second']);closeLifetime(life);
-});
-
-
 for(const release of ['pair','root','dispose'])for(const refresh of [false,true])for(const edit of ['write','remove']){
   test(`supplemental color ownership preserves later ${edit} through ${release}, refresh=${refresh}`,()=>{
     const f=setup();f.state.dispose();const children=f.owner.children();
@@ -820,64 +682,43 @@ for(const release of ['pair','root','dispose'])for(const refresh of [false,true]
 }
 
 
-test('idle native destruction retires a retained adapter after hook restoration',{timeout:3000},async()=>{
-  const tabs=nativeTabs(),life=tabLifetime('idle removal');tabs.is_destroyed=false;
-  const remove=tabs.remove;tabs.remove=function(...args){const result=remove.apply(this,args);this.is_destroyed=true;return result;};
-  const original=tabs.update_children;bindHeaders(life,tabs);const old=tabs.update_children;closeLifetime(life);
-  assert.equal(tabs.update_children,original);tabs.remove();
-  assert.equal(await old.call(tabs),undefined);assert.equal(tabs.updates,0);
-  assert.equal(tabs.update_children,original);assert.equal(tabs._alg_graphs_tab_queue.temporary,null);
+test('header adapters never replace caller child update methods',()=>{
+  const tabs=nativeTabs(),a=tabLifetime('identity-a'),b=tabLifetime('identity-b');
+  const native=tabs.update_children;bindHeaders(a,tabs);
+  assert.equal(tabs.update_children,native);assert.equal(tabs._alg_graphs_tab_queue,undefined);
+  bindHeaders(b,tabs);closeLifetime(a);assert.equal(tabs.update_children,native);
+  const caller=function(...args){return native.apply(this,args);};tabs.update_children=caller;
+  closeLifetime(b);assert.equal(tabs.update_children,caller);
 });
 
-for (const composed of [false, true]) {
-  test(`retained synchronous native notifications stay queued, composed=${composed}`, {timeout:3000}, async()=>{
-    const tabs=nativeTabs(),a=tabLifetime('notify-old'),b=tabLifetime('notify-new');
-    let retained,later,release,active=0,max=0;const calls=[];
-    tabs.update_children=function(value){
-      calls.push(value);active++;max=Math.max(max,active);
-      if(value==='first'){
-        later=retained.call(tabs,'second');
-        return new Promise(resolve=>release=()=>{active--;resolve(1);});
-      }
-      active--;return Promise.resolve(2);
-    };
-    bindHeaders(a,tabs);retained=tabs.update_children;closeLifetime(a);
-    let hooks=0;
-    if(composed)tabs.update_children=function(...args){hooks++;return retained.apply(this,args);};
-    bindHeaders(b,tabs);
-    const first=tabs.update_children('first');await Promise.resolve();
-    const entered=calls.slice();release();await first;await later;closeLifetime(b);
-    assert.deepEqual(entered,['first']);assert.equal(max,1);
-    assert.deepEqual(calls,['first','second']);assert.equal(hooks,composed?1:0);
+for(const phase of ['before','after'])for(const depth of [1,2]){
+  test(`retired backport leaves ${phase} forwarding notifications to caller, layers=${depth}`,{timeout:3000},async()=>{
+    const tabs=nativeTabs(),a=tabLifetime('base'),calls=[],notifications=[];
+    tabs.update_children=function(value){calls.push(value);return Promise.resolve(value);};
+    bindHeaders(a,tabs);const retained=tabs.update_children;closeLifetime(a);
+    let previous=retained,last;
+    for(let i=0;i<depth;i++){
+      const forward=previous;
+      tabs.update_children=function(value){
+        if(value==='request'&&phase==='before')notifications.push(retained.call(this,'notification'));
+        const result=forward.call(this,value);
+        if(value==='request'&&phase==='after')notifications.push(retained.call(this,'notification'));
+        return result;
+      };
+      last=tabLifetime('caller-'+i);bindHeaders(last,tabs);previous=tabs.update_children;
+      if(i+1<depth)closeLifetime(last);
+    }
+    assert.equal(await tabs.update_children('request'),'request');await Promise.all(notifications);
+    assert.equal(calls.length,depth+1);assert.equal(tabs._alg_graphs_tab_queue,undefined);
+    const caller=tabs.update_children;closeLifetime(last);assert.equal(tabs.update_children,caller);
   });
 }
 
-for (const depth of [1, 2]) {
-  test(`native entry stays consumed after forwarding through ${depth} hook layers`, {timeout:3000}, async()=>{
-    const tabs=nativeTabs(),a=tabLifetime('consumed-base');
-    let release,active=0,max=0;const calls=[],notifications=[];
-    tabs.update_children=function(value){
-      calls.push(value);active++;max=Math.max(max,active);
-      if(value==='first')return new Promise(resolve=>release=()=>{active--;resolve(1);});
-      active--;return Promise.resolve(value);
-    };
-    bindHeaders(a,tabs);const retained=tabs.update_children;closeLifetime(a);
-    let delegate=retained;
-    for(let i=0;i<depth;i++){
-      const previous=delegate;
-      tabs.update_children=function(value){
-        const result=previous.call(this,value);
-        if(value==='first')notifications.push(retained.call(this,'notification'));
-        return result;
-      };
-      const life=tabLifetime('layer-'+i);bindHeaders(life,tabs);delegate=tabs.update_children;
-      if(i+1<depth)closeLifetime(life);
-      else{
-        const first=tabs.update_children('first');await Promise.resolve();
-        const entered=calls.slice();release();await first;await Promise.all(notifications);closeLifetime(life);
-        assert.deepEqual(entered,['first']);assert.equal(max,1);
-        assert.equal(calls.length,depth+1);
-      }
-    }
-  });
-}
+test('header ownership leaves caller rejections and recovery observable',async()=>{
+  const tabs=nativeTabs(),a=tabLifetime('failure-a'),b=tabLifetime('failure-b');
+  const failure=new Error('caller failed');tabs.update_children=value=>value==='fail'?Promise.reject(failure):Promise.resolve(value);
+  const caller=tabs.update_children;bindHeaders(a,tabs);
+  await assert.rejects(tabs.update_children('fail'),error=>error===failure);
+  closeLifetime(a);bindHeaders(b,tabs);assert.equal(await tabs.update_children('recovery'),'recovery');
+  closeLifetime(b);assert.equal(tabs.update_children,caller);
+});
