@@ -22,7 +22,13 @@ if 'shared_tabs' in pn.state.session_args:
     def close_b_viewer(event,owner=owners[1],button=close_b):
         owner.close();button.disabled=True
     close_b.on_click(close_b_viewer)
-    pn.Column(host,close,close_b,append).servable()
+    surface=pn.Column(host,close,close_b,append)
+    remove_host=pn.widgets.Button(name='Remove caller host')
+    def remove_caller_host(event,container=surface,item=host,button=remove_host):
+        container.remove(item);button.disabled=True
+    remove_host.on_click(remove_caller_host)
+    surface.append(remove_host)
+    surface.servable()
 elif 'remediation' in pn.state.session_args:
     import json
     import networkx as nx

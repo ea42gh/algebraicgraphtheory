@@ -818,3 +818,13 @@ for(const release of ['pair','root','dispose'])for(const refresh of [false,true]
     f.state.dispose();assert.equal(f.input.getAttribute('tabindex'),edit==='write'?'4':null);
   });
 }
+
+
+test('idle native destruction retires a retained adapter after hook restoration',{timeout:3000},async()=>{
+  const tabs=nativeTabs(),life=tabLifetime('idle removal');tabs.is_destroyed=false;
+  const remove=tabs.remove;tabs.remove=function(...args){const result=remove.apply(this,args);this.is_destroyed=true;return result;};
+  const original=tabs.update_children;bindHeaders(life,tabs);const old=tabs.update_children;closeLifetime(life);
+  assert.equal(tabs.update_children,original);tabs.remove();
+  assert.equal(await old.call(tabs),undefined);assert.equal(tabs.updates,0);
+  assert.equal(tabs.update_children,original);assert.equal(tabs._alg_graphs_tab_queue.temporary,null);
+});

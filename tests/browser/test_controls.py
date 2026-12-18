@@ -1990,3 +1990,36 @@ def test_supplemental_color_attributes_restore_later_caller_state(viewer,viewer_
     assert viewer.evaluate("()=>[laterCallerPicker.getAttribute('aria-hidden'),laterCallerPicker.getAttribute('tabindex'),laterCallerPicker.tabIndex]")==expected
     if release=='retire':
         number(viewer,'Node size',24);wait_state(viewer,'node_size',24)
+
+
+def test_idle_native_destruction_retires_legacy_handles_without_wrapping_current_queue(page,viewer_url):
+    """R68 final boundary: native destruction remains final after idle hook restoration."""
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(viewer_url+'?shared_tabs=1')
+    expect(page.get_by_text('Away content',exact=True)).to_be_visible()
+    page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click();plot(page).wait_for()
+    legacy=page.evaluate("""()=>{window.destroyedHost=("""+_TAB_VIEW+""")('Away');
+      window.retainedDestroyUpdate=destroyedHost.update_children;
+      window.originalDestroyUpdate=destroyedHost._alg_graphs_tab_headers.methods.get('update_children')?.original??destroyedHost.update_children;
+      window.destroyedBuilds=0;const build=destroyedHost.build_child_views;
+      destroyedHost.build_child_views=function(...args){destroyedBuilds++;return build.apply(this,args);};
+      return !('_children_update' in destroyedHost);
+    }""")
+    page.get_by_role('button',name='Close A',exact=True).click()
+    expect(page.get_by_role('button',name='Close A',exact=True)).to_be_disabled()
+    page.wait_for_function('()=>!destroyedHost._alg_graphs_tab_headers&&destroyedHost.update_children===originalDestroyUpdate')
+    page.get_by_role('button',name='Remove caller host',exact=True).click()
+    expect(page.get_by_role('button',name='Remove caller host',exact=True)).to_be_disabled()
+    page.wait_for_function('()=>destroyedHost.is_destroyed')
+    if legacy:
+        page.evaluate('async()=>{await retainedDestroyUpdate.call(destroyedHost);}')
+        assert page.evaluate('()=>destroyedHost._alg_graphs_tab_queue.temporary') is None
+    else:
+        # The unwrapped current-stack method belongs to Panel; its private
+        # post-destruction calls are not extended by our legacy adapter.
+        assert page.evaluate('()=>retainedDestroyUpdate===originalDestroyUpdate&&!destroyedHost._alg_graphs_tab_queue')
+    assert page.evaluate('()=>destroyedBuilds')==0
+    assert page.evaluate('()=>destroyedHost.update_children===originalDestroyUpdate')
+    page.get_by_role('button',name='Close B',exact=True).click()
+    expect(page.get_by_role('button',name='Close B',exact=True)).to_be_disabled()
+    assert errors==[]

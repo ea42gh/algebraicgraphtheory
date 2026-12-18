@@ -116,3 +116,17 @@ properties as well as attributes. Fresh editable/wheel model/assets/cleanup smok
 passes on both endpoints. No dependency bounds or public viewer APIs changed.
 
 All R67-R71 steps are implemented. Final combined validation follows below.
+
+### R68 final lifecycle boundary qualification
+
+Final validation extended removal coverage to an idle view destroyed after the
+GUI adapters have restored. Retained legacy handles now also check Bokeh's public
+is_destroyed state, preventing resurrection without a persistent removal listener
+or new bookkeeping registry. The new regression fails before the guard; all 112
+frontend tests pass afterward. Public Panel removal of the shared host, retained
+legacy calls, caller controls and current native method identity pass in both
+engines/stacks, alongside remount/composition and R67 publication (five cases per
+engine). Both QA/lifecycle notebooks and 24 Python lifetime cases pass again;
+fresh final editable/wheel model/assets/cleanup smoke passes on both endpoints.
+Current native methods remain unwrapped; their private post-destruction calls are
+not extended by the legacy adapter.

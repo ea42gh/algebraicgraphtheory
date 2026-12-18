@@ -29,7 +29,7 @@ function createTabHeaderBinding() {
       const wrapper = function(...args) {
         // Synchronous decorators can delegate through a retained adapter. Their
         // native call already belongs to the running job; do not enqueue twice.
-        if (queue.removed) return Promise.resolve();
+        if (queue.removed || current.is_destroyed) return Promise.resolve();
         if (queue.delegating && current.update_children !== wrapper) return original.apply(this, args);
         if (!current._alg_graphs_tab_headers && !queue.temporary) {
           const saved = new Map(); queue.temporary = saved;
@@ -44,7 +44,7 @@ function createTabHeaderBinding() {
         }
         queue.pending++;
         const update = queue.tail.then(() => {
-          if (queue.removed) return;
+          if (queue.removed || current.is_destroyed) return;
           queue.delegating = true;
           try { return original.apply(this, args); }
           finally { queue.delegating = false; }
