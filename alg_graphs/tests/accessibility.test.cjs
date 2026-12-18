@@ -851,3 +851,33 @@ for (const composed of [false, true]) {
     assert.deepEqual(calls,['first','second']);assert.equal(hooks,composed?1:0);
   });
 }
+
+for (const depth of [1, 2]) {
+  test(`native entry stays consumed after forwarding through ${depth} hook layers`, {timeout:3000}, async()=>{
+    const tabs=nativeTabs(),a=tabLifetime('consumed-base');
+    let release,active=0,max=0;const calls=[],notifications=[];
+    tabs.update_children=function(value){
+      calls.push(value);active++;max=Math.max(max,active);
+      if(value==='first')return new Promise(resolve=>release=()=>{active--;resolve(1);});
+      active--;return Promise.resolve(value);
+    };
+    bindHeaders(a,tabs);const retained=tabs.update_children;closeLifetime(a);
+    let delegate=retained;
+    for(let i=0;i<depth;i++){
+      const previous=delegate;
+      tabs.update_children=function(value){
+        const result=previous.call(this,value);
+        if(value==='first')notifications.push(retained.call(this,'notification'));
+        return result;
+      };
+      const life=tabLifetime('layer-'+i);bindHeaders(life,tabs);delegate=tabs.update_children;
+      if(i+1<depth)closeLifetime(life);
+      else{
+        const first=tabs.update_children('first');await Promise.resolve();
+        const entered=calls.slice();release();await first;await Promise.all(notifications);closeLifetime(life);
+        assert.deepEqual(entered,['first']);assert.equal(max,1);
+        assert.equal(calls.length,depth+1);
+      }
+    }
+  });
+}

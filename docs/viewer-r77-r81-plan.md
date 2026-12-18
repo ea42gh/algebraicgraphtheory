@@ -41,3 +41,21 @@ with clean acknowledged shutdown logs: automatic page closure, actual session
 expiration/caller cleanup in 2D/3D, shared-host ownership and native removal.
 Evidence: build/quality/r77-* and executed r77 notebooks. Dependency stacks are
 unchanged at this step.
+
+### R78 - complete
+
+Each legacy job now owns a native-entry flag that is consumed for its entire
+synchronous forwarding chain. Returning a native promise cannot reopen forwarding
+for later notifications. Both new one/two-layer regressions fail before the fix;
+all 116 frontend tests pass afterward, including failure/removal/restoration and
+isolated-scope checks. Both original stacks pass 65 configuration and 40 lifetime
+tests and execute both notebooks. Eleven native cases per engine/stack pass;
+the new cases gate real child builds after forwarding, preserve camera/control
+state, and restore the caller hook exactly. Fresh editable/wheel model, assets
+and cleanup smoke passes on both stacks. Evidence: build/quality/r78-*.
+
+R81 policy clarification: the user selected raising the supported floor to
+Python 3.12 and Panel 1.11 after metadata/source investigation showed that the
+first upstream partial-frame correction requires Python >=3.12. R77-R80 remain
+verified on the original minimum/current stacks; R81 will verify the replacement
+minimum stack and current stack, preserving evidence of the original failure.

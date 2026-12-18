@@ -15,7 +15,7 @@ function createTabHeaderBinding() {
   function createNativeQueue(current) {
     const nativeEntry = current.update_children;
     const queue = {pending: 0, tail: Promise.resolve(), removed: false,
-                   delegating: false, temporary: null};
+                   activeJob: null, temporary: null};
     const restore = saved => {
       for (const [name, {original, wrapper, own}] of saved) {
         if (current[name] !== wrapper) continue;
@@ -28,18 +28,16 @@ function createTabHeaderBinding() {
     };
     queue.wrap = original => {
       const invoke = (receiver, args) => {
-        const previous = queue.delegating;
-        // A decorator may delegate through older adapters until it reaches the
-        // captured native entry. Notifications emitted by that entry are new jobs.
-        queue.delegating = original !== nativeEntry;
-        try { return original.apply(receiver, args); }
-        finally { queue.delegating = previous; }
+        // Forwarding is available once per job. It stays consumed after native
+        // entry returns a promise, including notifications emitted by decorators.
+        if (queue.activeJob && original === nativeEntry) queue.activeJob.nativeEntered = true;
+        return original.apply(receiver, args);
       };
       const wrapper = function(...args) {
         // Synchronous decorators can delegate through a retained adapter. Their
         // native call already belongs to the running job; do not enqueue twice.
         if (queue.removed || current.is_destroyed) return Promise.resolve();
-        if (queue.delegating && current.update_children !== wrapper) return invoke(this, args);
+        if (queue.activeJob && !queue.activeJob.nativeEntered && current.update_children !== wrapper) return invoke(this, args);
         if (!current._alg_graphs_tab_headers && !queue.temporary) {
           const saved = new Map(); queue.temporary = saved;
           const install = (name, make) => {
@@ -54,7 +52,10 @@ function createTabHeaderBinding() {
         queue.pending++;
         const update = queue.tail.then(() => {
           if (queue.removed || current.is_destroyed) return;
-          return invoke(this, args);
+          const previous = queue.activeJob;
+          queue.activeJob = {nativeEntered: false};
+          try { return invoke(this, args); }
+          finally { queue.activeJob = previous; }
         }).finally(() => {
           queue.pending--;
           current._alg_graphs_tab_headers?.restore();

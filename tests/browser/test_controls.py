@@ -2097,3 +2097,47 @@ def test_pending_construction_refresh_failure_preserves_caller_and_survivor(view
     number(viewer, 'Node size', 25)
     assert float(viewer.get_by_label('Node size', exact=True).input_value()) == 25
     wait_plot(viewer, "p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===25:Array.from(s).every(v=>v===25)}")
+
+@pytest.mark.parametrize('depth', [1, 2])
+def test_forwarded_native_notifications_stay_serialized(page, viewer_url, depth):
+    """R78: callbacks after forwarding cannot reopen native entry across remounts."""
+    page.goto(viewer_url + '?shared_tabs=1')
+    expect(page.get_by_text('Away content', exact=True)).to_be_visible()
+    page.locator('.bk-tab').filter(has_text=re.compile('^A$')).click(); plot(page).wait_for()
+    page.evaluate("()=>{window.forwardHost=("+_TAB_VIEW+")('Away');window.forwardRetained=forwardHost.update_children;}")
+    page.get_by_role('button', name='Close A', exact=True).click()
+    expect(page.get_by_role('button', name='Close A', exact=True)).to_be_disabled()
+    page.wait_for_function('()=>!forwardHost._alg_graphs_tab_headers')
+    page.evaluate("""depth=>{
+      const decorate=delegate=>function(...args){
+        const result=delegate.apply(this,args);
+        if(window.forwardProbe&&!window.forwardNotified){forwardNotified=true;window.forwardSecond=forwardRetained.call(this);}
+        return result;
+      };
+      let hook=forwardRetained;
+      for(let i=0;i<depth;i++)hook=decorate(hook);
+      forwardHost.update_children=hook;window.forwardExpected=hook;
+    }""", depth)
+    page.locator('.bk-tab').filter(has_text=re.compile('^B$')).click(); plot(page).wait_for()
+    before = camera(page)
+    page.evaluate("""()=>{
+      const build=forwardHost.build_child_views;window.forwardCounts={entered:0,active:0,max:0};
+      forwardHost.build_child_views=async function(...args){
+        forwardCounts.entered++;forwardCounts.active++;forwardCounts.max=Math.max(forwardCounts.max,forwardCounts.active);
+        try{
+          if(forwardCounts.entered===1)await new Promise(resolve=>window.releaseForward=resolve);
+          return await build.apply(this,args);
+        }finally{forwardCounts.active--;}
+      };
+      window.forwardProbe=true;window.forwardNotified=false;window.forwardFirst=forwardHost.update_children();
+    }""")
+    page.wait_for_function('()=>typeof releaseForward==="function"')
+    entered = page.evaluate('()=>forwardCounts.entered')
+    page.evaluate('async()=>{releaseForward();await Promise.all([forwardFirst,forwardSecond]);forwardProbe=false;}')
+    assert entered == 1 and page.evaluate('()=>forwardCounts.max') == 1
+    assert coordinates(camera(page)) == pytest.approx(coordinates(before), abs=1e-6)
+    tab(page, 'Nodes'); number(page, 'Node size', 27)
+    wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===27:Array.from(s).every(v=>v===27)}")
+    page.get_by_role('button', name='Close B', exact=True).click()
+    expect(page.get_by_role('button', name='Close B', exact=True)).to_be_disabled()
+    page.wait_for_function('()=>!forwardHost._alg_graphs_tab_headers&&forwardHost.update_children===forwardExpected')
