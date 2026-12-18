@@ -2241,6 +2241,7 @@ def test_frontend_guard_rejects_native_runtime_page_errors(browser,frontend_erro
     with pytest.raises(AssertionError,match='frontend'):recorder.finish(report)
     packet=json.loads(report.read_text(encoding='utf-8'))
     assert packet['closed'] and any('expected frontend negative probe' in error['message'] for error in packet['errors'])
+    assert all(error['event']=='pageerror' and error.get('stack') for error in packet['errors'])
 
 
 @pytest.mark.parametrize('pane_kind',['standalone','gui'])
@@ -2291,3 +2292,22 @@ def test_pending_reuse_keeps_shared_wrapper_and_final_cleanup(viewer,viewer_url,
     viewer.get_by_label('Shared caller control',exact=True).fill('caller survives')
     main=viewer.locator('.r87-main');tab(main,'Nodes');number(main,'Node size',26)
     viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===26:Array.from(s).every(v=>v===26)}",arg=plot(main).element_handle())
+
+
+@pytest.mark.parametrize('existing_page',[False,True])
+def test_owned_chromium_crash_probe(existing_page):
+    """R88: actual renderer termination is rejected for both existing and new pages.
+
+    Always uses an isolated Chromium CDP process, including in a WebKit CI job;
+    the engine is explicit in its report. No WebKit-CDP or hardware claim is made.
+    """
+    import subprocess
+    import sys
+    from uuid import uuid4
+    output=Path('build/browser-proof')/f'chromium-crash-{existing_page}-{uuid4().hex}.json'
+    command=[sys.executable,str(Path(__file__).with_name('crash_probe.py')),'--output',str(output)]
+    if existing_page:command.append('--existing-page')
+    result=subprocess.run(command,text=True,capture_output=True,timeout=45)
+    assert result.returncode==0,result.stdout+'\n'+result.stderr
+    report=json.loads(output.read_text(encoding='utf-8'))
+    assert report['closed'] and [error['event'] for error in report['errors']]==['crash'],report

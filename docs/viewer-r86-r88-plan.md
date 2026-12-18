@@ -21,8 +21,9 @@ viewer_step6_lifecycle.ipynb on both stacks. After pane changes, also execute th
 signal/camera notebook and native first-drag/style/explicit camera checks.
 Run focused Python/frontend regressions, actual affected controls in Chromium and
 WebKit, and fresh editable/isolated-wheel smoke after library changes. R88's real
-crash injection uses Chromium CDP; test crash-event semantics in both engines
-without pretending CDP is WebKit or physical-GPU qualification.
+crash injection uses Chromium CDP. Test recording/cleanup semantics with
+browser-independent crash-event regressions, and healthy/runtime-error workflows
+in both engines; do not present CDP as WebKit or physical-GPU qualification.
 Finish with complete Python suites, all notebook source checks, final cross-step
 browser coverage, hosted CI recheck and restoration of task-started containers.
 Keep raw logs/executed outputs under ignored build/. Preserve strict frontend/
@@ -106,3 +107,65 @@ camera selection then passed both dimensions. This intermittent result is
 retained, not counted as an uninterrupted green run or hidden by retries.
 Evidence: r87-red/local/verified-*, r87-viewport-final-*, r87-camera-isolated-*,
 r87-all-js.log, r87-viewport-package-*, r87-viewport-signals-* under build/quality/.
+
+
+### R88 - complete
+
+Every existing/new owned context page now has distinct, exact `pageerror` and
+`crash` listener handles. A renderer crash records `event=crash`, page identity,
+URL and an explicit message even when the renderer never emits a JavaScript
+exception. JavaScript failures retain `event=pageerror` plus their stack when
+available. Reporting still runs after context closure; cleanup attempts removal
+of both owned handles, preserves caller listeners and aggregates independent
+reporting/cleanup failures.
+
+Five new regressions fail on R87: existing/new pages crashing before/during
+closure, and typed JavaScript stack diagnostics. They now pass, as do all 93
+configuration tests. Independent pre-fix Chromium probes on both stacks observed
+a crash while the old recorder reported `PASSED` with an empty error list. The
+new isolated `tests/browser/crash_probe.py` verifies an independent crash event,
+closes the context, and requires the recorder to reject it with typed evidence.
+It is exercised for existing and newly created pages. The helper always launches
+Chromium explicitly, including when called from a WebKit CI job; CDP crash
+injection is Chromium qualification only. WebKit ordinary/error workflows and
+browser-independent crash-event semantics are checked separately, without a skip
+or a claim of deployed WebKit renderer termination or physical GPU coverage.
+
+
+## Consolidated validation and remaining limits
+
+Final library/harness code passes 1,954 Python tests per supported stack (4,920
+current / 4,933 minimum visible warnings, primarily existing dependency/legacy
+parameter deprecations). All 115 shipped frontend tests pass without skips.
+The three affected notebooks execute on both stacks: this remediation companion,
+viewer_step6_lifecycle.ipynb, and viewer_step3_signals.ipynb. All 49 committed
+notebook/template sources validate. Both stacks pass pip check and fresh
+editable/isolated-wheel import, all-module/public-export, five shipped-JavaScript
+asset, 2D/3D publication and cleanup smoke checks.
+
+Executed notebooks are retained under build/executed/r86-r88/{current,minimum}/;
+committed sources have cleared outputs. Logs, baseline crash proofs, final package
+reports and native frontend/backend records are retained under build/quality/ and
+build/quality/r86-r88-evidence/. The real crash probe's UUID JSON records are also
+covered by the existing always-uploaded build/browser-proof CI artifact.
+
+These checks do not establish deployed Safari/macOS behavior, spoken assistive
+technology acceptance, physical GPU allocation/teardown, or the separately tracked
+100 ms p95 latency target. This remediation does not change the approved Python
+3.12 / Panel 1.11 dependency floor, restore the retired legacy queue, or claim a
+new performance benchmark result. The original R87 minimum-WebKit camera timeout
+and its isolated passing rerun remain recorded above.
+
+
+Final r88-final-current.log and r88-final-minimum.log both end `FINAL PASS`.
+The final four browser jobs each pass 43 selected cases: 41 in the selected
+Chromium/WebKit engine and two explicitly isolated Chromium CDP crash probes.
+This is focused coverage, not the full 319-case browser suite. Each stack records
+four real Chromium renderer terminations rejected after context closure; native
+JavaScript negative probes in both engines retain typed nonempty stacks. The
+combined selection covers all R86/R87 browser histories, first drag and explicit
+camera commands, native notification forwarding, in-flight disconnects and normal
+cleanup. Final camera cases pass in both engines/stacks. Owned viewer/lifecycle
+server logs acknowledge shutdown with connections=0 and pass strict frontend/
+backend checks. No skips, forced clicks, error filtering or gesture delays were
+introduced to obtain this result.

@@ -601,3 +601,44 @@ def test_disconnect_probe_publishes_actual_viewer_trace(dimension):
         assert owner.vis.node_size==26 and len(published)==1
         assert packet==dict(kind='viewer',dimension=dimension,node_size=26.0,trace_size=26)
     finally:pane.param.unwatch(watcher);owner.close()
+
+
+@pytest.mark.parametrize('existing',[False,True])
+@pytest.mark.parametrize('during_close',[False,True])
+def test_frontend_crash_is_reported_without_a_page_error(tmp_path,existing,during_close):
+    """R88: existing/new renderer crashes fail even when no JavaScript error fires."""
+    import json
+    context=_BrowserContext();page=context.pages[0]
+    if not existing:context.pages.clear()
+    caller=lambda event:None
+    page.on('crash',caller);page.on('pageerror',caller)
+    recorder=FIXTURES['_FrontendErrors'](context,'renderer-crash')
+    if not existing:context.pages.append(page);context.emit('page',page)
+    context.emit('page',page)  # A repeated notification must not duplicate listeners.
+    def close():
+        context.closes+=1
+        if during_close:page.emit('crash',page)
+        context.emit('close',context)
+    context.close=close
+    if not during_close:page.emit('crash',page)
+    context.close();path=tmp_path/'frontend.json'
+    with pytest.raises(AssertionError,match='frontend'):recorder.finish(path)
+    report=json.loads(path.read_text(encoding='utf-8'))
+    assert report['closed'] and report['test']=='renderer-crash' and context.closes==1
+    assert report['errors']==[dict(event='crash',page=0,url='about:blank',message='Renderer crashed')]
+    assert page.listeners['crash']==[caller] and page.listeners['pageerror']==[caller]
+    assert not recorder.pages and recorder.context is None
+    assert not context.listeners['page'] and not context.listeners['close']
+
+
+def test_frontend_page_error_retains_typed_stack_diagnostics(tmp_path):
+    """R88: JavaScript errors remain distinct from renderer crashes."""
+    import json
+    context=_BrowserContext();recorder=FIXTURES['_FrontendErrors'](context,'script-error')
+    error=RuntimeError('script failed');error.stack='script failed\n    at owned-control.js:9'
+    context.pages[0].emit('pageerror',error);context.emit('close',context)
+    path=tmp_path/'frontend.json'
+    with pytest.raises(AssertionError,match='script failed'):recorder.finish(path)
+    report=json.loads(path.read_text(encoding='utf-8'))
+    assert report['errors']==[dict(event='pageerror',page=0,url='about:blank',message='script failed',stack=error.stack)]
+    assert not context.pages[0].listeners['pageerror'] and not context.pages[0].listeners['crash']

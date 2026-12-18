@@ -28,9 +28,16 @@ class _FrontendErrors:
             return
         identity = len(self.pages)
         def failed(error):
-            self.errors.append(dict(page=identity, url=page.url, message=str(error)))
-        self.pages[page] = failed
-        page.on('pageerror', failed)
+            detail = dict(event='pageerror', page=identity, url=page.url, message=str(error))
+            if stack := getattr(error, 'stack', None):
+                detail['stack'] = stack
+            self.errors.append(detail)
+        def crashed(*args):
+            self.errors.append(dict(event='crash', page=identity, url=page.url, message='Renderer crashed'))
+        callbacks = {'pageerror': failed, 'crash': crashed}
+        self.pages[page] = callbacks
+        for event, callback in callbacks.items():
+            page.on(event, callback)
 
     def finish(self, path):
         import json
@@ -42,8 +49,9 @@ class _FrontendErrors:
         finish(path.write_text, json.dumps(dict(test=self.test, closed=self.closed, errors=self.errors), indent=2), encoding='utf-8')
         finish(self.context.remove_listener, 'page', self._on_page)
         finish(self.context.remove_listener, 'close', self._on_close)
-        for page, callback in self.pages.items():
-            finish(page.remove_listener, 'pageerror', callback)
+        for page, callbacks in self.pages.items():
+            for event, callback in callbacks.items():
+                finish(page.remove_listener, event, callback)
         self.pages.clear()
         self.context = None
         if self.errors:

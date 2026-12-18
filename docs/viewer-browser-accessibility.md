@@ -191,3 +191,18 @@ and following application controls remain separate. Browser regressions check
 actual hit testing, keyboard signal toggles, settings restoration and live resize
 at short and normal viewer heights in 2D and 3D. Scrolling itself does not publish
 a figure update. This evidence does not establish spoken accessibility.
+
+
+## Renderer and script failure diagnostics
+
+The [R88 guard](viewer-r86-r88-plan.md) observes both `pageerror` and `crash` for
+all existing/new pages through owned context closure. Reports in
+`build/browser-proof/` distinguish those event types and retain JavaScript stacks.
+Run `python -m pytest tests/browser --ui --browser chromium -k
+"frontend_guard_rejects or owned_chromium_crash_probe"` for native negative probes.
+The renderer probe launches isolated Chromium via CDP, even in a WebKit matrix
+job, and verifies that a real crash is rejected after cleanup. Its UUID reports
+are retained in the existing always-uploaded browser-proof CI artifact. WebKit
+script-error checks and crash-event ownership regressions remain separate from
+Chromium-only crash injection; these do not establish deployed Safari or physical
+GPU lifecycle behavior.
