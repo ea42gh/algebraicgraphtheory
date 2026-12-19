@@ -3,7 +3,14 @@
 // initial viewport cannot relayout an uninitialized or non-Plotly element.
 const target_view = view.parent?._child_views?.get(data.target);
 if (target_view) {
-  if (data.disposed) target_view._alg_graphs_dispose_viewport?.();
+  if (data.disposed) {
+    const errors = [];
+    for (const retire of [target_view._alg_graphs_dispose, target_view._alg_graphs_dispose_viewport]) {
+      try {retire?.();} catch (error) {errors.push(error);}
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, "Plotly adapter cleanup failed");
+  }
   else if (!target_view._alg_graphs_dispose_viewport) {
     const original_update = target_view._updateViewportFromProperty;
     const original_remove = target_view.remove;
@@ -84,7 +91,7 @@ if (target_view) {
       if (target_view.remove === remove) target_view.remove = original_remove;
       if (target_view._alg_graphs_submit_relayout === submit) delete target_view._alg_graphs_submit_relayout;
       lastRelayout = null;
-      delete target_view._alg_graphs_dispose_viewport;
+      if (target_view._alg_graphs_dispose_viewport === dispose) delete target_view._alg_graphs_dispose_viewport;
     };
     const remove = function(...args) {
       dispose();

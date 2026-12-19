@@ -44,16 +44,7 @@ const revision_camera = data.camera_revision_only;
 const plot_view = view.parent?._child_views?.get(plot);
 const initial_camera = JSON.stringify(plot.layout.scene?.camera ?? null);
 const initial_revision = plot.layout.scene?.uirevision ?? plot.layout.uirevision ?? null;
-""" + _CAMERA_LAYOUT + _VIEWPORT_LAYOUT, "disposed": """
-const plot = data.target;
-const sequence_state = data;
-if (!plot) return;
-const plot_view = view.parent?._child_views?.get(plot);
-const dispose_camera = data.disposed;
-const revision_camera = data.camera_revision_only;
-const initial_camera = "null";
-const initial_revision = null;
-""" + _CAMERA_LAYOUT + _VIEWPORT_LAYOUT}
+""" + _CAMERA_LAYOUT + _VIEWPORT_LAYOUT, "disposed": _VIEWPORT_LAYOUT}
 
 
 class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):

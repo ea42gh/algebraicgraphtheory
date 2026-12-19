@@ -350,3 +350,12 @@ reviewed acceptance histories. Hosted/platform release gates remain separate.
 The [R89-R92 implementation plan](viewer-r89-r92-plan.md) addresses parent
 publication reentrancy, eventual viewport updates, dimensional adapter behavior
 and composed cleanup ownership in that order.
+
+
+R89-R92 are implemented in order; the [plan, results and rating reassessment](viewer-r89-r92-plan.md)
+record 1,981 Python passes per stack, 141 shipped frontend passes, affected
+notebooks and fresh package smoke, and 48 selected checks per final browser job
+(46 selected-engine cases plus two explicitly Chromium-only crash probes).
+Original counterexamples now pass in both engines/stacks. The implementation
+reassessment improves from 3.6 to 4.1/5; private framework integration and external
+release/performance gates remain explicit limits.

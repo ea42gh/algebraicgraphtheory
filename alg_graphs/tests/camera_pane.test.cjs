@@ -4,11 +4,12 @@ const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const vm = require("node:vm");
 const code = readFileSync(join(__dirname, "../alg_graphs/camera_pane.js"), "utf8");
+const viewportCode = readFileSync(join(__dirname, "../alg_graphs/viewport.js"), "utf8");
 const initial = {up: {x: 0, y: 0, z: 1}, center: {x: 0, y: 0, z: 0},
   eye: {x: 1, y: 1, z: 0.8}, projection: {type: "orthographic"}};
 const dragged = {...initial, eye: {x: -2, y: 0.5, z: 1.7}};
 
-function fixture({legacy = false, threeD = true, available = true, direct = false, revisionOnly = false} = {}) {
+function fixture({legacy = false, threeD = true, available = true, direct = false, revisionOnly = false, withViewport = false} = {}) {
   const pending = new Map();
   let frame = 0;
   const context = vm.createContext({structuredClone,
@@ -29,11 +30,20 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const view = {model: plot, container, _layout_data: () => structuredClone(plot.layout),
     remove: () => ++state.removed};
   const Bokeh = {index: legacy ? {root: {children: () => [view]}} : {find: () => [view]}};
-  const install = () => run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined, false, revisionOnly, state);
+  const originalLayout=view._layout_data,originalRemove=view.remove;
+  const viewportData={target:plot,disposed:false};
+  const viewportView={parent:{_child_views:new Map([[plot,view]])}};
+  const viewportRun=vm.compileFunction(viewportCode,["view","data","window"],{parsingContext:context});
+  const runViewport=()=>viewportRun(viewportView,viewportData,{Plotly:{relayout:async()=>{}}});
+  const install = () => {
+    if(withViewport){viewportData.disposed=false;runViewport();}
+    return run(Bokeh, plot, JSON.stringify(threeD ? initial : null), "lock", direct ? view : undefined, false, revisionOnly, state);
+  };
   const emit = (event, payload) => {for (const fn of listeners.get(event) ?? []) fn(payload);};
   const flush = () => {const work = [...pending.values()]; pending.clear(); for (const fn of work) fn();};
-  const dispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true, false, state);
-  return {plot, view, state, listeners, pending, Bokeh, install, dispose, emit, flush};
+  const cameraDispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true, false, state);
+  const dispose = () => {if(withViewport){viewportData.disposed=true;return runViewport();}return cameraDispose();};
+  return {plot, view, state, listeners, pending, Bokeh, install, dispose, cameraDispose, emit, flush, originalLayout, originalRemove};
 }
 
 test("first mouse drag survives later layout construction without relayout delivery", () => {
@@ -286,4 +296,45 @@ test('later settled observations in one gesture have fresh sequences and the ori
   assert.equal(last.revision,first.revision);
   assert.deepEqual(JSON.parse(JSON.stringify(f.plot.relayout_data['scene.camera'])),f.state.camera);
   f.dispose();
+});
+
+for(const threeD of [false,true]) for(const wrapped of [false,true]) test(`composed retirement preserves later caller methods (${threeD?'3D':'2D'}, ${wrapped?'wrapper':'replacement'})`,()=>{
+  const f=fixture({threeD,withViewport:true});f.install();
+  const ownedRemove=f.view.remove,ownedLayout=f.view._layout_data;
+  const callerRemove=function(...args){return (wrapped?ownedRemove:f.originalRemove).apply(this,args);};
+  const callerLayout=function(...args){return (wrapped?ownedLayout:f.originalLayout).apply(this,args);};
+  f.view.remove=callerRemove;f.view._layout_data=callerLayout;
+  f.cameraDispose();f.dispose();f.dispose();
+  assert.equal(f.view.remove,callerRemove);assert.equal(f.view._layout_data,callerLayout);
+  for(const entries of f.listeners.values())assert.equal(entries.size,0);
+  assert.equal(f.view._alg_graphs_submit_relayout,undefined);
+  f.view.remove();assert.equal(f.state.removed,1);assert.equal(f.view.remove,callerRemove);assert.equal(f.view._layout_data,callerLayout);
+});
+for(const threeD of [false,true]) test(`retired camera handles cannot clobber a new adapter lifetime (${threeD?'3D':'2D'})`,()=>{
+  const f=fixture({threeD,withViewport:true});f.install();const camera=f.view._alg_graphs_dispose,viewport=f.view._alg_graphs_dispose_viewport;
+  f.dispose();f.install();const nextRemove=f.view.remove,nextLayout=f.view._layout_data,nextDispose=f.view._alg_graphs_dispose;
+  camera();viewport();assert.equal(f.view.remove,nextRemove);assert.equal(f.view._layout_data,nextLayout);assert.equal(f.view._alg_graphs_dispose,nextDispose);
+  f.dispose();for(const entries of f.listeners.values())assert.equal(entries.size,0);
+});
+for(const threeD of [false,true]) test(`composed disposal reports independent failures after removing owned resources (${threeD?'3D':'2D'})`,()=>{
+  const f=fixture({threeD,withViewport:true});f.install();f.emit('pointerup');assert.equal(f.pending.size,1);
+  const errors=[Error('wheel cleanup failed'),Error('pointer cleanup failed')],remove=f.view.container.removeEventListener.bind(f.view.container);
+  f.view.container.removeEventListener=(event,callback)=>{remove(event,callback);if(event==='wheel')throw errors[0];if(event==='pointerdown')throw errors[1];};
+  assert.throws(()=>f.dispose(),error=>Array.from(error.errors??[]).every((e,i)=>e===errors[i])&&error.errors.length===2);
+  assert.equal(f.pending.size,0);for(const entries of f.listeners.values())assert.equal(entries.size,0);
+  assert.equal(f.view.remove,f.originalRemove);assert.equal(f.view._layout_data,f.originalLayout);
+  assert.equal(f.view._alg_graphs_dispose_viewport,undefined);assert.equal(f.view._alg_graphs_submit_relayout,undefined);
+});
+for(const threeD of [false,true]) test(`native removal still runs when camera cleanup fails (${threeD?'3D':'2D'})`,()=>{
+  const f=fixture({threeD}),cameraError=Error('camera cleanup'),nativeError=Error('native removal');
+  f.view.remove=()=>{f.state.removed++;throw nativeError;};f.install();
+  const remove=f.view.container.removeEventListener.bind(f.view.container);
+  f.view.container.removeEventListener=(event,callback)=>{remove(event,callback);if(event==='wheel')throw cameraError;};
+  assert.throws(()=>f.view.remove(),error=>error.errors?.[0]===cameraError&&error.errors?.[1]===nativeError);
+  assert.equal(f.state.removed,1);for(const entries of f.listeners.values())assert.equal(entries.size,0);
+});
+for(const threeD of [false,true]) test(`camera listener cleanup uses the original container (${threeD?'3D':'2D'})`,()=>{
+  const f=fixture({threeD});f.install();const original=f.view.container;
+  f.view.container={removeEventListener(){},removeListener(){}};f.dispose();
+  for(const entries of f.listeners.values())assert.equal(entries.size,0);f.view.container=original;
 });

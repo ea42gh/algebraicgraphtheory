@@ -162,3 +162,12 @@ primary pending acquisition. Removing the primary item cancels its acquisition
 and leaves an otherwise open viewer available for retry. Once committed, native
 same-root parent sharing and final-parent disposal remain supported. See the
 [R86-R88 results](viewer-r86-r88-plan.md) for coverage and compatibility details.
+
+
+Successful primary-parent edits during acquisition use Panel's native rerender
+handshake so newly added caller controls remain in the final native layout. A
+stable pane wrapper is cached before observable linking/bootstrap. Later caller
+method wrappers survive composed camera/viewport retirement; independent cleanup
+failures remain observable after owned stages and native removal are attempted.
+The [R89-R92 results](viewer-r89-r92-plan.md) record these contracts, the shared
+incremental-camera delivery boundary and matched-stack native verification.

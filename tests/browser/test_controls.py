@@ -2436,3 +2436,54 @@ def test_shared_viewport_survives_dimensional_cycles_and_camera_controls(page,vi
         page.wait_for_function('(r)=>dimensionViews.every(v=>Math.abs(Math.hypot(...Object.values(v.container._fullLayout.scene._scene.getCamera().eye))-r)<1e-5)',arg=expected)
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after dimensional close')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('wrapped',[False,True])
+@pytest.mark.parametrize('fault',[False,True])
+def test_composed_adapter_retirement_preserves_native_caller_ownership(page,viewer_url,dimension,wrapped,fault):
+    """R92: actual composed retirement keeps caller delegates, drains frames and survives independent failures."""
+    from alg_graphs.camera_pane import CameraInitializer
+    page.set_viewport_size(dict(width=2200,height=1100))
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.cleanupViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>cleanupViews.length===2&&cleanupViews.every(v=>v._alg_graphs_dispose&&v._alg_graphs_dispose_viewport)')
+    packet=page.evaluate("""options=>{
+      const target=cleanupViews[0],native=Object.getPrototypeOf(target);
+      window.callerRemoveCount=0;
+      const delegateRemove=options.wrapped?target.remove:native.remove;
+      const delegateLayout=options.wrapped?target._layout_data:native._layout_data;
+      window.callerRemove=function(...args){callerRemoveCount++;return delegateRemove.apply(this,args);};
+      window.callerLayout=function(...args){return delegateLayout.apply(this,args);};
+      target.remove=callerRemove;target._layout_data=callerLayout;
+      const initializers=cleanupViews.map(v=>Array.from(v.parent._child_views.values()).find(child=>child.model.data?.target===v.model));
+      if(initializers.some(v=>!v))throw Error('Missing owned initializer view');
+      window.cancelledCameraFrames=0;const cancel=window.cancelAnimationFrame;
+      window.cancelAnimationFrame=function(id){cancelledCameraFrames++;return cancel.call(this,id);};
+      const failures=[];
+      try {
+        for(const v of cleanupViews)v.container.dispatchEvent(new Event('pointerup'));
+        if(options.fault){
+          const container=target.container,remove=container.removeEventListener;
+          container.removeEventListener=function(event,callback,...args){remove.call(this,event,callback,...args);if(event==='wheel')throw Error('expected listener cleanup failure');};
+          try {
+            const retire=new Function('view','data',options.script);
+            for(const initializer of initializers){
+              const data={target:initializer.model.data.target,disposed:true};
+              try{retire(initializer,data);}catch(error){if(error.message!=='expected listener cleanup failure')throw error;failures.push(error.message);}
+            }
+          } finally {container.removeEventListener=remove;}
+        }
+        // Healthy cases execute the real ReactiveHTML disposed event. In the
+        // fault case the actual shipped callback has already retired both views.
+        initializers[0].model.data.disposed=true;
+      } finally {window.cancelAnimationFrame=cancel;}
+      return {failures,cancelled:cancelledCameraFrames,caller_remove:target.remove===callerRemove,caller_layout:target._layout_data===callerLayout,
+        retired:cleanupViews.every(v=>!v._alg_graphs_dispose&&!v._alg_graphs_dispose_viewport&&!v._alg_graphs_submit_relayout)};
+    }""",dict(wrapped=wrapped,fault=fault,script=CameraInitializer._scripts['disposed']))
+    assert packet['failures']==(['expected listener cleanup failure'] if fault else [])
+    assert packet['cancelled']>=2 and packet['caller_remove'] and packet['caller_layout'] and packet['retired']
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    assert page.evaluate('()=>callerRemoveCount')==1
+    assert page.evaluate('()=>cleanupViews[0].remove===callerRemove&&cleanupViews[0]._layout_data===callerLayout')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after composed cleanup')

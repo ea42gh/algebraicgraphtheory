@@ -27,6 +27,7 @@ for (const view of views) {
     continue;
   }
   if (view._alg_graphs_camera_layout || typeof view._layout_data !== "function" || !view.container) continue;
+  const container = view.container;
   const original_layout = view._layout_data;
   const original = original_layout.bind(view);
   const revisionOnly = typeof revision_camera !== "undefined" && revision_camera;
@@ -51,8 +52,9 @@ for (const view of views) {
   };
   const cancel_capture = () => {
     generation++;
-    if (frame !== null) cancelAnimationFrame(frame);
+    const pending = frame;
     frame = null;
+    if (pending !== null) cancelAnimationFrame(pending);
   };
   const remember = () => {
     const scene = view.container?._fullLayout?.scene?._scene;
@@ -85,35 +87,52 @@ for (const view of views) {
     frame = requestAnimationFrame(settle);
   };
   const starts = ['pointerdown', 'mousedown', 'keydown'];
-  for (const event of starts) view.container.addEventListener(event, begin, true);
+  for (const event of starts) container.addEventListener(event, begin, true);
   const events = ["mouseup", "pointerup"];
   const wheel = () => {begin(); release();};
-  view.container.addEventListener("wheel", wheel, true);
-  for (const event of events) view.container.addEventListener(event, release, true);
+  container.addEventListener("wheel", wheel, true);
+  for (const event of events) container.addEventListener(event, release, true);
   const camera_events = ["plotly_relayouting", "plotly_relayout"];
   const camera_change = payload => {
     if (payload && Object.keys(payload).some(key => key.startsWith("scene.camera"))) release();
   };
-  for (const event of camera_events) view.container.on?.(event, camera_change);
+  for (const event of camera_events) container.on?.(event, camera_change);
   const original_remove = view.remove;
+  let retired = false;
+  const attempt = (errors, stage) => {try {return stage();} catch (error) {errors.push(error);}};
+  const report = errors => {
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, "Camera cleanup failed");
+  };
   const dispose = () => {
-    view.container.removeEventListener("wheel", wheel, true);
-    for (const event of starts) view.container.removeEventListener(event, begin, true);
-    for (const event of events) view.container.removeEventListener(event, release, true);
-    for (const event of camera_events) view.container.removeListener?.(event, camera_change);
-    cancel_capture();
+    if (retired) return;
+    retired = true;
+    const errors = [];
+    attempt(errors, () => container.removeEventListener("wheel", wheel, true));
+    for (const event of starts) attempt(errors, () => container.removeEventListener(event, begin, true));
+    for (const event of events) attempt(errors, () => container.removeEventListener(event, release, true));
+    for (const event of camera_events) attempt(errors, () => container.removeListener?.(event, camera_change));
+    attempt(errors, cancel_capture);
     live = null;
-    view._layout_data = original_layout;
-    view.remove = original_remove;
-    delete view._alg_graphs_dispose;
-    delete view._alg_graphs_camera_layout;
+    attempt(errors, () => {if (view._layout_data === layout) view._layout_data = original_layout;});
+    attempt(errors, () => {if (view.remove === remove) view.remove = original_remove;});
+    attempt(errors, () => {
+      if (view._alg_graphs_dispose === dispose) {
+        delete view._alg_graphs_dispose;
+        delete view._alg_graphs_camera_layout;
+      }
+    });
+    report(errors);
   };
-  view._alg_graphs_dispose = dispose;
-  view.remove = function(...args) {
-    dispose();
-    return original_remove.apply(this, args);
+  const remove = function(...args) {
+    const errors = [];
+    attempt(errors, dispose);
+    const result = attempt(errors, () => original_remove.apply(this, args));
+    report(errors);
+    return result;
   };
-  view._layout_data = function() {
+  const layout = function() {
+    if (retired) return original();
     const layout = original();
     const input = signature({camera: revisionOnly ? null : layout.scene?.camera ?? null,
       revision: layout.scene?.uirevision ?? layout.uirevision ?? null});
@@ -127,5 +146,8 @@ for (const view of views) {
     requested = input;
     return layout;
   };
+  view._alg_graphs_dispose = dispose;
+  view.remove = remove;
+  view._layout_data = layout;
   view._alg_graphs_camera_layout = true;
 }

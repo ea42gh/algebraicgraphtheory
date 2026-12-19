@@ -130,3 +130,95 @@ r91-camera-debug, r91-broadcast-red, r91-extra-python, r91-verified-* and r91-fi
 logs. The native work and message boundaries remain localized compatibility code;
 retire them only after upstream behavior passes the same histories on both
 supported endpoints. No dependency-floor or performance-budget claim changed.
+
+
+### R92 - complete
+
+Camera retirement now compares exact installed function handles before restoring
+remove/layout bindings, is idempotent, and cannot clobber a later adapter lifetime.
+Listener cleanup uses the original container. Frame state is invalidated before
+cancellation; independent listener/cancellation/restoration stages are attempted
+before reporting failures. Native removal still runs after a camera-cleanup
+failure, preserving both failures through AggregateError when necessary.
+
+The shared view-owned script coordinates camera and viewport retirement and reports
+errors after both attempts. CameraInitializer's disposed entry now uses that
+coordinator directly, removing the earlier opaque sequential concatenation. Later
+caller wrappers/replacements and retained delegates survive, while owned camera,
+viewport and message handles retire. No global prototype or error filter changed.
+
+All 12 new camera tests fail on R91 and pass after correction. All 141 shipped
+frontend tests pass without skips. Eight new native Chromium cases pass initially:
+2D/3D, replacements/wrappers and controlled cleanup failure. They execute actual
+composed retirement, verify cancellation of both views' pending frames, check
+retained method identities/delegation and final native removal, and edit an
+independent caller after viewer close. Controlled fault cases observe the exact
+injected exception from the shipped callback; unexpected errors remain failures.
+
+The final combined matrix and rating reassessment are recorded below.
+
+## Consolidated evidence and remaining limits
+
+Both supported stacks pass all 1,981 Python cases (4,990 current / 5,003 minimum
+visible warnings, primarily existing dependency/legacy parameter deprecations),
+all three affected notebook executions and fresh editable/isolated-wheel smoke.
+The notebooks are viewer_r89_r92_remediation.ipynb, viewer_step6_lifecycle.ipynb and
+viewer_step3_signals.ipynb. All 50 notebook/template sources validate, and all 141
+shipped frontend cases pass. Committed notebook sources have cleared outputs.
+
+The original review diagnostic histories were upgraded with desired-state
+assertions and rerun in Chromium/WebKit on both stacks. All 16 histories pass:
+caller objects=2/native children=2/visible caller=1; requested and displayed axes
+both [4,6]; adapter available before/after dimensional transitions with no Plotly
+error; later caller remove/layout methods preserved. Owned probe servers
+acknowledge clean shutdown. Raw evidence is r89-r92-counterexamples-* under
+build/quality/, with the reproducer source and isolated probe server beside it.
+
+The implementation preserves the approved Python >=3.12 / Panel >=1.11 floor.
+The queue/message compatibility boundary still depends on localized private Panel
+view contracts. Keep endpoint tests and the upstream/removal strategy: replace
+these workarounds only when native parent reconciliation, viewport ordering,
+per-view message delivery and composed ownership pass the same histories.
+Linked FigureWidget handling remains delegated to Panel; the new immutable
+camera stream serves the GUI's viewer-owned unlinked path. No new latency or
+memory improvement is claimed. The 100 ms p95 target, deployed browser/OS,
+spoken assistive technology and physical GPU lifecycle gates remain separate.
+
+
+Final r92-final-current.log and r92-final-minimum.log both end FINAL PASS.
+Each of the four browser jobs passes 48 selected cases: 46 in the selected engine
+and two explicitly isolated Chromium CDP crash probes. This is focused coverage,
+not the full 346-case browser suite. It includes every new R89-R92 native case,
+first-drag and explicit camera controls, original indirect-publication histories,
+native notification forwarding, in-flight disconnects and typed error/crash
+guards. Owned normal and probe servers acknowledge connections=0 at shutdown;
+strict frontend/backend assertions remain enabled. No skips, forced clicks,
+gesture sleeps or production error filters were introduced.
+
+Executed per-step notebooks are retained under build/executed/r89-r92/ for both
+stacks. Logs, root versions, package reports, native backend/frontend diagnostics
+and the corrected counterexamples are under build/quality/r89-r92-evidence/ and
+build/quality/r89-*, r90-*, r91-*, r92-*. Generated evidence is not committed.
+
+## Rating reassessment
+
+Implementation reassessment, not independent certification. The same seven
+criteria from the review average 28.5/7 = 4.07, rounded to **4.1/5**, up from 3.6/5.
+The gain follows corrected counterexamples and composed/eventual-state evidence.
+
+| Criterion | Before | After | Evidence or remaining limit |
+| --- | --- | --- | --- |
+| API/functionality correctness | 3.5 | 4.5 | Caller content, final viewport and shared dimension/camera histories now agree with the display. |
+| Ownership and recovery | 3.5 | 4.5 | Stable acquisition, immutable per-root delivery, later caller ownership, cancellation and independent cleanup failures have regression coverage. |
+| Performance architecture | 4.0 | 4.0 | Camera commands remain incremental and viewport work coalesces; no new matched performance/memory or p95-goal result. |
+| Maintainability | 3.5 | 4.0 | Native rerender/promise contracts and one composed retirement path replace assumptions; localized private Panel contracts still need monitoring and an upstream retirement path. |
+| Test effectiveness | 4.0 | 4.5 | Original counterexamples plus real shared camera, eventual state, failure/recovery and composed lifetimes are exercised on both endpoints/engines. |
+| Dependency compatibility | 4.0 | 4.0 | Both pinned supported endpoints pass locally; approved floor is unchanged. |
+| Release confidence | 3.0 | 3.0 | Hosted/deployed, speech, hardware and latency acceptance remain open. |
+
+Further gains toward 4.5+ require green hosted CI without weakening gates,
+deployed target OS/browser qualification, spoken accessibility and physical GPU
+lifecycle checks, and matched performance/memory runs against the recorded p95
+target. Continue independent review and invariant-based histories; retain the
+localized compatibility boundary until native framework behavior passes them.
+A larger ordinary test count alone does not establish release readiness.
