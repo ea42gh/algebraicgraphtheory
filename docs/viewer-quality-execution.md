@@ -450,3 +450,14 @@ per stack, 126 affected cases per engine/stack, 54 source notebooks/templates an
 hosted/platform/AT/GPU/performance gates remain limits; no dependency floor changed.
 
 Hosted [pipeline 3223040945](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223040945) for 92a96c4 remains blocked by ci_quota_exceeded in all seven jobs before runner start. Local acceptance and external hosted qualification remain separate.
+
+
+The [independent R105–R107 review](viewer-r105-r107-review.md) rates the result
+3.9/5. Original cases pass, but R108 reproduces incomplete ordering between native
+and owned viewport intent; R109 leaves active publisher replacement outside the
+transaction; R110 lets a timer-cancellation error skip independent native drain
+cancellation. R109/R110 require provider faults. Fresh review evidence: 336 frontend
+tests, 317 focused Python checks per stack, 126 affected browser cases per engine/
+stack, three notebook executions per stack, 54 source checks and 20 native diagnostic
+histories. Source/previous wheel bytes match. Hosted and deployed release gates
+remain open; no production code changed.
