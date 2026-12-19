@@ -31,10 +31,11 @@ def _copy_json_containers(value):
 class CameraInitializer(pn.reactive.ReactiveHTML):
     target = param.ClassSelector(class_=Model)
     disposed = param.Boolean(default=False)
+    relayout_request = param.Dict(default=None, allow_None=True)
     camera_revision_only = param.Boolean(default=False)
     camera_sequence = param.Integer(default=0, bounds=(0, None))
     _template = '<div id="camera_init"></div>'
-    _scripts = {"render": _VIEWPORT_LAYOUT, "after_layout": """
+    _scripts = {"render": _VIEWPORT_LAYOUT, "relayout_request": _VIEWPORT_LAYOUT, "after_layout": """
 const plot = data.target;
 const sequence_state = data;
 if (!plot) return;
@@ -43,7 +44,7 @@ const revision_camera = data.camera_revision_only;
 const plot_view = view.parent?._child_views?.get(plot);
 const initial_camera = JSON.stringify(plot.layout.scene?.camera ?? null);
 const initial_revision = plot.layout.scene?.uirevision ?? plot.layout.uirevision ?? null;
-""" + _CAMERA_LAYOUT, "disposed": """
+""" + _CAMERA_LAYOUT + _VIEWPORT_LAYOUT, "disposed": """
 const plot = data.target;
 const sequence_state = data;
 if (!plot) return;
@@ -107,6 +108,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
         self._camera_wrappers = {}
         self._plot_models = {}
         self._disposed = False
+        self._relayout_sequence = 0
         self._figure_links = []
         self._mounts = _Mounts()
         super().__init__(object, **params)
@@ -140,7 +142,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
             model = super()._get_model(doc, root, wrapper, comm)
             attempt["plot_model"] = model
             self._require_model_acquisition_live(attempt)
-            initializer = CameraInitializer(target=model, camera_revision_only=self.camera_revision_only, height=0, width=0, margin=0)
+            initializer = CameraInitializer(target=model, camera_revision_only=self.camera_revision_only, relayout_request=attempt.get("relayout_request"), height=0, width=0, margin=0)
             attempt["initializer"] = initializer
             bootstrap = initializer._get_model(doc, root, wrapper, comm)
             self._require_model_acquisition_live(attempt)
@@ -179,8 +181,22 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
             return
         if self.link_figure:
             return super()._send_relayout_msg(relayout_data, source_view_id)
-        for ref, (model, _) in self._plot_models.copy().items():
-            self._apply_update([], {"relayout": dict(relayout_data)}, model, ref)
+        self._relayout_sequence += 1
+        sequence = self._relayout_sequence
+        payload = deepcopy(relayout_data)
+        for key in self._plot_models.copy():
+            initializer = self._camera_initializers.get(key)
+            attempt = next((item for item in self._mounts.pending.values() if item["root"].id == key), None)
+            if initializer is None and attempt is not None:
+                initializer = attempt.get("initializer")
+            previous = initializer.relayout_request if initializer is not None else (attempt or {}).get("relayout_request")
+            if previous is not None and previous["sequence"] >= sequence:
+                continue
+            request = {"sequence": sequence, "payload": deepcopy(payload)}
+            if initializer is not None:
+                initializer.relayout_request = request
+            elif attempt is not None:
+                attempt["relayout_request"] = request
 
     def _cleanup_resources(self, root, *, catch=Exception):
         errors = CleanupErrors(catch=catch)
@@ -221,6 +237,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
                 errors.run(initializer._cleanup, root)
                 with param.parameterized.discard_events(initializer):
                     errors.run(setattr, initializer, "target", None)
+                    errors.run(setattr, initializer, "relayout_request", None)
         errors.raise_if_any()
 
     def _rollback_construction(self, root, *, children):

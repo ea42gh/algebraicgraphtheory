@@ -91,3 +91,42 @@ when starting. The corrected fixture observes scheduling and checks completed
 behavior; a new shipped-source test locks in that delayed-promise history.
 Final evidence: r90-red/js/all-js, r90-current/minimum, r90-final-* and notebook
 source logs in build/quality/. Earlier fixture failures remain recorded.
+
+
+### R91 - complete
+
+Every owned native plot view installs one update adapter. Axis requests inspect
+the current layout both at acceptance and execution; scene views do no Cartesian
+work, and queued stale axis intent is discarded across a scene transition.
+Repeated 2D/3D cycles keep the same native view and method identities. No layout
+observer or additional plot-method wrapper is needed.
+
+The new shared camera assertion exposed Panel's transient-relayout first-consumer
+behavior: the first view clears the property before its sibling reads it. Owned
+unlinked GraphVisualizationGUI requests now use immutable initializer envelopes
+with a monotonic sequence, delivered independently to each view through the same
+native work chain. Initial construction retains pending requests, repeated values
+can be delivered, after-layout delivery is deduplicated per view, and cleanup
+clears payloads. A newer nested broadcast cannot be overwritten on remaining
+roots by its older caller. Linked FigureWidget handling still delegates to Panel;
+this change targets the viewer-owned unlinked incremental-camera path.
+
+Seven of 24 viewport/update asset tests fail against R90. All 24 and all 129
+shipped frontend tests now pass. Both stacks pass 93 configuration / 175 focused
+model cases, plus the additional nested-broadcast regression; the four focused
+camera-delivery tests pass on both stacks. Both execute companion/lifecycle/
+signal-camera notebooks and fresh editable/isolated-wheel smoke. Eleven native
+checks per Chromium/WebKit job pass on both stacks: two repeated shared-view
+cycle histories, five R90 cases, and four first-drag/explicit-camera cases.
+Cycles use the real camera slider, check both cameras, Cartesian ranges, ignored
+scene-axis requests, a following style refresh, method identity and final cleanup.
+All 50 notebook/template source checks pass.
+
+The first fixture counted the hidden WebGL prewarm pane; graph-layer metadata now
+selects the two actual graph renderers. The next run faithfully exposed the shared
+camera defect (first camera r=2.1, second r=2.0), which is corrected by envelope
+delivery. No error filter or delay was introduced. Evidence: r91-red/js/all-js,
+r91-camera-debug, r91-broadcast-red, r91-extra-python, r91-verified-* and r91-final-*
+logs. The native work and message boundaries remain localized compatibility code;
+retire them only after upstream behavior passes the same histories on both
+supported endpoints. No dependency-floor or performance-budget claim changed.

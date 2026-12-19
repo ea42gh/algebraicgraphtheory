@@ -1443,8 +1443,10 @@ def test_unlinked_gui_camera_controls_use_relayout_without_object_publication(mo
     calls = _observe_gui_updates(gui, monkeypatch)
     gui._on_camera_r_change(type("Event", (), {"new": 3.5}))
     assert not calls["publish"] and not calls["object"]
-    assert "scene.camera.eye.x" in model.relayout
-    assert model.relayout["scene.uirevision"].startswith("gui-camera-")
+    initializer = gui._pane._camera_initializers[root.id]
+    assert initializer.target is model
+    assert "scene.camera.eye.x" in initializer.relayout_request["payload"]
+    assert initializer.relayout_request["payload"]["scene.uirevision"].startswith("gui-camera-")
 
 
 @pytest.mark.parametrize("control, value", [

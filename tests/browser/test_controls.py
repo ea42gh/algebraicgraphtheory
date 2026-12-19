@@ -2333,7 +2333,7 @@ def test_parent_publication_keeps_native_caller_control(viewer,viewer_url,pane_k
 _RENDERER_VIEWS = """() => {
  const result=[],seen=new Set(),walk=v=>{
   if(!v||seen.has(v))return;seen.add(v);
-  if(v.container?.classList?.contains('js-plotly-plot'))result.push(v);
+  if(v.container?.classList?.contains('js-plotly-plot')&&v.model.data?.some(t=>t.meta?.alg_graphs?.layer==='nodes'))result.push(v);
   const children=typeof v.children==='function'?v.children():(v.child_views??v._child_views??[]);
   for(const c of (typeof children.values==='function'?children.values():(Symbol.iterator in Object(children)?children:Object.values(children))))walk(c);
  };Bokeh.index.roots.forEach(walk);return result;
@@ -2399,3 +2399,40 @@ def test_viewport_rejection_is_reported_and_native_queue_recovers(browser,viewer
     with pytest.raises(AssertionError,match='expected viewport rejection'):recorder.finish(report)
     packet=json.loads(report.read_text(encoding='utf-8'))
     assert packet['closed'] and len(packet['errors'])==1 and packet['errors'][0]['event']=='pageerror'
+
+
+@pytest.mark.parametrize('initial_dimension',[2,3])
+def test_shared_viewport_survives_dimensional_cycles_and_camera_controls(page,viewer_url,initial_dimension):
+    """R91: the same shared native views handle repeated dimensional cycles, axes and camera edits."""
+    page.set_viewport_size(dict(width=2200,height=1100))
+    page.goto(viewer_url+f'?ownership_probe=r91&dimension={initial_dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.dimensionViews=('+_RENDERER_VIEWS+')();window.dimensionMethods=dimensionViews.map(v=>v._updateViewportFromProperty);}')
+    page.wait_for_function('()=>dimensionViews.length===2&&dimensionViews.every(v=>v._plotInitialized&&!v._reacting)')
+    for dimension in [initial_dimension,5-initial_dimension,initial_dimension,5-initial_dimension]:
+        if page.get_by_role('button',name=f'Switch to {dimension}D',exact=True).count():
+            page.get_by_role('button',name=f'Switch to {dimension}D',exact=True).first.click()
+        page.wait_for_function('(d)=>dimensionViews.every(v=>!!v.model.layout.scene===(d===3)&&!!v.container._fullLayout.scene===(d===3)&&!v._reacting&&!v._plot_scheduled)',arg=dimension)
+        assert page.evaluate('()=>dimensionViews.every((v,i)=>v._updateViewportFromProperty===dimensionMethods[i]&&!!v._alg_graphs_dispose_viewport)')
+        if dimension==2:
+            page.evaluate("()=>{dimensionViews[0].model.viewport={'xaxis.range':[0.25,1.75]};}")
+            page.wait_for_function("()=>dimensionViews.every(v=>JSON.stringify(v.container._fullLayout.xaxis.range)==='[0.25,1.75]')")
+        else:
+            main=page.locator('.dimension-main');tab(main,'Camera')
+            radius=main.get_by_label('Camera r',exact=True);before=float(radius.get_attribute('aria-valuenow'));step=float(radius.get_attribute('aria-valuestep') or '.1')
+            radius.press('ArrowRight');expected=before+step
+            try:
+                page.wait_for_function('(r)=>dimensionViews.every(v=>Math.abs(Math.hypot(...Object.values(v.container._fullLayout.scene._scene.getCamera().eye))-r)<1e-5)',arg=expected)
+            except Exception:
+                print('Camera diagnostic',dict(before=before,expected=expected,aria=radius.get_attribute('aria-valuenow'),views=page.evaluate('()=>dimensionViews.map(v=>({eye:v.container._fullLayout.scene._scene.getCamera().eye,requested:v.model.layout.scene.camera}))')))
+                raise
+            page.evaluate("()=>{dimensionViews[0].model.viewport={'xaxis.range':[99,101]};}")
+            page.evaluate('async()=>{await Promise.all(dimensionViews.map(v=>v._plot_promise));}')
+            assert page.evaluate('()=>dimensionViews.every(v=>!v.container._fullLayout.xaxis)')
+            tab(main,'General')
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    expect(page.locator('[data-viewport-state]')).to_have_text('refreshed')
+    page.wait_for_function("()=>dimensionViews.every(v=>{const s=v.container.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===29:Array.from(s).every(x=>x===29);})")
+    if dimension==3:
+        page.wait_for_function('(r)=>dimensionViews.every(v=>Math.abs(Math.hypot(...Object.values(v.container._fullLayout.scene._scene.getCamera().eye))-r)<1e-5)',arg=expected)
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after dimensional close')

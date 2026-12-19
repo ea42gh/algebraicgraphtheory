@@ -9,8 +9,8 @@ function fixture() {
   const original = function() {throw Error('wrong viewport target');};
   const remove = function() {state.removed++;};
   const target = {container:{_fullLayout:{xaxis:{range:[0,1]}}},
-    model:{viewport:{'xaxis.range':[2,4]}}, _plot_promise:Promise.resolve(), _updateViewportFromProperty:original, remove};
-  const data = {target:{layout:{}},disposed:false};
+    model:{layout:{},viewport:{'xaxis.range':[2,4]}}, _plot_promise:Promise.resolve(), _updateViewportFromProperty:original, remove};
+  const data = {target:target.model,disposed:false};
   const context = vm.createContext({structuredClone,window:{Plotly:{relayout:async (element, values)=>calls.push([element,values])}},
     view:{parent:{_child_views:new Map([[data.target,target]])}},data});
   const run = vm.compileFunction(code,[],{parsingContext:context});
@@ -55,9 +55,11 @@ test('viewport disposal preserves methods subsequently owned by a caller',()=>{
   assert.equal(f.target._updateViewportFromProperty,update);assert.equal(f.target.remove,remove);
 });
 
-test('scene views retain Panel viewport methods',()=>{
+test('scene viewport requests keep the adapter but do not relayout axes',async()=>{
   const f=fixture();f.data.target.layout.scene={};f.install();
-  assert.equal(f.target._updateViewportFromProperty,f.original);assert.equal(f.target.remove,f.remove);
+  assert.notEqual(f.target._updateViewportFromProperty,f.original);
+  await f.target._updateViewportFromProperty();assert.equal(f.calls.length,0);
+  f.data.disposed=true;f.install();assert.equal(f.target._updateViewportFromProperty,f.original);
 });
 
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};}
@@ -132,4 +134,45 @@ test('a scheduled native render publishes its actual promise only after the prec
   f.target.model.viewport={'xaxis.range':[4,6]};const last=f.target._updateViewportFromProperty();finish.resolve();await renderEntered.promise;
   await Promise.resolve();assert.deepEqual(events,[1,'render']);render.resolve();await Promise.all([first,second,last]);
   assert.deepEqual(events,[1,'render',4]);
+});
+
+for(const startScene of [false,true]) test(`dimensional cycles keep one working viewport adapter (initial scene: ${startScene})`,async()=>{
+  const f=fixture();if(startScene)f.target.model.layout.scene={};f.install();const update=f.target._updateViewportFromProperty;
+  let expected=0;
+  for(const scene of [startScene,!startScene,startScene,!startScene]){
+    f.target.model.layout=scene?{scene:{}}:{};
+    f.target.model.viewport={'xaxis.range':[2,4]};await f.target._updateViewportFromProperty();
+    if(!scene)expected++;
+    assert.equal(f.calls.length,expected);assert.equal(f.target._updateViewportFromProperty,update);
+  }
+});
+test('a Cartesian request queued before a scene transition cannot replay stale axes',async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  const pending=f.target._updateViewportFromProperty();f.target.model.layout={scene:{}};render.resolve();await pending;
+  assert.equal(f.calls.length,0);
+  f.target.model.layout={};f.target.model.viewport={'xaxis.range':[4,6]};await f.target._updateViewportFromProperty();
+  assert.equal(f.calls.length,1);assert.deepEqual(Array.from(f.calls[0][1]['xaxis.range']),[4,6]);
+});
+
+test('a shared immutable relayout envelope is delivered once to each scene view',async()=>{
+  const a=fixture(),b=fixture();for(const f of [a,b]){f.target.model.layout={scene:{}};f.install();}
+  const request={sequence:1,payload:{'scene.camera.eye.x':3.5}};
+  for(const f of [a,b]){f.data.id='shared-initializer';f.data.relayout_request=request;f.install();}
+  await Promise.all([a.target._plot_promise,b.target._plot_promise]);
+  for(const f of [a,b]){f.install();await f.target._plot_promise;assert.equal(f.calls.length,1);assert.equal(f.calls[0][1]['scene.camera.eye.x'],3.5);assert.equal(f.calls[0][1]._update_from_property,undefined);}
+  assert.deepEqual(request,{sequence:1,payload:{'scene.camera.eye.x':3.5}});
+});
+test('camera delivery and viewport delivery share one serial native work chain',async()=>{
+  const f=fixture(),entered=deferred(),finish=deferred(),events=[];f.install();
+  f.context.window.Plotly.relayout=async(el,values)=>{events.push(values['xaxis.range']?.[0]??'camera');if(events.length===1){entered.resolve();await finish.promise;}};
+  f.target.model.viewport={'xaxis.range':[1,3]};const first=f.target._updateViewportFromProperty();await entered.promise;
+  const camera=f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':3.5},{source:'owner',sequence:1});
+  f.target.model.viewport={'xaxis.range':[4,6]};const last=f.target._updateViewportFromProperty();finish.resolve();
+  await Promise.all([first,camera,last]);assert.deepEqual(events,[1,'camera',4]);
+});
+test('retirement cancels pending immutable camera delivery',async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  const pending=f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':3.5},{source:'owner',sequence:1});
+  f.data.disposed=true;f.install();render.resolve();await pending;assert.equal(f.calls.length,0);
+  assert.equal(f.target._alg_graphs_submit_relayout,undefined);
 });

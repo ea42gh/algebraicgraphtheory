@@ -4,24 +4,22 @@
 const target_view = view.parent?._child_views?.get(data.target);
 if (target_view) {
   if (data.disposed) target_view._alg_graphs_dispose_viewport?.();
-  else if (!data.target.layout.scene && !target_view._alg_graphs_dispose_viewport) {
+  else if (!target_view._alg_graphs_dispose_viewport) {
     const original_update = target_view._updateViewportFromProperty;
     const original_remove = target_view.remove;
     let retired = false, applying = false, queued = null;
     const ownedPromises = new WeakSet();
-    const update = function() {
-      // Panel uses this flag for its own synchronous viewport observations too.
-      // Preserve external requests during our relayout, but do not echo the
-      // native render's self-observation over an already queued request.
-      if (retired || !this.model.viewport || (this._settingViewport && !applying)) return Promise.resolve();
-      const viewport = structuredClone(this.model.viewport);
-      if (queued && !queued.started && this._plot_promise === queued.continuation &&
+    let lastRelayout = null;
+    const enqueue = function(viewport, axis) {
+      if (retired) return Promise.resolve();
+      viewport = structuredClone(viewport);
+      if (axis && queued?.axis && !queued.started && this._plot_promise === queued.continuation &&
           (!this._plot_scheduled || queued.afterScheduled)) {
         queued.viewport = viewport;
         return queued.result;
       }
-      if (queued && !queued.started) queued.viewport = null;
-      const job = {viewport, started:false, afterScheduled:!!this._plot_scheduled};
+      if (axis && queued?.axis && !queued.started) queued.viewport = null;
+      const job = {viewport, axis, started:false, afterScheduled:!!this._plot_scheduled};
       const previous = this._plot_promise;
       const operation = Promise.resolve(previous).then(async () => {
         // Panel's scheduled plot publishes its actual promise only when it
@@ -36,23 +34,23 @@ if (target_view) {
         job.started = true;
         const request = job.viewport;
         job.viewport = null;
-        if (retired || !request || !window.Plotly || !this.container?._fullLayout) return;
+        if (retired || (axis && this.model.layout?.scene) || !request || !window.Plotly || !this.container?._fullLayout) return;
         const current = this.container._fullLayout;
-        const changed = Object.entries(request).some(([key, value]) => {
+        const changed = !axis || Object.entries(request).some(([key, value]) => {
           const previous = key.split('.').reduce((item, part) => item?.[part], current);
           return JSON.stringify(previous) !== JSON.stringify(value);
         });
-        const payload = {...request, _update_from_property:true};
-        this._settingViewport = applying = true;
+        const payload = axis ? {...request, _update_from_property:true} : request;
+        if (axis) this._settingViewport = applying = true;
         try {
           if (changed) await window.Plotly.relayout(this.container, payload);
-          if (!retired && queued === job) {
+          if (axis && !retired && queued === job) {
             // A render can publish its own axes while this request waits.
             // Reconcile the last accepted request without echoing it locally.
             applying = false;
             this.model.viewport = structuredClone(request);
           }
-        } finally { this._settingViewport = applying = false; }
+        } finally { if (axis) this._settingViewport = applying = false; }
       });
       const finished = () => {if (queued === job) queued = null;};
       // Keep Panel's native render chain usable after rejection. The separate
@@ -65,6 +63,17 @@ if (target_view) {
       queued = job;
       return job.result;
     };
+    const update = function() {
+      // Panel's synchronous self-observation must not replace queued intent.
+      if (this.model.layout?.scene || !this.model.viewport || (this._settingViewport && !applying)) return Promise.resolve();
+      return enqueue.call(this, this.model.viewport, true);
+    };
+    const submit = (payload, token) => {
+      if (retired) return Promise.resolve();
+      if (token && lastRelayout?.source === token.source && lastRelayout.sequence >= token.sequence) return Promise.resolve();
+      lastRelayout = token;
+      return enqueue.call(target_view, payload, false);
+    };
     const dispose = () => {
       if (retired) return;
       retired = true;
@@ -73,6 +82,8 @@ if (target_view) {
       if (target_view._updateViewportFromProperty === update)
         target_view._updateViewportFromProperty = original_update;
       if (target_view.remove === remove) target_view.remove = original_remove;
+      if (target_view._alg_graphs_submit_relayout === submit) delete target_view._alg_graphs_submit_relayout;
+      lastRelayout = null;
       delete target_view._alg_graphs_dispose_viewport;
     };
     const remove = function(...args) {
@@ -82,5 +93,10 @@ if (target_view) {
     target_view._updateViewportFromProperty = update;
     target_view.remove = remove;
     target_view._alg_graphs_dispose_viewport = dispose;
+    target_view._alg_graphs_submit_relayout = submit;
+  }
+  if (!data.disposed && data.relayout_request && target_view._alg_graphs_submit_relayout) {
+    target_view._alg_graphs_submit_relayout(data.relayout_request.payload,
+      {source:data.id, sequence:data.relayout_request.sequence});
   }
 }

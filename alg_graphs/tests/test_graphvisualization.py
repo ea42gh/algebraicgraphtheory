@@ -3080,3 +3080,63 @@ def test_parent_publication_reconciles_reentrant_caller_contents(monkeypatch,gui
         monkeypatch.setattr(CameraInitializer,'_get_model',build);monkeypatch.setattr(pn.pane.Plotly,'_link_props',link)
         owner.close();host._cleanup(root);doc.remove_root(root);pn.state._views.pop(root.id,None)
         if prior is not None:pn.state._views.pop(prior.id,None)
+
+
+@pytest.mark.parametrize('phase',['linking','bootstrap'])
+def test_root_owned_relayout_requests_survive_construction_and_repeated_delivery(monkeypatch,phase):
+    """R91: immutable per-root camera messages reach every view, including pending roots."""
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    from alg_graphs.camera_pane import CameraInitializer
+    owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i) for i in range(3)},force_3d=True)
+    owner.view();pane=owner._pane;prior=pane.get_root(Document());fired=False
+    payload={'scene.camera.eye.x':3.5,'scene.uirevision':'test-camera'}
+    link=pn.pane.Plotly._link_props;build=CameraInitializer._get_model
+    def send():
+        nonlocal fired
+        if fired:return
+        fired=True;pane._send_relayout_msg(payload)
+    def linking(instance,*args,**kwargs):
+        value=link(instance,*args,**kwargs)
+        if instance is pane and phase=='linking':send()
+        return value
+    def bootstrap(initializer,*args,**kwargs):
+        model=build(initializer,*args,**kwargs)
+        if phase=='bootstrap':send()
+        return model
+    monkeypatch.setattr(pn.pane.Plotly,'_link_props',linking);monkeypatch.setattr(CameraInitializer,'_get_model',bootstrap)
+    root=None
+    try:
+        root=pane.get_root(Document());assert fired
+        initializers=[pane._camera_initializers[key] for key in (prior.id,root.id)]
+        assert all(item.relayout_request['payload']==payload for item in initializers)
+        sequences=[item.relayout_request['sequence'] for item in initializers]
+        pane._send_relayout_msg(payload)
+        assert [item.relayout_request['sequence'] for item in initializers]==[value+1 for value in sequences]
+        payload['scene.camera.eye.x']=999
+        assert all(item.relayout_request['payload']['scene.camera.eye.x']==3.5 for item in initializers)
+        assert initializers[0].relayout_request is not initializers[1].relayout_request
+        owner.close();assert all(item.relayout_request is None and item.target is None for item in initializers)
+    finally:
+        owner.close();pn.state._views.pop(prior.id,None)
+        if root is not None:pn.state._views.pop(root.id,None)
+
+
+def test_relayout_broadcast_preserves_reentrant_latest_request_for_all_roots():
+    """R91: a nested camera request cannot be overwritten by an older broadcast's remaining roots."""
+    from bokeh.document import Document
+    owner=GraphVisualization(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i) for i in range(3)})
+    pane=owner.view();pane.link_figure=False;roots=[pane.get_root(Document()) for _ in range(2)]
+    initializers=[pane._camera_initializers[root.id] for root in roots];fired=False
+    def nested(event):
+        nonlocal fired
+        if fired:return
+        fired=True;pane._send_relayout_msg({'scene.camera.eye.x':4.5})
+    watcher=initializers[0].param.watch(nested,'relayout_request')
+    try:
+        pane._send_relayout_msg({'scene.camera.eye.x':3.5})
+        assert fired and all(item.relayout_request['payload']['scene.camera.eye.x']==4.5 for item in initializers)
+        assert len({item.relayout_request['sequence'] for item in initializers})==1
+    finally:
+        initializers[0].param.unwatch(watcher);owner.close()
+        for root in roots:pn.state._views.pop(root.id,None)
