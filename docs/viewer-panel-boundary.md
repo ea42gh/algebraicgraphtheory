@@ -96,3 +96,14 @@ This is an additional private array-lifetime assumption, qualified by real activ
 drains on both endpoints, not a public Panel API. Prefer an upstream abort-aware
 native drain and remove these leases when the same cancellation/order/error tests
 pass without them. Do not infer complete cancellation from method-entry guards.
+
+
+## Exact viewport intent and all owned producers (R102)
+
+Only the detached value being synchronously published by the viewport adapter is
+an owned echo. Distinct observer requests remain external intent even in the same
+generation. A model's mutable publication value cannot serve as that snapshot.
+The hidden GUI-owned prewarm renderer now uses the same owned pane and close path;
+leaving one plain Plotly producer outside the boundary allowed post-purge resize.
+No separate prewarm native patch was introduced. Headless construction regressions
+cover both main and auxiliary producers with exact target identity.

@@ -6561,3 +6561,25 @@ def test_owned_camera_snapshot_opt_in_does_not_change_generic_relayout_contract(
         assert ordered['coalesce_camera'] is False and ordered['sequence']>request['sequence']
     finally:
         gui.close();pn.state._views.pop(root.id,None)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_owned_prewarm_uses_native_lifecycle_and_closes_with_gui(dimension):
+    """R102 follow-up: every owned renderer, including hidden prewarm work, shares terminal cleanup."""
+    from bokeh.document import Document
+    from alg_graphs.camera_pane import CameraPreservingPlotly
+    graph = nx.path_graph(3)
+    gui = GraphVisualizationGUI(graph, pos={i: (float(i), float(i % 2), .2*i)[:dimension] for i in graph}, force_3d=dimension == 3)
+    prewarm = gui._prewarm_pane
+    try:
+        assert isinstance(prewarm, CameraPreservingPlotly)
+        doc = Document()
+        root = gui.view().get_root(doc)
+        assert prewarm._plot_models and prewarm._camera_initializers
+        gui.close()
+        gui.close()
+        assert prewarm._disposed and prewarm.object is None
+        assert not prewarm._models and not prewarm._plot_models and not prewarm._camera_initializers
+        assert not prewarm._mounts.roots and not prewarm._mounts.pending
+    finally:
+        gui.close()

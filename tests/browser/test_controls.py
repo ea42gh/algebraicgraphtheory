@@ -2834,3 +2834,68 @@ def test_native_pending_drain_rejection_is_observable_and_recovers(browser,viewe
     report=tmp_path/'native-drain-rejection.json'
     with pytest.raises(AssertionError,match='expected native pending failure'):recorder.finish(report)
     packet=json.loads(report.read_text(encoding='utf-8'));assert packet['closed'] and len(packet['errors'])==1
+
+
+@pytest.mark.parametrize('already_applied',[False,True])
+@pytest.mark.parametrize('nested',[False,True])
+def test_same_adapter_commit_phase_preserves_latest_viewport(page,viewer_url,already_applied,nested):
+    """R102: final publication accepts distinct same-adapter intent while suppressing only its own echo."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.commitViews=('+_RENDERER_VIEWS+')();window.commitTarget=commitViews[0];window.commitInit=Array.from(commitTarget.parent._child_views.values()).find(c=>c.model.data?.target===commitTarget.model);}')
+    page.wait_for_function('()=>commitViews.length===2&&commitViews.every(v=>v._plotInitialized&&!v._reacting)')
+    if already_applied:
+        page.evaluate("async()=>{await Plotly.relayout(commitTarget.container,{'xaxis.range':[1,3]});}")
+    page.evaluate("""()=>{window.commitObserved=false;window.commitCalls=0;window.originalCommitReact=Plotly.react;window.originalCommitRelayout=Plotly.relayout;
+      let held=false;
+      Plotly.react=function(el,...args){const result=originalCommitReact.call(this,el,...args);if(el===commitTarget.container&&!held){held=true;return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseCommitRender=resolve));}return result;};
+      Plotly.relayout=function(el,payload,...args){if(el===commitTarget.container&&payload['xaxis.range'])commitCalls++;return originalCommitRelayout.call(this,el,payload,...args);};
+    }""")
+    try:
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click();page.wait_for_function('()=>typeof releaseCommitRender==="function"')
+        page.evaluate("""nested=>{
+          window.commitObserver=()=>{
+            if(!commitObserved&&commitTarget._settingViewport&&JSON.stringify(commitTarget.model.viewport['xaxis.range'])==='[1,3]'){
+              commitObserved=true;
+              commitTarget.model.viewport={'xaxis.range':[7,9]};if(nested)commitTarget.model.viewport={'xaxis.range':[11,13]};window.successorCommitChain=commitTarget._plot_promise;
+            }
+          };
+          commitTarget.model.properties.viewport.change.connect(commitObserver);
+          // Ensure a signal even when the native/model range is already [1,3].
+          // Both intents wait behind the held render and coalesce before dispatch.
+          commitTarget.model.viewport={'xaxis.range':[-2,0]};
+          commitTarget.model.viewport={'xaxis.range':[1,3]};window.initialCommitChain=commitTarget._plot_promise;releaseCommitRender();
+        }""",nested)
+        page.wait_for_function("()=>commitObserved&&!commitTarget._settingViewport&&JSON.stringify(commitTarget.container._fullLayout.xaxis.range)===JSON.stringify(commitTarget.model.viewport['xaxis.range'])")
+        result=page.evaluate("""async()=>{await Promise.all([initialCommitChain,successorCommitChain]);return {requested:commitTarget.model.viewport['xaxis.range'],display:commitTarget.container._fullLayout.xaxis.range,calls:commitCalls};}""")
+        assert result['requested']==result['display']==([11,13] if nested else [7,9]) and result['calls']>=1
+        page.evaluate("()=>{commitTarget.model.viewport={'xaxis.range':[9,11]};}")
+        page.wait_for_function("()=>JSON.stringify(commitTarget.container._fullLayout.xaxis.range)==='[9,11]'&&!commitTarget._settingViewport")
+    finally:
+        page.evaluate('()=>{Plotly.react=originalCommitReact;Plotly.relayout=originalCommitRelayout;if(window.releaseCommitRender)releaseCommitRender();if(window.commitObserver)commitTarget.model.properties.viewport.change.disconnect(commitObserver);}')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after commit replacement')
+
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_owned_prewarm_native_work_stops_after_gui_close(page,viewer_url,dimension):
+    """R102 validation follow-up: the hidden GUI-owned prewarm renderer must obey terminal work cancellation too."""
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate("""()=>{const seen=new Set(),result=[];const visit=v=>{if(!v||seen.has(v))return;seen.add(v);
+      if(v.container?.data?.some(t=>t.name==='__prewarm__'))result.push(v);
+      const children=typeof v.children==='function'?v.children():(v.child_views??v._child_views??[]);
+      for(const child of (typeof children.values==='function'?children.values():(Symbol.iterator in Object(children)?children:Object.values(children))))visit(child);
+    };Bokeh.index.roots.forEach(visit);window.prewarmViews=result;window.prewarmTarget=result[0];}""")
+    page.wait_for_function('()=>prewarmViews.length===1&&prewarmTarget._plotInitialized&&!prewarmTarget._reacting')
+    page.evaluate("""()=>{window.prewarmRelayout=Plotly.relayout;window.prewarmReact=Plotly.react;window.prewarmNewPlot=Plotly.newPlot;window.prewarmDispatch=0;
+      for(const name of ['relayout','react','newPlot']){const original=Plotly[name];Plotly[name]=function(el,...args){if(el===prewarmTarget.container)prewarmDispatch++;return original.call(this,el,...args);};}
+      window.beforePrewarmClose=prewarmDispatch;
+    }""")
+    try:
+        page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        result=page.evaluate("""async()=>{const before=prewarmDispatch;prewarmTarget.resize_layout();await prewarmTarget.plot();await prewarmTarget._apply_pending_updates();
+          return {after:prewarmDispatch-before,layout:!!prewarmTarget.container._fullLayout,destroyed:prewarmTarget.is_destroyed};}""")
+        assert result==dict(after=0,layout=False,destroyed=True)
+    finally:page.evaluate('()=>{Plotly.relayout=prewarmRelayout;Plotly.react=prewarmReact;Plotly.newPlot=prewarmNewPlot;}')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after prewarm close')

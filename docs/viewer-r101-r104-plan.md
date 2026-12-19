@@ -65,3 +65,29 @@ validate. Evidence: build/quality/r101-*; executed copies: build/executed/r101/.
 The final notebook/package/browser pass followed the rejection-observability
 correction. Private native-array/abort assumptions remain explicit compatibility
 debt; an already-issued Plotly operation may still finish.
+
+### R102 - complete
+
+A detached snapshot identifies only the exact owned publication echo. Distinct
+same-generation observer requests, including nested/in-place updates, serialize
+and converge without replacing the adapter. Eight new shipped-source histories
+fail against R101; all 217 frontend cases now pass.
+
+Strict native recording also exposed an unguarded GUI-owned producer: the hidden
+prewarm pane was a plain Panel Plotly pane. Deterministic 2D/3D post-close tests
+reproduced its native resize failure. It now uses the existing owned pane and an
+explicit close, rather than a separate native patch or error filter. Construction
+fixtures target the exact intended pane; 12 additional prewarm parent-publication
+cases preserve earlier-phase ownership/error/cancellation coverage. Two new model
+checks verify hidden renderer disposal. Initial fixture assumptions and runtime
+failures remain in the logs; no skips were added.
+
+Both full Python suites pass 2,030 tests, and final focused checks pass 93 browser
+configuration / 224 model tests per stack. All three notebooks execute and fresh
+source/isolated-wheel smoke passes. Final Chromium/WebKit jobs pass 39 cases per
+stack/engine, including four new same-adapter observers and two prewarm terminal
+checks. All 53 source notebooks/templates validate. Evidence: build/quality/
+r102-{red*,mutation-red,prewarm*,full*,complete*} and build/executed/r102-complete/.
+The main-pane callback/echo fix adds no native method override. Hidden prewarming
+retains its behavior through the shared lifecycle component; its small added
+wrapper/initializer cost is not a new full latency or GPU-memory qualification.

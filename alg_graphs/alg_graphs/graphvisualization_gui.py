@@ -256,7 +256,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 height=10,
                 width=10,
             )
-            self._prewarm_pane = pn.pane.Plotly(fig, height=1, width=1, sizing_mode="fixed", visible=False, link_figure=False)
+            self._prewarm_pane = CameraPreservingPlotly(fig, height=1, width=1, sizing_mode="fixed", visible=False, link_figure=False)
         except Exception:
             self._prewarm_pane = None
 
@@ -2946,7 +2946,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if self._pane is not None:
             errors.run(self._pane.close)
         if self._prewarm_pane is not None:
-            errors.run(setattr, self._prewarm_pane, "object", None)
+            errors.run(self._prewarm_pane.close)
         errors.run(cleanup_components, components.values(), roots)
         if layout is not None:
             errors.run(layout._mounts.dispose, layout)

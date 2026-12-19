@@ -72,7 +72,7 @@ if (target_view) {
   else if (!target_view._alg_graphs_dispose_viewport) {
     const original_update = target_view._updateViewportFromProperty;
     const original_remove = target_view.remove;
-    let retired = false, cleanupComplete = false, applying = false, ownsSetting = false, queued = null;
+    let retired = false, cleanupComplete = false, applying = false, ownsSetting = false, publishing = null, queued = null;
     const pending = new Set();
     const ownedPromises = new WeakSet();
     let lastRelayout = null;
@@ -120,7 +120,9 @@ if (target_view) {
             // A render can publish its own axes while this request waits.
             // Reconcile the last accepted request without echoing it locally.
             applying = false;
-            this.model.viewport = structuredClone(request);
+            publishing = structuredClone(request);
+            try {this.model.viewport = structuredClone(publishing);}
+            finally {publishing = null;}
           }
         } finally {
           if (axis && ownsSetting) {this._settingViewport = false; ownsSetting = false;}
@@ -140,7 +142,15 @@ if (target_view) {
     };
     const update = function() {
       // Panel's synchronous self-observation must not replace queued intent.
-      if (this.model.layout?.scene || !this.model.viewport || (this._settingViewport && !applying)) return Promise.resolve();
+      if (this.model.layout?.scene || !this.model.viewport) return Promise.resolve();
+      if (this._settingViewport && !applying) {
+        const viewport = this.model.viewport;
+        // Native self-observation stays suppressed. During our own synchronous
+        // publication, only the exact value being echoed is owned by this job.
+        const echo = publishing && Object.keys(viewport).length === Object.keys(publishing).length &&
+          Object.entries(publishing).every(([key, value]) => Object.hasOwn(viewport, key) && JSON.stringify(value) === JSON.stringify(viewport[key]));
+        if (!publishing || echo) return Promise.resolve();
+      }
       return enqueue.call(this, this.model.viewport, true);
     };
     const submit = (payload, token) => {

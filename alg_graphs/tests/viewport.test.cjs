@@ -427,3 +427,18 @@ test('ignored native drain failures remain unhandled rather than consumed by lea
   const result=spawnSync(process.execPath,['-e',probe],{cwd:__dirname,encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'observed exact rejection');
 });
+
+
+for(const changed of [false,true])for(const nested of [false,true])for(const mutation of [false,true])test(`same-generation final publication preserves newer viewport (changed: ${changed}, nested: ${nested}, mutation: ${mutation})`,async()=>{
+  const f=fixture();f.install();let value={'xaxis.range':[1,3]},seen=false,next;const latest=nested?[11,13]:[7,9];
+  if(!changed)f.target.container._fullLayout.xaxis.range=[1,3];
+  f.context.window.Plotly.relayout=async(el,payload)=>{f.calls.push(payload);el._fullLayout.xaxis.range=payload['xaxis.range'];};
+  Object.defineProperty(f.target.model,'viewport',{get:()=>value,set:v=>{value=v;
+    next=f.target._updateViewportFromProperty();
+    if(!seen&&f.target._settingViewport){seen=true;if(mutation){value['xaxis.range']=[7,9];next=f.target._updateViewportFromProperty();if(nested){value['xaxis.range']=latest;next=f.target._updateViewportFromProperty();}}else{f.target.model.viewport={'xaxis.range':[7,9]};if(nested)f.target.model.viewport={'xaxis.range':latest};}}
+  }});
+  const first=f.target._updateViewportFromProperty();await first;await next;await f.target._plot_promise;
+  assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),latest);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),latest);assert.equal(f.target._settingViewport,false);
+  assert.equal(f.calls.length,changed?2:1);
+});
