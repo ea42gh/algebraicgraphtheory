@@ -26,12 +26,14 @@ for (const view of views) {
     view._alg_graphs_dispose?.();
     continue;
   }
-  if (view._alg_graphs_camera_layout || typeof view._layout_data !== "function" || !view.container) continue;
+  if (view._alg_graphs_dispose || view._alg_graphs_camera_layout || typeof view._layout_data !== "function" || !view.container) continue;
   const container = view.container;
   const original_layout = view._layout_data;
   const original = original_layout.bind(view);
   const revisionOnly = typeof revision_camera !== "undefined" && revision_camera;
   let requested = signature({camera: revisionOnly ? null : JSON.parse(initial_camera), revision: initial_revision});
+  let retired = false, cleanupComplete = false;
+  const completed = new Set();
   let live = null;
   let frame = null;
   let generation = 0;
@@ -46,6 +48,7 @@ for (const view of views) {
     return sequence;
   };
   const begin = () => {
+    if (retired) return;
     intent = {source: view.model.id,
       revision: view.container.layout?.scene?.uirevision ??
         view.model.layout.scene?.uirevision ?? view.model.layout.uirevision ?? initial_revision};
@@ -53,24 +56,34 @@ for (const view of views) {
   const cancel_capture = () => {
     generation++;
     const pending = frame;
-    frame = null;
-    if (pending !== null) cancelAnimationFrame(pending);
+    if (pending !== null) {
+      cancelAnimationFrame(pending);
+      if (frame === pending) frame = null;
+    }
   };
   const remember = () => {
+    if (retired) return;
     const scene = view.container?._fullLayout?.scene?._scene;
-    if (typeof scene?.getCamera === "function") live = structuredClone(scene.getCamera());
+    if (typeof scene?.getCamera === "function") {
+      const camera = scene.getCamera();
+      if (!retired) live = structuredClone(camera);
+    }
   };
   // Notebook embedding may not emit DocumentReady; capture before the first redraw too.
   remember();
   const release = () => {
+    if (retired) return;
     cancel_capture();
+    if (retired) return;
     const capture_generation = generation;
     remember();
+    if (retired) return;
     let previous = signature(live), stable = 0, remaining = 60;
     const settle = () => {
-      if (capture_generation !== generation) return;
+      if (retired || capture_generation !== generation) return;
       frame = null;
       remember();
+      if (retired || capture_generation !== generation) return;
       const current = signature(live);
       stable = current === previous ? stable + 1 : 0;
       previous = current;
@@ -80,8 +93,9 @@ for (const view of views) {
       else if (stable >= 3 && live) {
         // Publish the final interaction once, so SAVE sees the same camera as
         // the display even when Plotly's release payload preceded inertia.
-        view.model.relayout_data = {"scene.camera": structuredClone(live),
+        const observation = {"scene.camera": structuredClone(live),
           ...(revisionOnly && intent ? {_alg_graphs_camera: {...intent, sequence:next_sequence()}} : {})};
+        if (!retired && capture_generation === generation) view.model.relayout_data = observation;
       }
     };
     frame = requestAnimationFrame(settle);
@@ -94,34 +108,41 @@ for (const view of views) {
   for (const event of events) container.addEventListener(event, release, true);
   const camera_events = ["plotly_relayouting", "plotly_relayout"];
   const camera_change = payload => {
-    if (payload && Object.keys(payload).some(key => key.startsWith("scene.camera"))) release();
+    if (!retired && payload && Object.keys(payload).some(key => key.startsWith("scene.camera"))) release();
   };
   for (const event of camera_events) container.on?.(event, camera_change);
   const original_remove = view.remove;
-  let retired = false;
   const attempt = (errors, stage) => {try {return stage();} catch (error) {errors.push(error);}};
   const report = errors => {
     if (errors.length === 1) throw errors[0];
     if (errors.length) throw new AggregateError(errors, "Camera cleanup failed");
   };
+  const stage = (errors, key, action) => {
+    if (completed.has(key)) return;
+    try {action(); completed.add(key);} catch (error) {errors.push(error);}
+  };
   const dispose = () => {
-    if (retired) return;
+    if (cleanupComplete) return;
     retired = true;
     const errors = [];
-    attempt(errors, () => container.removeEventListener("wheel", wheel, true));
-    for (const event of starts) attempt(errors, () => container.removeEventListener(event, begin, true));
-    for (const event of events) attempt(errors, () => container.removeEventListener(event, release, true));
-    for (const event of camera_events) attempt(errors, () => container.removeListener?.(event, camera_change));
-    attempt(errors, cancel_capture);
+    stage(errors, 'wheel', () => container.removeEventListener("wheel", wheel, true));
+    for (const event of starts) stage(errors, 'start:'+event, () => container.removeEventListener(event, begin, true));
+    for (const event of events) stage(errors, 'end:'+event, () => container.removeEventListener(event, release, true));
+    for (const event of camera_events) stage(errors, 'camera:'+event, () => container.removeListener?.(event, camera_change));
+    stage(errors, 'frame', cancel_capture);
     live = null;
-    attempt(errors, () => {if (view._layout_data === layout) view._layout_data = original_layout;});
-    attempt(errors, () => {if (view.remove === remove) view.remove = original_remove;});
-    attempt(errors, () => {
-      if (view._alg_graphs_dispose === dispose) {
-        delete view._alg_graphs_dispose;
-        delete view._alg_graphs_camera_layout;
-      }
+    intent = null;
+    stage(errors, 'layout', () => {if (view._layout_data === layout) view._layout_data = original_layout;});
+    stage(errors, 'remove', () => {if (view.remove === remove) view.remove = original_remove;});
+    // Metadata deletion depends on successful resource cleanup. Retain the
+    // exact disposer while any independent stage still needs a retry.
+    if (!errors.length) stage(errors, 'marker', () => {
+      if (view._alg_graphs_camera_layout === layout) delete view._alg_graphs_camera_layout;
     });
+    if (!errors.length) stage(errors, 'helper', () => {
+      if (view._alg_graphs_dispose === dispose) delete view._alg_graphs_dispose;
+    });
+    cleanupComplete = errors.length === 0;
     report(errors);
   };
   const remove = function(...args) {
@@ -155,5 +176,5 @@ for (const view of views) {
   view._alg_graphs_dispose = dispose;
   view.remove = remove;
   view._layout_data = layout;
-  view._alg_graphs_camera_layout = true;
+  view._alg_graphs_camera_layout = layout;
 }

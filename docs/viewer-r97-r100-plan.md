@@ -95,3 +95,22 @@ logs remain. Existing caller-ownership controls now call explicit synchronous
 disposers, clearly distinct from the new production-parent tests. Evidence:
 build/quality/r98-red/all-js/current/minimum/final-*; executed copies under container
 build/executed/r98/. No additional native method override was needed for reporting.
+
+### R99 - complete
+
+Camera callbacks become inert immediately on retirement. Successful cleanup stages
+are recorded independently; failed listener/frame/method/metadata stages can retry,
+and pending cleanup blocks a new adapter. Cancellation failures retain their frame
+handle, while generation checks prevent stale frame publication. Identity checks
+preserve later owners. No additional Panel method override was introduced.
+
+Fifteen new shipped-source histories fail before the correction. All 195 frontend
+tests pass. Both stacks pass 93 configuration / 210 focused Python checks, execute
+the three notebooks and pass fresh editable/isolated-wheel checks. Chromium and
+WebKit each pass 28 affected cases per stack, including eight new before/after-
+effect DOM/Plotly listener failures in 2D/3D, retry, blocked replacement, inert old
+callbacks, fresh camera capture, refresh, close and surviving caller controls.
+Negative frontend recording stays active through context closure and verifies the
+exact expected error. Evidence: build/quality/r99-* and build/executed/r99/ in each
+container. The old marker-representation assertion was replaced with a functional
+camera-layout assertion; it no longer requires a private boolean representation.

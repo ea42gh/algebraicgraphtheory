@@ -2678,3 +2678,54 @@ def test_public_close_cancels_new_native_work_behind_active_render(page,viewer_u
         assert result==dict(calls=0,purges=1,connected=False,layout=False)
     finally:page.evaluate('()=>{Plotly.react=closeReact;Plotly.purge=closePurge;if(window.releaseCloseRender)releaseCloseRender();if(window.releaseInitialPlot)releaseInitialPlot();if(window.initialNativeNewPlot)Plotly.newPlot=initialNativeNewPlot;}')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after held render close')
+
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('event',['wheel','plotly_relayout'])
+@pytest.mark.parametrize('after_effect',[False,True])
+def test_camera_retirement_retries_detach_and_old_callbacks_stay_inert(browser,viewer_url,frontend_error_recorder,tmp_path,dimension,event,after_effect):
+    """R99: failed camera detach is retriable, and retained old callbacks cannot revive capture or publication."""
+    from contextlib import closing
+    with closing(browser.new_context(viewport=dict(width=2200,height=1200))) as context:
+        recorder=frontend_error_recorder(context,'camera-retirement-negative');page=context.new_page()
+        page.add_init_script("""window.cameraRetirementErrors=[];addEventListener('error',event=>cameraRetirementErrors.push(event.error?.message??event.message));""")
+        page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+        page.evaluate('()=>{window.cameraViews=('+_RENDERER_VIEWS+')();window.cameraTarget=cameraViews[0];window.cameraInitializers=cameraViews.map(v=>Array.from(v.parent._child_views.values()).find(c=>c.model.data?.target===v.model));}')
+        page.wait_for_function('()=>cameraViews.length===2&&cameraViews.every(v=>v._alg_graphs_dispose&&!v._reacting)')
+        page.evaluate("""options=>{
+          const v=cameraTarget,el=v.container,name=options.event==='wheel'?'removeEventListener':'removeListener',remove=el[name];let armed=true;
+          window.oldCameraRetire=v._alg_graphs_dispose;window.cameraPublications=0;
+          v.model.properties.relayout_data.change.connect(()=>cameraPublications++);
+          el[name]=function(event,...args){if(armed&&event===options.event){armed=false;window.oldCameraCallback=args[0];if(options.after_effect)remove.call(this,event,...args);throw Error('expected camera retirement failure');}return remove.call(this,event,...args);};
+          window.restoreCameraRemover=()=>{el[name]=remove;};
+          cameraInitializers[0].model.data.disposed=true;
+        }""",dict(event=event,after_effect=after_effect))
+        try:
+            page.wait_for_function('()=>cameraRetirementErrors.length===1')
+            assert page.evaluate('()=>cameraTarget._alg_graphs_dispose===oldCameraRetire')
+            result=page.evaluate("""()=>{let count=0,tracking=false;const raf=requestAnimationFrame;
+              window.requestAnimationFrame=function(...args){if(tracking)count++;return raf.apply(this,args);};
+              try{tracking=true;oldCameraCallback({'scene.camera':{}});}finally{tracking=false;window.requestAnimationFrame=raf;}
+              cameraInitializers[0].model.data.disposed=false;for(const initializer of cameraInitializers)initializer.after_layout();
+              return {scheduled:count,published:cameraPublications,blocked:cameraTarget._alg_graphs_dispose===oldCameraRetire};
+            }""")
+            assert result==dict(scheduled=0,published=0,blocked=True)
+            page.evaluate('()=>{restoreCameraRemover();oldCameraRetire();oldCameraRetire();for(const initializer of cameraInitializers)initializer.after_layout();}')
+            assert page.evaluate('()=>cameraTarget._alg_graphs_dispose&&cameraTarget._alg_graphs_dispose!==oldCameraRetire')
+            assert page.evaluate("""()=>{const fresh=cameraTarget._alg_graphs_dispose,layout=cameraTarget._layout_data;
+              oldCameraRetire();oldCameraCallback({'scene.camera':{}});
+              return cameraTarget._alg_graphs_dispose===fresh&&cameraTarget._layout_data===layout;
+            }""")
+            if dimension==3:
+                page.evaluate("()=>{cameraTarget.container.dispatchEvent(new Event('pointerdown'));cameraTarget.container.dispatchEvent(new Event('pointerup'));}")
+                page.wait_for_function('()=>cameraPublications>0')
+            page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+            page.wait_for_function("()=>cameraViews.every(v=>{const size=v.container.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof size==='number'?size===29:Array.from(size).every(n=>n===29);})")
+        finally:page.evaluate('()=>restoreCameraRemover()')
+        page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after camera recovery')
+    report=tmp_path/'camera-retirement.json'
+    with pytest.raises(AssertionError,match='expected camera retirement failure'):recorder.finish(report)
+    packet=json.loads(report.read_text(encoding='utf-8'));assert packet['closed'] and len(packet['errors'])==1
+    assert packet['errors'][0]['event']=='pageerror'

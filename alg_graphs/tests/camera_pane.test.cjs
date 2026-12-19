@@ -9,7 +9,7 @@ const initial = {up: {x: 0, y: 0, z: 1}, center: {x: 0, y: 0, z: 0},
   eye: {x: 1, y: 1, z: 0.8}, projection: {type: "orthographic"}};
 const dragged = {...initial, eye: {x: -2, y: 0.5, z: 1.7}};
 
-function fixture({legacy = false, threeD = true, available = true, direct = false, revisionOnly = false, withViewport = false} = {}) {
+function fixture({legacy = false, threeD = true, available = true, direct = false, revisionOnly = false, withViewport = false, intercept = null} = {}) {
   const pending = new Map(),reports=[],microtasks=[];
   let frame = 0;
   const context = vm.createContext({structuredClone,queueMicrotask:fn=>microtasks.push(fn),
@@ -27,8 +27,9 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
     removeEventListener(event, fn) {listeners.get(event)?.delete(fn);},
   };
   const plot = {layout: {uirevision: "lock", ...(threeD ? {scene: {camera: structuredClone(initial)}} : {})}};
-  const view = {model: plot, container, _layout_data: () => structuredClone(plot.layout),
+  let view = {model: plot, container, _layout_data: () => structuredClone(plot.layout),
     remove: () => ++state.removed};
+  if(intercept)view=intercept(view);
   const Bokeh = {index: legacy ? {root: {children: () => [view]}} : {find: () => [view]}};
   const originalLayout=view._layout_data,originalRemove=view.remove;
   const viewportData={target:plot,disposed:false};
@@ -43,7 +44,7 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const flush = () => {const work = [...pending.values()]; pending.clear(); for (const fn of work) fn();};
   const cameraDispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true, false, state);
   const dispose = () => {if(withViewport){viewportData.disposed=true;return runViewport();}return cameraDispose();};
-  return {plot, view, state, listeners, pending, Bokeh, install, dispose, cameraDispose, emit, flush, originalLayout, originalRemove,reports,flushErrors(){for(const fn of microtasks.splice(0)){try{fn();}catch(error){reports.push(error);}}}};
+  return {plot, view, state, listeners, pending, context, Bokeh, install, dispose, cameraDispose, emit, flush, originalLayout, originalRemove,reports,flushErrors(){for(const fn of microtasks.splice(0)){try{fn();}catch(error){reports.push(error);}}}};
 }
 
 test("first mouse drag survives later layout construction without relayout delivery", () => {
@@ -127,7 +128,7 @@ test("a callback before view creation can retry after the view is available", ()
   const f = fixture(); f.Bokeh.index.find = () => []; f.install();
   assert.equal(f.view._alg_graphs_camera_layout, undefined);
   f.Bokeh.index.find = () => [f.view]; f.install();
-  assert.equal(f.view._alg_graphs_camera_layout, true);
+  f.state.camera=dragged;f.emit("mouseup");assert.deepEqual(f.view._layout_data().scene.camera,dragged);
 });
 
 
@@ -360,4 +361,39 @@ test('composed native removal aggregates all stages once without throwing throug
   let current=f.view._updateViewportFromProperty;Object.defineProperty(f.view,'_updateViewportFromProperty',{get:()=>current,set:value=>{current=value;throw viewportError;}});
   assert.doesNotThrow(()=>f.view.remove());assert.equal(f.state.removed,1);assert.equal(f.reports.length,0);
   f.flushErrors();assert.equal(f.reports.length,1);assert.deepEqual(Array.from(f.reports[0].errors),[cameraError,viewportError,nativeError]);
+});
+
+
+for(const stage of ['wheel','plotly_relayout','frame','_layout_data','remove','_alg_graphs_dispose','_alg_graphs_camera_layout'])for(const afterEffect of [false,true])test(`camera retirement retries ${stage} and leaves callbacks inert (after effect: ${afterEffect})`,()=>{
+  const error=Error(`failed ${stage}`);let armed=false;
+  const f=fixture({direct:true,intercept:target=>new Proxy(target,{
+    set(t,key,value){if(armed&&key===stage){armed=false;if(afterEffect)Reflect.set(t,key,value);throw error;}return Reflect.set(t,key,value);},
+    deleteProperty(t,key){if(armed&&key===stage){armed=false;if(afterEffect)Reflect.deleteProperty(t,key);throw error;}return Reflect.deleteProperty(t,key);}
+  })});f.install();
+  const retire=f.view._alg_graphs_dispose,staleWheel=[...f.listeners.get('wheel')][0];
+  if(stage==='wheel'||stage==='plotly_relayout'){
+    const name=stage==='wheel'?'removeEventListener':'removeListener',remove=f.view.container[name];
+    f.view.container[name]=function(event,...args){if(armed&&event===stage){armed=false;if(afterEffect)remove.call(this,event,...args);throw error;}return remove.call(this,event,...args);};
+  }
+  if(stage==='frame'){
+    f.emit('pointerup');const cancel=f.context.cancelAnimationFrame;
+    f.context.cancelAnimationFrame=id=>{if(armed){armed=false;if(afterEffect)cancel(id);throw error;}return cancel(id);};
+  }
+  armed=true;assert.throws(retire,e=>e===error);
+  const before=f.plot.relayout_data;staleWheel();for(let i=0;i<4;i++)f.flush();
+  assert.equal(f.plot.relayout_data,before);assert.equal(f.pending.size,0);
+  retire();retire();for(const entries of f.listeners.values())assert.equal(entries.size,0);
+  assert.equal(f.view._alg_graphs_dispose,undefined);assert.equal(f.view._alg_graphs_camera_layout,undefined);
+  assert.equal(f.view._layout_data,f.originalLayout);assert.equal(f.view.remove,f.originalRemove);
+});
+
+test('a failed camera lifetime cannot install a replacement until retry completes',()=>{
+  const f=fixture({direct:true,revisionOnly:true});f.install();const retire=f.view._alg_graphs_dispose,wheel=[...f.listeners.get('wheel')][0];
+  const remove=f.view.container.removeEventListener;let armed=true;
+  f.view.container.removeEventListener=function(event,...args){if(event==='wheel'&&armed){armed=false;throw Error('before detach');}return remove.call(this,event,...args);};
+  assert.throws(retire,/before detach/);f.install();assert.equal(f.view._alg_graphs_dispose,retire);
+  retire();f.install();const fresh=f.view._alg_graphs_dispose,layout=f.view._layout_data;assert.notEqual(fresh,retire);
+  retire();wheel();f.flush();assert.equal(f.view._alg_graphs_dispose,fresh);assert.equal(f.view._layout_data,layout);
+  assert.equal(f.plot.relayout_data,undefined);
+  f.emit('pointerdown');f.emit('pointerup');for(let i=0;i<4;i++)f.flush();assert.ok(f.plot.relayout_data['scene.camera']);f.dispose();
 });
