@@ -448,3 +448,5 @@ share transactional acquisition and retry ownership. [Results and rating](viewer
 per stack, 126 affected cases per engine/stack, 54 source notebooks/templates and
 34 matching installed/wheel source hashes. Private compatibility code and external
 hosted/platform/AT/GPU/performance gates remain limits; no dependency floor changed.
+
+Hosted [pipeline 3223040945](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223040945) for 92a96c4 remains blocked by ci_quota_exceeded in all seven jobs before runner start. Local acceptance and external hosted qualification remain separate.

@@ -166,3 +166,25 @@ it does not establish hosted CI, deployed OS, spoken accessibility or physical-G
 qualification. Private Panel contracts and a separate camera lifecycle implementation
 remain the main maintainability limits. The review findings are addressed within
 the stated scope; the broader improvement path remains explicit above.
+
+
+## Commits, hosted execution and workspace state
+
+Implemented and pushed in order on codex/viewer-colormap-pipeline:
+
+- R105: d10bdff — native publication and throttle ownership.
+- R106: e264dcf — reentrant viewport cleanup.
+- R107: 92a96c4 — transactional native/viewport installation and active request ownership.
+
+Hosted [pipeline 3223040945](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223040945) for source revision
+92a96c4 is blocked: all seven jobs report failure_reason=ci_quota_exceeded with
+started_at=null. No runner, billing or gate was changed. Local verification is
+passing; hosted execution is not green. The final audit documentation adds no
+production change and does not substitute for hosted qualification.
+
+Final-only proof manifests contain 504 clean closed ordinary frontend contexts and
+four clean acknowledged backend shutdown logs. The two compatibility containers
+started for this task are stopped again. Pre-existing course/build services and
+unrelated main-checkout edits are preserved. Generated outputs remain ignored;
+the committed companion notebook is cleared with Python kernel metadata. No
+license choice, public API change or dependency-floor change was made.

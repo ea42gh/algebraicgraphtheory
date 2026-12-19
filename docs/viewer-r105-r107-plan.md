@@ -56,3 +56,6 @@ only script so camera installation cannot intercept the injected remove fault.
 R106 complete: see [results](viewer-r105-r107-results.md).
 
 R107 complete: see [results and rating](viewer-r105-r107-results.md).
+
+Completed commits: R105 d10bdff, R106 e264dcf, R107 92a96c4.
+Hosted quota and remaining release gates are recorded with the final results.
