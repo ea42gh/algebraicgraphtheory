@@ -384,3 +384,13 @@ three executed notebooks and fresh source/isolated-wheel checks. Bokeh now requi
 container limits and Panel terminal-removal compatibility remain explicit. Hosted
 CI is still quota-blocked; deployed platform, spoken-AT, physical-GPU and full
 latency/memory release gates remain open.
+
+
+The subsequent [independent R93-R96 review](viewer-r93-r96-review.md) rates the
+result 3.7/5. Original fixes work within their stated scope, but R97-R100 identify
+post-terminal native work, aborted unmodified parent publication after cleanup
+failure, non-retriable camera listeners that can still publish, and viewport
+intent lost during final-commit replacement. All four reproduce in Chromium and
+WebKit on both endpoints while the existing focused checks pass. The recovery-
+capable fault-test caller is a separate contract from production parent cleanup.
+Hosted/platform/accessibility/GPU and full performance gates remain open.
