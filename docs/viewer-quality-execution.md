@@ -366,3 +366,11 @@ remains blocked before execution in all seven jobs by ci_quota_exceeded. Hosted
 green CI is unestablished. Task-started compatibility containers are stopped;
 pre-existing course/build services remain running. Per-step hashes and evidence
 locations are recorded in the plan.
+
+
+The subsequent [independent R89-R92 review](viewer-r89-r92-review.md) rates the
+result 3.8/5. Original counterexamples are corrected; R93-R96 identify queued
+replacement deadlock, remaining FlexBox/Tabs primary-parent reentry gaps,
+unbounded camera backlog, and incomplete viewport-stage failure cleanup. Fresh
+focused tests pass while the additional diagnostics reproduce on both stacks and
+both engines. Hosted/platform/performance release gates remain separate.
