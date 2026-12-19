@@ -3011,3 +3011,56 @@ def test_camera_cleanup_joins_reentrant_requests_and_later_retry(page,viewer_url
           try{reentrantRetire();reentrantWheel();}finally{window.requestAnimationFrame=raf;}return count===0;}""")
     finally:page.evaluate('()=>restoreReentrantProvider()')
     expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after reentrant cleanup')
+
+
+@pytest.mark.parametrize('policy',['continuous','mouseup','throttle'])
+@pytest.mark.parametrize('observer_mode',['intent','nested','replace','error'])
+def test_native_viewport_publication_preserves_intent_and_recovery(page,viewer_url,policy,observer_mode):
+    """R105: actual Plotly publication accepts nested intent and an observer error cannot strand the flag."""
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.nativeViews=('+_RENDERER_VIEWS+')();window.nativeTarget=nativeViews[0];}')
+    page.wait_for_function('()=>nativeViews.length===2&&nativeViews.every(v=>v._plotInitialized&&!v._reacting&&v._alg_graphs_dispose_viewport)')
+    result=page.evaluate("""async options=>{const v=nativeTarget,error=Error('expected native observer failure');let seen=false,exact=false;
+      v.model.viewport_update_throttle=10000;v.model.viewport_update_policy=options.policy;
+      const observer=()=>{if(!seen&&v._settingViewport&&JSON.stringify(v.model.viewport['xaxis.range'])==='[1,3]'){
+        seen=true;if(options.mode==='error')throw error;
+        if(options.mode==='replace'){
+          v._alg_graphs_dispose();v._alg_graphs_dispose_viewport();
+          Array.from(v.parent._child_views.values()).find(c=>c.model.data?.target===v.model).after_layout();
+        }
+        v.model.viewport={'xaxis.range':[7,9]};
+        if(options.mode==='nested')v.model.viewport={'xaxis.range':[11,13]};}};
+      v.model.properties.viewport.change.connect(observer);
+      try{await Plotly.relayout(v.container,{'xaxis.range':[1,3]});}catch(e){if(e!==error)throw e;exact=true;}
+      finally{v.model.properties.viewport.change.disconnect(observer);}
+      if(options.mode==='error')v.model.viewport={'xaxis.range':[7,9]};
+      await Promise.all(nativeViews.map(v=>v._plot_promise));
+      return {seen,exact,setting:!!v._settingViewport,model:v.model.viewport['xaxis.range'],display:v.container._fullLayout.xaxis.range};
+    }""",dict(policy=policy,mode=observer_mode))
+    expected=[11,13] if observer_mode=='nested' else [7,9]
+    assert result==dict(seen=True,exact=observer_mode=='error',setting=False,model=expected,display=expected)
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('native publication recovered')
+
+
+def test_native_viewport_throttle_cancelled_on_public_close(page,viewer_url):
+    """R105: closing the owner cancels the real native trailing timer and its saved callback is inert."""
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.nativeViews=('+_RENDERER_VIEWS+')();window.nativeTarget=nativeViews[0];}')
+    page.wait_for_function('()=>nativeViews.length===2&&nativeViews.every(v=>v._plotInitialized&&!v._reacting&&v._alg_graphs_dispose_viewport)')
+    page.evaluate("""async()=>{const v=nativeTarget;v.model.viewport_update_throttle=10000;v.model.viewport_update_policy='throttle';
+      await Plotly.relayout(v.container,{'xaxis.range':[1,3]});await Promise.all(nativeViews.map(v=>v._plot_promise));
+      window.nativeSet=setTimeout;window.nativeClear=clearTimeout;window.nativeTimer=null;window.nativeCancelled=false;
+      window.setTimeout=function(callback,delay,...args){const id=nativeSet(callback,delay,...args);if(delay>=9000&&delay<=10000)nativeTimer={id,callback,args};return id;};
+      window.clearTimeout=function(id){if(nativeTimer?.id===id)nativeCancelled=true;return nativeClear(id);};
+      try{await Plotly.relayout(v.container,{'xaxis.range':[7,9]});}finally{window.setTimeout=nativeSet;}
+    }""")
+    try:
+        assert page.evaluate('()=>!!nativeTimer')
+        page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        result=page.evaluate("""()=>{const before=JSON.stringify(nativeTarget.model.viewport);nativeTimer.callback(...nativeTimer.args);
+          return {cancelled:nativeCancelled,inert:JSON.stringify(nativeTarget.model.viewport)===before,aborted:nativeTarget.abort_signal.aborted};}""")
+        assert result==dict(cancelled=True,inert=True,aborted=True)
+    finally:page.evaluate('()=>{window.setTimeout=nativeSet;window.clearTimeout=nativeClear;if(nativeTimer)nativeClear(nativeTimer.id);}')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after throttle cancellation')

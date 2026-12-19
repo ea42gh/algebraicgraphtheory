@@ -143,3 +143,18 @@ These are viewer-owned protocols, not new Panel or Plotly method overrides.
 Installation cancellation and disposal reentrancy are separate phases. Returning
 from a nested request does not claim that a provider still on the stack has
 already completed. The outer attempt supplies completion/error observability.
+
+
+## Native viewport publication ownership (R105)
+
+The view owns its native viewport publisher and leading/latest-trailing throttle.
+The factory is recreated at Panel's existing render/policy boundary; reconfiguration,
+abort and terminal removal cancel the timer. A generation check also makes an
+already released callback inert. A detached publication snapshot distinguishes
+self-observation from newer synchronous observer intent across adapter replacement.
+A finally scope restores the prior setting flag while preserving the exact error.
+This replaces Panel's private `_updateSetViewportFunction`/generated `_setViewport`
+contract, which lacks exception-safe flag restoration and throttle cancellation.
+It is local to the view, not a Plotly/HoloViews bug fix or global dependency patch.
+Native throttle remains leading plus the latest trailing call. Qualify both pinned
+endpoints before changing/removing this private boundary.

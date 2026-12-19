@@ -442,3 +442,62 @@ for(const changed of [false,true])for(const nested of [false,true])for(const mut
   assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),latest);assert.equal(f.target._settingViewport,false);
   assert.equal(f.calls.length,changed?2:1);
 });
+
+for (const policy of ['continuous','mouseup','throttle']) test(`native ${policy} publication accepts distinct intent and restores flags after errors`,async()=>{
+  const f=fixture();f.target.model.viewport_update_policy=policy;
+  f.target.model.viewport_update_throttle=10;
+  f.target._updateSetViewportFunction=()=>{};
+  f.install();
+  let value=f.target.model.viewport, once=true;
+  const error=Error('native observer');
+  Object.defineProperty(f.target.model,'viewport',{configurable:true,get:()=>value,set(next){
+    value=next;f.target._updateViewportFromProperty();
+    if(once){once=false;value={'xaxis.range':[7,9]};f.target._updateViewportFromProperty();throw error;}
+  }});
+  assert.throws(()=>f.target._setViewport({'xaxis.range':[1,3]}),e=>e===error);
+  assert.equal(f.target._settingViewport,undefined);
+  await f.target._plot_promise;
+  assert.deepEqual(Array.from(f.calls.at(-1)[1]['xaxis.range']),[7,9]);
+  assert.equal(f.target._settingViewport,false);
+});
+test('native throttle cancels its timer and released callbacks stay inert after termination',()=>{
+  const f=fixture(),timers=[],cancelled=[];
+  f.context.window.setTimeout=(fn,delay)=>{timers.push(fn);return timers.length;};
+  f.context.window.clearTimeout=id=>cancelled.push(id);
+  f.target.model.viewport_update_policy='throttle';f.target.model.viewport_update_throttle=10000;
+  f.target._updateSetViewportFunction=()=>{};f.install();
+  f.target._setViewport({'xaxis.range':[1,3]});
+  f.target._setViewport({'xaxis.range':[7,9]});
+  assert.equal(timers.length,1);
+  f.target._alg_graphs_native_lifecycle.terminate();
+  assert.deepEqual(cancelled,[1]);timers[0]();
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[1,3]);
+});
+
+for(const transition of ['flush','reconfigure','abort']) test(`native latest trailing publication obeys ${transition} ownership`,()=>{
+  const f=fixture(),timers=new Map(),cancelled=[];let id=0;
+  const controller=new AbortController();f.target.abort_signal=controller.signal;
+  f.context.window.setTimeout=fn=>{timers.set(++id,fn);return id;};
+  f.context.window.clearTimeout=id=>{cancelled.push(id);};
+  f.target.model.viewport_update_policy='throttle';f.target.model.viewport_update_throttle=10000;
+  f.target._updateSetViewportFunction=()=>{};f.install();
+  f.target._setViewport({'xaxis.range':[1,3]});
+  f.target._setViewport({'xaxis.range':[3,5]});
+  f.target._setViewport({'xaxis.range':[7,9]});
+  assert.deepEqual(cancelled,[1]);
+  if(transition==='reconfigure'){f.target.model.viewport_update_policy='continuous';f.target._updateSetViewportFunction();}
+  if(transition==='abort')controller.abort();
+  timers.get(2)();
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),transition==='flush'?[7,9]:[1,3]);
+  if(transition!=='flush')assert.deepEqual(cancelled,[1,2]);
+});
+
+test('a finishing native publisher cannot release a newer setting writer',()=>{
+  const f=fixture();f.target._updateSetViewportFunction=()=>{};f.install();
+  let value=f.target.model.viewport,newer;
+  Object.defineProperty(f.target.model,'viewport',{get:()=>value,set(next){value=next;newer=f.target._alg_graphs_native_lifecycle.claimSetting(false);}});
+  f.target._setViewport({'xaxis.range':[1,3]});
+  assert.equal(f.target._settingViewport,true);
+  f.target._alg_graphs_native_lifecycle.releaseSetting(newer);
+  assert.equal(f.target._settingViewport,undefined);
+});

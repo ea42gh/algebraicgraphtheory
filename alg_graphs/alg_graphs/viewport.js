@@ -10,7 +10,53 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
   const dead = () => terminal || target_view.is_destroyed === true || target_view.abort_signal?.aborted === true;
   const bindings = new Map();
   const drains = new Set();
+  // Publication belongs to the native view, independently of adapter replacement.
+  // Retain a detached snapshot so synchronous observers can submit newer intent.
+  let publication = null, viewportTimer = null, publisherGeneration = 0, settingOwner = null;
+  const claimSetting = fallback => {
+    const lease = {previous:settingOwner ? settingOwner.previous : (target_view._settingViewport ?? fallback)};
+    settingOwner = lease;
+    target_view._settingViewport = true;
+    return lease;
+  };
+  const releaseSetting = lease => {
+    if (settingOwner !== lease) return;
+    target_view._settingViewport = lease.previous;
+    if (settingOwner === lease) settingOwner = null;
+  };
+  const cancelViewport = () => {
+    publisherGeneration++;
+    if (viewportTimer !== null) {window.clearTimeout(viewportTimer); viewportTimer = null;}
+  };
+  const publishViewport = viewport => {
+    if (dead() || target_view._settingViewport) return;
+    const frame = {viewport:structuredClone(viewport), lease:claimSetting(undefined)};
+    publication = frame;
+    try {target_view.model.viewport = viewport;}
+    finally {
+      releaseSetting(frame.lease);
+      if (publication === frame) publication = null;
+    }
+  };
+  const configureViewport = function() {
+    cancelViewport();
+    const generation = publisherGeneration;
+    let lastRan = 0;
+    this._setViewport = viewport => {
+      if (dead() || generation !== publisherGeneration) return;
+      if (this.model.viewport_update_policy !== 'throttle') return publishViewport(viewport);
+      if (viewportTimer !== null) {window.clearTimeout(viewportTimer); viewportTimer = null;}
+      const remaining = this.model.viewport_update_throttle - (Date.now() - lastRan);
+      if (remaining <= 0) {publishViewport(viewport); lastRan = Date.now();}
+      else viewportTimer = window.setTimeout(() => {
+        viewportTimer = null;
+        if (dead() || generation !== publisherGeneration) return;
+        publishViewport(viewport); lastRan = Date.now();
+      }, remaining);
+    };
+  };
   const cancelDrains = () => {
+    cancelViewport();
     // Panel detaches each pending array synchronously, then reads its length
     // between awaited operations. Cancel those exact leases, not a copied queue.
     for (const lease of drains) lease.pending.length = 0;
@@ -39,6 +85,11 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
     bindings.set(name, guarded);
     target_view[name] = guarded;
   }
+  if (typeof target_view._updateSetViewportFunction === 'function') {
+    bindings.set('_updateSetViewportFunction', configureViewport);
+    target_view._updateSetViewportFunction = configureViewport;
+    configureViewport.call(target_view);
+  }
   let removal = null;
   const notify = errors => {
     if (!errors.length) return;
@@ -48,7 +99,8 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
     queueMicrotask(() => {throw error;});
   };
   target_view._alg_graphs_native_lifecycle = {
-    bindings,
+    bindings, claimSetting, releaseSetting,
+    get publication() {return publication?.viewport;},
     terminate() {terminal = true; cancelDrains(); target_view._rendered = false;},
     report(errors) {if (removal) removal.errors.push(...errors); else notify(errors);},
     remove(work) {
@@ -113,7 +165,7 @@ if (target_view) {
           return JSON.stringify(previous) !== JSON.stringify(value);
         });
         const payload = axis ? {...request, _update_from_property:true} : request;
-        if (axis) this._settingViewport = ownsSetting = applying = true;
+        if (axis) {ownsSetting = target_view._alg_graphs_native_lifecycle.claimSetting(false); applying = true;}
         try {
           if (changed) await window.Plotly.relayout(this.container, payload);
           if (axis && !retired && queued === job) {
@@ -125,7 +177,7 @@ if (target_view) {
             finally {publishing = null;}
           }
         } finally {
-          if (axis && ownsSetting) {this._settingViewport = false; ownsSetting = false;}
+          if (axis && ownsSetting) {target_view._alg_graphs_native_lifecycle.releaseSetting(ownsSetting); ownsSetting = false;}
           applying = false;
         }
       });
@@ -145,11 +197,12 @@ if (target_view) {
       if (this.model.layout?.scene || !this.model.viewport) return Promise.resolve();
       if (this._settingViewport && !applying) {
         const viewport = this.model.viewport;
-        // Native self-observation stays suppressed. During our own synchronous
-        // publication, only the exact value being echoed is owned by this job.
-        const echo = publishing && Object.keys(viewport).length === Object.keys(publishing).length &&
-          Object.entries(publishing).every(([key, value]) => Object.hasOwn(viewport, key) && JSON.stringify(value) === JSON.stringify(viewport[key]));
-        if (!publishing || echo) return Promise.resolve();
+        // Native and adapter publications suppress only their exact detached
+        // echo; distinct synchronous observer intent belongs to a new request.
+        const snapshot = publishing ?? target_view._alg_graphs_native_lifecycle.publication;
+        const echo = snapshot && Object.keys(viewport).length === Object.keys(snapshot).length &&
+          Object.entries(snapshot).every(([key, value]) => Object.hasOwn(viewport, key) && JSON.stringify(value) === JSON.stringify(viewport[key]));
+        if (!snapshot || echo) return Promise.resolve();
       }
       return enqueue.call(this, this.model.viewport, true);
     };
@@ -182,7 +235,7 @@ if (target_view) {
       // suppression ends. Release it before a reentrant replacement accepts intent.
       applying = false;
       if (ownsSetting) attempt(errors, () => {
-        target_view._settingViewport = false;
+        target_view._alg_graphs_native_lifecycle.releaseSetting(ownsSetting);
         ownsSetting = false;
       });
       attempt(errors, () => {
