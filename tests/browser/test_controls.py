@@ -3438,3 +3438,51 @@ def test_intent_retirement_preserves_surviving_shared_roots(page,viewer_url,owne
     page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after owner retirement')
+
+
+@pytest.mark.parametrize('policy',['continuous','mouseup','throttle'])
+@pytest.mark.parametrize('late_effect',[False,True])
+def test_native_render_intent_preserves_published_input_on_refresh(page,viewer_url,policy,late_effect):
+    """R112: real single-view Refresh keeps later published input while committing the requested node style."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2&single=1');plot(page).first.wait_for()
+    page.evaluate('()=>{window.renderViews=('+_RENDERER_VIEWS+')();window.renderA=renderViews[0];}')
+    page.wait_for_function('()=>renderViews.length===1&&renderA._plotInitialized&&!renderA._reacting&&!renderA._plot_scheduled')
+    page.evaluate("""async options=>{const v=renderA;v.model.viewport_update_policy=options.policy;v.model.viewport_update_throttle=10000;
+      await Plotly.relayout(v.container,{'xaxis.range':[1,3]});for(let i=0;i<4;i++)await v._plot_promise;
+      window.renderReact=Plotly.react;let held=false;
+      Plotly.react=function(el,...args){if(el!==v.container||held)return renderReact.call(this,el,...args);held=true;
+        let done=false;if(options.late)return new Promise(resolve=>window.releaseNativeRender=()=>{if(done)return;done=true;resolve(renderReact.call(this,el,...args));});
+        return Promise.resolve(renderReact.call(this,el,...args)).then(result=>new Promise(resolve=>window.releaseNativeRender=()=>{if(done)return;done=true;resolve(result);}));
+      };
+    }""",dict(policy=policy,late=late_effect))
+    try:
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click();page.wait_for_function('()=>typeof releaseNativeRender==="function"')
+        result=page.evaluate("""async policy=>{const v=renderA,set=window.setTimeout,clear=window.clearTimeout;let timer;
+          window.setTimeout=function(fn,delay,...args){const id=set(fn,delay,...args);if(delay>=9000&&delay<=10000)timer={id,fn,args};return id;};
+          try{await Plotly.relayout(v.container,{'xaxis.range':[7,9]});}finally{window.setTimeout=set;}
+          if(policy==='throttle'){if(!timer)throw Error('Missing native timer');clear(timer.id);timer.fn(...timer.args);}
+          const before={model:structuredClone(v.model.viewport['xaxis.range']),display:structuredClone(v.container._fullLayout.xaxis.range),pending:v.model._alg_graphs_viewport_state.pendingAxes};
+          releaseNativeRender();for(let i=0;i<4;i++)await v._plot_promise;
+          const size=v.container.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;
+          return {before,model:v.model.viewport['xaxis.range'],display:v.container._fullLayout.xaxis.range,styled:typeof size==='number'?size===29:Array.from(size).every(n=>n===29),renders:v._alg_graphs_native_lifecycle.rendersPending};
+        }""",policy)
+        assert result==dict(before=dict(model=[7,9],display=[7,9],pending=0),model=[7,9],display=[7,9],styled=True,renders=0)
+    finally:page.evaluate('()=>{Plotly.react=renderReact;releaseNativeRender();}')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after native render reconciliation')
+
+
+def test_native_render_intent_rejection_is_exact_and_recovers(page,viewer_url):
+    """R112: handled native plot rejection is not swallowed or duplicated by reconciliation cleanup."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2&single=1');plot(page).first.wait_for()
+    page.evaluate('()=>{window.renderA=('+_RENDERER_VIEWS+')()[0];}')
+    page.wait_for_function('()=>renderA._plotInitialized&&!renderA._reacting&&!renderA._plot_scheduled')
+    result=page.evaluate("""async()=>{const v=renderA,react=Plotly.react,error=Error('expected native render rejection');let armed=true,exact=false;
+      Plotly.react=function(el,...args){if(el===v.container&&armed){armed=false;return Promise.reject(error);}return react.call(this,el,...args);};
+      try{try{await v.plot();}catch(e){if(e!==error)throw e;exact=true;}}finally{Plotly.react=react;}
+      await v.plot();await Plotly.relayout(v.container,{'xaxis.range':[17,19]});for(let i=0;i<4;i++)await v._plot_promise;
+      return {exact,renders:v._alg_graphs_native_lifecycle.rendersPending,reacting:v._reacting,model:v.model.viewport['xaxis.range'],display:v.container._fullLayout.xaxis.range};
+    }""")
+    assert result==dict(exact=True,renders=0,reacting=False,model=[17,19],display=[17,19])
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after native render failure recovery')

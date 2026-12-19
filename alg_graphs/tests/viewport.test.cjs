@@ -1012,3 +1012,65 @@ for(const fail of [false,true]) test(`intent retirement is independent of failed
   a.context.window.clearTimeout=clear;a.target._alg_graphs_native_lifecycle.terminate();await settleIntent([b,c]);
   assert.deepEqual(Array.from(a.target.model.viewport['xaxis.range']),[11,13]);assert.equal(a.timers.size,0);
 });
+
+function nativeRenderFixture(policy='continuous',late=true,fail=false,range=[1,3]) {
+  const f=fixture(),gate=deferred(),listeners=new Map();f.target._updateSetViewportFunction=()=>{};f.target.model.viewport_update_policy=policy;f.target.model.viewport_update_throttle=10000;f.context.Date={now:()=>100000};
+  f.timers=new Map();let id=0;f.context.window.setTimeout=fn=>{f.timers.set(++id,fn);return id;};f.context.window.clearTimeout=id=>f.timers.delete(id);
+  f.target.container.on=(name,fn)=>{if(!listeners.has(name))listeners.set(name,[]);listeners.get(name).push(fn);};f.target.container.removeListener=(name,fn)=>{const list=listeners.get(name)??[];const at=list.indexOf(fn);if(at>=0)list.splice(at,1);};
+  f.target._updateViewportProperty=function(){const viewport={'xaxis.range':this.container._fullLayout.xaxis.range};if(JSON.stringify(viewport)!==JSON.stringify(this.model.viewport))this._setViewport(viewport);};
+  f.target._install_callbacks=function(){this.container.on('plotly_relayout',event=>{if(!event._update_from_property)this._updateViewportProperty();});};
+  f.error=Error('native render failure');let failed=false;
+  f.target.plot=async function(){this._reacting=true;try{
+    if(!late)this.container._fullLayout.xaxis.range=range;await gate.promise;
+    if(fail&&!failed){failed=true;throw f.error;}
+    if(late)this.container._fullLayout.xaxis.range=range;this._updateSetViewportFunction();this._updateViewportProperty();return 42;
+  }finally{this._reacting=false;}};
+  f.install();f.target._install_callbacks();let value=f.target.model.viewport;
+  Object.defineProperty(f.target.model,'viewport',{configurable:true,get:()=>value,set(next){if(JSON.stringify(value)===JSON.stringify(next))return;value=next;f.target._updateViewportFromProperty();}});
+  f.context.window.Plotly.relayout=async(el,payload)=>{f.calls.push(payload);el._fullLayout.xaxis.range=payload['xaxis.range'];};
+  f.input=range=>{f.target.container._fullLayout.xaxis.range=range;for(const fn of [...listeners.get('plotly_relayout')])fn({'xaxis.range':range});};
+  f.flush=()=>{for(const [id,fn] of [...f.timers]){f.timers.delete(id);fn();}};f.release=gate.resolve;
+  return f;
+}
+for(const policy of ['continuous','mouseup','throttle']) for(const late of [false,true]) for(const replacement of [false,true])
+test(`native render preserves already-published later input (${policy},late=${late},replacement=${replacement})`,async()=>{
+  const f=nativeRenderFixture(policy,late);f.input([1,3]);const render=f.target.plot();f.target._plot_promise=render;
+  f.input([7,9]);f.flush();f.input([11,13]);f.flush();
+  if(replacement){f.target._alg_graphs_dispose_viewport();f.install();}
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[11,13]);assert.equal(f.target.model._alg_graphs_viewport_state.pendingAxes,0);
+  f.release();assert.equal(await render,42);await settleIntent([f]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[11,13]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[11,13]);
+  assert.equal((f.target._alg_graphs_native_lifecycle.rendersPending??0),0);
+});
+test('native render rejection preserves exact failure and supports a later valid render/input',async()=>{
+  const f=nativeRenderFixture('continuous',true,true);f.input([1,3]);const render=f.target.plot();f.target._plot_promise=render;
+  f.input([7,9]);const checked=assert.rejects(render,e=>e===f.error);f.release();await checked;
+  assert.equal((f.target._alg_graphs_native_lifecycle.rendersPending??0),0);assert.equal(f.target._reacting,false);
+  const recovered=f.target.plot();f.target._plot_promise=recovered;assert.equal(await recovered,42);f.input([17,19]);await settleIntent([f]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[17,19]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[17,19]);
+});
+test('native render completion remains inert after terminal intent',async()=>{
+  const f=nativeRenderFixture();f.input([1,3]);const render=f.target.plot();f.target._plot_promise=render;f.input([7,9]);
+  f.target._alg_graphs_native_lifecycle.terminate();const before=JSON.stringify(f.target.model.viewport);f.release();await render;await settleIntent([f]);
+  assert.equal(JSON.stringify(f.target.model.viewport),before);assert.equal((f.target._alg_graphs_native_lifecycle.rendersPending??0),0);assert.equal(f.calls.length,0);
+});
+
+
+test('native render accepts new layout axes without an intervening viewport input',async()=>{
+  const f=nativeRenderFixture('continuous',true,false,[21,23]);f.input([7,9]);const render=f.target.plot();f.target._plot_promise=render;f.release();await render;await settleIntent([f]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[21,23]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[21,23]);
+});
+test('native render reconciles the retained snapshot after its publishing peer aborts',async()=>{
+  const b=nativeRenderFixture('throttle',true,false,[-5,-3]),a=fixture(),c=fixture(),roots=[a,b,c];
+  for(const f of [a,c]){
+    f.target.model=b.target.model;f.data.target=b.target.model;f.context.view.parent._child_views=new Map([[f.data.target,f.target]]);f.context.Date={now:()=>100000};f.target._updateSetViewportFunction=()=>{};
+    f.timers=new Map();let id=0;f.context.window.setTimeout=fn=>{f.timers.set(++id,fn);return id;};f.context.window.clearTimeout=id=>f.timers.delete(id);
+    f.context.window.Plotly.relayout=async(el,payload)=>{el._fullLayout.xaxis.range=payload['xaxis.range'];};f.install();
+  }
+  const model=b.target.model,descriptor=Object.getOwnPropertyDescriptor(model,'viewport');
+  Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){if(JSON.stringify(descriptor.get())===JSON.stringify(next))return;descriptor.set(next);a.target._updateViewportFromProperty();c.target._updateViewportFromProperty();}});
+  a.target.container._fullLayout.xaxis.range=[1,3];a.target._setViewport({'xaxis.range':[1,3]});await settleIntent(roots);
+  const render=b.target.plot();b.target._plot_promise=render;a.target.container._fullLayout.xaxis.range=[7,9];a.target._setViewport({'xaxis.range':[7,9]});a.target._alg_graphs_native_lifecycle.terminate();
+  b.release();await render;await settleIntent([b,c]);assert.deepEqual(Array.from(model.viewport['xaxis.range']),[1,3]);
+  for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[1,3]);
+});

@@ -65,7 +65,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   }, () => dead());
   const dead = () => terminal || target_view.is_destroyed === true || target_view.abort_signal?.aborted === true;
   const bindings = new Map();
-  const drains = new Set();
+  const drains = new Set(), renders = new Set();
   // Publication belongs to the native view, independently of adapter replacement.
   // Retain a detached snapshot so synchronous observers can submit newer intent.
   let publication = null, settingOwner = null;
@@ -90,6 +90,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   };
   const currentViewport = intent => intent === viewportState.sequence;
   const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.origin === 'native' && !viewportState.published);
+  const staleRender = () => [...renders].some(render => render.sequence !== viewportState.sequence);
   const retireIntent = () => {
     if (viewportState.owner !== nativeOwner || viewportState.origin !== 'native' || viewportState.published) return;
     // Cancel only this view's uncommitted input. Opaque tokens cannot retain a
@@ -185,13 +186,13 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
         if (pendingInput.length) {
           const input = pendingInput.pop();
           if (input.projection) {
-            if (pendingViewport()) return publishViewport(viewport, null, true);
+            if (pendingViewport() || staleRender()) return publishViewport(viewport, null, true);
           } else {
             if (!currentViewport(input.intent)) return publishViewport(viewport, null, true);
             viewport = input.viewport; intent = input.intent;
           }
         }
-        if (intent === undefined && this._reacting && pendingViewport()) return publishViewport(viewport, null, true);
+        if (intent === undefined && this._reacting && (pendingViewport() || staleRender())) return publishViewport(viewport, null, true);
         intent ??= acceptViewport(viewport, true);
         if (this.model.viewport_update_policy !== 'throttle') return publishViewport(viewport, intent);
         if (config.pending) clearTimer(config, config.pending);
@@ -311,6 +312,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     beginAxis() {pendingAxes++; if (axisContribution) viewportState.pendingAxes++;},
     endAxis() {pendingAxes--; if (axisContribution) viewportState.pendingAxes--;},
     get axesPending() {return pendingAxes > 0;},
+    get rendersPending() {return renders.size;},
     reconcileViewport() {
       if (!dead() && installed && viewportState.origin !== 'owned' && viewportState.published && viewportState.viewport)
         target_view._alg_graphs_dispose_viewport?.observe?.(viewportState.viewport, viewportState.sequence);
@@ -371,6 +373,20 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
             catch (cleanup) {throw new AggregateError([error, cleanup], 'Viewport input installation and rollback failed');}
             throw error;
           }
+        }
+        if (name === 'plot') {
+          const render = {sequence:viewportState.sequence};
+          renders.add(render);
+          let result;
+          try {result = original.apply(this, args);}
+          catch (error) {renders.delete(render); throw error;}
+          const finish = success => {
+            renders.delete(render);
+            // Never await the repair from inside the native promise it follows.
+            // A rejected render stays rejected; a later valid request recovers.
+            if (success && render.sequence !== viewportState.sequence) helper.reconcileViewport();
+          };
+          return result.then(value => {finish(true); return value;}, error => {finish(false); throw error;});
         }
         if (name !== '_apply_pending_updates' || !Array.isArray(this._pending_updates)) return original.apply(this, args);
         const lease = {pending:this._pending_updates};

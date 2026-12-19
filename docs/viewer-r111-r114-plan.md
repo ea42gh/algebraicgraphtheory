@@ -63,3 +63,5 @@ weakening test gates. This task does not change billing, runners or repository
 location.
 
 R111 complete and verified on both stacks; see the results record.
+
+R112 complete after R111, with both-stack notebook/browser acceptance.

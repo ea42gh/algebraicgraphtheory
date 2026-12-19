@@ -30,7 +30,7 @@ R97 installs one native-work layer per Bokeh view. It guards plot, resize_layout
 _updateViewportProperty, _install_callbacks and _apply_pending_updates. The last
 three are completion paths: stopping new plot dispatch alone cannot stop an
 already-running initial render from publishing or installing callbacks after
-removal. The guards return the original result while live, use Bokeh abort_signal
+removal. The guards preserve live result values/errors, use Bokeh abort_signal
 and is_destroyed for native lifetime, and retain terminal behavior even after a
 camera/viewport adapter is replaced. They do not wrap native scheduling, replace
 caller remove methods, or change global prototypes. Later custom native-method
@@ -254,3 +254,16 @@ only the retiring root's still-current unpublished input. A temporary model
 projection is restored to that retained snapshot; other roots' newer/published
 input is preserved. Shared state holds no native view reference. Logical intent
 retirement and physical timer/input/queue release are independent attempts.
+
+
+## Native render settlement (R112)
+
+The existing plot guard captures accepted intent at dispatch and releases its
+record on either outcome. An older successful native render reconciles newer
+published native/retained axes after settling; it does not await its dependent
+repair. The plot and pending-drain wrappers return completion continuations, so
+their Promise identities differ from the original; values and exact rejections
+remain unchanged. Other live guard return values are forwarded directly. Actual
+input frames retain precedence during rendering, and fresh layout axes with no
+intervening input remain authoritative. Rejected render effects require a later
+valid render/input; the guard does not turn that failure into successful repair.

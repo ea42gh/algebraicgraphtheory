@@ -26,3 +26,27 @@ smoke, and 40 Chromium plus 40 WebKit cases per stack (160 browser checks).
 All 34 installed/wheel source/assets match byte for byte; 56 notebook/template
 sources validate. Strict errors and acknowledged server shutdown remain enabled.
 R112-R114 remain pending; no completed-queue rating is claimed yet.
+
+
+## R112: native render dispatch epochs
+
+The existing plot guard records the accepted sequence at dispatch. Older render
+completion and size snapshots remain observable projections after later input is
+published, even with no owned axes pending. Successful settlement reconciles
+current native/retained input through the existing serial barrier; it never awaits
+that dependent repair from inside the native promise. Render values and exact
+rejections are preserved. Rejected renders release their record and remain failed;
+a later valid render/input provides recovery. No new native method is overridden.
+
+Sixteen new JS histories give seven failures and nine controls against R111; all
+429 frontend tests pass with the correction. Cases cover policies, before/after
+effects, replacement, rejection, terminal intent, valid fresh layout axes and a
+retained snapshot after the publishing peer aborts. Seven new real-browser cases
+exercise single-view Refresh, no owned pending barrier, retained node size 29,
+all policies, both effect phases, exact rejection and subsequent recovery.
+
+
+R112 acceptance: both stacks pass the three executed notebooks, fresh package
+smoke and 33 cases per browser engine (132 browser checks). All 34 installed and
+wheel source/assets match the final source. No browser error filter or dependency
+change was introduced; existing deprecations remain visible.
