@@ -360,3 +360,35 @@ test('explicit adapter disposal keeps a synchronous error and retry contract',()
   const dispose=f.target._alg_graphs_dispose_viewport;
   assert.throws(dispose,e=>e===error);dispose();assert.equal(f.target._alg_graphs_dispose_viewport,undefined);f.flushErrors();assert.deepEqual(f.reports,[]);
 });
+
+
+for(const changed of [false,true]) test(`commit-phase replacement accepts successor viewport (native change: ${changed})`,async()=>{
+  const f=fixture();f.install();let viewport={'xaxis.range':[1,3]},successor,committed=false;
+  if(!changed)f.target.container._fullLayout.xaxis.range=[1,3];
+  f.context.window.Plotly.relayout=async(el,payload)=>{f.calls.push(payload);el._fullLayout.xaxis.range=payload['xaxis.range'];};
+  Object.defineProperty(f.target.model,'viewport',{configurable:true,get:()=>viewport,set:value=>{
+    viewport=value;
+    if(!committed&&f.target._settingViewport){
+      committed=true;f.target._alg_graphs_dispose_viewport();f.install();
+      f.target.model.viewport={'xaxis.range':[7,9]};successor=f.target._updateViewportFromProperty();
+    }
+  }});
+  const first=f.target._updateViewportFromProperty();await first;await successor;await f.target._plot_promise;
+  assert.ok(committed);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[7,9]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);assert.equal(f.target._settingViewport,false);
+  assert.equal(f.calls.length,changed?2:1);
+  f.target.model.viewport={'xaxis.range':[9,11]};await f.target._updateViewportFromProperty();
+  assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[9,11]);
+});
+
+
+test('retired commit completion cannot clear a later native setting owner',async()=>{
+  const f=fixture();f.install();let value=f.target.model.viewport,committed=false;
+  Object.defineProperty(f.target.model,'viewport',{get:()=>value,set:next=>{
+    value=next;if(committed)return;committed=true;
+    f.target._alg_graphs_dispose_viewport();f.install();f.target._settingViewport=true;
+  }});
+  await f.target._updateViewportFromProperty();assert.equal(f.target._settingViewport,true);
+  f.target._settingViewport=false;f.target.model.viewport={'xaxis.range':[7,9]};
+  await f.target._updateViewportFromProperty();assert.equal(f.target._settingViewport,false);
+});

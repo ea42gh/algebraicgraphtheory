@@ -67,3 +67,14 @@ retry; the boundary guarantees an attempt and observable error, not repair of
 arbitrary dependency failure. The production-parent negative tests contain no
 remove recovery wrapper. Separate caller-ownership tests exercise explicit
 private disposers and are not evidence for production-parent propagation.
+
+
+## Adapter ownership corrections (R99-R100)
+
+These steps add no private native method overrides. Camera retirement separates
+immediate inertness from retryable completion; viewport retirement separately
+owns the native setting flag through final model publication. Both preserve exact
+later owners. These are fixes to our adapter protocols, not evidence of new
+upstream Plotly/HoloViews defects. The native guard layer deliberately survives
+adapter disposal until its Bokeh view is collected; restoring it during live
+replacement would revive terminal scheduled work.

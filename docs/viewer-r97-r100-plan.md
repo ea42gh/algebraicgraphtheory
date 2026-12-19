@@ -114,3 +114,29 @@ Negative frontend recording stays active through context closure and verifies th
 exact expected error. Evidence: build/quality/r99-* and build/executed/r99/ in each
 container. The old marker-representation assertion was replaced with a functional
 camera-layout assertion; it no longer requires a private boolean representation.
+
+### R100 - complete
+
+Viewport flag ownership now extends through final model publication independently
+of self-observation suppression. Retirement releases that ownership before a
+reentrant successor accepts intent; an old completion no longer clears a later
+owner's flag. No extra private method override or dependency floor change was
+needed. Three new shipped-source histories fail against R99, including unchanged
+native ranges and a later flag owner; all 198 frontend tests pass.
+
+Both full Python suites pass 2,016 tests. Final combined Chromium/WebKit jobs pass
+43 cases per stack/engine (341 other browser cases deselected), including two new
+final-publication replacement cases, camera retry, native parent failures,
+terminal initial/refresh completion, overlapping viewport intents, dimension
+cycles, bounded camera bursts, recovery and surviving caller controls. All three
+notebooks execute on each stack; all 52 source notebooks/templates validate.
+Fresh editable/isolated-wheel checks pass and installed asset/source hashes match.
+
+The initial final-notebook run caught a new verification-cell error: clearing the
+global Panel view registry disconnected the independent caller. The cell now
+releases only its own root. A duplicated minimum-stack orchestration was stopped;
+its final browser acceptance was rerun alone with a distinct artifact directory.
+Initial/interrupted logs remain, separate from passing acceptance logs. Evidence:
+build/quality/r100-{all-js,red-complete,current,minimum,final-current,final-minimum,
+clean-minimum,notebook-sources} and container build/executed/r100/. See the final
+[results and rating](viewer-r97-r100-results.md) for limitations and hosted status.

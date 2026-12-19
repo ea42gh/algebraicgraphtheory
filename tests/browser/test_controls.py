@@ -2729,3 +2729,43 @@ def test_camera_retirement_retries_detach_and_old_callbacks_stay_inert(browser,v
     with pytest.raises(AssertionError,match='expected camera retirement failure'):recorder.finish(report)
     packet=json.loads(report.read_text(encoding='utf-8'));assert packet['closed'] and len(packet['errors'])==1
     assert packet['errors'][0]['event']=='pageerror'
+
+
+@pytest.mark.parametrize('already_applied',[False,True])
+def test_commit_phase_adapter_replacement_preserves_latest_viewport(page,viewer_url,already_applied):
+    """R100: final publication can replace the adapter and accept a successor intent."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.commitViews=('+_RENDERER_VIEWS+')();window.commitTarget=commitViews[0];window.commitInit=Array.from(commitTarget.parent._child_views.values()).find(c=>c.model.data?.target===commitTarget.model);}')
+    page.wait_for_function('()=>commitViews.length===2&&commitViews.every(v=>v._plotInitialized&&!v._reacting)')
+    if already_applied:
+        page.evaluate("async()=>{await Plotly.relayout(commitTarget.container,{'xaxis.range':[1,3]});}")
+    page.evaluate("""()=>{window.commitObserved=false;window.commitCalls=0;window.originalCommitReact=Plotly.react;window.originalCommitRelayout=Plotly.relayout;
+      let held=false;
+      Plotly.react=function(el,...args){const result=originalCommitReact.call(this,el,...args);if(el===commitTarget.container&&!held){held=true;return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseCommitRender=resolve));}return result;};
+      Plotly.relayout=function(el,payload,...args){if(el===commitTarget.container&&payload['xaxis.range'])commitCalls++;return originalCommitRelayout.call(this,el,payload,...args);};
+    }""")
+    try:
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click();page.wait_for_function('()=>typeof releaseCommitRender==="function"')
+        page.evaluate("""()=>{
+          window.commitObserver=()=>{
+            if(!commitObserved&&commitTarget._settingViewport&&JSON.stringify(commitTarget.model.viewport['xaxis.range'])==='[1,3]'){
+              commitObserved=true;commitInit.model.data.disposed=true;commitInit.model.data.disposed=false;
+              commitTarget.model.viewport={'xaxis.range':[7,9]};window.successorCommitChain=commitTarget._plot_promise;
+            }
+          };
+          commitTarget.model.properties.viewport.change.connect(commitObserver);
+          // Ensure a signal even when the native/model range is already [1,3].
+          // Both intents wait behind the held render and coalesce before dispatch.
+          commitTarget.model.viewport={'xaxis.range':[-2,0]};
+          commitTarget.model.viewport={'xaxis.range':[1,3]};window.initialCommitChain=commitTarget._plot_promise;releaseCommitRender();
+        }""")
+        page.wait_for_function("()=>commitObserved&&!commitTarget._settingViewport&&JSON.stringify(commitTarget.container._fullLayout.xaxis.range)==='[7,9]'")
+        result=page.evaluate("""async()=>{await Promise.all([initialCommitChain,successorCommitChain]);return {requested:commitTarget.model.viewport['xaxis.range'],display:commitTarget.container._fullLayout.xaxis.range,calls:commitCalls};}""")
+        assert result['requested']==result['display']==[7,9] and result['calls']>=1
+        page.evaluate("()=>{commitTarget.model.viewport={'xaxis.range':[9,11]};}")
+        page.wait_for_function("()=>JSON.stringify(commitTarget.container._fullLayout.xaxis.range)==='[9,11]'&&!commitTarget._settingViewport")
+    finally:
+        page.evaluate('()=>{Plotly.react=originalCommitReact;Plotly.relayout=originalCommitRelayout;if(window.releaseCommitRender)releaseCommitRender();if(window.commitObserver)commitTarget.model.properties.viewport.change.disconnect(commitObserver);}')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after commit replacement')

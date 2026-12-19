@@ -56,7 +56,7 @@ if (target_view) {
   else if (!target_view._alg_graphs_dispose_viewport) {
     const original_update = target_view._updateViewportFromProperty;
     const original_remove = target_view.remove;
-    let retired = false, cleanupComplete = false, applying = false, queued = null;
+    let retired = false, cleanupComplete = false, applying = false, ownsSetting = false, queued = null;
     const pending = new Set();
     const ownedPromises = new WeakSet();
     let lastRelayout = null;
@@ -97,7 +97,7 @@ if (target_view) {
           return JSON.stringify(previous) !== JSON.stringify(value);
         });
         const payload = axis ? {...request, _update_from_property:true} : request;
-        if (axis) this._settingViewport = applying = true;
+        if (axis) this._settingViewport = ownsSetting = applying = true;
         try {
           if (changed) await window.Plotly.relayout(this.container, payload);
           if (axis && !retired && queued === job) {
@@ -106,7 +106,10 @@ if (target_view) {
             applying = false;
             this.model.viewport = structuredClone(request);
           }
-        } finally { if (axis) this._settingViewport = applying = false; }
+        } finally {
+          if (axis && ownsSetting) {this._settingViewport = false; ownsSetting = false;}
+          applying = false;
+        }
       });
       const finished = () => {pending.delete(job); if (queued === job) queued = null;};
       // Keep Panel's native render chain usable after rejection. The separate
@@ -149,12 +152,13 @@ if (target_view) {
       queued = null;
       lastRelayout = null;
       const errors = [];
-      // The active generation owns this flag until retirement. Release it now
-      // so a successor can accept external intent while native work settles.
-      if (applying) {
-        applying = false;
-        attempt(errors, () => {target_view._settingViewport = false;});
-      }
+      // Ownership includes final model publication, after self-observation
+      // suppression ends. Release it before a reentrant replacement accepts intent.
+      applying = false;
+      if (ownsSetting) attempt(errors, () => {
+        target_view._settingViewport = false;
+        ownsSetting = false;
+      });
       attempt(errors, () => {
         if (target_view._updateViewportFromProperty === update)
           target_view._updateViewportFromProperty = original_update;
