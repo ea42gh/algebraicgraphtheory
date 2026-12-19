@@ -693,3 +693,126 @@ test('publisher reconfiguration keeps one timer, guard layer and abort subscript
   }
   controller.abort();assert.equal(timers.size,0);assert.equal(getEventListeners(controller.signal,'abort').length,0);
 });
+
+function viewportOrderFixture(policy='throttle') {
+  const f=fixture();f.target._updateSetViewportFunction=()=>{};f.context.Date={now:()=>100000};
+  f.target.model.viewport_update_policy=policy;f.target.model.viewport_update_throttle=10000;
+  f.timers=new Map();let id=0;f.context.window.setTimeout=fn=>{f.timers.set(++id,fn);return id;};f.context.window.clearTimeout=id=>f.timers.delete(id);
+  f.install();let value=f.target.model.viewport;
+  Object.defineProperty(f.target.model,'viewport',{configurable:true,get:()=>value,set(next){value=next;f.target._updateViewportFromProperty();}});
+  f.context.window.Plotly.relayout=async(el,payload)=>{f.calls.push(payload);el._fullLayout.xaxis.range=payload['xaxis.range'];};
+  f.native=range=>{f.target.container._fullLayout.xaxis.range=range;f.target._setViewport({'xaxis.range':range});};
+  f.flush=()=>{for(const [id,fn] of [...f.timers]){f.timers.delete(id);fn();}};
+  return f;
+}
+for(const replacement of [false,true]) test(`older native trailing input cannot overwrite newer owned intent (replacement=${replacement})`,async()=>{
+  const f=viewportOrderFixture();f.native([1,3]);f.native([7,9]);const callback=[...f.timers.values()][0];
+  if(replacement){f.target._alg_graphs_dispose_viewport();f.install();}
+  f.target.model.viewport={'xaxis.range':[11,13]};await f.target._plot_promise;callback();await f.target._plot_promise;
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[11,13]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[11,13]);
+});
+for(const policy of ['continuous','mouseup','throttle']) for(const lateEffect of [false,true]) for(const replacement of [false,true])
+test(`new native input survives owned work (${policy},late=${lateEffect},replacement=${replacement})`,async()=>{
+  const f=viewportOrderFixture(policy),entered=deferred(),done=deferred();f.native([0,1]);let held=false;
+  f.context.window.Plotly.relayout=async(el,payload)=>{f.calls.push(payload);el._fullLayout.xaxis.range=payload['xaxis.range'];
+    if(!held){held=true;entered.resolve();await done.promise;if(lateEffect)el._fullLayout.xaxis.range=payload['xaxis.range'];}
+  };
+  f.target.model.viewport={'xaxis.range':[1,3]};const first=f.target._plot_promise;await entered.promise;
+  if(replacement){f.target._alg_graphs_dispose_viewport();f.install();}
+  f.native([7,9]);f.flush();done.resolve();await first;await f.target._plot_promise;
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[7,9]);assert.equal(f.target._settingViewport,false);
+});
+
+test('render completion snapshots do not supersede queued owned viewport requests',async()=>{
+  const f=viewportOrderFixture('mouseup'),render=deferred();f.target._reacting=true;f.target._plot_promise=render.promise;
+  f.target.model.viewport={'xaxis.range':[11,13]};f.native([1,3]);f.target._reacting=false;render.resolve();await f.target._plot_promise;
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[11,13]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[11,13]);
+});
+for(const policy of ['continuous','mouseup','throttle']) test(`real input during native rendering retains order (${policy})`,async()=>{
+  const f=fixture(),listeners=new Map(),render=deferred();f.target._updateSetViewportFunction=()=>{};f.target.model.viewport_update_policy=policy;f.target.model.viewport_update_throttle=10000;
+  f.target.container.on=(event,fn)=>{if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(fn);};
+  f.target.container.removeListener=(event,fn)=>listeners.get(event)?.delete(fn);
+  f.target._updateViewportProperty=function(){this._setViewport({'xaxis.range':this.container._fullLayout.xaxis.range});};
+  f.target._install_callbacks=function(){this.container.on('plotly_relayout',event=>{if(!event._update_from_property)this._updateViewportProperty();});};
+  f.install();f.target._install_callbacks();let value=f.target.model.viewport;
+  Object.defineProperty(f.target.model,'viewport',{configurable:true,get:()=>value,set(next){value=next;f.target._updateViewportFromProperty();}});
+  f.context.window.Plotly.relayout=async(el,payload)=>{el._fullLayout.xaxis.range=payload['xaxis.range'];};
+  f.target._reacting=true;f.target._plot_promise=render.promise;f.target.model.viewport={'xaxis.range':[1,3]};
+  f.target.container._fullLayout.xaxis.range=[7,9];for(const fn of listeners.get('plotly_relayout'))fn({'xaxis.range':[7,9]});
+  f.target.container._fullLayout.xaxis.range=[1,3];f.target._updateViewportProperty();f.target._reacting=false;render.resolve();await f.target._plot_promise;
+  assert.deepEqual(Array.from(value['xaxis.range']),[7,9]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[7,9]);
+  f.target._alg_graphs_native_lifecycle.terminate();assert.equal([...listeners.get('plotly_relayout')].length,1);
+});
+
+for(const event of ['plotly_relayout','plotly_relayouting']) for(const timing of ['before','after'])
+test(`native viewport input registration rolls back ${event} ${timing} effect`,()=>{
+  const f=fixture(),listeners=new Map(),saved=[],error=Error('input registration');let armed=true;
+  f.target._updateSetViewportFunction=()=>{};
+  const add=(name,fn)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);};
+  f.target.container.on=(name,fn)=>{saved.push(fn);if(armed&&name===event){armed=false;if(timing==='after')add(name,fn);throw error;}add(name,fn);};
+  f.target.container.removeListener=(name,fn)=>listeners.get(name)?.delete(fn);
+  f.install();assert.throws(()=>f.target._install_callbacks(),e=>e===error);
+  assert.equal([...listeners.values()].reduce((n,set)=>n+set.size,0),0);assert.equal(f.state.installs,undefined);
+  f.target._reacting=true;f.target._alg_graphs_native_lifecycle.beginAxis();for(const fn of saved)fn({});f.target._alg_graphs_native_lifecycle.endAxis();f.target._reacting=false;
+  assert.equal(f.calls.length,0);f.target._install_callbacks();assert.equal(f.state.installs,1);
+  assert.equal([...listeners.values()].reduce((n,set)=>n+set.size,0),2);
+  f.target._alg_graphs_native_lifecycle.terminate();assert.equal([...listeners.values()].reduce((n,set)=>n+set.size,0),0);
+});
+
+for(const purged of [false,true]) test(`input cleanup distinguishes purged Plotly from a broken live provider (purged=${purged})`,()=>{
+  const f=fixture(),listeners=new Map();f.target.container.on=(event,fn)=>{if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(fn);};
+  const remove=(event,fn)=>listeners.get(event)?.delete(fn);f.target.container.removeListener=remove;f.install();f.target._install_callbacks();
+  delete f.target.container.removeListener;
+  if(purged){listeners.clear();delete f.target.container._fullLayout;delete f.target.container.on;f.target.abort_signal.aborted=true;f.target.is_destroyed=true;f.target._alg_graphs_native_lifecycle.terminate();}
+  else{assert.throws(()=>f.target._alg_graphs_native_lifecycle.terminate(),e=>e.errors?.length===2);f.target.container.removeListener=remove;f.target._alg_graphs_native_lifecycle.terminate();}
+  assert.equal([...listeners.values()].reduce((n,set)=>n+set.size,0),0);
+});
+
+test('input capture preserves native relayout-data processing before viewport observers',async()=>{
+  const f=fixture(),listeners=new Map(),events=[],render=deferred();f.target._updateSetViewportFunction=()=>{};f.target.model.viewport_update_policy='mouseup';
+  f.target.container.on=(name,fn)=>{if(!listeners.has(name))listeners.set(name,[]);listeners.get(name).push(fn);};f.target.container.removeListener=()=>{};
+  f.target._updateViewportProperty=function(){this._setViewport({'xaxis.range':this.container._fullLayout.xaxis.range});};
+  f.target._install_callbacks=function(){this.container.on('plotly_relayout',()=>{events.push('native data');this._updateViewportProperty();});};
+  f.install();f.target._install_callbacks();let value=f.target.model.viewport;
+  Object.defineProperty(f.target.model,'viewport',{get:()=>value,set(next){value=next;events.push('viewport');f.target._updateViewportFromProperty();}});
+  f.target._reacting=true;f.target._plot_promise=render.promise;f.target.model.viewport={'xaxis.range':[1,3]};events.length=0;
+  f.target.container._fullLayout.xaxis.range=[7,9];for(const fn of listeners.get('plotly_relayout'))fn({'xaxis.range':[7,9]});
+  assert.deepEqual(events,['native data','viewport']);f.target._reacting=false;render.resolve();await f.target._plot_promise;
+});
+
+test('shared-root render projections cannot revoke another root pending intent',async()=>{
+  const a=viewportOrderFixture('mouseup'),b=fixture(),render=deferred();b.target._updateSetViewportFunction=()=>{};b.target.model=a.target.model;b.data.target=a.target.model;
+  b.context.view.parent._child_views=new Map([[b.data.target,b.target]]);b.install();
+  b.context.window.Plotly.relayout=async(el,payload)=>{el._fullLayout.xaxis.range=payload['xaxis.range'];};
+  let value=a.target.model.viewport,redirect=false;
+  Object.defineProperty(a.target.model,'viewport',{configurable:true,get:()=>value,set(next){if(JSON.stringify(value)===JSON.stringify(next))return;value=next;a.target._updateViewportFromProperty();b.target._updateViewportFromProperty();
+    if(redirect&&a.target._settingViewport&&JSON.stringify(value['xaxis.range'])==='[1,3]'){redirect=false;a.target.model.viewport={'xaxis.range':[7,9]};}
+  }});
+  a.target._reacting=true;a.target._plot_promise=render.promise;a.target.model.viewport={'xaxis.range':[1,3]};await b.target._plot_promise;
+  redirect=true;a.target.container._fullLayout.xaxis.range=[1,3];a.target._setViewport({'xaxis.range':[1,3],'yaxis.range':[0,1]});await b.target._plot_promise;
+  b.target._reacting=true;b.target.container._fullLayout.xaxis.range=[1,3];b.target._setViewport({'xaxis.range':[1,3]});b.target._reacting=false;
+  a.target._reacting=false;render.resolve();await a.target._plot_promise;await b.target._plot_promise;
+  assert.deepEqual(Array.from(value['xaxis.range']),[7,9]);assert.deepEqual(Array.from(a.target.container._fullLayout.xaxis.range),[7,9]);assert.deepEqual(Array.from(b.target.container._fullLayout.xaxis.range),[7,9]);
+  assert.equal(a.target.model._alg_graphs_viewport_state.pendingAxes,0);
+});
+
+for(const axisInput of [false,true]) test(`resize projection and axis input have distinct capture order (axis=${axisInput})`,async()=>{
+  const f=viewportOrderFixture('mouseup'),listeners=new Map(),entered=deferred(),done=deferred();
+  f.target.container.on=(event,fn)=>{if(!listeners.has(event))listeners.set(event,[]);listeners.get(event).push(fn);};f.target.container.removeListener=()=>{};f.target._install_callbacks();
+  let held=false;f.context.window.Plotly.relayout=async(el,payload)=>{el._fullLayout.xaxis.range=payload['xaxis.range'];if(!held){held=true;entered.resolve();await done.promise;el._fullLayout.xaxis.range=payload['xaxis.range'];}};
+  f.target.model.viewport={'xaxis.range':[1,3]};const first=f.target._plot_promise;await entered.promise;f.target.model.viewport={'xaxis.range':[7,9]};
+  if(axisInput)f.target.container._fullLayout.xaxis.range=[11,13];
+  for(const fn of listeners.get('plotly_relayout'))fn(axisInput?{'xaxis.range':[11,13]}:{width:600,height:300});
+  f.target._setViewport({'xaxis.range':f.target.container._fullLayout.xaxis.range});done.resolve();await first;await f.target._plot_promise;
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),axisInput?[11,13]:[7,9]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),axisInput?[11,13]:[7,9]);
+});
+test('equal-model native input supersedes older work even when native property notification is a no-op',async()=>{
+  const f=viewportOrderFixture('mouseup'),listeners=new Map(),entered=deferred(),done=deferred();
+  f.target.container.on=(event,fn)=>{if(!listeners.has(event))listeners.set(event,[]);listeners.get(event).push(fn);};f.target.container.removeListener=()=>{};f.target._install_callbacks();let held=false;
+  f.context.window.Plotly.relayout=async(el,payload)=>{el._fullLayout.xaxis.range=payload['xaxis.range'];if(!held){held=true;entered.resolve();await done.promise;el._fullLayout.xaxis.range=payload['xaxis.range'];}};
+  f.target.model.viewport={'xaxis.range':[1,3]};const first=f.target._plot_promise;await entered.promise;
+  f.target._reacting=true;f.target.container._fullLayout.xaxis.range=[7,9];f.target._setViewport({'xaxis.range':[7,9]});f.target._reacting=false;
+  for(const fn of listeners.get('plotly_relayout'))fn({'xaxis.range':[7,9]});
+  done.resolve();await first;await f.target._plot_promise;f.flushErrors();
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[7,9]);
+});

@@ -2,6 +2,8 @@
 // Plotly owns view.container. Install before first layout so another view's
 // initial viewport cannot relayout an uninitialized or non-Plotly element.
 const target_view = view.parent?._child_views?.get(data.target);
+const equalViewport = (left, right) => left && right && Object.keys(left).length === Object.keys(right).length &&
+  Object.entries(left).every(([key, value]) => Object.hasOwn(right, key) && JSON.stringify(value) === JSON.stringify(right[key]));
 // One acquisition journal serves two lifetimes: a failed native installation
 // rolls back, while a successful native controller remains until view collection.
 // Viewport adapters use the same journal for both rollback and normal retirement.
@@ -67,6 +69,25 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   // Publication belongs to the native view, independently of adapter replacement.
   // Retain a detached snapshot so synchronous observers can submit newer intent.
   let publication = null, viewportTimer = null, publisherGeneration = 0, settingOwner = null;
+  // Capture order, not completion order, determines the accepted viewport.
+  // This state survives replacement of the axis adapter and publisher factory.
+  const viewportState = target_view.model._alg_graphs_viewport_state ??=
+    {sequence:0, viewport:null, pendingAxes:0, published:false, native:false};
+  let pendingAxes = 0, axisContribution = true, inputBinding = null;
+  const pendingInput = [];
+  const acceptViewport = (viewport, native = false) => {
+    if (native || !equalViewport(viewportState.viewport, viewport)) {
+      viewportState.viewport = structuredClone(viewport);
+      viewportState.sequence++;
+      viewportState.native = native;
+    }
+    viewportState.published = !native || equalViewport(target_view.model.viewport, viewport);
+    return viewportState.sequence;
+  };
+  const currentViewport = intent => intent === viewportState.sequence;
+  const releaseAxes = () => {
+    if (axisContribution) {viewportState.pendingAxes -= pendingAxes; axisContribution = false;}
+  };
   const claimSetting = fallback => {
     const lease = {previous:settingOwner ? settingOwner.previous : (target_view._settingViewport ?? fallback)};
     settingOwner = lease;
@@ -82,15 +103,23 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     publisherGeneration++;
     if (viewportTimer !== null) {window.clearTimeout(viewportTimer); viewportTimer = null;}
   };
-  const publishViewport = viewport => {
-    if (dead() || !installed || target_view._settingViewport) return;
+  const publishViewport = (viewport, intent, projection = false) => {
+    if (dead() || !installed || (!projection && !currentViewport(intent)) || (target_view._settingViewport && !settingOwner)) return;
+    if (!projection) viewportState.published = true;
     const frame = {viewport:structuredClone(viewport), lease:claimSetting(undefined)};
+    const previous = publication, previousProjection = target_view.model._alg_graphs_viewport_projection;
+    if (projection) target_view.model._alg_graphs_viewport_projection = frame;
     publication = frame;
     try {target_view.model.viewport = viewport;}
     finally {
       releaseSetting(frame.lease);
-      if (publication === frame) publication = null;
+      if (publication === frame) publication = previous;
+      if (projection && target_view.model._alg_graphs_viewport_projection === frame) {
+        if (previousProjection === undefined) delete target_view.model._alg_graphs_viewport_projection;
+        else target_view.model._alg_graphs_viewport_projection = previousProjection;
+      }
     }
+    if (!projection && currentViewport(intent)) target_view._alg_graphs_dispose_viewport?.observe?.(viewport, intent);
   };
   let publisher = null;
   const configureViewport = function() {
@@ -100,20 +129,77 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     let lastRan = 0;
     publisher = viewport => {
       if (dead() || !installed || generation !== publisherGeneration) return;
-      if (this.model.viewport_update_policy !== 'throttle') return publishViewport(viewport);
+      // Capture before native model observers, but publish at Panel's normal
+      // viewport boundary, after its relayout-data processing has completed.
+      let intent;
+      if (pendingInput.length) {
+        const input = pendingInput.pop();
+        if (input.projection) {
+          if (viewportState.pendingAxes) return publishViewport(viewport, null, true);
+        } else {
+          if (!currentViewport(input.intent)) return publishViewport(viewport, null, true);
+          viewport = input.viewport; intent = input.intent;
+        }
+      }
+      // A render projection is observable model state, not new accepted input.
+      if (intent === undefined && this._reacting && viewportState.pendingAxes) return publishViewport(viewport, null, true);
+      intent ??= acceptViewport(viewport, true);
+      if (this.model.viewport_update_policy !== 'throttle') return publishViewport(viewport, intent);
       if (viewportTimer !== null) {window.clearTimeout(viewportTimer); viewportTimer = null;}
       const remaining = this.model.viewport_update_throttle - (Date.now() - lastRan);
-      if (remaining <= 0) {publishViewport(viewport); lastRan = Date.now();}
+      if (remaining <= 0) {publishViewport(viewport, intent); lastRan = Date.now();}
       else viewportTimer = window.setTimeout(() => {
         viewportTimer = null;
         if (dead() || !installed || generation !== publisherGeneration) return;
-        publishViewport(viewport); lastRan = Date.now();
+        publishViewport(viewport, intent); lastRan = Date.now();
       }, remaining);
     };
     this._setViewport = publisher;
   };
+  const installInputs = () => {
+    const container = target_view.container;
+    if (!container?.on || !container.removeListener) return;
+    if (inputBinding?.active && inputBinding.container === container) return;
+    inputBinding?.lifetime.dispose();
+    const binding = {container, active:false};
+    const scope = createInstallation('Viewport input', () => {binding.active = false;}, () => {
+      if (inputBinding === binding) inputBinding = null;
+    }, dead);
+    binding.lifetime = scope;
+    inputBinding = binding;
+    const observe = (event, projection) => {
+      if (dead() || !binding.active || event?._update_from_property === true) return;
+      const viewport = {};
+      for (const [key, axis] of Object.entries(container._fullLayout ?? {}))
+        if (/^[xy]axis\d*$/.test(key)) viewport[`${key}.range`] = structuredClone(axis.range);
+      const input = {viewport, projection};
+      if (!projection) input.intent = acceptViewport(viewport, true);
+      pendingInput.push(input);
+      // Nested events consume their own frame. An observer can abort native
+      // processing, so abandoned frames are released at the end of this turn.
+      queueMicrotask(() => {const index = pendingInput.indexOf(input); if (index >= 0) pendingInput.splice(index, 1);});
+    };
+    const settled = event => {
+      const axis = Object.keys(event ?? {}).some(key => /^[xy]axis\d*\.(range(?:\[\d\])?|autorange)$/.test(key));
+      observe(event, !axis);
+    };
+    const moving = event => {if (target_view.model.viewport_update_policy !== 'mouseup') observe(event, false);};
+    try {
+      for (const [event, callback] of [['plotly_relayout', settled], ['plotly_relayouting', moving]])
+        scope.acquire(() => container.on(event, callback), () => {
+          // Native remove purges Plotly before Bokeh aborts the view. Purge has
+          // already released these listeners and deleted the event API/layout.
+          if (dead() && !container._fullLayout && typeof container.removeListener !== 'function') return;
+          container.removeListener(event, callback);
+        });
+      scope.finish(); binding.active = true;
+    } catch (error) {scope.fail(error);}
+  };
   const cancelDrains = () => {
+    releaseAxes();
+    pendingInput.length = 0;
     cancelViewport();
+    inputBinding?.lifetime.dispose();
     // Panel detaches each pending array synchronously, then reads its length
     // between awaited operations. Cancel those exact leases, not a copied queue.
     for (const lease of drains) lease.pending.length = 0;
@@ -128,7 +214,14 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     queueMicrotask(() => {throw error;});
   };
   const helper = {
-    bindings, claimSetting, releaseSetting,
+    bindings, claimSetting, releaseSetting, acceptViewport, currentViewport,
+    beginAxis() {pendingAxes++; if (axisContribution) viewportState.pendingAxes++;},
+    endAxis() {pendingAxes--; if (axisContribution) viewportState.pendingAxes--;},
+    get axesPending() {return pendingAxes > 0;},
+    reconcileViewport() {
+      if (!dead() && installed && viewportState.native && viewportState.published && viewportState.viewport)
+        target_view._alg_graphs_dispose_viewport?.observe?.(viewportState.viewport, viewportState.sequence);
+    },
     get ready() {return installed && !dead();},
     rollback() {if (!installed) lifetime.dispose();},
     get publication() {return publication?.viewport;},
@@ -165,6 +258,17 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
         if (dead() || !installed) {
           if (name === 'resize_layout') this._rendered = false;
           return async ? Promise.resolve() : undefined;
+        }
+        if (name === '_install_callbacks') {
+          // Subscribe before Panel so native input is ordered ahead of its model
+          // observers. No native callback body or global event method is patched.
+          installInputs();
+          try {return original.apply(this, args);}
+          catch (error) {
+            try {inputBinding?.lifetime.dispose();}
+            catch (cleanup) {throw new AggregateError([error, cleanup], 'Viewport input installation and rollback failed');}
+            throw error;
+          }
         }
         if (name !== '_apply_pending_updates' || !Array.isArray(this._pending_updates)) return original.apply(this, args);
         const lease = {pending:this._pending_updates};
@@ -214,7 +318,7 @@ if (target_view) {
     const pending = new Set();
     const ownedPromises = new WeakSet();
     let lastRelayout = null;
-    const enqueue = function(viewport, axis, camera = false) {
+    const enqueue = function(viewport, axis, camera = false, intent = null) {
       if (retired) return Promise.resolve();
       viewport = structuredClone(viewport);
       if ((axis || camera) && queued?.axis === axis && queued.camera === camera && !queued.started &&
@@ -222,10 +326,12 @@ if (target_view) {
         // Absolute scalar camera fields commute within one pending segment.
         // Merge disjoint fields, overwrite newer values, and retain one promise.
         queued.viewport = camera ? {...queued.viewport, ...viewport} : viewport;
+        queued.intent = intent;
         return queued.result;
       }
       if (axis && queued?.axis && !queued.started) queued.viewport = null;
-      const job = {viewport, axis, camera, started:false, afterScheduled:!!this._plot_scheduled};
+      const job = {viewport, axis, camera, intent, started:false, afterScheduled:!!this._plot_scheduled};
+      if (axis) target_view._alg_graphs_native_lifecycle.beginAxis();
       pending.add(job);
       const previous = this._plot_promise;
       const operation = Promise.resolve(previous).then(async () => {
@@ -244,7 +350,7 @@ if (target_view) {
         job.started = true;
         const request = job.viewport;
         job.viewport = null;
-        if (retired || (axis && this.model.layout?.scene) || !request || !window.Plotly || !this.container?._fullLayout) return;
+        if (retired || !target_view._alg_graphs_native_lifecycle.ready || (axis && (!target_view._alg_graphs_native_lifecycle.currentViewport(job.intent) || this.model.layout?.scene)) || !request || !window.Plotly || !this.container?._fullLayout) return;
         const current = this.container._fullLayout;
         const changed = !axis || Object.entries(request).some(([key, value]) => {
           const previous = key.split('.').reduce((item, part) => item?.[part], current);
@@ -254,7 +360,7 @@ if (target_view) {
         if (axis) {ownsSetting = target_view._alg_graphs_native_lifecycle.claimSetting(false); applying = true;}
         try {
           if (changed) await window.Plotly.relayout(this.container, payload);
-          if (axis && !retired && queued === job) {
+          if (axis && !retired && queued === job && target_view._alg_graphs_native_lifecycle.currentViewport(job.intent)) {
             // A render can publish its own axes while this request waits.
             // Reconcile the last accepted request without echoing it locally.
             applying = false;
@@ -267,7 +373,12 @@ if (target_view) {
           applying = false;
         }
       });
-      const finished = () => {pending.delete(job); if (queued === job) queued = null;};
+      const finished = () => {
+        const native = target_view._alg_graphs_native_lifecycle;
+        if (axis) native.endAxis();
+        pending.delete(job); if (queued === job) queued = null;
+        if (axis && !native.currentViewport(job.intent)) native.reconcileViewport();
+      };
       // Keep Panel's native render chain usable after rejection. The separate
       // returned promise still rejects: callers observe it, or the browser
       // reports an unhandled rejection when a native signal ignores its result.
@@ -281,16 +392,16 @@ if (target_view) {
     const update = function() {
       // Panel's synchronous self-observation must not replace queued intent.
       if (this.model.layout?.scene || !this.model.viewport) return Promise.resolve();
-      if (this._settingViewport && !applying) {
+      if (equalViewport(this.model._alg_graphs_viewport_projection?.viewport, this.model.viewport)) return Promise.resolve();
+      if (this._settingViewport) {
         const viewport = this.model.viewport;
         // Native and adapter publications suppress only their exact detached
         // echo; distinct synchronous observer intent belongs to a new request.
         const snapshot = publishing ?? target_view._alg_graphs_native_lifecycle.publication;
-        const echo = snapshot && Object.keys(viewport).length === Object.keys(snapshot).length &&
-          Object.entries(snapshot).every(([key, value]) => Object.hasOwn(viewport, key) && JSON.stringify(value) === JSON.stringify(viewport[key]));
-        if (!snapshot || echo) return Promise.resolve();
+        const echo = equalViewport(snapshot, viewport);
+        if (echo || (!snapshot && !applying)) return Promise.resolve();
       }
-      return enqueue.call(this, this.model.viewport, true);
+      return enqueue.call(this, this.model.viewport, true, false, target_view._alg_graphs_native_lifecycle.acceptViewport(this.model.viewport));
     };
     const submit = (payload, token) => {
       if (retired) return Promise.resolve();
@@ -307,6 +418,16 @@ if (target_view) {
     const attempt = (errors, stage) => {try {return stage();} catch (error) {errors.push(error);}};
     const dispose = () => lifetime.dispose();
     dispose.submit = submit;
+    dispose.observe = (viewport, intent) => {
+      if (retired || target_view.model.layout?.scene) return;
+      const current = target_view.container?._fullLayout;
+      const changed = !current || Object.entries(viewport).some(([key, value]) =>
+        JSON.stringify(key.split('.').reduce((item, part) => item?.[part], current)) !== JSON.stringify(value));
+      // Older already-issued work can finish after this native observation,
+      // including work owned by a retired adapter. Reconcile behind its barrier.
+      if (changed || target_view._alg_graphs_native_lifecycle.axesPending)
+        enqueue.call(target_view, viewport, true, false, intent);
+    };
     Object.defineProperty(dispose, 'ready', {get:() => lifetime.ready});
     const remove = function(...args) {
       return target_view._alg_graphs_native_lifecycle.remove(errors => {

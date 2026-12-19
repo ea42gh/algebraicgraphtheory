@@ -193,3 +193,23 @@ abort-aware publication/throttle behavior plus the viewer's exact echo/intent te
 No HoloViews code, dependency source fork, global prototype/error patch, forced click
 or gesture sleep is added. Existing private native queue, camera scene and Python
 model hooks remain version-qualified compatibility debt.
+
+
+## Native/owned viewport capture order (R108)
+
+Flag leases own suppression state; they do not establish intent order. The native
+view now assigns capture-time sequences to native observations and accepted model
+requests, invalidating older delayed publications and unstarted jobs. New native
+input during older owned work is reconciled behind the existing render barrier,
+including across adapter replacement. Exact echoes do not advance intent. One
+pending native timer remains bounded and older callbacks become logically inert;
+terminal/configuration retirement still owns physical cancellation. This is a
+viewer coordination correction, with no additional native method override.
+
+
+Render-completion projections are not new input. A synchronous exact projection
+marker on the shared model prevents either root from treating that projection as
+accepted intent, while retaining normal model/commit observers. Owned public
+Plotly relayout/relayouting subscriptions distinguish real input during rendering;
+they are registered before native callbacks and retired with the native lifetime.
+Acquisition and rollback use the shared journal, including attempted registrations.

@@ -3163,3 +3163,76 @@ def test_viewport_installation_keeps_setup_and_rollback_errors_for_retry(page,vi
     page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after rollback retry')
+
+
+@pytest.mark.parametrize('replacement',[False,True])
+def test_viewport_intent_newer_request_supersedes_native_trailing_callback(page,viewer_url,replacement):
+    """R108: an actual older native timer cannot overwrite a completed newer request across shared roots."""
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.intentViews=('+_RENDERER_VIEWS+')();window.intentTarget=intentViews[0];window.intentInit=Array.from(intentTarget.parent._child_views.values()).find(v=>v.model.data?.target===intentTarget.model);}')
+    page.wait_for_function('()=>intentViews.length===2&&intentViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled&&v._alg_graphs_dispose_viewport)')
+    result=page.evaluate("""async replacement=>{const v=intentTarget;v.model.viewport_update_throttle=10000;v.model.viewport_update_policy='throttle';
+      await Plotly.relayout(v.container,{'xaxis.range':[1,3]});await Promise.all(intentViews.map(v=>v._plot_promise));
+      const set=window.setTimeout,clear=window.clearTimeout;let timer,cancelled=false;
+      window.setTimeout=function(fn,delay,...args){const id=set(fn,delay,...args);if(delay>=9000&&delay<=10000)timer={id,fn,args};return id;};
+      window.clearTimeout=function(id){if(timer?.id===id)cancelled=true;return clear(id);};
+      try{await Plotly.relayout(v.container,{'xaxis.range':[7,9]});if(!timer)throw Error('Native trailing timer missing');
+        if(replacement){v._alg_graphs_dispose();v._alg_graphs_dispose_viewport();intentInit.model.data.disposed=true;intentInit.model.data.disposed=false;intentInit.after_layout();}
+        v.model.viewport={'xaxis.range':[11,13]};await Promise.all(intentViews.map(v=>v._plot_promise));
+        clear(timer.id);if(!cancelled)timer.fn(...timer.args);await Promise.all(intentViews.map(v=>v._plot_promise));
+        return {model:v.model.viewport['xaxis.range'],displays:intentViews.map(v=>v.container._fullLayout.xaxis.range),setting:!!v._settingViewport};
+      }finally{window.setTimeout=set;window.clearTimeout=clear;if(timer)clear(timer.id);}
+    }""",replacement)
+    assert result==dict(model=[11,13],displays=[[11,13],[11,13]],setting=False)
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after superseded native timer')
+
+
+@pytest.mark.parametrize('policy',['continuous','mouseup','throttle'])
+@pytest.mark.parametrize('replacement',[False,True])
+def test_viewport_intent_native_observation_survives_owned_completion(page,viewer_url,policy,replacement):
+    """R108: newer native input is retained during older owned completion and reconciled on both roots."""
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.intentViews=('+_RENDERER_VIEWS+')();window.intentTarget=intentViews[0];window.intentInit=Array.from(intentTarget.parent._child_views.values()).find(v=>v.model.data?.target===intentTarget.model);}')
+    page.wait_for_function('()=>intentViews.length===2&&intentViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled&&v._alg_graphs_dispose_viewport)')
+    page.evaluate("""policy=>{intentTarget.model.viewport_update_policy=policy;window.intentRelayout=Plotly.relayout;let held=false;
+      Plotly.relayout=function(el,payload,...args){const result=intentRelayout.call(this,el,payload,...args);
+        if(el===intentTarget.container&&payload._update_from_property&&!held){held=true;return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseIntent=resolve));}return result;};
+      intentTarget.model.viewport={'xaxis.range':[1,3]};window.firstIntent=intentTarget._plot_promise;
+    }""",policy)
+    page.wait_for_function('()=>typeof releaseIntent==="function"')
+    try:
+        result=page.evaluate("""async replacement=>{const v=intentTarget;
+          if(replacement){v._alg_graphs_dispose();v._alg_graphs_dispose_viewport();intentInit.model.data.disposed=true;intentInit.model.data.disposed=false;intentInit.after_layout();}
+          await Plotly.relayout(v.container,{'xaxis.range':[7,9]});releaseIntent();await firstIntent;
+          await Promise.all(intentViews.map(v=>v._plot_promise));
+          return {model:v.model.viewport['xaxis.range'],displays:intentViews.map(v=>v.container._fullLayout.xaxis.range),setting:!!v._settingViewport};
+        }""",replacement)
+        assert result==dict(model=[7,9],displays=[[7,9],[7,9]],setting=False)
+    finally:page.evaluate('()=>{Plotly.relayout=intentRelayout;releaseIntent();}')
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after native intent during owned work')
+
+
+@pytest.mark.parametrize('policy',['continuous','mouseup','throttle'])
+def test_viewport_intent_input_during_native_render_supersedes_waiting_request(page,viewer_url,policy):
+    """R108: real input during React is distinct from its completion snapshot and wins over an earlier waiting request."""
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.intentViews=('+_RENDERER_VIEWS+')();window.intentTarget=intentViews[0];}')
+    page.wait_for_function('()=>intentViews.length===2&&intentViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    page.evaluate("""policy=>{intentTarget.model.viewport_update_policy=policy;window.intentReact=Plotly.react;let held=false;
+      Plotly.react=function(el,...args){const result=intentReact.call(this,el,...args);if(el===intentTarget.container&&!held){held=true;return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseIntentRender=resolve));}return result;};
+    }""",policy)
+    try:
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click();page.wait_for_function('()=>typeof releaseIntentRender==="function"')
+        result=page.evaluate("""async()=>{intentTarget.model.viewport={'xaxis.range':[1,3]};
+          await Plotly.relayout(intentTarget.container,{'xaxis.range':[7,9]});releaseIntentRender();
+          await Promise.all(intentViews.map(v=>v._plot_promise));await Promise.all(intentViews.map(v=>v._plot_promise));
+          return {model:intentTarget.model.viewport['xaxis.range'],displays:intentViews.map(v=>v.container._fullLayout.xaxis.range)};
+        }""")
+        assert result==dict(model=[7,9],displays=[[7,9],[7,9]])
+    finally:page.evaluate('()=>{Plotly.react=intentReact;if(window.releaseIntentRender)releaseIntentRender();}')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after native input during render')
