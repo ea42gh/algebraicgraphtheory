@@ -2563,3 +2563,61 @@ def test_owned_camera_burst_is_bounded_and_shared_controls_converge(page,viewer_
         page.evaluate('()=>{Plotly.react=burstReact;Plotly.relayout=burstRelayout;if(window.releaseBurst)releaseBurst();}')
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after camera burst')
+
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('camera_fault',[False,True])
+@pytest.mark.parametrize('native_fault',[False,True])
+def test_viewport_cleanup_fault_attempts_native_removal_and_allows_retry(page,viewer_url,dimension,camera_fault,native_fault):
+    """R96: real composed removal reports every failure, attempts purge and permits incomplete viewport retry."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.faultViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>faultViews.length===2&&faultViews.every(v=>v._alg_graphs_dispose&&v._alg_graphs_dispose_viewport&&!v._reacting)')
+    page.evaluate("""options=>{
+      const target=faultViews[0],container=target.container,retire=target._alg_graphs_dispose_viewport;
+      const purge=Plotly.purge,removeListener=container.removeEventListener,savedRemove=target.remove;
+      const viewportError=Error('expected viewport restoration failure'),cameraError=Error('expected camera listener failure'),nativeError=Error('expected native removal failure');
+      const expected=new Set([viewportError,cameraError,nativeError]);
+      let current=target._updateViewportFromProperty,armed=true,purges=0,nativeArmed=options.native_fault;
+      Object.defineProperty(target,'_updateViewportFromProperty',{configurable:true,get:()=>current,set:value=>{current=value;if(armed){armed=false;throw viewportError;}}});
+      container.removeEventListener=function(event,...args){removeListener.call(this,event,...args);if(options.camera_fault&&event==='wheel')throw cameraError;};
+      Plotly.purge=function(el,...args){if(el===container){purges++;const result=purge.call(this,el,...args);if(nativeArmed){nativeArmed=false;throw nativeError;}return result;}return purge.call(this,el,...args);};
+      const wrapper=function(...args){
+        try{return savedRemove.apply(this,args);}catch(error){
+          const errors=[];const collect=error=>{if(error.errors)for(const item of error.errors)collect(item);else errors.push(error);};collect(error);
+          if(errors.some(error=>!expected.has(error)))throw error;
+          const primaryPurges=purges,messageRetired=!target._alg_graphs_submit_relayout,disposerRetained=target._alg_graphs_dispose_viewport===retire;
+          retire();retire();
+          // A failure inside native purge prevents native super.remove. Finish
+          // that deliberately injected native failure before parent publication.
+          if(options.native_fault)savedRemove.apply(this,args);
+          window.cleanupFaultResult={messages:errors.map(error=>error.message),purges:primaryPurges,recoveryPurges:purges-primaryPurges,messageRetired,disposerRetained,
+            retired:!target._alg_graphs_dispose_viewport&&!target._alg_graphs_dispose&&!target._alg_graphs_submit_relayout};
+        }
+      };
+      target.remove=wrapper;
+      window.restoreCleanupProbe=()=>{
+        Object.defineProperty(target,'_updateViewportFromProperty',{value:current,writable:true,configurable:true});
+        if(target.remove===wrapper)target.remove=savedRemove;
+        container.removeEventListener=removeListener;Plotly.purge=purge;
+      };
+      // Native parent publication owns view removal and registry deletion.
+      // This also detaches the shared sibling's native plot through its parent.
+      target.parent.model.children=target.parent.model.children.filter(model=>model!==target.model);
+    }""",dict(camera_fault=camera_fault,native_fault=native_fault))
+    try:
+        page.wait_for_function('()=>!!window.cleanupFaultResult')
+        result=page.evaluate('()=>cleanupFaultResult')
+        expect(plot(page)).to_have_count(0)
+    finally:page.evaluate('()=>restoreCleanupProbe()')
+    expected=['expected viewport restoration failure']
+    if camera_fault:expected.append('expected camera listener failure')
+    if native_fault:expected.append('expected native removal failure')
+    assert sorted(result['messages'])==sorted(expected)
+    assert result['purges']==1 and result['recoveryPurges']==int(native_fault)
+    assert result['messageRetired'] and result['disposerRetained'] and result['retired']
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after cleanup faults')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after final close')

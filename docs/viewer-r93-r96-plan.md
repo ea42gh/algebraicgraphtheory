@@ -132,3 +132,67 @@ four jobs; see [methodology and results](viewer-performance.md#r95-bounded-camer
 This does not establish total heap bytes or the full viewer p95 target. Logs:
 r95-red/python-red/all-js/current/minimum/final-* and r95-burst-* under build/quality/;
 executed copies in container build/executed/r95/ and r95-final/.
+
+
+### R96 validation-driven compatibility correction
+
+The first direct-remove fault probe left the removed view registered with its
+native parent. The revised probe lets native parent publication own removal and
+registry deletion, handles only exact injected Error instances, verifies their
+aggregate, retries incomplete viewport stages, and explicitly finishes a deliberately
+failed native purge. All unrelated exceptions remain fatal through context closure.
+
+That valid parent history still exposed queued Panel style/resize callbacks calling
+Plotly after purge: native remove leaves _rendered true, while resize_layout uses
+it as the live-render guard. Owned terminal removal now clears that native flag
+in a separate independently attempted stage before the saved native delegate.
+Live adapter retirement/replacement does not change it. No resize wrapper, delay,
+prototype patch or production error filter is added. Remove this compatibility
+assignment only after upstream native removal passes the same browser histories.
+The isolated eight-case fault matrix passes in WebKit on both stacks with this
+correction; final combined native coverage is recorded below after completion.
+
+Fresh Panel-only reproduction on both supported endpoints still reports two
+Python children / one native child for generic reentrant Markdown construction.
+Source and output are retained as build/quality/r94-panel-only-reproducer.py in the
+containers and r94-panel-only-{current,minimum}.log locally. It imports no
+alg_graphs, Plotly or HoloViews code. No upstream issue/message was sent.
+
+
+### R96 - complete
+
+Viewport retirement distinguishes stopped work from completed cleanup. It clears
+all queued payloads, releases an active viewport-setting flag, attempts every
+independent restoration/message stage, preserves exact later owners, and retains
+the exact disposer when another stage needs retry. Native removal and terminal
+render-state invalidation are independent attempts; all failures remain visible.
+Live replacement keeps the native rendered state, and cannot be clobbered by a
+retired disposer. No native resize method or caller prototype is wrapped.
+
+Fourteen desired-behavior regressions fail against the pre-R96 shipped asset;
+one additional ownership control already passes and protects the new retry path.
+All 169 shipped frontend tests pass with zero skips. Full Python suites pass
+2,016 cases per dependency stack during R96 validation. After the final JS-only
+terminal-state refinement, both stacks reexecute companion/lifecycle/signal-camera
+notebooks, fresh editable/isolated-wheel smoke and the complete 35-case selected
+Chromium/WebKit jobs. All four final native jobs pass, with strict frontend and
+backend guards through context closure and acknowledged server shutdown. These
+are selected affected cases, not all 366 browser cases. All 51 notebook/template
+sources validate. Existing deprecation warnings remain visible.
+
+The native fault tests use real parent-driven removal, both dimensions, camera /
+viewport / native-removal error combinations, exact injected Error identities,
+verified error aggregation, retry and independent caller edits after final close.
+A deliberately failed native purge needs an explicit caller recovery attempt;
+the adapter promises an attempt and observable failure, not fabricated native
+success. Before/after-effect setter/deletion failures and later lifetimes also
+run against the shipped JavaScript. The additional active-axis retirement case
+closes the stale setting-flag gap during replacement.
+
+Raw evidence: r96-red-final.log (92 cases, 14 expected failures against the prior
+asset), r96-all-js.log, r96-{current,minimum}.log (full Python and initial probes),
+r96-native-parent-*, r96-render-state-* and r96-final-{current,minimum}.log. Initial
+WebKit failures remain recorded. Final executed notebooks are under container
+build/executed/r96-final/. Full Python was not repeated after the JS-only resize
+invalidation; final shipped-JS, notebook, package and native checks cover that
+refinement directly. Nothing was skipped or weakened to obtain the final pass.

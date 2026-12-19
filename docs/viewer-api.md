@@ -245,3 +245,25 @@ or nonfinite fields also retain generic ordering. Linked FigureWidget delivery
 continues through Panel. This policy bounds obsolete viewer camera work; it does
 not promise a bounded queue for an arbitrary ordered-command producer, a byte
 memory budget or the full interaction-latency target.
+
+
+### Frontend retirement failures
+
+Viewport retirement stops new work separately from completing cleanup. It clears
+all pending owned payloads, releases an active generation's viewport-setting
+flag, attempts method/message restoration independently, then reports failures.
+Native removal is attempted even when retirement fails; combined failures remain
+observable. The exact disposer remains available while another stage needs retry.
+A saved disposer retries incomplete stages without restoring over later owners;
+fully completed retirement is idempotent. This internal retry contract does not
+reopen a terminal public close() or promise to repair a failed native dependency
+removal itself. Caller controls remain independent of viewer teardown.
+
+
+Terminal native removal also clears Panel 1.11's rendered flag before purge, so
+already queued style/resize callbacks return without calling Plotly on a purged
+container. This flag is not changed by live adapter retirement/replacement. It is
+a localized compatibility boundary: Panel's native remove does not invalidate
+that guard. Remove the assignment only after an upstream native implementation
+passes the same queued-style and cleanup-fault browser histories on both endpoints.
+No resize method, global prototype or exception handler is replaced in production.

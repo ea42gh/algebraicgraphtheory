@@ -14,7 +14,8 @@ if (target_view) {
   else if (!target_view._alg_graphs_dispose_viewport) {
     const original_update = target_view._updateViewportFromProperty;
     const original_remove = target_view.remove;
-    let retired = false, applying = false, queued = null;
+    let retired = false, cleanupComplete = false, applying = false, queued = null;
+    const pending = new Set();
     const ownedPromises = new WeakSet();
     let lastRelayout = null;
     const enqueue = function(viewport, axis, camera = false) {
@@ -29,6 +30,7 @@ if (target_view) {
       }
       if (axis && queued?.axis && !queued.started) queued.viewport = null;
       const job = {viewport, axis, camera, started:false, afterScheduled:!!this._plot_scheduled};
+      pending.add(job);
       const previous = this._plot_promise;
       const operation = Promise.resolve(previous).then(async () => {
         // Retirement ends this generation's dependency ownership. A successor
@@ -64,7 +66,7 @@ if (target_view) {
           }
         } finally { if (axis) this._settingViewport = applying = false; }
       });
-      const finished = () => {if (queued === job) queued = null;};
+      const finished = () => {pending.delete(job); if (queued === job) queued = null;};
       // Keep Panel's native render chain usable after rejection. The separate
       // returned promise still rejects: callers observe it, or the browser
       // reports an unhandled rejection when a native signal ignores its result.
@@ -92,21 +94,51 @@ if (target_view) {
       });
       return enqueue.call(target_view, payload, false, camera);
     };
+    const attempt = (errors, stage) => {try {return stage();} catch (error) {errors.push(error);}};
+    const report = errors => {
+      if (errors.length === 1) throw errors[0];
+      if (errors.length) throw new AggregateError(errors, "Viewport cleanup failed");
+    };
     const dispose = () => {
-      if (retired) return;
+      if (cleanupComplete) return;
       retired = true;
-      if (queued) queued.viewport = null;
+      for (const job of pending) job.viewport = null;
+      pending.clear();
       queued = null;
-      if (target_view._updateViewportFromProperty === update)
-        target_view._updateViewportFromProperty = original_update;
-      if (target_view.remove === remove) target_view.remove = original_remove;
-      if (target_view._alg_graphs_submit_relayout === submit) delete target_view._alg_graphs_submit_relayout;
       lastRelayout = null;
-      if (target_view._alg_graphs_dispose_viewport === dispose) delete target_view._alg_graphs_dispose_viewport;
+      const errors = [];
+      // The active generation owns this flag until retirement. Release it now
+      // so a successor can accept external intent while native work settles.
+      if (applying) {
+        applying = false;
+        attempt(errors, () => {target_view._settingViewport = false;});
+      }
+      attempt(errors, () => {
+        if (target_view._updateViewportFromProperty === update)
+          target_view._updateViewportFromProperty = original_update;
+      });
+      attempt(errors, () => {if (target_view.remove === remove) target_view.remove = original_remove;});
+      attempt(errors, () => {
+        if (target_view._alg_graphs_submit_relayout === submit) delete target_view._alg_graphs_submit_relayout;
+      });
+      // Keep the exact disposer available if another stage needs a retry.
+      // A saved retired delegate must never remove a later lifetime's handles.
+      if (!errors.length) attempt(errors, () => {
+        if (target_view._alg_graphs_dispose_viewport === dispose) delete target_view._alg_graphs_dispose_viewport;
+      });
+      cleanupComplete = errors.length === 0;
+      report(errors);
     };
     const remove = function(...args) {
-      dispose();
-      return original_remove.apply(this, args);
+      const errors = [];
+      attempt(errors, dispose);
+      // Panel 1.11 leaves the rendered flag live after purge. Queued style /
+      // throttled resize callbacks use this flag to avoid retired containers.
+      // This is terminal native removal, not live adapter replacement.
+      attempt(errors, () => {this._rendered = false;});
+      const result = attempt(errors, () => original_remove.apply(this, args));
+      report(errors);
+      return result;
     };
     target_view._updateViewportFromProperty = update;
     target_view.remove = remove;

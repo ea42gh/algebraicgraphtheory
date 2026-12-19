@@ -255,3 +255,63 @@ test('retirement cancels coalesced camera intent without replay in a new generat
   const live=f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':200},{source:'live',sequence:1,coalesce_camera:true});
   render.resolve();await Promise.all([...work,live]);assert.equal(f.calls.length,1);assert.equal(f.calls[0][1]['scene.camera.eye.x'],200);
 });
+
+
+for (const stage of ['_updateViewportFromProperty','remove','_alg_graphs_submit_relayout','_alg_graphs_dispose_viewport']) {
+  for (const afterEffect of [false,true]) test(`viewport cleanup attempts independent stages and retries ${stage} (after effect: ${afterEffect})`,()=>{
+    const f=fixture(),error=Error(`restore ${stage} failed`);let armed=false;
+    const target=f.target;
+    f.target=new Proxy(target,{
+      set(t,key,value){if(armed&&key===stage){armed=false;if(afterEffect)Reflect.set(t,key,value);throw error;}return Reflect.set(t,key,value);},
+      deleteProperty(t,key){if(armed&&key===stage){armed=false;if(afterEffect)Reflect.deleteProperty(t,key);throw error;}return Reflect.deleteProperty(t,key);}
+    });
+    f.context.view.parent._child_views.set(f.data.target,f.target);f.install();
+    const retire=f.target._alg_graphs_dispose_viewport;armed=true;
+    assert.throws(()=>f.target.remove(),e=>e===error);assert.equal(f.state.removed,1);
+    if(stage!=='_alg_graphs_submit_relayout'||afterEffect)assert.equal(f.target._alg_graphs_submit_relayout,undefined);
+    retire();retire();assert.equal(f.target._updateViewportFromProperty,f.original);assert.equal(f.target.remove,f.remove);
+    assert.equal(f.target._alg_graphs_submit_relayout,undefined);assert.equal(f.target._alg_graphs_dispose_viewport,undefined);
+    assert.equal(f.state.removed,1);
+  });
+}
+
+test('viewport retirement and native removal failures are both reported',()=>{
+  const f=fixture(),cleanup=Error('cleanup failed'),native=Error('native failed');let current;
+  f.target.remove=()=>{f.state.removed++;throw native;};f.install();current=f.target._updateViewportFromProperty;
+  Object.defineProperty(f.target,'_updateViewportFromProperty',{configurable:true,get:()=>current,set:value=>{current=value;throw cleanup;}});
+  assert.throws(()=>f.target.remove(),e=>e.name==='AggregateError'&&e.errors[0]===cleanup&&e.errors[1]===native);
+  assert.equal(f.state.removed,1);assert.equal(f.target._alg_graphs_submit_relayout,undefined);
+});
+
+test('incomplete viewport retirement cannot overwrite a successor owner on retry',()=>{
+  const f=fixture(),error=Error('restore failed');f.install();let current=f.target._updateViewportFromProperty;
+  const retire=f.target._alg_graphs_dispose_viewport;
+  Object.defineProperty(f.target,'_updateViewportFromProperty',{configurable:true,get:()=>current,set:value=>{current=value;throw error;}});
+  assert.throws(retire,e=>e===error);
+  Object.defineProperty(f.target,'_updateViewportFromProperty',{value:current,writable:true,configurable:true});
+  delete f.target._alg_graphs_dispose_viewport;f.install();const update=f.target._updateViewportFromProperty,remove=f.target.remove,submit=f.target._alg_graphs_submit_relayout;
+  retire();assert.equal(f.target._updateViewportFromProperty,update);assert.equal(f.target.remove,remove);assert.equal(f.target._alg_graphs_submit_relayout,submit);
+  assert.notEqual(f.target._alg_graphs_dispose_viewport,retire);
+});
+
+test('retiring an active axis generation releases its setting flag for successor intent',async()=>{
+  const f=fixture(),entered=deferred(),finish=deferred();f.install();
+  f.context.window.Plotly.relayout=async(el,values)=>{f.calls.push(values);if(f.calls.length===1){entered.resolve();await finish.promise;}};
+  const active=f.target._updateViewportFromProperty();await entered.promise;
+  f.data.disposed=true;f.install();assert.equal(f.target._settingViewport,false);
+  f.data.disposed=false;f.install();f.target.model.viewport={'xaxis.range':[7,9]};const live=f.target._updateViewportFromProperty();
+  finish.resolve();await Promise.all([active,live]);assert.equal(f.calls.length,2);assert.deepEqual(Array.from(f.calls[1]['xaxis.range']),[7,9]);
+});
+
+
+test('adapter retirement keeps a live renderer but terminal removal invalidates native resize state',()=>{
+  const f=fixture();f.target._rendered=true;f.install();
+  f.data.disposed=true;f.install();assert.equal(f.target._rendered,true);
+  f.data.disposed=false;f.install();f.target.remove();assert.equal(f.target._rendered,false);
+});
+
+test('native removal still runs when terminal render-state invalidation fails',()=>{
+  const f=fixture(),error=Error('render flag failed');f.install();
+  Object.defineProperty(f.target,'_rendered',{set(){throw error;}});
+  assert.throws(()=>f.target.remove(),e=>e===error);assert.equal(f.state.removed,1);
+});

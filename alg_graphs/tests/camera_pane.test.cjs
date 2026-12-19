@@ -338,3 +338,15 @@ for(const threeD of [false,true]) test(`camera listener cleanup uses the origina
   f.view.container={removeEventListener(){},removeListener(){}};f.dispose();
   for(const entries of f.listeners.values())assert.equal(entries.size,0);f.view.container=original;
 });
+
+
+for(const cameraFault of [false,true]) test(`composed removal completes native work after viewport restoration failure (camera fault: ${cameraFault})`,()=>{
+  const f=fixture({direct:true,withViewport:true});f.install();
+  const viewportError=Error('viewport restore failed'),cameraError=Error('camera listener failed');let current=f.view._updateViewportFromProperty,armed=true;
+  Object.defineProperty(f.view,'_updateViewportFromProperty',{configurable:true,get:()=>current,set:value=>{current=value;if(armed){armed=false;throw viewportError;}}});
+  if(cameraFault){const remove=f.view.container.removeEventListener;f.view.container.removeEventListener=function(event,...args){remove.call(this,event,...args);if(event==='wheel')throw cameraError;};}
+  assert.throws(()=>f.view.remove(),e=>cameraFault?e.name==='AggregateError'&&e.errors[0]===cameraError&&e.errors[1]===viewportError:e===viewportError);
+  assert.equal(f.state.removed,1);assert.equal(f.view._alg_graphs_submit_relayout,undefined);
+  f.view._alg_graphs_dispose_viewport();assert.equal(f.view._alg_graphs_dispose_viewport,undefined);
+  assert.ok([...f.listeners.values()].every(items=>items.size===0));assert.equal(f.pending.size,0);
+});
