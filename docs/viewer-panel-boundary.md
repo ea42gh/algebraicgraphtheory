@@ -244,3 +244,13 @@ pending intent. A different root's old render/resize projection cannot supersede
 it merely because the owned-axis count is zero. Real input still advances capture
 order. This follow-up was established with failing unit and native WebKit controls
 before the final R110 acceptance, and is recorded explicitly in the results.
+
+
+## Shared intent owner retirement (R111)
+
+Accepted state now distinguishes owned, native and retained origins. An opaque
+native-owner token and axis-sized committed snapshot let terminal cleanup cancel
+only the retiring root's still-current unpublished input. A temporary model
+projection is restored to that retained snapshot; other roots' newer/published
+input is preserved. Shared state holds no native view reference. Logical intent
+retirement and physical timer/input/queue release are independent attempts.

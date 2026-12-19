@@ -3397,3 +3397,44 @@ def test_viewport_intent_other_root_projection_preserves_unpublished_input(page,
     assert result==dict(model=[7,9],displays=[[7,9],[7,9]])
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after other-root projection')
+
+
+@pytest.mark.parametrize('owner',[False,True])
+@pytest.mark.parametrize('published',[False,True])
+def test_intent_retirement_preserves_surviving_shared_roots(page,viewer_url,owner,published):
+    """R111: only the removed publisher's current unpublished input is cancelled; all survivors converge."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.retireViews=('+_RENDERER_VIEWS+')();window.retireA=retireViews[1];}')
+    page.wait_for_function('()=>retireViews.length===3&&retireViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    page.evaluate("""async published=>{const a=retireA;a.model.viewport_update_policy='throttle';a.model.viewport_update_throttle=10000;
+      await Plotly.relayout(a.container,{'xaxis.range':[1,3]});for(let i=0;i<4;i++)await Promise.all(retireViews.map(v=>v._plot_promise));
+      window.retireSet=setTimeout;window.retireClear=clearTimeout;window.retireTimer=null;window.retireCancelled=false;
+      window.setTimeout=function(fn,delay,...args){const id=retireSet(fn,delay,...args);if(delay>=9000&&delay<=10000)retireTimer={id,fn,args};return id;};
+      try{await Plotly.relayout(a.container,{'xaxis.range':[7,9]});}finally{window.setTimeout=retireSet;}
+      if(!retireTimer)throw Error('Missing pending input');
+      if(published){retireClear(retireTimer.id);retireTimer.fn(...retireTimer.args);for(let i=0;i<4;i++)await Promise.all(retireViews.map(v=>v._plot_promise));}
+      window.clearTimeout=function(id){if(id===retireTimer.id)retireCancelled=true;return retireClear(id);};
+    }""",published)
+    try:
+        page.evaluate("""owner=>{window.removedIntentView=owner?retireA:retireViews[2];window.retirementSequence=retireA.model._alg_graphs_viewport_state.sequence;
+          const host=removedIntentView.parent.parent;host.model.children=host.model.children.filter(m=>m!==removedIntentView.parent.model);
+        }""",owner)
+        page.wait_for_function('()=>removedIntentView.is_destroyed&&removedIntentView.abort_signal.aborted')
+        result=page.evaluate("""async options=>{const state=retireA.model._alg_graphs_viewport_state,live=retireViews.filter(v=>v!==removedIntentView);
+          const retained=structuredClone(retireA.model.viewport['xaxis.range']);
+          const cancelled=options.owner&&!options.published;
+          const retired=cancelled?state.published&&state.origin==='retained'&&state.sequence>retirementSequence:state.sequence===retirementSequence;
+          await live.find(v=>v!==retireA).plot();
+          if(!options.owner&&!options.published){retireClear(retireTimer.id);retireTimer.fn(...retireTimer.args);}
+          for(let i=0;i<4;i++)await Promise.all(live.map(v=>v._plot_promise));
+          const before=JSON.stringify(retireA.model.viewport);if(cancelled)retireTimer.fn(...retireTimer.args);
+          return {retained,retired,published:state.published,inert:before===JSON.stringify(retireA.model.viewport),cancelled:retireCancelled,model:retireA.model.viewport['xaxis.range'],displays:live.map(v=>v.container._fullLayout.xaxis.range),dead:live.map(v=>v.is_destroyed)};
+        }""",dict(owner=owner,published=published))
+        assert result['retained']==([7,9] if published else [1,3])
+        assert result['retired'] and result['published'] and result['inert']
+        if owner and not published:assert result['cancelled']
+        assert result['dead']==[False,False] and all(r==result['model'] for r in result['displays'])
+    finally:page.evaluate('()=>{window.setTimeout=retireSet;window.clearTimeout=retireClear;retireClear(retireTimer.id);}')
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after owner retirement')

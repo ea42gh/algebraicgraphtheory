@@ -80,13 +80,16 @@ elif 'ownership_probe' in pn.state.session_args:
     from alg_graphs.camera_pane import CameraInitializer
     pn.extension('plotly')
     mode=pn.state.session_args['ownership_probe'][0].decode()
-    if mode in ('r90','r91','r92','r95'):
-        if mode in ('r91','r92','r95'):
+    if mode in ('r90','r91','r92','r95','r111'):
+        if mode in ('r91','r92','r95','r111'):
             initial=int(pn.state.session_args.get('dimension',[b'3'])[0])
             owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:initial] for i in range(3)},force_3d=initial==3,height=350,width=600)
             surface=owner.view();pane=owner._pane
             pane.param.update(width=600,height=300,sizing_mode='fixed')
             plots=[pn.Column(surface,width=1050,height=400,css_classes=['dimension-main']),pn.Column(pane,width=650,height=400)]
+            if mode=='r111':
+                plots.append(pn.Column(pane,width=650,height=400))
+                if pn.state.session_args.get('single',[b'0'])[0]==b'1':plots=plots[:1]
         else:
             owner=GraphVisualization(nx.path_graph(3),pos={i:(float(i),float(i%2)) for i in range(3)})
             pane=owner.view();pane.param.update(width=600,height=300,sizing_mode='fixed')
@@ -97,7 +100,7 @@ elif 'ownership_probe' in pn.state.session_args:
         refresh=pn.widgets.Button(label='Refresh viewport graph');close=pn.widgets.Button(label='Close viewport graph')
         caller=pn.widgets.TextInput(label='Independent viewport caller',value='caller')
         def refresh_graph(event,owner=owner,state=state,mode=mode):
-            if mode in ('r91','r92','r95'):owner._node_size_widget.value=29
+            if mode in ('r91','r92','r95','r111'):owner._node_size_widget.value=29
             else:owner.node_size=29;owner.update()
             state.object='<pre data-viewport-state>refreshed</pre>'
         def close_graph(event,owner=owner,state=state,pane=pane,refresh=refresh,close=close):

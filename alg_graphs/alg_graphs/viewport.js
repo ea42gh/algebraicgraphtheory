@@ -72,20 +72,34 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   // Capture order, not completion order, determines the accepted viewport.
   // This state survives replacement of the axis adapter and publisher factory.
   const viewportState = target_view.model._alg_graphs_viewport_state ??=
-    {sequence:0, viewport:null, pendingAxes:0, published:false, native:false};
+    {sequence:0, viewport:null, pendingAxes:0, published:false, origin:'owned', owner:null,
+      committed:structuredClone(target_view.model.viewport)};
+  const nativeOwner = Symbol('native viewport owner');
   let pendingAxes = 0, axisContribution = true, inputBinding = null;
   const pendingInput = [];
   const acceptViewport = (viewport, native = false) => {
     if (native || !equalViewport(viewportState.viewport, viewport)) {
       viewportState.viewport = structuredClone(viewport);
       viewportState.sequence++;
-      viewportState.native = native;
+      viewportState.origin = native ? 'native' : 'owned';
+      viewportState.owner = native ? nativeOwner : null;
     }
     viewportState.published = !native || equalViewport(target_view.model.viewport, viewport);
+    if (viewportState.published) viewportState.committed = structuredClone(viewport);
     return viewportState.sequence;
   };
   const currentViewport = intent => intent === viewportState.sequence;
-  const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.native && !viewportState.published);
+  const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.origin === 'native' && !viewportState.published);
+  const retireIntent = () => {
+    if (viewportState.owner !== nativeOwner || viewportState.origin !== 'native' || viewportState.published) return;
+    // Cancel only this view's uncommitted input. Opaque tokens cannot retain a
+    // removed view; the shared snapshot outlives individual native publishers.
+    viewportState.sequence++;
+    viewportState.viewport = structuredClone(viewportState.committed);
+    viewportState.origin = 'retained'; viewportState.owner = null; viewportState.published = true;
+    if (!equalViewport(target_view.model.viewport, viewportState.viewport))
+      target_view.model.viewport = structuredClone(viewportState.viewport);
+  };
   const releaseAxes = () => {
     if (axisContribution) {viewportState.pendingAxes -= pendingAxes; axisContribution = false;}
   };
@@ -133,7 +147,10 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   };
   const publishViewport = (viewport, intent, projection = false) => {
     if (dead() || !installed || (!projection && !currentViewport(intent)) || (target_view._settingViewport && !settingOwner)) return;
-    if (!projection) viewportState.published = true;
+    if (!projection) {
+      viewportState.published = true; viewportState.owner = null;
+      viewportState.committed = structuredClone(viewport);
+    }
     const frame = {viewport:structuredClone(viewport), lease:claimSetting(undefined)};
     const previous = publication, previousProjection = target_view.model._alg_graphs_viewport_projection;
     if (projection) target_view.model._alg_graphs_viewport_projection = frame;
@@ -270,6 +287,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     const errors = [];
     // A failing provider cannot skip independent cancellation. Each owner keeps
     // its unfinished releases for retry; logical retirement happens first.
+    attemptNative(errors, retireIntent);
     attemptNative(errors, cancelViewport);
     attemptNative(errors, () => inputBinding?.lifetime.dispose());
     // Panel detaches each pending array synchronously, then reads its length
@@ -294,7 +312,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     endAxis() {pendingAxes--; if (axisContribution) viewportState.pendingAxes--;},
     get axesPending() {return pendingAxes > 0;},
     reconcileViewport() {
-      if (!dead() && installed && viewportState.native && viewportState.published && viewportState.viewport)
+      if (!dead() && installed && viewportState.origin !== 'owned' && viewportState.published && viewportState.viewport)
         target_view._alg_graphs_dispose_viewport?.observe?.(viewportState.viewport, viewportState.sequence);
     },
     get ready() {return installed && !dead();},

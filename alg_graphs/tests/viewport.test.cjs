@@ -694,8 +694,8 @@ test('publisher reconfiguration keeps one timer, guard layer and abort subscript
   controller.abort();assert.equal(timers.size,0);assert.equal(getEventListeners(controller.signal,'abort').length,0);
 });
 
-function viewportOrderFixture(policy='throttle') {
-  const f=fixture();f.target._updateSetViewportFunction=()=>{};f.context.Date={now:()=>100000};
+function viewportOrderFixture(policy='throttle',controller=null) {
+  const f=fixture();if(controller)f.target.abort_signal=controller.signal;f.target._updateSetViewportFunction=()=>{};f.context.Date={now:()=>100000};
   f.target.model.viewport_update_policy=policy;f.target.model.viewport_update_throttle=10000;
   f.timers=new Map();let id=0;f.context.window.setTimeout=fn=>{f.timers.set(++id,fn);return id;};f.context.window.clearTimeout=id=>f.timers.delete(id);
   f.install();let value=f.target.model.viewport;
@@ -880,7 +880,7 @@ test('publisher configuration releases retired setter closures after healthy rep
   const {spawnSync}=require('node:child_process');
   const prefix=readFileSync(__filename,'utf8').split("test('shared viewport applies")[0]
     .replace(/const code = readFileSync\([^\n]+;/,()=> 'const code = '+JSON.stringify(code)+';');
-  const result=spawnSync(process.execPath,['--expose-gc','-e','const __dirname='+JSON.stringify(__dirname)+';'+prefix+`
+  const result=spawnSync(process.execPath,['--expose-gc','-'],{input:'const __dirname='+JSON.stringify(__dirname)+';'+prefix+`
     (async()=>{
       const f=fixture();f.target._updateSetViewportFunction=()=>{};f.install();const refs=[];
       for(let i=0;i<50;i++){refs.push(new WeakRef(f.target._setViewport));f.target._updateSetViewportFunction();}
@@ -888,8 +888,8 @@ test('publisher configuration releases retired setter closures after healthy rep
       assert.equal(refs.filter(ref=>ref.deref()).length,0);
       assert.equal(f.target._alg_graphs_native_lifecycle.ready,true);
     })().catch(error=>{console.error(error);process.exitCode=1;});
-  `],{encoding:'utf8',cwd:__dirname,env:{...process.env,NODE_TEST_CONTEXT:''}});
-  assert.equal(result.status,0,result.stderr||result.stdout);
+  `,encoding:'utf8',cwd:__dirname,env:{...process.env,NODE_TEST_CONTEXT:''}});
+  assert.ifError(result.error);assert.equal(result.status,0,result.stderr||result.stdout);
 });
 
 for(const scene of [false,true]) for(const kind of ['relayout','restyle','mixed']) for(const ending of ['terminate','abort','remove'])
@@ -963,4 +963,52 @@ for(const projection of ['resize','render']) test(`shared-root ${projection} can
   b.target._setViewport({'xaxis.range':[1,3]});b.target._reacting=false;a.flush();
   await Promise.all([a.target._plot_promise,b.target._plot_promise]);
   assert.deepEqual(Array.from(value['xaxis.range']),[7,9]);assert.deepEqual(Array.from(b.target.container._fullLayout.xaxis.range),[7,9]);
+});
+
+
+function sharedIntentFixture() {
+  const controller=new AbortController(),a=viewportOrderFixture('throttle',controller),roots=[a];a.controller=controller;
+  for(let i=0;i<2;i++){
+    const f=fixture();f.target.model=a.target.model;f.data.target=a.target.model;f.context.view.parent._child_views=new Map([[f.data.target,f.target]]);
+    f.context.Date={now:()=>100000};f.target._updateSetViewportFunction=()=>{};
+    f.timers=new Map();let id=0;f.context.window.setTimeout=fn=>{f.timers.set(++id,fn);return id;};f.context.window.clearTimeout=id=>f.timers.delete(id);
+    f.context.window.Plotly.relayout=async(el,payload)=>{f.calls.push(payload);el._fullLayout.xaxis.range=payload['xaxis.range'];};
+    f.controller=new AbortController();f.target.abort_signal=f.controller.signal;f.install();roots.push(f);
+  }
+  let value=a.target.model.viewport;
+  Object.defineProperty(a.target.model,'viewport',{configurable:true,get:()=>value,set(next){if(JSON.stringify(value)===JSON.stringify(next))return;value=next;for(const f of roots)f.target._updateViewportFromProperty();}});
+  return roots;
+}
+const settleIntent = async roots=>{for(let i=0;i<4;i++)await Promise.all(roots.map(f=>f.target._plot_promise));};
+for(const owner of [false,true]) for(const published of [false,true]) for(const abort of [false,true])
+test(`intent retirement preserves only current surviving ownership (owner=${owner},published=${published},abort=${abort})`,async()=>{
+  const roots=sharedIntentFixture(),[a,b,c]=roots;a.native([1,3]);await settleIntent(roots);a.native([7,9]);
+  if(published){a.flush();await settleIntent(roots);}
+  const state=a.target.model._alg_graphs_viewport_state,sequence=state.sequence;
+  if(owner){if(abort)a.controller.abort();else a.target._alg_graphs_native_lifecycle.terminate();}else if(abort)b.controller.abort();else b.target._alg_graphs_native_lifecycle.terminate();
+  if(owner&&!published){assert.equal(state.published,true);assert.equal(state.origin,'retained');assert.ok(state.sequence>sequence);}
+  else assert.equal(state.sequence,sequence);
+  if(!owner&&!published){a.flush();await settleIntent(roots);}
+  const live=owner?[b,c]:[a,c];
+  if(owner&&!published){b.target.container._fullLayout.xaxis.range=[-5,-3];b.target._reacting=true;b.target._setViewport({'xaxis.range':[-5,-3]});b.target._reacting=false;}
+  await settleIntent(live);const expected=owner&&!published?[-5,-3]:[7,9];
+  assert.deepEqual(Array.from(a.target.model.viewport['xaxis.range']),expected);
+  for(const f of live)assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),expected);
+  assert.equal(state.pendingAxes,0);
+});
+test('intent retirement restores a displaced projection without losing an independent survivor',async()=>{
+  const roots=sharedIntentFixture(),[a,b,c]=roots;a.native([1,3]);await settleIntent(roots);a.native([7,9]);
+  const model=a.target.model,descriptor=Object.getOwnPropertyDescriptor(model,'viewport');let retired=false;
+  Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){descriptor.set(next);if(!retired&&next['xaxis.range'][0]===-5){retired=true;a.target._alg_graphs_native_lifecycle.terminate();}}});
+  b.target.container._fullLayout.xaxis.range=[-5,-3];b.target._reacting=true;b.target._setViewport({'xaxis.range':[-5,-3]});b.target._reacting=false;
+  await settleIntent([b,c]);assert.equal(retired,true);assert.deepEqual(Array.from(model.viewport['xaxis.range']),[1,3]);
+  for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[1,3]);
+});
+for(const fail of [false,true]) test(`intent retirement is independent of failed timer release and newer input (fault=${fail})`,async()=>{
+  const roots=sharedIntentFixture(),[a,b,c]=roots;a.native([1,3]);await settleIntent(roots);a.native([7,9]);
+  const error=Error('owned timer clear'),clear=a.context.window.clearTimeout;
+  a.context.window.clearTimeout=id=>{c.target.container._fullLayout.xaxis.range=[11,13];c.target._setViewport({'xaxis.range':[11,13]});if(fail)throw error;clear(id);};
+  if(fail)assert.throws(()=>a.target._alg_graphs_native_lifecycle.terminate(),e=>e===error);else a.target._alg_graphs_native_lifecycle.terminate();
+  a.context.window.clearTimeout=clear;a.target._alg_graphs_native_lifecycle.terminate();await settleIntent([b,c]);
+  assert.deepEqual(Array.from(a.target.model.viewport['xaxis.range']),[11,13]);assert.equal(a.timers.size,0);
 });
