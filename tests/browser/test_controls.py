@@ -3064,3 +3064,30 @@ def test_native_viewport_throttle_cancelled_on_public_close(page,viewer_url):
         assert result==dict(cancelled=True,inert=True,aborted=True)
     finally:page.evaluate('()=>{window.setTimeout=nativeSet;window.clearTimeout=nativeClear;if(nativeTimer)nativeClear(nativeTimer.id);}')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after throttle cancellation')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('timing',['none','before','after'])
+def test_viewport_cleanup_joins_reentrant_restoration_and_retry(page,viewer_url,dimension,timing):
+    """R106: uncapped native restoration reentry joins once, preserves exact failures and allows fresh controls."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.cleanupViews=('+_RENDERER_VIEWS+')();window.cleanupTarget=cleanupViews[0];window.cleanupInit=Array.from(cleanupTarget.parent._child_views.values()).find(v=>v.model.data?.target===cleanupTarget.model);}')
+    page.wait_for_function('()=>cleanupViews.length===2&&cleanupViews.every(v=>v._plotInitialized&&!v._reacting&&v._alg_graphs_dispose_viewport)')
+    result=page.evaluate("""timing=>{const v=cleanupTarget;v._alg_graphs_dispose();
+      const retire=v._alg_graphs_dispose_viewport,error=Error('expected viewport restore failure');
+      let value=v._updateViewportFromProperty,calls=0,armed=true,exact=false;
+      Object.defineProperty(v,'_updateViewportFromProperty',{configurable:true,get:()=>value,set:next=>{
+        calls++;retire();if(armed&&timing==='before'){armed=false;throw error;}
+        value=next;if(armed&&timing==='after'){armed=false;throw error;}
+      }});
+      try{try{retire();}catch(e){if(e!==error)throw e;exact=true;}const first=calls;retire();retire();
+        return {first,total:calls,exact,helper:!!v._alg_graphs_dispose_viewport};
+      }finally{Object.defineProperty(v,'_updateViewportFromProperty',{value,writable:true,configurable:true});retire();cleanupInit.after_layout();}
+    }""",timing)
+    assert result==dict(first=1,total=2 if timing=='before' else 1,exact=timing!='none',helper=False)
+    assert page.evaluate('()=>typeof cleanupTarget._alg_graphs_dispose_viewport==="function"')
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.wait_for_function("()=>cleanupViews.every(v=>{const size=v.container.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof size==='number'?size===29:Array.from(size).every(n=>n===29);})")
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after viewport retry')

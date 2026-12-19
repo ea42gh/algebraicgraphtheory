@@ -124,7 +124,7 @@ if (target_view) {
   else if (!target_view._alg_graphs_dispose_viewport) {
     const original_update = target_view._updateViewportFromProperty;
     const original_remove = target_view.remove;
-    let retired = false, cleanupComplete = false, applying = false, ownsSetting = false, publishing = null, queued = null;
+    let retired = false, cleanupComplete = false, disposing = false, applying = false, ownsSetting = false, publishing = null, queued = null;
     const pending = new Set();
     const ownedPromises = new WeakSet();
     let lastRelayout = null;
@@ -224,35 +224,38 @@ if (target_view) {
       if (errors.length) throw new AggregateError(errors, "Viewport cleanup failed");
     };
     const dispose = () => {
-      if (cleanupComplete) return;
+      if (cleanupComplete || disposing) return;
       retired = true;
-      for (const job of pending) job.viewport = null;
-      pending.clear();
-      queued = null;
-      lastRelayout = null;
-      const errors = [];
-      // Ownership includes final model publication, after self-observation
-      // suppression ends. Release it before a reentrant replacement accepts intent.
-      applying = false;
-      if (ownsSetting) attempt(errors, () => {
-        target_view._alg_graphs_native_lifecycle.releaseSetting(ownsSetting);
-        ownsSetting = false;
-      });
-      attempt(errors, () => {
-        if (target_view._updateViewportFromProperty === update)
-          target_view._updateViewportFromProperty = original_update;
-      });
-      attempt(errors, () => {if (target_view.remove === remove) target_view.remove = original_remove;});
-      attempt(errors, () => {
-        if (target_view._alg_graphs_submit_relayout === submit) delete target_view._alg_graphs_submit_relayout;
-      });
-      // Keep the exact disposer available if another stage needs a retry.
-      // A saved retired delegate must never remove a later lifetime's handles.
-      if (!errors.length) attempt(errors, () => {
-        if (target_view._alg_graphs_dispose_viewport === dispose) delete target_view._alg_graphs_dispose_viewport;
-      });
-      cleanupComplete = errors.length === 0;
-      report(errors);
+      disposing = true;
+      try {
+        for (const job of pending) job.viewport = null;
+        pending.clear();
+        queued = null;
+        lastRelayout = null;
+        const errors = [];
+        // Ownership includes final model publication, after self-observation
+        // suppression ends. Release it before a reentrant replacement accepts intent.
+        applying = false;
+        if (ownsSetting) attempt(errors, () => {
+          target_view._alg_graphs_native_lifecycle.releaseSetting(ownsSetting);
+          ownsSetting = false;
+        });
+        attempt(errors, () => {
+          if (target_view._updateViewportFromProperty === update)
+            target_view._updateViewportFromProperty = original_update;
+        });
+        attempt(errors, () => {if (target_view.remove === remove) target_view.remove = original_remove;});
+        attempt(errors, () => {
+          if (target_view._alg_graphs_submit_relayout === submit) delete target_view._alg_graphs_submit_relayout;
+        });
+        // Keep the exact disposer available if another stage needs a retry.
+        // A saved retired delegate must never remove a later lifetime's handles.
+        if (!errors.length) attempt(errors, () => {
+          if (target_view._alg_graphs_dispose_viewport === dispose) delete target_view._alg_graphs_dispose_viewport;
+        });
+        cleanupComplete = errors.length === 0;
+        report(errors);
+      } finally {disposing = false;}
     };
     const remove = function(...args) {
       return target_view._alg_graphs_native_lifecycle.remove(errors => {

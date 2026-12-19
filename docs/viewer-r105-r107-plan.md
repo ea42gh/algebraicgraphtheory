@@ -42,3 +42,15 @@ native capabilities and full allowed-version qualification remain separate debt;
 these changes do not claim to remove the existing private compatibility surface.
 
 R105 complete: see [results](viewer-r105-r107-results.md).
+
+
+R107 transaction checks will cover viewport update/remove/submit bindings and
+native plot/resize/factory bindings; abort listener acquisition/removal uses a
+real AbortController. Inject faults before and after effects, including retirement
+from inside acquisition, and combine setup with rollback faults. Assert exact
+original identity restoration, no stacked wrappers/listeners, blocked replacement
+while rollback is incomplete, successful later retry, and inert saved delegates.
+Native browser viewport installation will use the actual initializer's viewport-
+only script so camera installation cannot intercept the injected remove fault.
+
+R106 complete: see [results](viewer-r105-r107-results.md).

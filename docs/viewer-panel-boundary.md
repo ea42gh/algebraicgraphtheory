@@ -158,3 +158,13 @@ contract, which lacks exception-safe flag restoration and throttle cancellation.
 It is local to the view, not a Plotly/HoloViews bug fix or global dependency patch.
 Native throttle remains leading plus the latest trailing call. Qualify both pinned
 endpoints before changing/removing this private boundary.
+
+
+## Viewport cleanup attempt ownership (R106)
+
+The viewport disposer now shares the camera protocol's in-progress attempt rule:
+reentrant calls return to the active cleanup stage, and finally releases the
+attempt even on error. Retirement makes queued work inert immediately. Independent
+identity-checked stages still execute, incomplete cleanup remains retryable, and
+saved retired handles preserve successor ownership. This fixes viewer-owned
+lifecycle logic; no additional Panel/Plotly override is introduced.

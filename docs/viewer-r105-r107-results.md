@@ -20,3 +20,27 @@ All 54 source notebooks/templates validate and all 34 installed source/asset has
 match on both endpoints. Strict browser recorders report no unexpected errors and
 owned servers complete shutdown. Existing warnings remain visible. Evidence:
 build/quality/r105-*. Interim assessment: about 4.0/5, with R106/R107 still open.
+
+
+## R106: viewport cleanup attempt ownership
+
+Viewport cleanup now owns an in-progress try/finally scope. A synchronous nested
+request joins the outer attempt instead of recursively restoring the same binding.
+Failure releases that scope for later retry; independent stages and identity
+checks still preserve errors and later owners. This aligns the viewport disposal
+phase with the camera protocol; R107 will share acquisition/release machinery for
+the viewport and native installers, whose lifetimes remain distinct.
+
+All eighteen new shipped-source cases fail on d10bdff and pass with the correction.
+They cover both dimensions, update/remove restoration, submit/helper deletion, before/after-effect failures,
+retry and saved retired handles preserving successors. Six native browser cases
+use uncapped synchronous setter interposition in 2D/3D, then refresh and public
+close with a surviving independent caller.
+
+
+R106 verification: all 293 frontend tests pass. Both stacks execute all three
+notebooks and pass fresh source/isolated-wheel smoke. All 34 installed hashes and
+wheel/source bytes match (the wheel was rebuilt after a formatting-only edit).
+Chromium and WebKit each pass 37 affected cases per stack (148 passes), with strict
+error and server-shutdown checks intact. Evidence: build/quality/r106-*. Interim
+assessment remains about 4.0/5; transactional installation is the remaining finding.

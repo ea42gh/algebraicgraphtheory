@@ -501,3 +501,38 @@ test('a finishing native publisher cannot release a newer setting writer',()=>{
   f.target._alg_graphs_native_lifecycle.releaseSetting(newer);
   assert.equal(f.target._settingViewport,undefined);
 });
+
+for(const scene of [false,true]) for(const name of ['_updateViewportFromProperty','remove'])
+for(const timing of ['none','before','after']) test(`viewport cleanup joins ${name} ${timing} failure (scene=${scene})`,()=>{
+  const f=fixture();if(scene)f.target.model.layout.scene={};f.install();
+  const retire=f.target._alg_graphs_dispose_viewport,error=Error('restore failed');
+  let value=f.target[name],calls=0,armed=true;
+  Object.defineProperty(f.target,name,{configurable:true,get:()=>value,set(next){
+    calls++;if(calls>10)throw Error('unjoined recursion');retire();
+    if(armed&&timing==='before'){armed=false;throw error;}
+    value=next;if(armed&&timing==='after'){armed=false;throw error;}
+  }});
+  if(timing==='none')retire();else assert.throws(retire,e=>e===error);
+  assert.equal(calls,1);retire();retire();
+  assert.equal(calls,timing==='before'?2:1);
+  assert.equal(f.target._alg_graphs_dispose_viewport,undefined);
+  Object.defineProperty(f.target,name,{value,writable:true,configurable:true});
+  f.install();const successor=f.target._alg_graphs_dispose_viewport;retire();
+  assert.equal(f.target._alg_graphs_dispose_viewport,successor);
+});
+
+for(const name of ['_alg_graphs_submit_relayout','_alg_graphs_dispose_viewport'])
+for(const timing of ['none','before','after']) test(`viewport ${name} deletion joins ${timing} cleanup reentry`,()=>{
+  const f=fixture(),error=Error('delete failed');let retire,calls=0,armed=true;
+  const proxy=new Proxy(f.target,{deleteProperty(object,key){
+    if(key!==name)return Reflect.deleteProperty(object,key);
+    calls++;if(calls>10)throw Error('unjoined deletion');retire();
+    if(armed&&timing==='before'){armed=false;throw error;}
+    const result=Reflect.deleteProperty(object,key);
+    if(armed&&timing==='after'){armed=false;throw error;}return result;
+  }});
+  f.context.view.parent._child_views.set(f.target.model,proxy);f.install();retire=proxy._alg_graphs_dispose_viewport;
+  if(timing==='none')retire();else assert.throws(retire,e=>e===error);
+  assert.equal(calls,1);retire();retire();assert.equal(calls,timing==='before'?2:1);
+  assert.equal(proxy._alg_graphs_dispose_viewport,undefined);
+});
