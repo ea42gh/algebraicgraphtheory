@@ -488,7 +488,7 @@ for(const transition of ['flush','reconfigure','abort']) test(`native latest tra
   if(transition==='reconfigure'){f.target.model.viewport_update_policy='continuous';f.target._updateSetViewportFunction();}
   if(transition==='abort')controller.abort();
   timers.get(2)();
-  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),transition==='flush'?[7,9]:[1,3]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),transition==='abort'?[1,3]:[7,9]);
   if(transition!=='flush')assert.deepEqual(cancelled,[1,2]);
 });
 
@@ -815,4 +815,78 @@ test('equal-model native input supersedes older work even when native property n
   for(const fn of listeners.get('plotly_relayout'))fn({'xaxis.range':[7,9]});
   done.resolve();await first;await f.target._plot_promise;f.flushErrors();
   assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[7,9]);
+});
+
+
+for(const policy of ['continuous','mouseup','throttle']) for(const timing of ['before','after'])
+test(`publisher configuration preserves the active publisher after ${timing} assignment failure (${policy})`,async()=>{
+  const f=viewportOrderFixture(policy),helper=f.target._alg_graphs_native_lifecycle,plot=f.target.plot;
+  f.native([1,3]);const old=f.target._setViewport,error=Error('candidate assignment');let value=old,armed=true;
+  Object.defineProperty(f.target,'_setViewport',{configurable:true,get:()=>value,set(next){if(armed){armed=false;if(timing==='after')value=next;throw error;}value=next;}});
+  assert.throws(()=>f.target._updateSetViewportFunction(),e=>e===error);
+  assert.equal(f.target._setViewport,old);assert.equal(helper.publisherReady,true);assert.equal(f.target.plot,plot);
+  f.native([7,9]);f.flush();await f.target._plot_promise;
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);
+  helper.retryPublisherConfiguration();helper.retryPublisherConfiguration();assert.equal(helper.publisherReady,true);
+});
+test('publisher configuration retains failed rollback for explicit retry',()=>{
+  const f=viewportOrderFixture('continuous'),helper=f.target._alg_graphs_native_lifecycle,old=f.target._setViewport;
+  const setup=Error('setup'),rollback=Error('rollback');let value=old,phase=0;
+  Object.defineProperty(f.target,'_setViewport',{configurable:true,get:()=>value,set(next){
+    if(phase++===0){value=next;throw setup;}if(next===old&&phase===2)throw rollback;value=next;
+  }});
+  assert.throws(()=>f.target._updateSetViewportFunction(),e=>e.errors?.[0]===setup&&e.errors?.[1]===rollback);
+  assert.equal(helper.ready,true);assert.equal(helper.publisherReady,false);
+  helper.retryPublisherConfiguration();helper.retryPublisherConfiguration();assert.equal(f.target._setViewport,old);assert.equal(helper.publisherReady,true);
+  f.native([7,9]);assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);
+});
+test('publisher configuration commits before retirement errors and retries exact timer cancellation',()=>{
+  const f=viewportOrderFixture(),helper=f.target._alg_graphs_native_lifecycle;f.native([1,3]);f.native([7,9]);
+  const old=f.target._setViewport,callback=[...f.timers.values()][0],error=Error('timer cancellation'),clear=f.context.window.clearTimeout;
+  f.context.window.clearTimeout=()=>{throw error;};f.target.model.viewport_update_policy='continuous';
+  assert.throws(()=>f.target._updateSetViewportFunction(),e=>e===error);
+  assert.notEqual(f.target._setViewport,old);assert.equal(helper.publisherReady,true);
+  f.native([11,13]);
+  f.context.window.clearTimeout=clear;helper.retryPublisherConfiguration();assert.equal(f.timers.size,0);callback();
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[11,13]);
+});
+test('publisher configuration carries only still-current pending native input',()=>{
+  const f=viewportOrderFixture();f.native([1,3]);f.native([7,9]);f.target.model.viewport_update_policy='mouseup';f.target._updateSetViewportFunction();
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);assert.equal(f.timers.size,0);
+});
+test('publisher configuration joins reentry and preserves a later binding owner',()=>{
+  const f=viewportOrderFixture('continuous'),helper=f.target._alg_graphs_native_lifecycle,later=()=>{},old=f.target._setViewport;
+  let value=old,calls=0;
+  Object.defineProperty(f.target,'_setViewport',{configurable:true,get:()=>value,set(next){calls++;f.target._updateSetViewportFunction();value=later;}});
+  assert.throws(()=>f.target._updateSetViewportFunction(),/binding changed/);assert.equal(calls,1);assert.equal(value,later);
+  helper.retryPublisherConfiguration();assert.equal(value,later);assert.equal(helper.publisherReady,false);
+});
+
+
+for(const timing of ['before','after']) test(`publisher configuration failure preserves pending native timer (${timing})`,()=>{
+  const f=viewportOrderFixture();f.native([1,3]);f.native([7,9]);const old=f.target._setViewport,error=Error('setup');let value=old,armed=true;
+  Object.defineProperty(f.target,'_setViewport',{configurable:true,get:()=>value,set(next){if(armed){armed=false;if(timing==='after')value=next;throw error;}value=next;}});
+  assert.throws(()=>f.target._updateSetViewportFunction(),e=>e===error);assert.equal(f.timers.size,1);f.flush();
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);
+});
+for(const terminal of ['terminate','abort']) test(`publisher configuration rolls back interrupted preparation (${terminal})`,()=>{
+  const f=viewportOrderFixture('continuous'),helper=f.target._alg_graphs_native_lifecycle,old=f.target._setViewport;let value=old,armed=true;
+  Object.defineProperty(f.target,'_setViewport',{configurable:true,get:()=>value,set(next){value=next;if(armed){armed=false;if(terminal==='abort')f.target.abort_signal.aborted=true;else helper.terminate();}}});
+  assert.throws(()=>f.target._updateSetViewportFunction(),/retired during installation/);
+  assert.equal(value,old);assert.equal(helper.publisherReady,false);value({'xaxis.range':[7,9]});
+  assert.notDeepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);
+});
+test('publisher configuration releases retired setter closures after healthy replacement',()=>{
+  const {spawnSync}=require('node:child_process');
+  const prefix=readFileSync(__filename,'utf8').split("test('shared viewport applies")[0];
+  const result=spawnSync(process.execPath,['--expose-gc','-e','const __dirname='+JSON.stringify(__dirname)+';'+prefix+`
+    (async()=>{
+      const f=fixture();f.target._updateSetViewportFunction=()=>{};f.install();const refs=[];
+      for(let i=0;i<50;i++){refs.push(new WeakRef(f.target._setViewport));f.target._updateSetViewportFunction();}
+      for(let i=0;i<3;i++){await new Promise(setImmediate);global.gc();}
+      assert.equal(refs.filter(ref=>ref.deref()).length,0);
+      assert.equal(f.target._alg_graphs_native_lifecycle.publisherReady,true);
+    })().catch(error=>{console.error(error);process.exitCode=1;});
+  `],{encoding:'utf8',cwd:__dirname,env:{...process.env,NODE_TEST_CONTEXT:''}});
+  assert.equal(result.status,0,result.stderr||result.stdout);
 });

@@ -1,4 +1,4 @@
-# R108â€“R110 results
+# R108ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“R110 results
 
 Baseline: 38b86f3. See [the ordered plan](viewer-r108-r110-plan.md) and
 [the companion notebook](../notebooks/viewer_r108_r110_remediation.ipynb).
@@ -76,3 +76,32 @@ All 34 shipped Python/JavaScript source and asset bytes match the tested source
 and isolated wheels on both stacks. Strict frontend recording remained enabled.
 The external pytest-playwright fixture deprecation warning remains visible.
 R109 and R110 are still pending; no new overall rating is claimed at this stage.
+
+
+## R109: transactional publisher replacement
+
+The native owner now prepares a publisher child journal, commits its exact binding,
+then retires the previous child. Failed preparation leaves the prior publisher and
+its timer usable. Failed rollback retains the original binding for explicit
+retryPublisherConfiguration(); publisherReady distinguishes binding readiness from
+native guard readiness. Later binding owners are preserved. A committed replacement
+remains usable if retirement fails. Still-current trailing native input is carried
+across a successful policy/render reconfiguration instead of being discarded.
+
+Timer leases become inert before physical clear, retain exact failed handles for
+retry, and use identity checks to protect successors. Successful children release
+rollback references; a forced-GC regression verifies that 50 replaced setters are
+collectible. The existing 50-cycle timer/guard/subscription budget still passes.
+All 380 JavaScript tests pass, including 15 new R109 cases. The ten initial active
+configuration cases were run against R108 before applying the correction; failures
+are retained in r109-red.log. Eight new native browser cases cover before/after
+assignment under every policy plus setup/rollback recovery through actual policy
+and render entry points. No global provider override ships in the library.
+
+
+R109 final acceptance passes on both dependency stacks: all three notebooks,
+editable/isolated-wheel smoke, and 41 Chromium plus 41 WebKit cases per stack
+(164 browser checks). All 34 shipped source/asset bytes match installed source
+and isolated wheels. Notebook source checks pass with cleared outputs. The
+external pytest-playwright deprecation remains visible. Initial WebKit diagnostic
+results are separate from the r109-accepted logs used for acceptance.

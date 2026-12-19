@@ -213,3 +213,16 @@ accepted intent, while retaining normal model/commit observers. Owned public
 Plotly relayout/relayouting subscriptions distinguish real input during rendering;
 they are registered before native callbacks and retired with the native lifetime.
 Acquisition and rollback use the shared journal, including attempted registrations.
+
+
+## Active publisher configuration (R109)
+
+The persistent native owner gives each replaceable publisher a child acquisition
+journal. Prepare/commit/retire applies to subsequent policy and render calls as
+well as first installation. The previous publisher remains active through failed
+preparation. Incomplete rollback remains owned and exposes explicit retry; native
+ready and publisherReady describe different scopes. Successful replacements retain
+no chain of rollback setters. Retirement makes callbacks inert before cancelling
+exact timer handles and carries still-current pending input to the new publisher.
+Provider-fault regressions describe the supported recovery contract, not the
+frequency of exceptions from ordinary writable Panel view properties.

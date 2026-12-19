@@ -3236,3 +3236,55 @@ def test_viewport_intent_input_during_native_render_supersedes_waiting_request(p
     finally:page.evaluate('()=>{Plotly.react=intentReact;if(window.releaseIntentRender)releaseIntentRender();}')
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after native input during render')
+
+
+@pytest.mark.parametrize('policy',['continuous','mouseup','throttle'])
+@pytest.mark.parametrize('timing',['before','after'])
+def test_publisher_configuration_failure_preserves_native_publication(page,viewer_url,policy,timing):
+    """R109: active before/after-effect binding faults preserve the previous usable publisher."""
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.configViews=('+_RENDERER_VIEWS+')();window.configTarget=configViews[0];}')
+    page.wait_for_function('()=>configViews.length===2&&configViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    result=page.evaluate("""async options=>{const v=configTarget,helper=v._alg_graphs_native_lifecycle,guard=v.plot;
+      v.model.viewport_update_policy=options.policy;v.model.viewport_update_throttle=1;
+      await Plotly.relayout(v.container,{'xaxis.range':[1,3]});await Promise.all(configViews.map(v=>v._plot_promise));
+      const old=v._setViewport,error=Error('expected publisher assignment');let value=old,armed=true,exact=false;
+      Object.defineProperty(v,'_setViewport',{configurable:true,get:()=>value,set:next=>{
+        if(armed){armed=false;if(options.timing==='after')value=next;throw error;}value=next;
+      }});
+      try{v._updateSetViewportFunction();}catch(e){if(e!==error)throw e;exact=true;}
+      const preserved=value===old&&helper.publisherReady&&v.plot===guard;
+      Object.defineProperty(v,'_setViewport',{value,writable:true,configurable:true});
+      await Plotly.relayout(v.container,{'xaxis.range':[7,9]});await Promise.all(configViews.map(v=>v._plot_promise));
+      helper.retryPublisherConfiguration();helper.retryPublisherConfiguration();
+      return {exact,preserved,ready:helper.publisherReady,model:v.model.viewport['xaxis.range'],displays:configViews.map(v=>v.container._fullLayout.xaxis.range)};
+    }""",dict(policy=policy,timing=timing))
+    assert result==dict(exact=True,preserved=True,ready=True,model=[7,9],displays=[[7,9],[7,9]])
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after publisher recovery')
+
+
+@pytest.mark.parametrize('entry',['policy','render'])
+def test_publisher_configuration_failed_rollback_has_explicit_retry(page,viewer_url,entry):
+    """R109: actual policy and render callers retain incomplete child ownership without unwinding guards."""
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.configViews=('+_RENDERER_VIEWS+')();window.configTarget=configViews[0];}')
+    page.wait_for_function('()=>configViews.length===2&&configViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    result=page.evaluate("""async entry=>{const v=configTarget,helper=v._alg_graphs_native_lifecycle,old=v._setViewport;
+      const setup=Error('expected publisher setup'),rollback=Error('expected publisher rollback');let value=old,phase=0,exact=false;
+      Object.defineProperty(v,'_setViewport',{configurable:true,get:()=>value,set:next=>{
+        if(phase++===0){value=next;throw setup;}if(next===old&&phase===2)throw rollback;value=next;
+      }});
+      try{if(entry==='policy')v.model.viewport_update_policy='continuous';else await v.plot();}
+      catch(e){exact=e.errors?.[0]===setup&&e.errors?.[1]===rollback;if(!exact)throw e;}
+      const incomplete=helper.ready&&!helper.publisherReady;
+      helper.retryPublisherConfiguration();helper.retryPublisherConfiguration();const restored=v._setViewport===old;
+      Object.defineProperty(v,'_setViewport',{value:v._setViewport,writable:true,configurable:true});
+      v._updateSetViewportFunction();await Plotly.relayout(v.container,{'xaxis.range':[11,13]});await Promise.all(configViews.map(v=>v._plot_promise));
+      return {exact,incomplete,restored,ready:helper.publisherReady,model:v.model.viewport['xaxis.range'],display:v.container._fullLayout.xaxis.range};
+    }""",entry)
+    assert result==dict(exact=True,incomplete=True,restored=True,ready=True,model=[11,13],display=[11,13])
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after publisher rollback retry')

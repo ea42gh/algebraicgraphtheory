@@ -1,4 +1,4 @@
-# R108â€“R110 implementation plan
+# R108Ã¢â‚¬â€œR110 implementation plan
 
 Baseline: 38b86f3. Address [the independent review](viewer-r105-r107-review.md)
 in order. Each step gets failing shipped-source regressions, native Chromium/
@@ -50,3 +50,5 @@ newer timer. Healthy configuration storage remains bounded. Input subscriptions
 and native guards keep their separate native lifetime.
 
 R108 completed and verified on both stacks; see the results record.
+
+R109 completed after R108, with both-stack notebook/browser acceptance recorded.

@@ -68,7 +68,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   const drains = new Set();
   // Publication belongs to the native view, independently of adapter replacement.
   // Retain a detached snapshot so synchronous observers can submit newer intent.
-  let publication = null, viewportTimer = null, publisherGeneration = 0, settingOwner = null;
+  let publication = null, settingOwner = null;
   // Capture order, not completion order, determines the accepted viewport.
   // This state survives replacement of the axis adapter and publisher factory.
   const viewportState = target_view.model._alg_graphs_viewport_state ??=
@@ -99,9 +99,36 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     target_view._settingViewport = lease.previous;
     if (settingOwner === lease) settingOwner = null;
   };
+  const publishers = new Set(), ownedPublishers = new WeakSet();
+  let activePublisher = null, configuring = false;
+  const attemptPublisher = (errors, action) => {try {return action();} catch (error) {errors.push(error);}};
+  const reportPublisher = errors => {
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, 'Viewport publisher cleanup failed');
+  };
+  const clearTimer = (config, timer) => {
+    if (timer.clearing) return;
+    timer.active = false; timer.clearing = true;
+    try {
+      window.clearTimeout(timer.id);
+      config.timers.delete(timer);
+      if (config.pending === timer) config.pending = null;
+    } finally {timer.clearing = false;}
+  };
+  const clearPublisherTimers = config => {
+    const errors = [];
+    for (const timer of [...config.timers]) attemptPublisher(errors, () => clearTimer(config, timer));
+    reportPublisher(errors);
+  };
+  const retryPublishers = () => {
+    const errors = [];
+    for (const config of [...publishers]) if (!config.active) attemptPublisher(errors, config.scope.dispose);
+    reportPublisher(errors);
+  };
   const cancelViewport = () => {
-    publisherGeneration++;
-    if (viewportTimer !== null) {window.clearTimeout(viewportTimer); viewportTimer = null;}
+    const errors = [];
+    for (const config of [...publishers]) attemptPublisher(errors, config.scope.dispose);
+    reportPublisher(errors);
   };
   const publishViewport = (viewport, intent, projection = false) => {
     if (dead() || !installed || (!projection && !currentViewport(intent)) || (target_view._settingViewport && !settingOwner)) return;
@@ -121,40 +148,81 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     }
     if (!projection && currentViewport(intent)) target_view._alg_graphs_dispose_viewport?.observe?.(viewport, intent);
   };
-  let publisher = null;
   const configureViewport = function() {
-    if (dead()) return;
-    cancelViewport();
-    const generation = publisherGeneration;
-    let lastRan = 0;
-    publisher = viewport => {
-      if (dead() || !installed || generation !== publisherGeneration) return;
-      // Capture before native model observers, but publish at Panel's normal
-      // viewport boundary, after its relayout-data processing has completed.
-      let intent;
-      if (pendingInput.length) {
-        const input = pendingInput.pop();
-        if (input.projection) {
-          if (viewportState.pendingAxes) return publishViewport(viewport, null, true);
-        } else {
-          if (!currentViewport(input.intent)) return publishViewport(viewport, null, true);
-          viewport = input.viewport; intent = input.intent;
+    if (dead() || configuring) return;
+    configuring = true;
+    let config = null, previous = null, carry = null;
+    try {
+      retryPublishers();
+      previous = activePublisher;
+      carry = previous?.pending;
+      config = {active:false, committed:false, pending:null, timers:new Set(), lastRan:0};
+      const scope = createInstallation('Viewport publisher', () => {config.active = false;},
+        () => {publishers.delete(config); config.rollbackSetter = undefined;}, dead);
+      config.scope = scope;
+      publishers.add(config);
+      config.setter = viewport => {
+        if (dead() || !installed || !config.active) return;
+        let intent;
+        if (pendingInput.length) {
+          const input = pendingInput.pop();
+          if (input.projection) {
+            if (viewportState.pendingAxes) return publishViewport(viewport, null, true);
+          } else {
+            if (!currentViewport(input.intent)) return publishViewport(viewport, null, true);
+            viewport = input.viewport; intent = input.intent;
+          }
         }
-      }
-      // A render projection is observable model state, not new accepted input.
-      if (intent === undefined && this._reacting && viewportState.pendingAxes) return publishViewport(viewport, null, true);
-      intent ??= acceptViewport(viewport, true);
-      if (this.model.viewport_update_policy !== 'throttle') return publishViewport(viewport, intent);
-      if (viewportTimer !== null) {window.clearTimeout(viewportTimer); viewportTimer = null;}
-      const remaining = this.model.viewport_update_throttle - (Date.now() - lastRan);
-      if (remaining <= 0) {publishViewport(viewport, intent); lastRan = Date.now();}
-      else viewportTimer = window.setTimeout(() => {
-        viewportTimer = null;
-        if (dead() || !installed || generation !== publisherGeneration) return;
-        publishViewport(viewport, intent); lastRan = Date.now();
-      }, remaining);
-    };
-    this._setViewport = publisher;
+        if (intent === undefined && this._reacting && viewportState.pendingAxes) return publishViewport(viewport, null, true);
+        intent ??= acceptViewport(viewport, true);
+        if (this.model.viewport_update_policy !== 'throttle') return publishViewport(viewport, intent);
+        if (config.pending) clearTimer(config, config.pending);
+        if (!config.active || dead() || !currentViewport(intent)) return;
+        const remaining = this.model.viewport_update_throttle - (Date.now() - config.lastRan);
+        if (remaining <= 0) {publishViewport(viewport, intent); config.lastRan = Date.now();}
+        else {
+          const timer = {id:null, active:true, clearing:false, viewport:structuredClone(viewport), intent};
+          config.timers.add(timer); config.pending = timer;
+          try {
+            timer.id = window.setTimeout(() => {
+              const active = timer.active && config.active;
+              timer.active = false; config.timers.delete(timer);
+              if (config.pending === timer) config.pending = null;
+              if (!config.active && !config.timers.size) config.scope.dispose();
+              if (dead() || !installed || !active) return;
+              publishViewport(timer.viewport, timer.intent); config.lastRan = Date.now();
+            }, remaining);
+          } catch (error) {
+            timer.active = false; config.timers.delete(timer);
+            if (config.pending === timer) config.pending = null;
+            throw error;
+          }
+        }
+      };
+      ownedPublishers.add(config.setter);
+      try {
+        scope.acquire(() => {}, () => clearPublisherTimers(config));
+        config.rollbackSetter = this._setViewport;
+        scope.check();
+        scope.acquire(() => {this._setViewport = config.setter;}, () => {
+          if (!config.committed && this._setViewport === config.setter) this._setViewport = config.rollbackSetter;
+        });
+        if (this._setViewport !== config.setter) throw Error('Viewport publisher binding changed during installation');
+        scope.finish();
+      } catch (error) {scope.fail(error);}
+      config.committed = config.active = true;
+      activePublisher = config;
+      config.rollbackSetter = undefined;
+      const errors = [];
+      if (previous) attemptPublisher(errors, previous.scope.dispose);
+      if (carry && currentViewport(carry.intent)) attemptPublisher(errors, () => {
+        publishViewport(carry.viewport, carry.intent); config.lastRan = Date.now();
+      });
+      reportPublisher(errors);
+    } finally {
+      // Successful child scopes retain no rollback chain of previous publishers.
+      previous = null; carry = null; configuring = false;
+    }
   };
   const installInputs = () => {
     const container = target_view.container;
@@ -223,6 +291,12 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
         target_view._alg_graphs_dispose_viewport?.observe?.(viewportState.viewport, viewportState.sequence);
     },
     get ready() {return installed && !dead();},
+    get publisherReady() {return installed && !dead() && activePublisher?.active === true && target_view._setViewport === activePublisher.setter;},
+    retryPublisherConfiguration() {
+      if (configuring) return;
+      configuring = true;
+      try {retryPublishers();} finally {configuring = false;}
+    },
     rollback() {if (!installed) lifetime.dispose();},
     get publication() {return publication?.viewport;},
     terminate() {
@@ -246,7 +320,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     lifetime.acquire(() => {}, cancelViewport);
     const originalSetter = target_view._setViewport;
     lifetime.acquire(() => {}, () => {
-      if (publisher && target_view._setViewport === publisher) target_view._setViewport = originalSetter;
+      if (ownedPublishers.has(target_view._setViewport)) target_view._setViewport = originalSetter;
     });
     lifetime.acquire(() => target_view.abort_signal?.addEventListener?.('abort', cancelDrains, {once:true}),
       () => target_view.abort_signal?.removeEventListener?.('abort', cancelDrains));
