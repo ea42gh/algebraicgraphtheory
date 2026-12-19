@@ -2328,3 +2328,74 @@ def test_parent_publication_keeps_native_caller_control(viewer,viewer_url,pane_k
     viewer.get_by_role('button',name='Close reconciled graph',exact=True).click();expect(state).to_contain_text('closed')
     expect(plot(viewer)).to_have_count(0);caller.fill('caller after cleanup')
     assert json.loads(state.inner_text())['closed']
+
+
+_RENDERER_VIEWS = """() => {
+ const result=[],seen=new Set(),walk=v=>{
+  if(!v||seen.has(v))return;seen.add(v);
+  if(v.container?.classList?.contains('js-plotly-plot'))result.push(v);
+  const children=typeof v.children==='function'?v.children():(v.child_views??v._child_views??[]);
+  for(const c of (typeof children.values==='function'?children.values():(Symbol.iterator in Object(children)?children:Object.values(children))))walk(c);
+ };Bokeh.index.roots.forEach(walk);return result;
+}"""
+
+@pytest.mark.parametrize('shared',[False,True])
+@pytest.mark.parametrize('render_overlap',[False,True])
+def test_viewport_latest_request_survives_overlap_and_close(page,viewer_url,shared,render_overlap):
+    """R90: real Plotly operations serialize through render overlap and cancel queued work on close."""
+    page.goto(viewer_url+f'?ownership_probe=r90&shared={int(shared)}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.viewportViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>viewportViews.length && viewportViews.every(v=>v._plotInitialized&&!v._reacting)')
+    page.evaluate("""()=>{window.viewportOriginal=Plotly.relayout;window.viewportCalls=0;window.viewportActive=0;window.viewportMax=0;window.deferViewport=true;
+     Plotly.relayout=function(el,values,...args){
+      if(el!==viewportViews[0].container||!values['xaxis.range'])return viewportOriginal.call(this,el,values,...args);
+      viewportCalls++;viewportActive++;viewportMax=Math.max(viewportMax,viewportActive);
+      let result=Promise.resolve(viewportOriginal.call(this,el,values,...args));
+      if(deferViewport){deferViewport=false;result=result.then(()=>new Promise(resolve=>window.releaseViewport=resolve));}
+      return result.finally(()=>viewportActive--);
+     };viewportViews[0].model.viewport={'xaxis.range':[1,3]};window.firstViewportChain=viewportViews[0]._plot_promise;
+    }""")
+    try:
+        page.wait_for_function('()=>typeof releaseViewport==="function"')
+        if render_overlap:
+            page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+            expect(page.locator('[data-viewport-state]')).to_have_text('refreshed')
+            page.wait_for_function('()=>viewportViews[0]._plot_scheduled||viewportViews[0]._plot_promise!==firstViewportChain')
+        page.evaluate("()=>{viewportViews[0].model.viewport={'xaxis.range':[2,4]};viewportViews[0].model.viewport={'xaxis.range':[4,6]};releaseViewport();}")
+        page.wait_for_function("()=>viewportViews.every(v=>JSON.stringify(v.container._fullLayout.xaxis.range)==='[4,6]')&&JSON.stringify(viewportViews[0].model.viewport['xaxis.range'])==='[4,6]'")
+        assert page.evaluate('()=>viewportMax')==1
+        if render_overlap:
+            page.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===29:Array.from(s).every(v=>v===29)}",arg=plot(page).first.element_handle())
+        page.evaluate("()=>{window.callsBeforeClose=viewportCalls;releaseViewport=undefined;deferViewport=true;viewportViews[0].model.viewport={'xaxis.range':[7,9]};}")
+        page.wait_for_function('()=>typeof releaseViewport==="function"')
+        page.evaluate("()=>{viewportViews[0].model.viewport={'xaxis.range':[10,12]};}")
+        page.get_by_role('button',name='Close viewport graph',exact=True).click()
+        expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        page.evaluate('async()=>{releaseViewport();await viewportViews[0]._plot_promise;}')
+        assert page.evaluate('()=>viewportCalls-callsBeforeClose')==1
+        expect(plot(page)).to_have_count(0)
+        page.get_by_label('Independent viewport caller',exact=True).fill('caller after close')
+    finally:page.evaluate('()=>{if(window.viewportOriginal)Plotly.relayout=viewportOriginal;}')
+
+
+def test_viewport_rejection_is_reported_and_native_queue_recovers(browser,viewer_url,frontend_error_recorder,tmp_path):
+    """R90: keeping the native chain usable must not hide a rejected viewport operation."""
+    from contextlib import closing
+    with closing(browser.new_context()) as context:
+        page=context.new_page();recorder=frontend_error_recorder(context,'viewport-negative')
+        page.goto(viewer_url+'?ownership_probe=r90');plot(page).first.wait_for()
+        page.evaluate('()=>{window.viewportViews=('+_RENDERER_VIEWS+')();}')
+        page.wait_for_function('()=>viewportViews.length&&viewportViews[0]._plotInitialized&&!viewportViews[0]._reacting')
+        page.evaluate("""()=>{window.viewportOriginal=Plotly.relayout;window.viewportRejected=false;
+         Plotly.relayout=function(el,values,...args){if(el===viewportViews[0].container&&JSON.stringify(values['xaxis.range'])==='[7,9]'){
+          viewportRejected=true;return Promise.reject(new Error('expected viewport rejection'));}return viewportOriginal.call(this,el,values,...args);};
+         viewportViews[0].model.viewport={'xaxis.range':[7,9]};
+        }""")
+        page.wait_for_function('()=>viewportRejected&&!viewportViews[0]._settingViewport')
+        page.evaluate("()=>{Plotly.relayout=viewportOriginal;viewportViews[0].model.viewport={'xaxis.range':[4,6]};}")
+        page.wait_for_function("()=>JSON.stringify(viewportViews[0].container._fullLayout.xaxis.range)==='[4,6]'")
+        page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    report=tmp_path/'viewport-rejection.json'
+    with pytest.raises(AssertionError,match='expected viewport rejection'):recorder.finish(report)
+    packet=json.loads(report.read_text(encoding='utf-8'))
+    assert packet['closed'] and len(packet['errors'])==1 and packet['errors'][0]['event']=='pageerror'

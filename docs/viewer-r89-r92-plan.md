@@ -59,3 +59,35 @@ build/quality/r89_upstream_reproducer.py; it independently reports two Python
 items but one native child under Panel 1.11.2. No upstream message was sent.
 Evidence: r89-red/local/current/minimum/ frontend and notebook-source logs under
 build/quality/, with executed notebooks in the containers' build/executed/r89/.
+
+
+### R90 - complete
+
+Panel's direct relayout property path does not serialize in-flight viewport work.
+The adapter therefore appends viewport operations to the existing native render
+promise chain, coalesces adjacent pending requests, and supersedes older unstarted
+intent. It waits for native plots that publish their actual promise at start;
+owned continuation identities prevent waiting on a future dependent operation.
+Render self-observations cannot replace queued external intent, and the final
+accepted viewport reconciles both native axes and model state, even for a no-op
+relayout. Removal cancels pending intent; an already active operation can settle.
+No polling, global state or additional plot-method wrapper was added.
+
+Failure continuity and failure visibility are distinct promises: the native chain
+remains usable, while the returned promise rejects. A real native negative probe
+verifies exactly one typed frontend error and subsequent successful recovery.
+
+Eight of 18 viewport cases fail against the R89 asset; all 18 now pass. All 123
+shipped frontend tests pass. Both stacks retain 93 configuration / 172 model
+passes, execute companion/lifecycle/signal-camera notebooks, pass fresh package
+smoke and seven native checks per Chromium/WebKit job. Native checks cover one/
+two views, overlapping latest requests, a real graph refresh, queued work at
+close, visible errors/recovery and explicit camera controls. All 50 notebook/
+template sources validate.
+
+The first native fixture expected the render promise pointer to change when a
+plot was queued. Panel instead sets _plot_scheduled then publishes the promise
+when starting. The corrected fixture observes scheduling and checks completed
+behavior; a new shipped-source test locks in that delayed-promise history.
+Final evidence: r90-red/js/all-js, r90-current/minimum, r90-final-* and notebook
+source logs in build/quality/. Earlier fixture failures remain recorded.

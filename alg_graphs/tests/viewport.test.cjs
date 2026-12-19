@@ -9,7 +9,7 @@ function fixture() {
   const original = function() {throw Error('wrong viewport target');};
   const remove = function() {state.removed++;};
   const target = {container:{_fullLayout:{xaxis:{range:[0,1]}}},
-    model:{viewport:{'xaxis.range':[2,4]}}, _updateViewportFromProperty:original, remove};
+    model:{viewport:{'xaxis.range':[2,4]}}, _plot_promise:Promise.resolve(), _updateViewportFromProperty:original, remove};
   const data = {target:{layout:{}},disposed:false};
   const context = vm.createContext({structuredClone,window:{Plotly:{relayout:async (element, values)=>calls.push([element,values])}},
     view:{parent:{_child_views:new Map([[data.target,target]])}},data});
@@ -24,10 +24,8 @@ test('shared viewport applies to the owned Plotly container without mutating the
   assert.deepEqual(f.target.model.viewport,{'xaxis.range':[2,4]});
   assert.equal(f.target._settingViewport,false);
 });
-for(const state of ['uninitialized','reacting','setting','equal']) test(`viewport skips ${state} views`,async()=>{
+for(const state of ['setting','equal']) test(`viewport skips ${state} observations`,async()=>{
   const f=fixture();f.install();
-  if(state==='uninitialized')delete f.target.container._fullLayout;
-  if(state==='reacting')f.target._reacting=true;
   if(state==='setting')f.target._settingViewport=true;
   if(state==='equal')f.target.model.viewport={'xaxis.range':[0,1]};
   await f.target._updateViewportFromProperty();assert.equal(f.calls.length,0);
@@ -60,4 +58,78 @@ test('viewport disposal preserves methods subsequently owned by a caller',()=>{
 test('scene views retain Panel viewport methods',()=>{
   const f=fixture();f.data.target.layout.scene={};f.install();
   assert.equal(f.target._updateViewportFromProperty,f.original);assert.equal(f.target.remove,f.remove);
+});
+
+function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};}
+for(const initial of ['rendering','uninitialized']) test(`latest viewport waits for ${initial} native work`,async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  f.target._reacting=true;if(initial==='uninitialized')delete f.target.container._fullLayout;
+  const result=f.target._updateViewportFromProperty();await Promise.resolve();assert.equal(f.calls.length,0);
+  f.target._reacting=false;f.target.container._fullLayout={xaxis:{range:[0,1]}};render.resolve();
+  await result;assert.equal(f.calls.length,1);
+});
+test('overlapping viewport requests serialize and coalesce the latest pending range',async()=>{
+  const f=fixture(),entered=deferred(),finish=deferred();f.install();let active=0,max=0;
+  f.context.window.Plotly.relayout=async(el,values)=>{
+    active++;max=Math.max(max,active);f.calls.push(values);
+    if(f.calls.length===1){entered.resolve();await finish.promise;}
+    el._fullLayout.xaxis.range=values['xaxis.range'];active--;
+  };
+  f.target.model.viewport={'xaxis.range':[1,3]};const first=f.target._updateViewportFromProperty();await entered.promise;
+  f.target.model.viewport={'xaxis.range':[2,4]};const second=f.target._updateViewportFromProperty();
+  f.target.model.viewport={'xaxis.range':[4,6]};const last=f.target._updateViewportFromProperty();finish.resolve();
+  await Promise.all([first,second,last]);assert.equal(max,1);assert.equal(f.calls.length,2);
+  assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[4,6]);
+});
+test('a viewport arriving after a queued render executes after that render',async()=>{
+  const f=fixture(),finish=deferred(),entered=deferred(),events=[];f.install();
+  f.context.window.Plotly.relayout=async(el,values)=>{events.push(values['xaxis.range'][0]);if(events.length===1){entered.resolve();await finish.promise;}};
+  f.target.model.viewport={'xaxis.range':[1,3]};const first=f.target._updateViewportFromProperty();await entered.promise;
+  f.target._plot_promise=f.target._plot_promise.then(()=>events.push('render'));
+  f.target.model.viewport={'xaxis.range':[4,6]};const last=f.target._updateViewportFromProperty();finish.resolve();
+  await Promise.all([first,last]);assert.deepEqual(events,[1,'render',4]);
+});
+test('a newer post-render viewport supersedes an unstarted request',async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  const first=f.target._updateViewportFromProperty();
+  f.target._plot_promise=f.target._plot_promise.then(()=>{});
+  f.target.model.viewport={'xaxis.range':[4,6]};const last=f.target._updateViewportFromProperty();render.resolve();
+  await Promise.all([first,last]);assert.equal(f.calls.length,1);assert.deepEqual(Array.from(f.calls[0][1]['xaxis.range']),[4,6]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[4,6]);
+});
+test('relayout rejection remains observable and the native chain supports recovery',async()=>{
+  const f=fixture(),error=Error('viewport rejected');f.install();
+  f.context.window.Plotly.relayout=async()=>{throw error;};
+  await assert.rejects(f.target._updateViewportFromProperty(),e=>e===error);
+  await f.target._plot_promise;
+  f.context.window.Plotly.relayout=async(el,values)=>f.calls.push(values);
+  await f.target._updateViewportFromProperty();assert.equal(f.calls.length,1);assert.equal(f.target._settingViewport,false);
+});
+test('disposal cancels queued viewport work while an active operation finishes',async()=>{
+  const f=fixture(),entered=deferred(),finish=deferred();f.install();
+  f.context.window.Plotly.relayout=async(el,values)=>{f.calls.push(values);entered.resolve();await finish.promise;};
+  const first=f.target._updateViewportFromProperty();await entered.promise;
+  f.target.model.viewport={'xaxis.range':[4,6]};const last=f.target._updateViewportFromProperty();
+  f.data.disposed=true;f.install();finish.resolve();await Promise.all([first,last]);
+  assert.equal(f.calls.length,1);assert.equal(f.target._settingViewport,false);assert.equal(f.target._updateViewportFromProperty,f.original);
+});
+for(const alreadyApplied of [false,true]) test(`native self-observation preserves a queued request (already applied: ${alreadyApplied})`,async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  f.target.model.viewport={'xaxis.range':[4,6]};const last=f.target._updateViewportFromProperty();
+  f.target._settingViewport=true;f.target.model.viewport={'xaxis.range':[0,1]};await f.target._updateViewportFromProperty();
+  f.target._settingViewport=false;if(alreadyApplied)f.target.container._fullLayout.xaxis.range=[4,6];
+  render.resolve();await last;assert.equal(f.calls.length,alreadyApplied?0:1);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[4,6]);
+});
+
+test('a scheduled native render publishes its actual promise only after the preceding viewport',async()=>{
+  const f=fixture(),entered=deferred(),finish=deferred(),render=deferred(),renderEntered=deferred(),events=[];f.install();
+  f.context.window.Plotly.relayout=async(el,values)=>{events.push(values['xaxis.range'][0]);if(events.length===1){entered.resolve();await finish.promise;}};
+  f.target.model.viewport={'xaxis.range':[1,3]};const first=f.target._updateViewportFromProperty();await entered.promise;
+  f.target._plot_scheduled=true;
+  f.target._plot_promise.then(()=>{f.target._plot_scheduled=false;f.target._reacting=true;events.push('render');f.target._plot_promise=render.promise.then(()=>{f.target._reacting=false;});renderEntered.resolve();});
+  f.target.model.viewport={'xaxis.range':[2,4]};const second=f.target._updateViewportFromProperty();
+  f.target.model.viewport={'xaxis.range':[4,6]};const last=f.target._updateViewportFromProperty();finish.resolve();await renderEntered.promise;
+  await Promise.resolve();assert.deepEqual(events,[1,'render']);render.resolve();await Promise.all([first,second,last]);
+  assert.deepEqual(events,[1,'render',4]);
 });
