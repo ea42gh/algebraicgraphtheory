@@ -125,9 +125,15 @@ for (const view of views) {
     report(errors);
   };
   const remove = function(...args) {
+    const work = errors => {
+      attempt(errors, dispose);
+      return attempt(errors, () => original_remove.apply(this, args));
+    };
+    const boundary = view._alg_graphs_native_lifecycle;
+    if (boundary) return boundary.remove(work);
+    // Standalone legacy CustomJS has no owning pane/native reporting boundary.
     const errors = [];
-    attempt(errors, dispose);
-    const result = attempt(errors, () => original_remove.apply(this, args));
+    const result = work(errors);
     report(errors);
     return result;
   };

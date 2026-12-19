@@ -48,3 +48,22 @@ Our queue, ownership, retry and reporting bugs remain our responsibility. Callin
 something a compatibility shim does not make its design correct. The R97-R100
 plan therefore tests complete lifetimes and failure propagation, and keeps
 external release gates separate from local passing tests.
+
+
+## Error reporting at the native boundary (R98)
+
+Bokeh's native remove callback returns void and is called inside its child-removal
+loop. Owned removal wrappers now aggregate nested camera/viewport/native stage
+errors and report the same Error (or one AggregateError) in a microtask after
+returning. This lets independent child removal/building continue. Framework
+initializer-disposed events use the same reporting boundary. Nothing calls
+preventDefault, filters global errors or converts a failed provider operation into
+success. Strict browser error recording observes the reported failure.
+
+Explicit adapter disposer functions retain synchronous throws and retry semantics.
+Standalone legacy CustomJS without an owning pane keeps its synchronous fallback.
+A genuinely failing native provider may still need an explicit native removal
+retry; the boundary guarantees an attempt and observable error, not repair of
+arbitrary dependency failure. The production-parent negative tests contain no
+remove recovery wrapper. Separate caller-ownership tests exercise explicit
+private disposers and are not evidence for production-parent propagation.

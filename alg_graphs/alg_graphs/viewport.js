@@ -23,9 +23,26 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
     bindings.set(name, guarded);
     target_view[name] = guarded;
   }
+  let removal = null;
+  const notify = errors => {
+    if (!errors.length) return;
+    const error = errors.length === 1 ? errors[0] : new AggregateError([...errors], 'Plotly native removal failed');
+    // Native remove returns void. Throwing through it aborts Bokeh's remaining
+    // child removals/builds. Report the same failure after that synchronous stage.
+    queueMicrotask(() => {throw error;});
+  };
   target_view._alg_graphs_native_lifecycle = {
     bindings,
     terminate() {terminal = true; target_view._rendered = false;},
+    report(errors) {if (removal) removal.errors.push(...errors); else notify(errors);},
+    remove(work) {
+      if (removal) return work(removal.errors);
+      const frame = {errors:[]};
+      removal = frame;
+      try {return work(frame.errors);}
+      catch (error) {frame.errors.push(error);}
+      finally {removal = null; notify(frame.errors);}
+    },
   };
 }
 if (target_view) {
@@ -34,8 +51,7 @@ if (target_view) {
     for (const retire of [target_view._alg_graphs_dispose, target_view._alg_graphs_dispose_viewport]) {
       try {retire?.();} catch (error) {errors.push(error);}
     }
-    if (errors.length === 1) throw errors[0];
-    if (errors.length) throw new AggregateError(errors, "Plotly adapter cleanup failed");
+    target_view._alg_graphs_native_lifecycle.report(errors);
   }
   else if (!target_view._alg_graphs_dispose_viewport) {
     const original_update = target_view._updateViewportFromProperty;
@@ -156,14 +172,13 @@ if (target_view) {
       report(errors);
     };
     const remove = function(...args) {
-      const errors = [];
-      attempt(errors, dispose);
-      // Explicit terminal intent also covers a native remove that itself fails
-      // before Bokeh can abort its view. Live adapter disposal does not do this.
-      attempt(errors, () => target_view._alg_graphs_native_lifecycle.terminate());
-      const result = attempt(errors, () => original_remove.apply(this, args));
-      report(errors);
-      return result;
+      return target_view._alg_graphs_native_lifecycle.remove(errors => {
+        attempt(errors, dispose);
+        // Explicit terminal intent also covers a native remove that itself fails
+        // before Bokeh can abort its view. Live adapter disposal does not do this.
+        attempt(errors, () => target_view._alg_graphs_native_lifecycle.terminate());
+        return attempt(errors, () => original_remove.apply(this, args));
+      });
     };
     target_view._updateViewportFromProperty = update;
     target_view.remove = remove;

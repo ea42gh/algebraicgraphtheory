@@ -10,9 +10,9 @@ const initial = {up: {x: 0, y: 0, z: 1}, center: {x: 0, y: 0, z: 0},
 const dragged = {...initial, eye: {x: -2, y: 0.5, z: 1.7}};
 
 function fixture({legacy = false, threeD = true, available = true, direct = false, revisionOnly = false, withViewport = false} = {}) {
-  const pending = new Map();
+  const pending = new Map(),reports=[],microtasks=[];
   let frame = 0;
-  const context = vm.createContext({structuredClone,
+  const context = vm.createContext({structuredClone,queueMicrotask:fn=>microtasks.push(fn),
     requestAnimationFrame: fn => {pending.set(++frame, fn); return frame;},
     cancelAnimationFrame: id => pending.delete(id)});
   const run = vm.compileFunction(code, ["Bokeh", "plot", "initial_camera", "initial_revision", "plot_view", "dispose_camera", "revision_camera", "sequence_state"],
@@ -43,7 +43,7 @@ function fixture({legacy = false, threeD = true, available = true, direct = fals
   const flush = () => {const work = [...pending.values()]; pending.clear(); for (const fn of work) fn();};
   const cameraDispose = () => run(Bokeh, plot, "null", null, direct ? view : undefined, true, false, state);
   const dispose = () => {if(withViewport){viewportData.disposed=true;return runViewport();}return cameraDispose();};
-  return {plot, view, state, listeners, pending, Bokeh, install, dispose, cameraDispose, emit, flush, originalLayout, originalRemove};
+  return {plot, view, state, listeners, pending, Bokeh, install, dispose, cameraDispose, emit, flush, originalLayout, originalRemove,reports,flushErrors(){for(const fn of microtasks.splice(0)){try{fn();}catch(error){reports.push(error);}}}};
 }
 
 test("first mouse drag survives later layout construction without relayout delivery", () => {
@@ -320,7 +320,7 @@ for(const threeD of [false,true]) test(`composed disposal reports independent fa
   const f=fixture({threeD,withViewport:true});f.install();f.emit('pointerup');assert.equal(f.pending.size,1);
   const errors=[Error('wheel cleanup failed'),Error('pointer cleanup failed')],remove=f.view.container.removeEventListener.bind(f.view.container);
   f.view.container.removeEventListener=(event,callback)=>{remove(event,callback);if(event==='wheel')throw errors[0];if(event==='pointerdown')throw errors[1];};
-  assert.throws(()=>f.dispose(),error=>Array.from(error.errors??[]).every((e,i)=>e===errors[i])&&error.errors.length===2);
+  assert.doesNotThrow(()=>f.dispose());f.flushErrors();assert.deepEqual(Array.from(f.reports[0].errors),errors);
   assert.equal(f.pending.size,0);for(const entries of f.listeners.values())assert.equal(entries.size,0);
   assert.equal(f.view.remove,f.originalRemove);assert.equal(f.view._layout_data,f.originalLayout);
   assert.equal(f.view._alg_graphs_dispose_viewport,undefined);assert.equal(f.view._alg_graphs_submit_relayout,undefined);
@@ -345,8 +345,19 @@ for(const cameraFault of [false,true]) test(`composed removal completes native w
   const viewportError=Error('viewport restore failed'),cameraError=Error('camera listener failed');let current=f.view._updateViewportFromProperty,armed=true;
   Object.defineProperty(f.view,'_updateViewportFromProperty',{configurable:true,get:()=>current,set:value=>{current=value;if(armed){armed=false;throw viewportError;}}});
   if(cameraFault){const remove=f.view.container.removeEventListener;f.view.container.removeEventListener=function(event,...args){remove.call(this,event,...args);if(event==='wheel')throw cameraError;};}
-  assert.throws(()=>f.view.remove(),e=>cameraFault?e.name==='AggregateError'&&e.errors[0]===cameraError&&e.errors[1]===viewportError:e===viewportError);
+  assert.doesNotThrow(()=>f.view.remove());f.flushErrors();assert.equal(f.reports.length,1);
+  if(cameraFault)assert.deepEqual(Array.from(f.reports[0].errors),[cameraError,viewportError]);else assert.equal(f.reports[0],viewportError);
   assert.equal(f.state.removed,1);assert.equal(f.view._alg_graphs_submit_relayout,undefined);
   f.view._alg_graphs_dispose_viewport();assert.equal(f.view._alg_graphs_dispose_viewport,undefined);
   assert.ok([...f.listeners.values()].every(items=>items.size===0));assert.equal(f.pending.size,0);
+});
+
+
+test('composed native removal aggregates all stages once without throwing through the parent',()=>{
+  const f=fixture({direct:true,withViewport:true}),cameraError=Error('camera failed'),viewportError=Error('viewport failed'),nativeError=Error('native failed');
+  f.view.remove=()=>{f.state.removed++;throw nativeError;};f.install();
+  const remove=f.view.container.removeEventListener;f.view.container.removeEventListener=function(event,...args){remove.call(this,event,...args);if(event==='wheel')throw cameraError;};
+  let current=f.view._updateViewportFromProperty;Object.defineProperty(f.view,'_updateViewportFromProperty',{get:()=>current,set:value=>{current=value;throw viewportError;}});
+  assert.doesNotThrow(()=>f.view.remove());assert.equal(f.state.removed,1);assert.equal(f.reports.length,0);
+  f.flushErrors();assert.equal(f.reports.length,1);assert.deepEqual(Array.from(f.reports[0].errors),[cameraError,viewportError,nativeError]);
 });

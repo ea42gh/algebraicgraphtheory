@@ -5,17 +5,17 @@ const {join} = require('node:path');
 const vm = require('node:vm');
 const code = readFileSync(join(__dirname, '../alg_graphs/viewport.js'), 'utf8');
 function fixture() {
-  const calls = [], state = {removed:0};
+  const calls = [], reports = [], microtasks = [], state = {removed:0};
   const original = function() {throw Error('wrong viewport target');};
   const remove = function() {state.removed++; this.is_destroyed=true; this.abort_signal.aborted=true;};
   const target = {is_destroyed:false,abort_signal:{aborted:false},plot(){state.plots=(state.plots??0)+1;return Promise.resolve();},resize_layout(){state.resizes=(state.resizes??0)+1;},_updateViewportProperty(){state.observations=(state.observations??0)+1;},_install_callbacks(){state.installs=(state.installs??0)+1;},_apply_pending_updates(){state.pending=(state.pending??0)+1;return Promise.resolve();},container:{_fullLayout:{xaxis:{range:[0,1]}}},
     model:{layout:{},viewport:{'xaxis.range':[2,4]}}, _plot_promise:Promise.resolve(), _updateViewportFromProperty:original, remove};
   const data = {target:target.model,disposed:false};
-  const context = vm.createContext({structuredClone,window:{Plotly:{relayout:async (element, values)=>calls.push([element,values])}},
+  const context = vm.createContext({structuredClone,queueMicrotask:fn=>microtasks.push(fn),window:{Plotly:{relayout:async (element, values)=>calls.push([element,values])}},
     view:{parent:{_child_views:new Map([[data.target,target]])}},data});
   const run = vm.compileFunction(code,[],{parsingContext:context});
   const install = () => run();
-  return {calls,state,original,remove,target,data,context,install};
+  return {calls,state,original,remove,target,data,context,install,reports,flushErrors(){for(const fn of microtasks.splice(0)){try{fn();}catch(error){reports.push(error);}}}};
 }
 test('shared viewport applies to the owned Plotly container without mutating the model',async()=>{
   const f=fixture();f.install();await f.target._updateViewportFromProperty();
@@ -267,7 +267,7 @@ for (const stage of ['_updateViewportFromProperty','remove','_alg_graphs_submit_
     });
     f.context.view.parent._child_views.set(f.data.target,f.target);f.install();
     const retire=f.target._alg_graphs_dispose_viewport;armed=true;
-    assert.throws(()=>f.target.remove(),e=>e===error);assert.equal(f.state.removed,1);
+    assert.doesNotThrow(()=>f.target.remove());f.flushErrors();assert.equal(f.reports.at(-1),error);assert.equal(f.state.removed,1);
     if(stage!=='_alg_graphs_submit_relayout'||afterEffect)assert.equal(f.target._alg_graphs_submit_relayout,undefined);
     retire();retire();assert.equal(f.target._updateViewportFromProperty,f.original);assert.equal(f.target.remove,f.remove);
     assert.equal(f.target._alg_graphs_submit_relayout,undefined);assert.equal(f.target._alg_graphs_dispose_viewport,undefined);
@@ -279,7 +279,7 @@ test('viewport retirement and native removal failures are both reported',()=>{
   const f=fixture(),cleanup=Error('cleanup failed'),native=Error('native failed');let current;
   f.target.remove=()=>{f.state.removed++;throw native;};f.install();current=f.target._updateViewportFromProperty;
   Object.defineProperty(f.target,'_updateViewportFromProperty',{configurable:true,get:()=>current,set:value=>{current=value;throw cleanup;}});
-  assert.throws(()=>f.target.remove(),e=>e.name==='AggregateError'&&e.errors[0]===cleanup&&e.errors[1]===native);
+  assert.doesNotThrow(()=>f.target.remove());f.flushErrors();assert.equal(f.reports.length,1);assert.deepEqual(Array.from(f.reports[0].errors),[cleanup,native]);
   assert.equal(f.state.removed,1);assert.equal(f.target._alg_graphs_submit_relayout,undefined);
 });
 
@@ -313,7 +313,7 @@ test('adapter retirement keeps a live renderer but terminal removal invalidates 
 test('native removal still runs when terminal render-state invalidation fails',()=>{
   const f=fixture(),error=Error('render flag failed');f.install();
   Object.defineProperty(f.target,'_rendered',{set(){throw error;}});
-  assert.throws(()=>f.target.remove(),e=>e===error);assert.equal(f.state.removed,1);
+  assert.doesNotThrow(()=>f.target.remove());f.flushErrors();assert.equal(f.reports.at(-1),error);assert.equal(f.state.removed,1);
 });
 
 
@@ -333,6 +333,30 @@ test('native guards keep exact identity across live adapter generations and call
 
 test('terminal native removal blocks scheduled work even if native removal fails',async()=>{
   const f=fixture(),error=Error('native failed');f.target.remove=()=>{throw error;};f.install();
-  assert.throws(()=>f.target.remove(),e=>e===error);await f.target.plot();f.target.resize_layout();
+  assert.doesNotThrow(()=>f.target.remove());f.flushErrors();assert.equal(f.reports.at(-1),error);await f.target.plot();f.target.resize_layout();
   assert.equal(f.state.plots,undefined);assert.equal(f.state.resizes,undefined);
+});
+
+
+test('native cleanup errors remain observable after independent parent work completes',()=>{
+  const f=fixture(),error=Error('restoration failed');f.install();let current=f.target._updateViewportFromProperty;
+  Object.defineProperty(f.target,'_updateViewportFromProperty',{get:()=>current,set:value=>{current=value;throw error;}});
+  let siblingRemoved=false,callerBuilt=false;const storage=new Map([[f.data.target,f.target],['sibling',{remove(){siblingRemoved=true;}}]]);
+  assert.doesNotThrow(()=>{for(const [key,view] of storage){storage.delete(key);view.remove();}callerBuilt=true;});
+  assert.equal(storage.size,0);assert.ok(siblingRemoved&&callerBuilt);assert.equal(f.state.removed,1);assert.equal(f.reports.length,0);
+  f.flushErrors();assert.deepEqual(f.reports,[error]);
+});
+
+test('native disposed events report failures without interrupting the framework signal',()=>{
+  const f=fixture(),error=Error('event restoration failed');f.install();let current=f.target._updateViewportFromProperty;
+  Object.defineProperty(f.target,'_updateViewportFromProperty',{get:()=>current,set:value=>{current=value;throw error;}});
+  f.data.disposed=true;assert.doesNotThrow(f.install);assert.equal(f.reports.length,0);
+  f.flushErrors();assert.deepEqual(f.reports,[error]);
+});
+
+test('explicit adapter disposal keeps a synchronous error and retry contract',()=>{
+  const f=fixture(),error=Error('explicit restoration failed');f.install();let current=f.target._updateViewportFromProperty;
+  Object.defineProperty(f.target,'_updateViewportFromProperty',{get:()=>current,set:value=>{current=value;throw error;}});
+  const dispose=f.target._alg_graphs_dispose_viewport;
+  assert.throws(dispose,e=>e===error);dispose();assert.equal(f.target._alg_graphs_dispose_viewport,undefined);f.flushErrors();assert.deepEqual(f.reports,[]);
 });

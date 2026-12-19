@@ -68,3 +68,30 @@ not dispatch after purge; old completion paths remain inert and caller controls
 survive close. No gesture sleep, forced click or error filter was introduced.
 Evidence: build/quality/r97-*; executed copies: container build/executed/r97/.
 Private guards remain compatibility debt with explicit upstream removal criteria.
+
+### R98 - complete
+
+The native-view boundary aggregates nested removal stages once and reports errors
+in a microtask after the synchronous framework callback returns. Initializer
+framework disposal events use the same channel; explicit disposer functions still
+throw synchronously and retry. No production recovery wrapper or global error
+filter is installed, and failed native-provider removal is not acknowledged as
+success. Its retry remains an explicit caller action after the failure is recorded.
+
+Three new counterexamples fail against R97; one explicit-disposer control retains
+its existing synchronous behavior. All 180 frontend tests pass. Both stacks pass
+93 configuration / 210 focused Python checks, execute companion/lifecycle/signal-
+camera notebooks, fresh editable/isolated-wheel smoke and all 52 source notebook
+checks. Final Chromium/WebKit jobs pass 21 cases per stack/engine, including eight
+unmodified parent negative cases: the parent removes old children, builds and edits
+shared replacement callers, reports the exact typed stage errors once, and allows
+later cleanup/edits. Negative recorders remain active through context closure;
+asserting their expected failure does not disable unrelated error checking.
+
+The initial new fixture checked caller count before the server's close callback
+had acknowledged completion. Waiting for its explicit closed state fixes that
+fixture sequencing; no time-based delay or production change was added. Initial
+logs remain. Existing caller-ownership controls now call explicit synchronous
+disposers, clearly distinct from the new production-parent tests. Evidence:
+build/quality/r98-red/all-js/current/minimum/final-*; executed copies under container
+build/executed/r98/. No additional native method override was needed for reporting.
