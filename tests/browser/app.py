@@ -80,8 +80,8 @@ elif 'ownership_probe' in pn.state.session_args:
     from alg_graphs.camera_pane import CameraInitializer
     pn.extension('plotly')
     mode=pn.state.session_args['ownership_probe'][0].decode()
-    if mode in ('r90','r91','r92'):
-        if mode in ('r91','r92'):
+    if mode in ('r90','r91','r92','r95'):
+        if mode in ('r91','r92','r95'):
             initial=int(pn.state.session_args.get('dimension',[b'3'])[0])
             owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:initial] for i in range(3)},force_3d=initial==3,height=350,width=600)
             surface=owner.view();pane=owner._pane
@@ -97,7 +97,7 @@ elif 'ownership_probe' in pn.state.session_args:
         refresh=pn.widgets.Button(label='Refresh viewport graph');close=pn.widgets.Button(label='Close viewport graph')
         caller=pn.widgets.TextInput(label='Independent viewport caller',value='caller')
         def refresh_graph(event,owner=owner,state=state,mode=mode):
-            if mode in ('r91','r92'):owner._node_size_widget.value=29
+            if mode in ('r91','r92','r95'):owner._node_size_widget.value=29
             else:owner.node_size=29;owner.update()
             state.object='<pre data-viewport-state>refreshed</pre>'
         def close_graph(event,owner=owner,state=state,pane=pane,refresh=refresh,close=close):
@@ -105,8 +105,17 @@ elif 'ownership_probe' in pn.state.session_args:
             assert not pane._models
             state.object='<pre data-viewport-state>closed</pre>'
         refresh.on_click(refresh_graph);close.on_click(close_graph)
+        burst=pn.widgets.Button(label='Emit viewer camera burst')
+        async def camera_burst(event,owner=owner,state=state):
+            import asyncio
+            for i in range(10):
+                owner._camera_r_widget.value=3+.1*i
+                await asyncio.sleep(.005)
+            state.object='<pre data-viewport-state>burst sent</pre>'
+        if mode=='r95':burst.on_click(camera_burst)
+        else:burst.visible=False
         pn.state.curdoc.on_session_destroyed(lambda context,owner=owner:owner.close())
-        pn.Column(pn.Row(refresh,close),caller,state,pn.Row(*plots,width=1750 if mode!='r90' else 1400,height=400),width=1800 if mode!='r90' else 1450,height=550).servable()
+        pn.Column(pn.Row(refresh,close,burst),caller,state,pn.Row(*plots,width=1750 if mode!='r90' else 1400,height=400),width=1800 if mode!='r90' else 1450,height=550).servable()
     else:
         dimension=int(pn.state.session_args.get('dimension',[b'2'])[0])
         gui_probe=pn.state.session_args.get('pane_kind',[b'standalone'])[0]==b'gui'

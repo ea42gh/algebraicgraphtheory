@@ -894,3 +894,46 @@ and observer semantics preserved. 3D kernel medians improve in the measured
 pairs; native browser results remain mixed and the 100 ms p95 goal is unmet.
 The report retains slower 2D outcomes, source fingerprints, methodology and
 remaining limits; do not compare unrelated historical setups as speedups.
+
+
+## R95: bounded camera snapshots (2026-12-19)
+
+Viewer-owned scalar camera snapshots now explicitly opt into pending-segment
+coalescing. Generic relayout commands remain ordered. The shipped structural
+regressions submit 100 snapshots behind one blocked render: retained result
+promise identities fall from 100 to one, and one final relayout replaces 100.
+This is a bounded pending-work/payload result, not a measured byte-memory result;
+total input processing/allocation still scales with submissions. Mixed native
+renders, viewport work and generic annotation commands remain ordering barriers.
+
+A matched local browser experiment uses five sequential before/after pairs per
+stack/engine, fresh contexts, a three-node real 3D GUI and actual camera-widget
+edits at the native 0.1 step. The native Plotly.react completes rendering but its
+promise is held. Ten paced widget edits arrive before release; timing begins at
+release and ends when the native work chain settles. Both policies finish at
+radius 3.9 with revision gui-camera-10. The pre-R95 viewport asset from cb49d48
+(identical to e6dba45) and the changed asset run on the same Python/dependency
+endpoint; this isolates the frontend queue policy. Bokeh is 3.10.2 on both stacks.
+No concurrent validation/benchmark workload was run. All 40 samples report ten
+before / one after relayout and correct final state; owned servers acknowledge
+shutdown with zero connections.
+
+| Stack / engine | Before drain median ms | After drain median ms | Median reduction |
+| --- | --- | --- | --- |
+| minimum / chromium | 40.90 | 7.20 | 82.4% |
+| minimum / webkit | 53.00 | 9.00 | 83.0% |
+| current / chromium | 31.20 | 5.90 | 81.1% |
+| current / webkit | 39.00 | 9.00 | 76.9% |
+
+These five-pair workstation observations use software-backed local rendering.
+They are not a randomized/hardware study, full input-to-paint RTT, a p95 result,
+or evidence that the existing 100 ms p95 release target is met. The submitted
+burst is intentionally stalled; ordinary already-active camera work can finish.
+Generic-command producers and streams separated by semantic barriers remain
+ordered and are not promised a globally bounded queue.
+
+Reproduction and raw samples: build/quality/benchmark_r95_burst.py, its isolated
+r95-native-burst app/server fixture, r95-baseline-viewport.js and
+r95-burst-{minimum,current}-{chromium,webkit}.log. The committed regression
+source in viewport.test.cjs and test_controls.py provides portable structural /
+real-GUI coverage; the timing helper and raw reports are retained local artifacts.

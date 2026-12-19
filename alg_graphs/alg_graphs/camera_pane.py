@@ -167,7 +167,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
         if wrapper is not None:
             wrapper.update(**{key: value for key, value in msg.items() if key in {'visible', 'sizing_mode'}})
 
-    def _send_relayout_msg(self, relayout_data, source_view_id=None):
+    def _send_relayout_msg(self, relayout_data, source_view_id=None, *, coalesce_camera=False):
         if self._disposed:
             return
         if self.link_figure:
@@ -183,7 +183,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
             previous = initializer.relayout_request if initializer is not None else (attempt or {}).get("relayout_request")
             if previous is not None and previous["sequence"] >= sequence:
                 continue
-            request = {"sequence": sequence, "payload": deepcopy(payload)}
+            request = {"sequence": sequence, "payload": deepcopy(payload), "coalesce_camera": coalesce_camera}
             if initializer is not None:
                 initializer.relayout_request = request
             elif attempt is not None:

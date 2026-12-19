@@ -17,16 +17,18 @@ if (target_view) {
     let retired = false, applying = false, queued = null;
     const ownedPromises = new WeakSet();
     let lastRelayout = null;
-    const enqueue = function(viewport, axis) {
+    const enqueue = function(viewport, axis, camera = false) {
       if (retired) return Promise.resolve();
       viewport = structuredClone(viewport);
-      if (axis && queued?.axis && !queued.started && this._plot_promise === queued.continuation &&
-          (!this._plot_scheduled || queued.afterScheduled)) {
-        queued.viewport = viewport;
+      if ((axis || camera) && queued?.axis === axis && queued.camera === camera && !queued.started &&
+          this._plot_promise === queued.continuation && (!this._plot_scheduled || queued.afterScheduled)) {
+        // Absolute scalar camera fields commute within one pending segment.
+        // Merge disjoint fields, overwrite newer values, and retain one promise.
+        queued.viewport = camera ? {...queued.viewport, ...viewport} : viewport;
         return queued.result;
       }
       if (axis && queued?.axis && !queued.started) queued.viewport = null;
-      const job = {viewport, axis, started:false, afterScheduled:!!this._plot_scheduled};
+      const job = {viewport, axis, camera, started:false, afterScheduled:!!this._plot_scheduled};
       const previous = this._plot_promise;
       const operation = Promise.resolve(previous).then(async () => {
         // Retirement ends this generation's dependency ownership. A successor
@@ -82,7 +84,13 @@ if (target_view) {
       if (retired) return Promise.resolve();
       if (token && lastRelayout?.source === token.source && lastRelayout.sequence >= token.sequence) return Promise.resolve();
       lastRelayout = token;
-      return enqueue.call(target_view, payload, false);
+      const entries = Object.entries(payload);
+      const camera = token?.coalesce_camera === true && entries.length > 0 && entries.every(([key, value]) => {
+        if (/^scene\.camera\.(eye|up|center)\.[xyz]$/.test(key)) return Number.isFinite(value);
+        if (key === 'scene.camera.projection.type') return value === 'orthographic' || value === 'perspective';
+        return key === 'scene.uirevision' && (typeof value === 'string' || Number.isFinite(value));
+      });
+      return enqueue.call(target_view, payload, false, camera);
     };
     const dispose = () => {
       if (retired) return;
@@ -107,6 +115,6 @@ if (target_view) {
   }
   if (!data.disposed && data.relayout_request && target_view._alg_graphs_submit_relayout) {
     target_view._alg_graphs_submit_relayout(data.relayout_request.payload,
-      {source:data.id, sequence:data.relayout_request.sequence});
+      {source:data.id, sequence:data.relayout_request.sequence, coalesce_camera:data.relayout_request.coalesce_camera});
   }
 }

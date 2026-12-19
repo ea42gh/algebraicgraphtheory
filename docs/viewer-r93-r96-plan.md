@@ -103,3 +103,32 @@ all other minimum direct versions are unchanged. Logs r94-red/local/recheck and
 r94-final-current/minimum retain both failures and final passing evidence.
 Existing deprecation warnings remain visible; no production/test error filter or
 failure skip was added. Executed copies: container build/executed/r94-final/.
+
+### R95 - complete
+
+Only owned GUI camera snapshots opt in to coalescing. A fixed whitelist of finite
+scalar camera/revision fields protects generic relayout semantics, even for an
+invalid opt-in. Adjacent unstarted compatible intent merges into one result
+promise/payload map, respecting native-render, viewport and generic-operation
+boundaries. Linked FigureWidget delivery still delegates to Panel.
+
+The two structural queue regressions and Python opt-in regression fail on the
+pre-R95 implementation. All 154 frontend tests pass, covering fixed pending
+identities, disjoint field merges, generic/nested/nonfinite payloads, native and
+viewport barriers, active rejection/recovery, replacement and cancellation.
+Both stacks pass 93 configuration / 210 focused model checks, execute companion,
+lifecycle and signal/camera notebooks, and pass fresh source/isolated-wheel smoke.
+Final companion cells execute the opt-in and generic contracts. Nine Chromium
+and nine WebKit checks per stack pass, including a real held 3D render, ten actual
+camera-widget updates, one final relayout, both shared scenes, slider state and
+caller controls after close. All 51 notebook/template sources validate.
+
+The initial burst fixture used half-step programmatic values; the native slider
+rounded its displayed value while the backend retained that value. The corrected
+workload respects the native 0.1 step; no production rounding change or wait was
+introduced. Original failure logs remain. Matched five-pair timing runs on both
+stacks/engines show ten-to-one camera work and lower median drain time in all
+four jobs; see [methodology and results](viewer-performance.md#r95-bounded-camera-snapshots-2026-12-19).
+This does not establish total heap bytes or the full viewer p95 target. Logs:
+r95-red/python-red/all-js/current/minimum/final-* and r95-burst-* under build/quality/;
+executed copies in container build/executed/r95/ and r95-final/.

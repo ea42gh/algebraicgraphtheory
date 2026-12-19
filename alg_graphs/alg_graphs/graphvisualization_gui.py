@@ -2257,7 +2257,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         payload["scene.uirevision"] = f"gui-camera-{self._gui_camera_revision}"
         # The owned pane supports link_figure=False explicitly. Transport errors
         # must surface; relayout_data is an inbound event, not an outbound retry.
-        self._pane._send_relayout_msg(payload)
+        self._pane._send_relayout_msg(payload, coalesce_camera=True)
         self._trace("frontend relayout push: _send_relayout_msg")
         return True
 

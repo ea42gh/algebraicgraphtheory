@@ -201,3 +201,57 @@ test('an active rejected generation cannot strand queued replacement work', {tim
   finish.resolve();await Promise.all([rejection,queued,live]);
   assert.equal(f.calls.length,2);assert.equal(f.calls[1]['scene.camera.eye.x'],8);
 });
+
+
+test('viewer camera bursts retain one pending promise and merge bounded scalar intent',async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  const work=[];
+  for(let i=1;i<=100;i++)work.push(f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':i,'scene.uirevision':`r${i}`},{source:'owner',sequence:i,coalesce_camera:true}));
+  work.push(f.target._alg_graphs_submit_relayout({'scene.camera.center.z':2},{source:'owner',sequence:101,coalesce_camera:true}));
+  assert.equal(new Set(work).size,1);render.resolve();await Promise.all(work);
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0][1]['scene.camera.eye.x'],100);
+  assert.equal(f.calls[0][1]['scene.camera.center.z'],2);assert.equal(f.calls[0][1]['scene.uirevision'],'r100');
+});
+
+for(const barrier of ['generic','render','viewport']) test(`camera coalescing preserves the ${barrier} boundary`,async()=>{
+  const f=fixture(),render=deferred(),events=[];f.install();f.target._plot_promise=render.promise;
+  f.context.window.Plotly.relayout=async(el,values)=>events.push(values['scene.camera.eye.x']??(values['xaxis.range']?'viewport':'generic'));
+  const first=f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':1},{source:'owner',sequence:1,coalesce_camera:true});
+  let middle;
+  if(barrier==='generic')middle=f.target._alg_graphs_submit_relayout({'annotations[0]':{text:'keep'}},{source:'owner',sequence:2});
+  else if(barrier==='render')f.target._plot_promise=f.target._plot_promise.then(()=>events.push('render'));
+  else middle=f.target._updateViewportFromProperty();
+  const last=f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':3},{source:'owner',sequence:3,coalesce_camera:true});
+  render.resolve();await Promise.all([first,middle,last]);assert.deepEqual(events,[1,barrier,3]);
+});
+
+for(const payload of [{'annotations[0]':{text:'keep'}},{'scene.camera.eye':{x:1}},{'scene.camera.eye.x':Infinity}]) test(`generic relayout semantics survive camera opt-in (${JSON.stringify(payload)})`,async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  const a=f.target._alg_graphs_submit_relayout(payload,{source:'owner',sequence:1,coalesce_camera:true});
+  const b=f.target._alg_graphs_submit_relayout(payload,{source:'owner',sequence:2,coalesce_camera:true});
+  assert.notEqual(a,b);render.resolve();await Promise.all([a,b]);assert.equal(f.calls.length,2);
+});
+
+test('generic absolute camera commands are ordered unless explicitly opted in',async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  const work=[];for(let i=1;i<=10;i++)work.push(f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':i},{source:'owner',sequence:i}));
+  assert.equal(new Set(work).size,10);render.resolve();await Promise.all(work);assert.equal(f.calls.length,10);
+});
+
+test('active camera failure is observable while one pending latest camera recovers',async()=>{
+  const f=fixture(),entered=deferred(),finish=deferred(),error=Error('active camera failed');f.install();
+  f.context.window.Plotly.relayout=async(el,values)=>{f.calls.push(values);if(f.calls.length===1){entered.resolve();await finish.promise;throw error;}};
+  const submit=i=>f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':i},{source:'owner',sequence:i,coalesce_camera:true});
+  const first=submit(1),rejection=assert.rejects(first,e=>e===error);await entered.promise;
+  const work=[];for(let i=2;i<=100;i++)work.push(submit(i));assert.equal(new Set(work).size,1);
+  finish.resolve();await Promise.all([rejection,...work]);assert.equal(f.calls.length,2);assert.equal(f.calls[1]['scene.camera.eye.x'],100);
+});
+
+
+test('retirement cancels coalesced camera intent without replay in a new generation',async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  const work=[];for(let i=1;i<=100;i++)work.push(f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':i},{source:'owner',sequence:i,coalesce_camera:true}));
+  f.data.disposed=true;f.install();f.data.disposed=false;f.install();
+  const live=f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':200},{source:'live',sequence:1,coalesce_camera:true});
+  render.resolve();await Promise.all([...work,live]);assert.equal(f.calls.length,1);assert.equal(f.calls[0][1]['scene.camera.eye.x'],200);
+});

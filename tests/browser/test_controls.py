@@ -2533,3 +2533,33 @@ def test_primary_container_contract_keeps_reconciled_controls_live(page,viewer_u
     caller=page.get_by_label('Caller added during construction',exact=True);caller.fill('caller after primary publication')
     page.get_by_role('button',name='Close reconciled graph',exact=True).click();expect(state).to_contain_text('closed')
     caller.fill('caller after cleanup')
+
+
+
+def test_owned_camera_burst_is_bounded_and_shared_controls_converge(page,viewer_url):
+    """R95: real GUI snapshots behind a real render coalesce without losing shared-view camera intent."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+'?ownership_probe=r95&dimension=3');plot(page).first.wait_for()
+    page.evaluate('()=>{window.burstViews=('+_RENDERER_VIEWS+')();window.burstTarget=burstViews[0];}')
+    page.wait_for_function('()=>burstViews.length===2&&burstViews.every(v=>v._plotInitialized&&!v._reacting)')
+    page.evaluate("""()=>{window.burstReact=Plotly.react;window.burstRelayout=Plotly.relayout;window.cameraBurstCalls=[];
+     Plotly.react=function(el,...args){const result=burstReact.call(this,el,...args);
+      return el===burstTarget.container?Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseBurst=resolve)):result;};
+     Plotly.relayout=function(el,payload,...args){if(el===burstTarget.container&&Object.keys(payload).some(k=>k.startsWith('scene.camera')))cameraBurstCalls.push(payload);return burstRelayout.call(this,el,payload,...args);};
+    }""")
+    try:
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+        page.wait_for_function('()=>typeof releaseBurst==="function"')
+        page.get_by_role('button',name='Emit viewer camera burst',exact=True).click()
+        expect(page.locator('[data-viewport-state]')).to_have_text('burst sent')
+        page.wait_for_function("()=>Array.from(burstTarget.parent._child_views.values()).find(v=>v.model.data?.target===burstTarget.model).model.data.relayout_request.sequence>=10")
+        result=page.evaluate("""async()=>{const before=cameraBurstCalls.length;releaseBurst();await burstTarget._plot_promise;
+         return {before,calls:cameraBurstCalls.length,last:cameraBurstCalls.at(-1)};}""")
+        assert result['before']==0 and result['calls']==1 and result['last']['scene.uirevision']=='gui-camera-10'
+        page.wait_for_function('()=>burstViews.every(v=>Math.abs(Math.hypot(...Object.values(v.container._fullLayout.scene._scene.getCamera().eye))-3.9)<1e-5)')
+        main=page.locator('.dimension-main');tab(main,'Camera')
+        expect(main.get_by_label('Camera r',exact=True)).to_have_attribute('aria-valuenow','3.9')
+    finally:
+        page.evaluate('()=>{Plotly.react=burstReact;Plotly.relayout=burstRelayout;if(window.releaseBurst)releaseBurst();}')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after camera burst')

@@ -228,3 +228,20 @@ Accordion's intermediate Cards are not qualified for construction-time parent
 mutation: populate before construction or edit after it returns. Ordinary mounting
 and subsequent controls/edits in all these containers remain supported. This limit
 does not restrict normal GUI control edits after the view has mounted.
+
+
+### Camera update backlog
+
+Owned GUI camera controls mark absolute scalar camera snapshots as coalescible.
+One unstarted contiguous camera segment retains one promise and a fixed-size field
+map; later values overwrite matching fields and retain disjoint fields. An active
+operation can finish. Native render boundaries, generic relayouts and Cartesian
+viewport work preserve their order and separate segments. Retirement cancels the
+pending snapshot. The last accepted state still reaches every shared live view.
+
+Generic pane relayout commands remain ordered by default, including camera
+commands. Opt-in payloads with nested objects, annotation operations, unknown keys
+or nonfinite fields also retain generic ordering. Linked FigureWidget delivery
+continues through Panel. This policy bounds obsolete viewer camera work; it does
+not promise a bounded queue for an arbitrary ordered-command producer, a byte
+memory budget or the full interaction-latency target.

@@ -6543,3 +6543,21 @@ def test_public_root_preprocessing_is_inside_acquisition(monkeypatch, action, mo
     finally:
         monkeypatch.setattr(row, '_preprocess', preprocess)
         gui.close()
+
+
+
+def test_owned_camera_snapshot_opt_in_does_not_change_generic_relayout_contract():
+    """R95: only viewer camera snapshots opt in to frontend coalescing; generic commands stay ordered."""
+    from bokeh.document import Document
+    graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos,force_3d=True)
+    surface=gui.view();root=surface.get_root(Document());pane=gui._pane
+    try:
+        gui._camera_r_widget.value=2.8
+        request=pane._camera_initializers[root.id].relayout_request
+        assert request['coalesce_camera'] is True
+        assert request['payload']['scene.uirevision'].startswith('gui-camera-')
+        pane._send_relayout_msg({'scene.camera.eye.x':4.5})
+        ordered=pane._camera_initializers[root.id].relayout_request
+        assert ordered['coalesce_camera'] is False and ordered['sequence']>request['sequence']
+    finally:
+        gui.close();pn.state._views.pop(root.id,None)
