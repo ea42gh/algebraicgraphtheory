@@ -167,10 +167,11 @@ proof and manifests/archives remain ignored under build/quality and build/execut
 Superseded probes and script-argument failures are retained separately. No generated
 outputs, runner/billing settings or unrelated checkout edits are committed.
 
-The last pre-R114 hosted check, source 317f386, is
-[pipeline 3223387285](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223387285):
-all seven jobs report ci_quota_exceeded with started_at=null. Final pushed-source
-status is recorded separately in r114-hosted-ci.json. Local passes do not establish
+The pushed R114 production source ffcc3ae is
+[pipeline 3223430154](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223430154):
+all seven jobs report ci_quota_exceeded with started_at=null. Its source-qualified
+status is retained in r114-hosted-ci.json; the subsequent documentation-only audit
+has separate hosted metadata. Local passes do not establish
 hosted or deployed-platform acceptance. The repository is already on GitLab;
 restore available hosted compute capacity, or use an eligible project/group
 runner on your own infrastructure. The latter avoids the instance-runner quota

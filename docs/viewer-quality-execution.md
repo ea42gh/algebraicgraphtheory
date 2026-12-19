@@ -504,3 +504,8 @@ matching. A preceding broader matrix passes 196 cases per engine/stack before th
 last terminal guards; its source record remains separate from final acceptance.
 Hosted GitLab jobs remain quota-blocked before runner start; moving the repository
 to GitLab is unnecessary because it already resides there.
+
+Pushed R114 production ffcc3ae has quota-blocked
+[pipeline 3223430154](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223430154):
+all seven jobs failed before runner start. This follow-up records hosted status;
+production source and its completed local acceptance remain unchanged.
