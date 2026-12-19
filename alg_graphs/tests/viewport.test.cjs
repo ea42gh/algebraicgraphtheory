@@ -176,3 +176,28 @@ test('retirement cancels pending immutable camera delivery',async()=>{
   f.data.disposed=true;f.install();render.resolve();await pending;assert.equal(f.calls.length,0);
   assert.equal(f.target._alg_graphs_submit_relayout,undefined);
 });
+
+for (const camera of [false,true]) test(`retired queued generations settle before live replacement (camera: ${camera})`, {timeout:1500}, async()=>{
+  const f=fixture(),render=deferred();f.install();f.target._plot_promise=render.promise;
+  const pending=[];
+  for(let i=0;i<3;i++){
+    pending.push(camera?f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':i+2},{source:'owner',sequence:i+1}):f.target._updateViewportFromProperty());
+    f.data.disposed=true;f.install();f.data.disposed=false;f.install();
+  }
+  f.target.model.viewport={'xaxis.range':[4,6]};const live=f.target._updateViewportFromProperty();
+  render.resolve();await Promise.all([...pending,live]);
+  assert.equal(f.calls.length,1);assert.deepEqual(Array.from(f.calls[0][1]['xaxis.range']),[4,6]);
+  f.target.model.viewport={'xaxis.range':[7,9]};await f.target._updateViewportFromProperty();
+  assert.equal(f.calls.length,2);
+});
+
+test('an active rejected generation cannot strand queued replacement work', {timeout:1500}, async()=>{
+  const f=fixture(),entered=deferred(),finish=deferred(),error=Error('retired relayout failed');f.install();
+  f.context.window.Plotly.relayout=async(el,values)=>{f.calls.push(values);if(f.calls.length===1){entered.resolve();await finish.promise;throw error;}};
+  const active=f.target._updateViewportFromProperty();const rejection=assert.rejects(active,e=>e===error);await entered.promise;
+  f.target.model.viewport={'xaxis.range':[3,5]};const queued=f.target._updateViewportFromProperty();
+  f.data.disposed=true;f.install();f.data.disposed=false;f.install();
+  const live=f.target._alg_graphs_submit_relayout({'scene.camera.eye.x':8},{source:'live',sequence:1});
+  finish.resolve();await Promise.all([rejection,queued,live]);
+  assert.equal(f.calls.length,2);assert.equal(f.calls[1]['scene.camera.eye.x'],8);
+});

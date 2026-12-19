@@ -2487,3 +2487,31 @@ def test_composed_adapter_retirement_preserves_native_caller_ownership(page,view
     assert page.evaluate('()=>callerRemoveCount')==1
     assert page.evaluate('()=>cleanupViews[0].remove===callerRemove&&cleanupViews[0]._layout_data===callerLayout')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after composed cleanup')
+
+
+def test_retired_queued_generation_settles_and_replacement_controls_recover(page,viewer_url):
+    """R93: replacing an adapter behind actual native rendering must not cycle its promise chain."""
+    page.goto(viewer_url+'?ownership_probe=r90');plot(page).first.wait_for()
+    page.evaluate('()=>{window.generationView=('+_RENDERER_VIEWS+')()[0];}')
+    page.wait_for_function('()=>generationView?._plotInitialized&&!generationView._reacting')
+    page.evaluate("""()=>{window.generationReact=Plotly.react;
+      Plotly.react=function(el,...args){const result=generationReact.call(this,el,...args);
+       return el===generationView.container?Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseGeneration=resolve)):result;};
+    }""")
+    try:
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+        page.wait_for_function('()=>typeof releaseGeneration==="function"')
+        page.evaluate("""()=>{
+          const v=generationView,init=Array.from(v.parent._child_views.values()).find(child=>child.model.data?.target===v.model);
+          v.model.viewport={'xaxis.range':[1,3]};const old=v._plot_promise;
+          init.model.data.disposed=true;init.model.data.disposed=false;
+          v.model.viewport={'xaxis.range':[4,6]};const live=v._plot_promise;
+          window.generationsSettled=false;Promise.all([old,live]).then(()=>generationsSettled=true);releaseGeneration();
+        }""")
+        page.wait_for_function("()=>generationsSettled&&JSON.stringify(generationView.container._fullLayout.xaxis.range)==='[4,6]'")
+        page.evaluate("()=>{generationView.model.viewport={'xaxis.range':[7,9]};}")
+        page.wait_for_function("()=>JSON.stringify(generationView.container._fullLayout.xaxis.range)==='[7,9]'")
+    finally:
+        page.evaluate('()=>{Plotly.react=generationReact;if(window.releaseGeneration)releaseGeneration();}')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after generation replacement')

@@ -29,11 +29,14 @@ if (target_view) {
       const job = {viewport, axis, started:false, afterScheduled:!!this._plot_scheduled};
       const previous = this._plot_promise;
       const operation = Promise.resolve(previous).then(async () => {
+        // Retirement ends this generation's dependency ownership. A successor
+        // can already depend on us: never inspect its live promise pointer.
+        if (retired) return;
         // Panel's scheduled plot publishes its actual promise only when it
         // starts. Await that native work, never a later owned continuation
         // which can itself depend on this job.
         let native = this._plot_promise;
-        while (native && native !== previous && !ownedPromises.has(native)) {
+        while (!retired && native && native !== previous && !ownedPromises.has(native)) {
           await native;
           if (retired || native === this._plot_promise) break;
           native = this._plot_promise;
