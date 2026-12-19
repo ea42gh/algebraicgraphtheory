@@ -78,3 +78,21 @@ later owners. These are fixes to our adapter protocols, not evidence of new
 upstream Plotly/HoloViews defects. The native guard layer deliberately survives
 adapter disposal until its Bokeh view is collected; restoring it during live
 replacement would revive terminal scheduled work.
+
+
+## Active native drain cancellation (R101)
+
+A guarded native drain retains a lease on the exact pending array that Panel
+synchronously detaches, then cancels its remaining entries on terminal intent or
+Bokeh abort. Panel's own async loop consults that array's length between awaited
+operations. Live order and restyle batching remain native; there is no copied
+queue implementation or global Plotly interception. The abort listener belongs
+to the native view and survives adapter retirement. One returned finally
+continuation releases a completed lease and preserves result/error semantics,
+including an ignored rejection. The drain promise's identity changes; other
+native guard results remain exact. No active Plotly operation is force-cancelled.
+
+This is an additional private array-lifetime assumption, qualified by real active
+drains on both endpoints, not a public Panel API. Prefer an upstream abort-aware
+native drain and remove these leases when the same cancellation/order/error tests
+pass without them. Do not infer complete cancellation from method-entry guards.

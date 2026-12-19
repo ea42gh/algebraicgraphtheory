@@ -392,3 +392,38 @@ test('retired commit completion cannot clear a later native setting owner',async
   f.target._settingViewport=false;f.target.model.viewport={'xaxis.range':[7,9]};
   await f.target._updateViewportFromProperty();assert.equal(f.target._settingViewport,false);
 });
+
+
+for(const ending of ['live','remove','abort'])for(const kind of ['relayout','restyle','mixed'])test(`native active ${kind} drain preserves live work and cancels ${ending}`,async()=>{
+  const f=fixture(),entered=deferred(),finish=deferred(),controller=new AbortController();
+  f.target.abort_signal=controller.signal;
+  const batch=[{kind:kind==='restyle'?'restyle':'relayout',data:{first:1}},{kind:kind==='relayout'?'relayout':'restyle',data:{second:2}}];
+  f.target._pending_updates=batch;let nativePromise;
+  f.target._apply_pending_updates=function(){nativePromise=(async()=>{const pending=this._pending_updates;this._pending_updates=[];
+    for(let i=0;i<pending.length;i++){f.calls.push(pending[i]);if(i===0){entered.resolve();await finish.promise;}}
+  })();return nativePromise;};
+  f.install();const result=f.target._apply_pending_updates();assert.notEqual(result,nativePromise);await entered.promise;
+  if(ending==='remove')f.target._alg_graphs_native_lifecycle.terminate();
+  if(ending==='abort')controller.abort();
+  finish.resolve();await result;assert.equal(f.calls.length,ending==='live'?2:1);
+  if(ending==='live'){f.target._alg_graphs_native_lifecycle.terminate();assert.equal(batch.length,2);}
+  else assert.equal(batch.length,0);
+});
+
+test('native drain rejection remains exact and releases the completed batch lease',async()=>{
+  const f=fixture(),error=Error('native pending failure'),batch=[{kind:'relayout',data:{x:1}}];f.target._pending_updates=batch;
+  f.target._apply_pending_updates=function(){this._pending_updates=[];return Promise.reject(error);};f.install();
+  await assert.rejects(f.target._apply_pending_updates(),e=>e===error);
+  f.target._alg_graphs_native_lifecycle.terminate();assert.equal(batch.length,1);
+});
+
+
+test('ignored native drain failures remain unhandled rather than consumed by lease cleanup',()=>{
+  const {spawnSync}=require('node:child_process');
+  const prefix=readFileSync(__filename,'utf8').split('\ntest(')[0];
+  const probe=prefix+`\nconst error=Error('expected native drain rejection');
+    process.on('unhandledRejection',observed=>{process.stdout.write(observed===error?'observed exact rejection':'wrong rejection');process.exit(observed===error?0:2);});
+    const f=fixture();f.target._pending_updates=[];f.target._apply_pending_updates=()=>Promise.reject(error);f.install();f.target._apply_pending_updates();setTimeout(()=>process.exit(3),1000);`;
+  const result=spawnSync(process.execPath,['-e',probe],{cwd:__dirname,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'observed exact rejection');
+});

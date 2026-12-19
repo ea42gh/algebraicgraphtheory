@@ -2769,3 +2769,68 @@ def test_commit_phase_adapter_replacement_preserves_latest_viewport(page,viewer_
         page.evaluate('()=>{Plotly.react=originalCommitReact;Plotly.relayout=originalCommitRelayout;if(window.releaseCommitRender)releaseCommitRender();if(window.commitObserver)commitTarget.model.properties.viewport.change.disconnect(commitObserver);}')
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after commit replacement')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('kind',['relayout','restyle','mixed'])
+@pytest.mark.parametrize('ending',['close','native'])
+def test_active_native_pending_drain_cancels_remaining_work_on_removal(page,viewer_url,dimension,kind,ending):
+    """R101: a drain already awaiting Plotly must not dispatch its next ordered operation after removal."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.drainViews=('+_RENDERER_VIEWS+')();window.drainTarget=drainViews[0];}')
+    page.wait_for_function('()=>drainViews.length===2&&drainViews.every(v=>v._plotInitialized&&!v._reacting)')
+    page.evaluate("""kind=>{
+      window.drainRelayout=Plotly.relayout;window.drainRestyle=Plotly.restyle;window.drainPurge=Plotly.purge;
+      window.drainAfterPurge=0;window.drainPurged=false;window.drainCalls=[];let held=false;
+      for(const name of ['relayout','restyle']){const original=Plotly[name];Plotly[name]=function(el,...args){
+        if(el!==drainTarget.container)return original.call(this,el,...args);
+        drainCalls.push(name);if(name==='restyle'&&!held)window.firstDrainRestyleTraces=Array.from(args[1]);if(drainPurged)drainAfterPurge++;
+        const result=original.call(this,el,...args);
+        if(!held){held=true;return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseNativeDrain=resolve));}return result;
+      };}
+      Plotly.purge=function(el,...args){if(el===drainTarget.container)drainPurged=true;return drainPurge.call(this,el,...args);};
+      const insertion=text=>({kind:'relayout',data:{'annotations[0]':{text,x:0,y:0,xref:'paper',yref:'paper',showarrow:false}}});
+      const style={kind:'restyle',trace:0,data:{'marker.opacity':0.7}};
+      // Item-array insertions remain ordered in Panel's native queue.
+      drainTarget._pending_updates=kind==='relayout'?[insertion('first'),insertion('second')]:kind==='restyle'?[style,{kind:'restyle',trace:1,data:{'marker.opacity':0.8}},{kind:'restyle',trace:0,data:{'marker.size':19}}]:[insertion('before style'),style];
+      window.activeNativeDrain=drainTarget._apply_pending_updates();
+    }""",kind)
+    try:
+        page.wait_for_function('()=>typeof releaseNativeDrain==="function"')
+        if kind=='restyle':assert page.evaluate('()=>firstDrainRestyleTraces')==[0,1]
+        if ending=='native':
+            page.evaluate('()=>{const v=drainTarget;v._alg_graphs_dispose();v._alg_graphs_dispose_viewport();v.parent.model.children=v.parent.model.children.filter(m=>m!==v.model);}')
+            page.wait_for_function('()=>drainTarget.is_destroyed&&drainTarget.abort_signal.aborted')
+        else:
+            page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        result=page.evaluate('async()=>{releaseNativeDrain();await activeNativeDrain;return {calls:drainCalls,after:drainAfterPurge,aborted:drainTarget.abort_signal.aborted};}')
+        assert result==dict(calls=['restyle' if kind=='restyle' else 'relayout'],after=0,aborted=True)
+    finally:page.evaluate('()=>{Plotly.relayout=drainRelayout;Plotly.restyle=drainRestyle;Plotly.purge=drainPurge;if(window.releaseNativeDrain)releaseNativeDrain();}')
+    if ending=='native':
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+        page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after native drain close')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_native_pending_drain_rejection_is_observable_and_recovers(browser,viewer_url,frontend_error_recorder,tmp_path,dimension):
+    """R101: lease cleanup must not consume an ignored native rejection, and later drains still work."""
+    from contextlib import closing
+    with closing(browser.new_context(viewport=dict(width=2200,height=1200))) as context:
+        recorder=frontend_error_recorder(context,'native-drain-negative');page=context.new_page()
+        page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+        page.evaluate('()=>{window.rejectDrainViews=('+_RENDERER_VIEWS+')();window.rejectDrain=rejectDrainViews[0];window.nativeDrainErrors=[];addEventListener("unhandledrejection",event=>nativeDrainErrors.push(String(event.reason)));}')
+        page.wait_for_function('()=>rejectDrainViews.every(v=>v._plotInitialized&&!v._reacting)')
+        page.evaluate("""()=>{window.rejectDrainRelayout=Plotly.relayout;Plotly.relayout=function(el,...args){return el===rejectDrain.container?Promise.reject(Error('expected native pending failure')):rejectDrainRelayout.call(this,el,...args);};
+          rejectDrain._pending_updates=[{kind:'relayout',data:{'annotations[0]':{text:'rejected',showarrow:false}}}];rejectDrain._apply_pending_updates();
+        }""")
+        try:page.wait_for_function('()=>nativeDrainErrors.length===1')
+        finally:page.evaluate('()=>{Plotly.relayout=rejectDrainRelayout;}')
+        page.evaluate("async()=>{rejectDrain._pending_updates=[{kind:'relayout',data:{'annotations[0]':{text:'recovered',showarrow:false}}}];await rejectDrain._apply_pending_updates();}")
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+        page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after native rejection')
+    report=tmp_path/'native-drain-rejection.json'
+    with pytest.raises(AssertionError,match='expected native pending failure'):recorder.finish(report)
+    packet=json.loads(report.read_text(encoding='utf-8'));assert packet['closed'] and len(packet['errors'])==1

@@ -9,6 +9,14 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
   let terminal = false;
   const dead = () => terminal || target_view.is_destroyed === true || target_view.abort_signal?.aborted === true;
   const bindings = new Map();
+  const drains = new Set();
+  const cancelDrains = () => {
+    // Panel detaches each pending array synchronously, then reads its length
+    // between awaited operations. Cancel those exact leases, not a copied queue.
+    for (const lease of drains) lease.pending.length = 0;
+    if (Array.isArray(target_view._pending_updates)) target_view._pending_updates.length = 0;
+  };
+  target_view.abort_signal?.addEventListener?.('abort', cancelDrains, {once:true});
   for (const name of ['plot', 'resize_layout', '_updateViewportProperty', '_install_callbacks', '_apply_pending_updates']) {
     const original = target_view[name];
     if (typeof original !== 'function') continue;
@@ -18,7 +26,15 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
         if (name === 'resize_layout') this._rendered = false;
         return async ? Promise.resolve() : undefined;
       }
-      return original.apply(this, args);
+      if (name !== '_apply_pending_updates' || !Array.isArray(this._pending_updates)) return original.apply(this, args);
+      const lease = {pending:this._pending_updates};
+      drains.add(lease);
+      let result;
+      try {result = original.apply(this, args);}
+      catch (error) {drains.delete(lease); throw error;}
+      // Return the cleanup continuation so an ignored native rejection stays
+      // observable. A handled-and-discarded observer would silently swallow it.
+      return result.finally(() => drains.delete(lease));
     };
     bindings.set(name, guarded);
     target_view[name] = guarded;
@@ -33,7 +49,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
   };
   target_view._alg_graphs_native_lifecycle = {
     bindings,
-    terminate() {terminal = true; target_view._rendered = false;},
+    terminate() {terminal = true; cancelDrains(); target_view._rendered = false;},
     report(errors) {if (removal) removal.errors.push(...errors); else notify(errors);},
     remove(work) {
       if (removal) return work(removal.errors);

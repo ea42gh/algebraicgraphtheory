@@ -1,0 +1,67 @@
+# R101-R104 implementation plan
+
+Baseline: 11be749. Address the [independent review](viewer-r97-r100-review.md)
+in order. Each step gets failing shipped-source regressions, native browser
+checks on both pinned endpoints, companion/lifecycle/signal notebook execution,
+fresh package smoke, a documented result, and its own commit/push before the
+next implementation. Keep generated evidence under ignored build/.
+
+| Step | Implementation and acceptance |
+| --- | --- |
+| R101 | Track exact active native pending-array leases while delegating unchanged to Panel. Terminal intent or Bokeh abort cancels remaining entries, including a drain already awaiting a Plotly operation. Preserve native ordering, restyle batching, live results and exact rejection identity. No global Plotly interception or native queue fork. Cover ordered insertions, restyles/mixed batches, public close and native abort in 2D/3D. |
+| R102 | Identify the exact owned viewport publication while suppressing self-echoes. Accept distinct synchronous observer intent in the same generation, preserving replacement semantics and later flag ownership. Cover changed/already-applied native ranges, nested observer intents, convergence and recovery. |
+| R103 | Make camera setup transactional. Publish cleanup ownership before externally observable acquisition, track attempted stages before effects, defer cleanup requested during an unfinished installation until the acquisition unwinds, and roll back on failure. Preserve original and rollback errors; retain incomplete cleanup for retry. Cover before/after-effect registration and binding failures, rollback failure, cancellation, retry and post-close inertness. |
+| R104 | Distinguish cleanup in progress from incomplete cleanup available for later retry. Reentrant calls join/defer to the outer attempt, while independent stages still run and errors remain observable. Cover each cleanup stage, before/after-effect errors, framework/native removal, later owners and recovery. |
+
+Use notebooks/viewer_r101_r104_remediation.ipynb with explicit node order, seeded
+or deterministic inputs, installed imports, cleared outputs and Python metadata.
+Execute it plus viewer_step6_lifecycle and viewer_step3_signals on Python 3.12 /
+Panel 1.11.0 / Param 2.1 / Plotly 5.24 / Bokeh 3.10.2 and Python 3.15 /
+Panel 1.11.2 / Param 2.5 / Plotly 7.2 / Bokeh 3.10.2. Run focused Python checks,
+shipped JS, Chromium/WebKit interactions and isolated source/wheel smoke at each
+step. Finish with full Python suites, combined browser coverage, source notebook
+checks, installed-source fingerprints and hosted CI recheck. Preserve unrelated
+main-checkout edits and restore review-started compatibility containers.
+
+The drain returns one cleanup continuation; returning the original promise after
+attaching a handled-and-discarded rejection observer would hide ignored failures.
+Other native guards retain exact original results.
+
+Native pending-array cancellation is a private compatibility contract: Panel
+synchronously detaches the array then consults its length between awaited
+operations. Keep this assumption explicit and qualify both endpoints. Prefer an
+upstream abort-aware contract when available. Camera acquisition and disposal
+are separate phases; no new dependency floor is planned for viewer-owned bugs.
+Do not weaken strict browser error recording, introduce production error filters,
+forced clicks, gesture sleeps, dependency forks or global method patches.
+
+Reassess the same seven equally weighted rating criteria after all four steps.
+Hosted quota, deployed OS/AT/physical-GPU and full p95/retained-memory gates remain
+separate from local passing checks. Test counts alone do not qualify those gates.
+
+## Per-step results
+
+Record red/green evidence, native behavior, limitations and commit before push.
+
+### R101 - complete
+
+One native-view abort listener and exact active pending-array leases cancel later
+entries in an already-entered native drain. Panel still performs its own ordering
+and restyle batching; no native loop was copied or global Plotly method changed.
+Adapter retirement preserves native leases until real terminal intent or abort.
+A drain returns one finally continuation so its exact error remains observable
+when ignored. Other native guards preserve original results. An initial handled-
+and-discarded cleanup observer was rejected before commit because it could hide
+an ignored failure; explicit subprocess and native negative controls cover this.
+
+Six new cancellation histories fail against the baseline; live/rejection controls
+remain valid. All 209 shipped frontend tests pass. Both endpoints pass 93 browser
+configuration and 210 focused Python checks, execute the three notebooks, and pass
+fresh source/isolated-wheel smoke. Final Chromium/WebKit jobs pass 34 cases per
+stack/engine, including 12 active relayout/restyle/mixed drains in 2D/3D, native
+removal after adapter retirement, two ignored-failure/recovery controls, close,
+camera/dimension and caller-ownership controls. All 53 notebook/template sources
+validate. Evidence: build/quality/r101-*; executed copies: build/executed/r101/.
+The final notebook/package/browser pass followed the rejection-observability
+correction. Private native-array/abort assumptions remain explicit compatibility
+debt; an already-issued Plotly operation may still finish.
