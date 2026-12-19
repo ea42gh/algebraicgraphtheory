@@ -119,3 +119,27 @@ until that provider call unwinds. Setup and rollback errors remain observable;
 incomplete rollback retains the exact retry handle. This changes viewer-owned
 protocols, not Panel/Plotly source. Native private methods and scene reads are
 unchanged and still require endpoint qualification.
+
+
+## Camera cleanup attempt ownership (R104)
+
+A disposer owns its in-progress attempt through a try/finally scope. Reentrant
+calls join/defer to that attempt, rather than recursively running its current
+provider stage. The scope is released even after failure so a later call can
+retry unfinished stages. Successful identity-checked stages do not overwrite a
+later owner. Errors are reported by the outer attempt after independent stages
+run; the native framework reporting boundary remains unchanged.
+
+| Phase | installing | retired | disposing | cleanupComplete | Meaning |
+| --- | --- | --- | --- | --- | --- |
+| Acquiring | true | false | false | false | Disposer is published before provider acquisition. |
+| Retirement requested during acquisition | true | true | false | false | Callbacks are inert; physical cleanup waits for the provider to unwind. |
+| Active | false | false | false | false | Installed bindings and listeners own interaction state. |
+| Cleanup running | false | true | true | false | Nested requests defer to the outer attempt. |
+| Cleanup incomplete | false | true | false | false | Remaining owned stages can retry; a completed effect need not be repeated. |
+| Complete | false | true | false | true | Saved retired handles are no-ops and preserve later owners. |
+
+These are viewer-owned protocols, not new Panel or Plotly method overrides.
+Installation cancellation and disposal reentrancy are separate phases. Returning
+from a nested request does not claim that a provider still on the stack has
+already completed. The outer attempt supplies completion/error observability.

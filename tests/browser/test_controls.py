@@ -2972,3 +2972,42 @@ def test_camera_installation_preserves_setup_and_rollback_failures_for_retry(pag
         page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     finally:page.evaluate('()=>restoreRollbackProvider()')
     expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after rollback retry')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize(('route','timing'),[('explicit','none'),('explicit','before'),('explicit','after'),('framework','none')])
+def test_camera_cleanup_joins_reentrant_requests_and_later_retry(page,viewer_url,dimension,route,timing):
+    """R104: cleanup interposition cannot recursively detach or lose a later retry/owner."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.reentrantViews=('+_RENDERER_VIEWS+')();window.reentrantTarget=reentrantViews[0];window.reentrantInit=Array.from(reentrantTarget.parent._child_views.values()).find(v=>v.model.data?.target===reentrantTarget.model);}')
+    page.wait_for_function('()=>reentrantViews.every(v=>v._plotInitialized&&!v._reacting&&v._alg_graphs_dispose)')
+    page.evaluate("""timing=>{const v=reentrantTarget,el=v.container,remove=el.removeEventListener;
+      window.reentrantRetire=v._alg_graphs_dispose;window.reentrantFault=Error('expected reentrant detach failure');
+      window.reentrantDetachCalls=0;window.reentrantWheel=null;let failed=false;
+      el.removeEventListener=function(event,fn,...args){
+        if(event!=='wheel'||(reentrantWheel&&fn!==reentrantWheel))return remove.call(this,event,fn,...args);
+        reentrantWheel??=fn;reentrantDetachCalls++;reentrantRetire();
+        if(timing==='before'&&!failed){failed=true;throw reentrantFault;}
+        const result=remove.call(this,event,fn,...args);
+        if(timing==='after'&&!failed){failed=true;throw reentrantFault;}return result;
+      };
+      window.restoreReentrantProvider=()=>{el.removeEventListener=remove;};
+    }""",timing)
+    try:
+        if route=='framework':
+            page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+            assert page.evaluate('()=>reentrantDetachCalls===1&&!reentrantTarget._alg_graphs_dispose&&reentrantTarget.abort_signal.aborted')
+        else:
+            result=page.evaluate("""()=>{let exact=false,failed=false;try{reentrantRetire();}catch(error){failed=true;exact=error===reentrantFault;}return {failed,exact,calls:reentrantDetachCalls};}""")
+            assert result==dict(failed=timing!='none',exact=timing!='none',calls=1)
+            page.evaluate('()=>{reentrantRetire();reentrantRetire();}')
+            assert page.evaluate('()=>reentrantDetachCalls')==(1 if timing=='none' else 2)
+            page.evaluate('()=>{restoreReentrantProvider();reentrantInit.after_layout();}')
+            assert page.evaluate('()=>reentrantTarget._alg_graphs_dispose&&reentrantTarget._alg_graphs_dispose!==reentrantRetire')
+            page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+            page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        assert page.evaluate("""()=>{let count=0;const raf=requestAnimationFrame;window.requestAnimationFrame=function(...args){count++;return raf.apply(this,args);};
+          try{reentrantRetire();reentrantWheel();}finally{window.requestAnimationFrame=raf;}return count===0;}""")
+    finally:page.evaluate('()=>restoreReentrantProvider()')
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after reentrant cleanup')

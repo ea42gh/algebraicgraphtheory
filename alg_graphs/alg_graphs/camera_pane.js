@@ -32,7 +32,7 @@ for (const view of views) {
   const original = original_layout.bind(view);
   const revisionOnly = typeof revision_camera !== "undefined" && revision_camera;
   let requested = signature({camera: revisionOnly ? null : JSON.parse(initial_camera), revision: initial_revision});
-  let retired = false, cleanupComplete = false, installing = true;
+  let retired = false, cleanupComplete = false, installing = true, disposing = false;
   const completed = new Set();
   const acquired = new Set(["frame"]);
   let live = null;
@@ -118,28 +118,31 @@ for (const view of views) {
     try {action(); completed.add(key);} catch (error) {errors.push(error);}
   };
   const dispose = () => {
-    if (cleanupComplete) return;
+    if (cleanupComplete || disposing) return;
     retired = true;
     if (installing) return;
+    disposing = true;
     const errors = [];
-    stage(errors, 'wheel', () => container.removeEventListener("wheel", wheel, true));
-    for (const event of starts) stage(errors, 'start:'+event, () => container.removeEventListener(event, begin, true));
-    for (const event of events) stage(errors, 'end:'+event, () => container.removeEventListener(event, release, true));
-    for (const event of camera_events) stage(errors, 'camera:'+event, () => container.removeListener?.(event, camera_change));
-    stage(errors, 'frame', cancel_capture);
-    live = null;
-    intent = null;
-    stage(errors, 'layout', () => {if (view._layout_data === layout) view._layout_data = original_layout;});
-    stage(errors, 'remove', () => {if (view.remove === remove) view.remove = original_remove;});
-    // Metadata deletion depends on successful resource cleanup. Retain the
-    // exact disposer while any independent stage still needs a retry.
-    if (!errors.length) stage(errors, 'marker', () => {
-      if (view._alg_graphs_camera_layout === layout) delete view._alg_graphs_camera_layout;
-    });
-    if (!errors.length) stage(errors, 'helper', () => {
-      if (view._alg_graphs_dispose === dispose) delete view._alg_graphs_dispose;
-    });
-    cleanupComplete = errors.length === 0;
+    try {
+      stage(errors, 'wheel', () => container.removeEventListener("wheel", wheel, true));
+      for (const event of starts) stage(errors, 'start:'+event, () => container.removeEventListener(event, begin, true));
+      for (const event of events) stage(errors, 'end:'+event, () => container.removeEventListener(event, release, true));
+      for (const event of camera_events) stage(errors, 'camera:'+event, () => container.removeListener?.(event, camera_change));
+      stage(errors, 'frame', cancel_capture);
+      live = null;
+      intent = null;
+      stage(errors, 'layout', () => {if (view._layout_data === layout) view._layout_data = original_layout;});
+      stage(errors, 'remove', () => {if (view.remove === remove) view.remove = original_remove;});
+      // Metadata deletion depends on successful resource cleanup. Retain the
+      // exact disposer while any independent stage still needs a retry.
+      if (!errors.length) stage(errors, 'marker', () => {
+        if (view._alg_graphs_camera_layout === layout) delete view._alg_graphs_camera_layout;
+      });
+      if (!errors.length) stage(errors, 'helper', () => {
+        if (view._alg_graphs_dispose === dispose) delete view._alg_graphs_dispose;
+      });
+      cleanupComplete = errors.length === 0;
+    } finally {disposing = false;}
     report(errors);
   };
   const remove = function(...args) {

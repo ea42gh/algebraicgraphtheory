@@ -113,3 +113,29 @@ source notebooks/templates validate. Evidence: build/quality/r103-* and
 build/executed/r103/. Cleanup reentrancy after installation remains R104's next
 step; deferred acquisition retirement does not pretend a still-running provider
 has already returned or completed cleanup.
+
+### R104 - complete
+
+An explicit cleanup-attempt scope prevents recursive provider stages. Nested
+requests defer to the outer attempt; a finally block releases the scope even
+on error so later retry remains possible. Independent stages and exact error
+reporting are unchanged. Identity-checked completed effects preserve replacement
+owners, including a lifetime installed reentrantly during metadata release.
+
+Twenty-one new bounded recursion counterexamples fail against R103; an additional
+replacement-owner control remains valid. All 267 frontend tests pass. Both final
+full Python suites pass 2,030 tests; focused verification passes 93 configuration
+and 224 model checks per stack. All three notebooks execute, all 53 source
+notebooks/templates validate, and fresh source/isolated-wheel smoke passes. Final
+Chromium/WebKit jobs each pass 89 combined cases per stack (341 other browser cases
+deselected), including eight new explicit/framework reentrant cleanup and retry
+histories in 2D/3D, plus the earlier installation, native drain, viewport, prewarm,
+cleanup failure and surviving-caller controls. Strict recording stays active
+through context close and acknowledged backend shutdown.
+
+All 34 installed Python/JS sources and fresh wheel entries match the checkout on
+both endpoints, with pinned native array-contract fingerprints retained. Evidence:
+build/quality/r104-*, r101-r104-{source-versions,wheel-fingerprints,panel-*}, and
+build/executed/r104/. The [final results](viewer-r101-r104-results.md) record commits,
+rating, hosted execution status and remaining release gates. No dependency floor
+or additional native method override was added by this cleanup correction.

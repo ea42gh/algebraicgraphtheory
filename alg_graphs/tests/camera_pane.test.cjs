@@ -437,3 +437,45 @@ test('initial camera snapshot failure rolls back its published cleanup owner',()
   assert.throws(f.install,/camera snapshot failed/);assert.equal(f.view._alg_graphs_dispose,undefined);
   f.install();f.dispose();for(const entries of f.listeners.values())assert.equal(entries.size,0);
 });
+
+
+for(const key of ['wheel','plotly_relayout','frame','_layout_data','remove','_alg_graphs_camera_layout','_alg_graphs_dispose'])for(const timing of ['none','before','after'])test(`camera cleanup joins reentrant ${key} while retaining ${timing} fault retry`,()=>{
+  const error=Error('reentrant cleanup fault');let active=false,failed=false,calls=0,retire;
+  const action=operation=>{
+    if(++calls>10)throw Error('unexpected recursive cleanup');
+    retire();
+    if(timing==='before'&&!failed){failed=true;throw error;}
+    const result=operation();
+    if(timing==='after'&&!failed){failed=true;throw error;}
+    return result;
+  };
+  const f=fixture({direct:true,intercept:t=>new Proxy(t,{
+    set(target,name,value){return active&&name===key?action(()=>Reflect.set(target,name,value)):Reflect.set(target,name,value);},
+    deleteProperty(target,name){return active&&name===key?action(()=>Reflect.deleteProperty(target,name)):Reflect.deleteProperty(target,name);}
+  })});f.install();retire=f.view._alg_graphs_dispose;
+  if(key==='wheel'||key==='plotly_relayout'){
+    const method=key==='wheel'?'removeEventListener':'removeListener',original=f.view.container[method];
+    f.view.container[method]=function(event,...args){return active&&event===key?action(()=>original.call(this,event,...args)):original.call(this,event,...args);};
+  }
+  f.emit('pointerup');
+  if(key==='frame'){const cancel=f.context.cancelAnimationFrame;f.context.cancelAnimationFrame=id=>active?action(()=>cancel(id)):cancel(id);}
+  active=true;
+  if(timing==='none')assert.doesNotThrow(retire);else assert.throws(retire,e=>e===error);
+  f.flush();assert.equal(f.plot.relayout_data,undefined);
+  retire();retire();assert.equal(calls,timing==='none'||(timing==='after'&&['_layout_data','remove','_alg_graphs_camera_layout','_alg_graphs_dispose'].includes(key))?1:2);
+  assert.equal(f.pending.size,0);for(const entries of f.listeners.values())assert.equal(entries.size,0);
+  active=false;f.install();const fresh=f.view._alg_graphs_dispose;retire();assert.equal(f.view._alg_graphs_dispose,fresh);f.dispose();
+});
+
+
+test('reentrant metadata release preserves a replacement installed by its later owner',()=>{
+  let active=false,retire,f;
+  f=fixture({direct:true,intercept:target=>new Proxy(target,{deleteProperty(t,key){
+    const result=Reflect.deleteProperty(t,key);
+    if(active&&key==='_alg_graphs_dispose'){active=false;retire();f.install();}
+    return result;
+  }})});f.install();retire=f.view._alg_graphs_dispose;active=true;retire();
+  const fresh=f.view._alg_graphs_dispose,layout=f.view._layout_data;
+  assert.equal(typeof fresh,'function');assert.notEqual(fresh,retire);assert.notEqual(layout,f.originalLayout);
+  retire();assert.equal(f.view._alg_graphs_dispose,fresh);assert.equal(f.view._layout_data,layout);f.dispose();
+});
