@@ -427,3 +427,14 @@ executed notebooks per endpoint, 53 source notebook/template checks, fresh
 source/isolated-wheel smoke and matching installed/wheel source fingerprints.
 The reassessment is 4.0/5. Private compatibility contracts, hosted quota, deployed
 OS/AT/physical-GPU and full performance gates remain explicit limitations.
+
+
+The [independent R101-R104 review](viewer-r101-r104-review.md) rates the result
+3.8/5. Original cases pass, but R105-R107 reproduce unowned native viewport
+publication (lost intent, stranded flag and throttled post-close writes), viewport
+cleanup recursion, and nontransactional viewport/native guard installation.
+The camera protocol improvements are confirmed; the parallel viewport/native
+protocols remain incomplete. Fresh evidence: 267 frontend tests, 317 focused Python
+checks per stack, 89 existing browser cases per engine/stack, three executed
+notebooks per stack, and 24 native counterexample histories across both endpoints
+and engines. Hosted quota and deployed OS/AT/GPU/performance gates remain open.
