@@ -438,3 +438,13 @@ protocols remain incomplete. Fresh evidence: 267 frontend tests, 317 focused Pyt
 checks per stack, 89 existing browser cases per engine/stack, three executed
 notebooks per stack, and 24 native counterexample histories across both endpoints
 and engines. Hosted quota and deployed OS/AT/GPU/performance gates remain open.
+
+
+The [R105–R107 plan](viewer-r105-r107-plan.md) is implemented in order. Native
+viewport publication now uses exact echo snapshots and flag leases with cancellable
+throttles; viewport cleanup joins reentrant attempts; native/viewport installers
+share transactional acquisition and retry ownership. [Results and rating](viewer-r105-r107-results.md):
+4.1/5, 336 frontend tests, 2,030 full Python tests per stack, three executed notebooks
+per stack, 126 affected cases per engine/stack, 54 source notebooks/templates and
+34 matching installed/wheel source hashes. Private compatibility code and external
+hosted/platform/AT/GPU/performance gates remain limits; no dependency floor changed.

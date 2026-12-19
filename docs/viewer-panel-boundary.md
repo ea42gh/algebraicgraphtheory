@@ -168,3 +168,28 @@ attempt even on error. Retirement makes queued work inert immediately. Independe
 identity-checked stages still execute, incomplete cleanup remains retryable, and
 saved retired handles preserve successor ownership. This fixes viewer-owned
 lifecycle logic; no additional Panel/Plotly override is introduced.
+
+
+## Shared viewport/native acquisition journal (R107)
+
+Viewport adapters and native controller installation share attempted-resource,
+installation, retirement, disposal-attempt and completion rules. Rollback handles
+are published first. Providers may throw before or after effects; cancellation
+inside a provider defers physical cleanup until it returns. Completed releases are
+not repeated, failed stages retain retry ownership, and later bindings are preserved
+by identity checks. Setup plus rollback failures remain observable together.
+
+Successful native guards remain for the native view lifetime; their rollback handle
+only retires an unfinished installation. Normal adapter retirement restores only
+adapter bindings. Incomplete native rollback blocks new guard/adapter acquisition.
+Initializer requests require an active viewport lifetime and the exact submit
+function it owns, including during reentrant setup and failed rollback. Camera
+acquisition retains its separately tested earlier implementation of the same phase
+protocol; this change does not claim all frontend lifecycle code is unified.
+
+R106/R107 fix viewer-owned installation/disposal logic. R105 replaces the private
+Panel viewport publisher contract; removal requires upstream exception-safe,
+abort-aware publication/throttle behavior plus the viewer's exact echo/intent tests.
+No HoloViews code, dependency source fork, global prototype/error patch, forced click
+or gesture sleep is added. Existing private native queue, camera scene and Python
+model hooks remain version-qualified compatibility debt.

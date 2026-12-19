@@ -2,11 +2,65 @@
 // Plotly owns view.container. Install before first layout so another view's
 // initial viewport cannot relayout an uninitialized or non-Plotly element.
 const target_view = view.parent?._child_views?.get(data.target);
+// One acquisition journal serves two lifetimes: a failed native installation
+// rolls back, while a successful native controller remains until view collection.
+// Viewport adapters use the same journal for both rollback and normal retirement.
+const createInstallation = (label, retire, releaseHandle, cancelled = () => false) => {
+  let installing = true, retired = false, disposing = false, complete = false;
+  const stages = [];
+  const dispose = () => {
+    if (complete || disposing) return;
+    retired = true;
+    retire();
+    if (installing) return;
+    disposing = true;
+    const errors = [];
+    try {
+      for (const stage of stages) {
+        if (stage.complete) continue;
+        try {stage.release(); stage.complete = true;} catch (error) {errors.push(error);}
+      }
+      if (!errors.length) {
+        try {releaseHandle(); complete = true;} catch (error) {errors.push(error);}
+      }
+    } finally {disposing = false;}
+    if (errors.length === 1) throw errors[0];
+    if (errors.length) throw new AggregateError(errors, `${label} cleanup failed`);
+  };
+  const check = () => {
+    const interrupted = cancelled();
+    if (retired || interrupted) {
+      retired = true; retire();
+      throw Error(`${label} retired during installation`);
+    }
+  };
+  return {
+    dispose, check,
+    get ready() {return !installing && !retired;},
+    acquire(action, release) {
+      check();
+      stages.push({release, complete:false});
+      action();
+      check();
+    },
+    finish() {check(); installing = false;},
+    fail(error) {
+      installing = false;
+      try {dispose();}
+      catch (cleanup) {throw new AggregateError([error, cleanup], `${label} installation and rollback failed`);}
+      throw error;
+    },
+  };
+};
 // Native work has the Bokeh view's lifetime, not one adapter installation.
 // Keep one guard layer until that view is collected: restoring these methods
 // on adapter retirement would revive already scheduled native work.
-if (target_view && !target_view._alg_graphs_native_lifecycle) {
-  let terminal = false;
+if (target_view && !target_view._alg_graphs_native_lifecycle &&
+    target_view.is_destroyed !== true && target_view.abort_signal?.aborted !== true) {
+  let terminal = false, installed = false;
+  const lifetime = createInstallation('Native adapter', () => {terminal = true;}, () => {
+    if (target_view._alg_graphs_native_lifecycle === helper) delete target_view._alg_graphs_native_lifecycle;
+  }, () => dead());
   const dead = () => terminal || target_view.is_destroyed === true || target_view.abort_signal?.aborted === true;
   const bindings = new Map();
   const drains = new Set();
@@ -29,7 +83,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
     if (viewportTimer !== null) {window.clearTimeout(viewportTimer); viewportTimer = null;}
   };
   const publishViewport = viewport => {
-    if (dead() || target_view._settingViewport) return;
+    if (dead() || !installed || target_view._settingViewport) return;
     const frame = {viewport:structuredClone(viewport), lease:claimSetting(undefined)};
     publication = frame;
     try {target_view.model.viewport = viewport;}
@@ -38,22 +92,25 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
       if (publication === frame) publication = null;
     }
   };
+  let publisher = null;
   const configureViewport = function() {
+    if (dead()) return;
     cancelViewport();
     const generation = publisherGeneration;
     let lastRan = 0;
-    this._setViewport = viewport => {
-      if (dead() || generation !== publisherGeneration) return;
+    publisher = viewport => {
+      if (dead() || !installed || generation !== publisherGeneration) return;
       if (this.model.viewport_update_policy !== 'throttle') return publishViewport(viewport);
       if (viewportTimer !== null) {window.clearTimeout(viewportTimer); viewportTimer = null;}
       const remaining = this.model.viewport_update_throttle - (Date.now() - lastRan);
       if (remaining <= 0) {publishViewport(viewport); lastRan = Date.now();}
       else viewportTimer = window.setTimeout(() => {
         viewportTimer = null;
-        if (dead() || generation !== publisherGeneration) return;
+        if (dead() || !installed || generation !== publisherGeneration) return;
         publishViewport(viewport); lastRan = Date.now();
       }, remaining);
     };
+    this._setViewport = publisher;
   };
   const cancelDrains = () => {
     cancelViewport();
@@ -62,34 +119,6 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
     for (const lease of drains) lease.pending.length = 0;
     if (Array.isArray(target_view._pending_updates)) target_view._pending_updates.length = 0;
   };
-  target_view.abort_signal?.addEventListener?.('abort', cancelDrains, {once:true});
-  for (const name of ['plot', 'resize_layout', '_updateViewportProperty', '_install_callbacks', '_apply_pending_updates']) {
-    const original = target_view[name];
-    if (typeof original !== 'function') continue;
-    const async = name === 'plot' || name === '_apply_pending_updates';
-    const guarded = function(...args) {
-      if (dead()) {
-        if (name === 'resize_layout') this._rendered = false;
-        return async ? Promise.resolve() : undefined;
-      }
-      if (name !== '_apply_pending_updates' || !Array.isArray(this._pending_updates)) return original.apply(this, args);
-      const lease = {pending:this._pending_updates};
-      drains.add(lease);
-      let result;
-      try {result = original.apply(this, args);}
-      catch (error) {drains.delete(lease); throw error;}
-      // Return the cleanup continuation so an ignored native rejection stays
-      // observable. A handled-and-discarded observer would silently swallow it.
-      return result.finally(() => drains.delete(lease));
-    };
-    bindings.set(name, guarded);
-    target_view[name] = guarded;
-  }
-  if (typeof target_view._updateSetViewportFunction === 'function') {
-    bindings.set('_updateSetViewportFunction', configureViewport);
-    target_view._updateSetViewportFunction = configureViewport;
-    configureViewport.call(target_view);
-  }
   let removal = null;
   const notify = errors => {
     if (!errors.length) return;
@@ -98,10 +127,16 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
     // child removals/builds. Report the same failure after that synchronous stage.
     queueMicrotask(() => {throw error;});
   };
-  target_view._alg_graphs_native_lifecycle = {
+  const helper = {
     bindings, claimSetting, releaseSetting,
+    get ready() {return installed && !dead();},
+    rollback() {if (!installed) lifetime.dispose();},
     get publication() {return publication?.viewport;},
-    terminate() {terminal = true; cancelDrains(); target_view._rendered = false;},
+    terminate() {
+      terminal = true;
+      if (!installed) lifetime.dispose();
+      try {cancelDrains();} finally {target_view._rendered = false;}
+    },
     report(errors) {if (removal) removal.errors.push(...errors); else notify(errors);},
     remove(work) {
       if (removal) return work(removal.errors);
@@ -112,6 +147,51 @@ if (target_view && !target_view._alg_graphs_native_lifecycle) {
       finally {removal = null; notify(frame.errors);}
     },
   };
+  try {
+    target_view._alg_graphs_native_lifecycle = helper;
+    lifetime.check();
+    lifetime.acquire(() => {}, cancelViewport);
+    const originalSetter = target_view._setViewport;
+    lifetime.acquire(() => {}, () => {
+      if (publisher && target_view._setViewport === publisher) target_view._setViewport = originalSetter;
+    });
+    lifetime.acquire(() => target_view.abort_signal?.addEventListener?.('abort', cancelDrains, {once:true}),
+      () => target_view.abort_signal?.removeEventListener?.('abort', cancelDrains));
+    for (const name of ['plot', 'resize_layout', '_updateViewportProperty', '_install_callbacks', '_apply_pending_updates']) {
+      const original = target_view[name];
+      if (typeof original !== 'function') continue;
+      const async = name === 'plot' || name === '_apply_pending_updates';
+      const guarded = function(...args) {
+        if (dead() || !installed) {
+          if (name === 'resize_layout') this._rendered = false;
+          return async ? Promise.resolve() : undefined;
+        }
+        if (name !== '_apply_pending_updates' || !Array.isArray(this._pending_updates)) return original.apply(this, args);
+        const lease = {pending:this._pending_updates};
+        drains.add(lease);
+        let result;
+        try {result = original.apply(this, args);}
+        catch (error) {drains.delete(lease); throw error;}
+        // Return the cleanup continuation so an ignored native rejection stays
+        // observable. A handled-and-discarded observer would silently swallow it.
+        return result.finally(() => drains.delete(lease));
+      };
+      bindings.set(name, guarded);
+      lifetime.acquire(() => {target_view[name] = guarded;}, () => {
+        if (target_view[name] === guarded) target_view[name] = original;
+      });
+    }
+    if (typeof target_view._updateSetViewportFunction === 'function') {
+      bindings.set('_updateSetViewportFunction', configureViewport);
+      const original = target_view._updateSetViewportFunction;
+      lifetime.acquire(() => {target_view._updateSetViewportFunction = configureViewport;}, () => {
+        if (target_view._updateSetViewportFunction === configureViewport) target_view._updateSetViewportFunction = original;
+      });
+      configureViewport.call(target_view);
+    }
+    lifetime.finish();
+    installed = true;
+  } catch (error) {lifetime.fail(error);}
 }
 if (target_view) {
   if (data.disposed) {
@@ -119,12 +199,18 @@ if (target_view) {
     for (const retire of [target_view._alg_graphs_dispose, target_view._alg_graphs_dispose_viewport]) {
       try {retire?.();} catch (error) {errors.push(error);}
     }
-    target_view._alg_graphs_native_lifecycle.report(errors);
+    const native = target_view._alg_graphs_native_lifecycle;
+    try {native?.rollback();} catch (error) {errors.push(error);}
+    if (native) native.report(errors);
+    else if (errors.length === 1) throw errors[0];
+    else if (errors.length) throw new AggregateError(errors, 'Viewport cleanup failed');
   }
-  else if (!target_view._alg_graphs_dispose_viewport) {
-    const original_update = target_view._updateViewportFromProperty;
-    const original_remove = target_view.remove;
-    let retired = false, cleanupComplete = false, disposing = false, applying = false, ownsSetting = false, publishing = null, queued = null;
+  else if (target_view._alg_graphs_native_lifecycle?.ready && !target_view._alg_graphs_dispose_viewport) {
+    let original_update, original_remove;
+    let retired = false, applying = false, ownsSetting = false, publishing = null, queued = null;
+    const lifetime = createInstallation('Viewport adapter', () => {retired = true;}, () => {
+      if (target_view._alg_graphs_dispose_viewport === dispose) delete target_view._alg_graphs_dispose_viewport;
+    }, () => !target_view._alg_graphs_native_lifecycle.ready);
     const pending = new Set();
     const ownedPromises = new WeakSet();
     let lastRelayout = null;
@@ -219,44 +305,9 @@ if (target_view) {
       return enqueue.call(target_view, payload, false, camera);
     };
     const attempt = (errors, stage) => {try {return stage();} catch (error) {errors.push(error);}};
-    const report = errors => {
-      if (errors.length === 1) throw errors[0];
-      if (errors.length) throw new AggregateError(errors, "Viewport cleanup failed");
-    };
-    const dispose = () => {
-      if (cleanupComplete || disposing) return;
-      retired = true;
-      disposing = true;
-      try {
-        for (const job of pending) job.viewport = null;
-        pending.clear();
-        queued = null;
-        lastRelayout = null;
-        const errors = [];
-        // Ownership includes final model publication, after self-observation
-        // suppression ends. Release it before a reentrant replacement accepts intent.
-        applying = false;
-        if (ownsSetting) attempt(errors, () => {
-          target_view._alg_graphs_native_lifecycle.releaseSetting(ownsSetting);
-          ownsSetting = false;
-        });
-        attempt(errors, () => {
-          if (target_view._updateViewportFromProperty === update)
-            target_view._updateViewportFromProperty = original_update;
-        });
-        attempt(errors, () => {if (target_view.remove === remove) target_view.remove = original_remove;});
-        attempt(errors, () => {
-          if (target_view._alg_graphs_submit_relayout === submit) delete target_view._alg_graphs_submit_relayout;
-        });
-        // Keep the exact disposer available if another stage needs a retry.
-        // A saved retired delegate must never remove a later lifetime's handles.
-        if (!errors.length) attempt(errors, () => {
-          if (target_view._alg_graphs_dispose_viewport === dispose) delete target_view._alg_graphs_dispose_viewport;
-        });
-        cleanupComplete = errors.length === 0;
-        report(errors);
-      } finally {disposing = false;}
-    };
+    const dispose = () => lifetime.dispose();
+    dispose.submit = submit;
+    Object.defineProperty(dispose, 'ready', {get:() => lifetime.ready});
     const remove = function(...args) {
       return target_view._alg_graphs_native_lifecycle.remove(errors => {
         attempt(errors, dispose);
@@ -266,12 +317,42 @@ if (target_view) {
         return attempt(errors, () => original_remove.apply(this, args));
       });
     };
-    target_view._updateViewportFromProperty = update;
-    target_view.remove = remove;
-    target_view._alg_graphs_dispose_viewport = dispose;
-    target_view._alg_graphs_submit_relayout = submit;
+    try {
+      // Publish rollback ownership before the first provider can reenter or fail.
+      target_view._alg_graphs_dispose_viewport = dispose;
+      lifetime.check();
+      original_update = target_view._updateViewportFromProperty;
+      lifetime.check();
+      original_remove = target_view.remove;
+      lifetime.check();
+      lifetime.acquire(() => {}, () => {
+        for (const job of pending) job.viewport = null;
+        pending.clear(); queued = null; lastRelayout = null; applying = false;
+      });
+      lifetime.acquire(() => {}, () => {
+        if (ownsSetting) {
+          target_view._alg_graphs_native_lifecycle.releaseSetting(ownsSetting);
+          ownsSetting = false;
+        }
+      });
+      lifetime.acquire(() => {target_view._updateViewportFromProperty = update;}, () => {
+        if (target_view._updateViewportFromProperty === update) target_view._updateViewportFromProperty = original_update;
+      });
+      lifetime.acquire(() => {target_view.remove = remove;}, () => {
+        if (target_view.remove === remove) target_view.remove = original_remove;
+      });
+      const originalSubmit = target_view._alg_graphs_submit_relayout;
+      lifetime.acquire(() => {target_view._alg_graphs_submit_relayout = submit;}, () => {
+        if (target_view._alg_graphs_submit_relayout !== submit) return;
+        if (originalSubmit === undefined) delete target_view._alg_graphs_submit_relayout;
+        else target_view._alg_graphs_submit_relayout = originalSubmit;
+      });
+      lifetime.finish();
+    } catch (error) {lifetime.fail(error);}
   }
-  if (!data.disposed && data.relayout_request && target_view._alg_graphs_submit_relayout) {
+  const viewportOwner = target_view._alg_graphs_dispose_viewport;
+  if (!data.disposed && data.relayout_request && viewportOwner?.ready &&
+      target_view._alg_graphs_submit_relayout === viewportOwner.submit) {
     target_view._alg_graphs_submit_relayout(data.relayout_request.payload,
       {source:data.id, sequence:data.relayout_request.sequence, coalesce_camera:data.relayout_request.coalesce_camera});
   }

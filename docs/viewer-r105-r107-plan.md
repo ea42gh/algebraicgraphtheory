@@ -54,3 +54,5 @@ Native browser viewport installation will use the actual initializer's viewport-
 only script so camera installation cannot intercept the injected remove fault.
 
 R106 complete: see [results](viewer-r105-r107-results.md).
+
+R107 complete: see [results and rating](viewer-r105-r107-results.md).

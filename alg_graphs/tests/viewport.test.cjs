@@ -536,3 +536,160 @@ for(const timing of ['none','before','after']) test(`viewport ${name} deletion j
   assert.equal(calls,1);retire();retire();assert.equal(calls,timing==='before'?2:1);
   assert.equal(proxy._alg_graphs_dispose_viewport,undefined);
 });
+
+for(const kind of ['viewport','native'])
+for(const timing of ['before','after','retire_before','retire_after']) test(`${kind} installation rolls back ${timing} acquisition`,()=>{
+  const f=fixture(),error=Error('acquisition failed');
+  let registrations=0,removals=0;const controller=new AbortController();f.target.abort_signal=controller.signal;
+  const add=controller.signal.addEventListener.bind(controller.signal),remove=controller.signal.removeEventListener.bind(controller.signal);
+  controller.signal.addEventListener=(...args)=>{registrations++;return add(...args);};
+  controller.signal.removeEventListener=(...args)=>{removals++;return remove(...args);};
+  if(kind==='viewport'){f.install();f.target._alg_graphs_dispose_viewport();}
+  const nativePlot=f.target.plot,name=kind==='viewport'?'remove':'resize_layout',original=f.target[name];
+  const update=f.target._updateViewportFromProperty;let value=original,armed=true;
+  Object.defineProperty(f.target,name,{configurable:true,get:()=>value,set(next){
+    if(!armed){value=next;return;}armed=false;
+    if(timing.endsWith('after'))value=next;
+    if(timing.startsWith('retire')){
+      if(kind==='viewport')f.target._alg_graphs_dispose_viewport();else f.target._alg_graphs_native_lifecycle.rollback();
+      if(timing.endsWith('before'))value=next;
+    }else throw error;
+  }});
+  assert.throws(f.install,e=>timing.startsWith('retire')?e.message.includes('retired during installation'):e===error);
+  assert.equal(value,original);assert.equal(f.target._updateViewportFromProperty,update);
+  assert.equal(f.target.plot,nativePlot);
+  assert.equal(f.target._alg_graphs_dispose_viewport,undefined);
+  if(kind==='native'){assert.equal(f.target._alg_graphs_native_lifecycle,undefined);assert.equal(registrations,removals);}
+  Object.defineProperty(f.target,name,{value,writable:true,configurable:true});
+  f.install();assert.equal(typeof f.target._alg_graphs_dispose_viewport,'function');
+  f.target._alg_graphs_dispose_viewport();assert.equal(f.target._updateViewportFromProperty,update);
+});
+for(const kind of ['viewport','native']) test(`${kind} rollback retains exact faults, blocks replacement and retries without stacking`,()=>{
+  const f=fixture(),setup=Error('setup'),rollback=Error('rollback');
+  if(kind==='viewport'){f.install();f.target._alg_graphs_dispose_viewport();}
+  const first=kind==='viewport'?'_updateViewportFromProperty':'plot',second=kind==='viewport'?'remove':'resize_layout';
+  const original=f.target[first];let value=original,failRestore=true,failSetup=true;
+  Object.defineProperty(f.target,first,{configurable:true,get:()=>value,set(next){if(next===original&&failRestore){failRestore=false;throw rollback;}value=next;}});
+  const next=f.target[second];Object.defineProperty(f.target,second,{configurable:true,get:()=>next,set(){if(failSetup){failSetup=false;throw setup;}}});
+  assert.throws(f.install,e=>e.errors?.[0]===setup&&e.errors?.[1]===rollback);
+  const pending=kind==='viewport'?f.target._alg_graphs_dispose_viewport:f.target._alg_graphs_native_lifecycle;
+  assert.ok(pending);f.install();assert.equal(kind==='viewport'?f.target._alg_graphs_dispose_viewport:f.target._alg_graphs_native_lifecycle,pending);
+  Object.defineProperty(f.target,second,{value:next,writable:true,configurable:true});
+  if(kind==='viewport')pending();else pending.rollback();
+  assert.equal(f.target[first],original);f.install();assert.notEqual(kind==='viewport'?f.target._alg_graphs_dispose_viewport:f.target._alg_graphs_native_lifecycle,pending);
+});
+
+for(const kind of ['viewport','native'])
+for(const name of (kind==='viewport'?['_updateViewportFromProperty','remove','_alg_graphs_submit_relayout','_alg_graphs_dispose_viewport']:['plot','resize_layout','_updateSetViewportFunction','_setViewport','_alg_graphs_native_lifecycle']))
+for(const timing of ['before','after']) test(`${kind} attempted ${name} binding rolls back ${timing} provider failure`,async()=>{
+  const f=fixture(),error=Error('binding failure');f.target._updateSetViewportFunction=()=>{};f.target._setViewport=()=>{};
+  const controller=new AbortController(),listeners=new Set();f.target.abort_signal=controller.signal;
+  const add=controller.signal.addEventListener.bind(controller.signal),remove=controller.signal.removeEventListener.bind(controller.signal);
+  controller.signal.addEventListener=(event,fn,...args)=>{listeners.add(fn);return add(event,fn,...args);};
+  controller.signal.removeEventListener=(event,fn,...args)=>{listeners.delete(fn);return remove(event,fn,...args);};
+  if(kind==='viewport'){f.install();f.target._alg_graphs_dispose_viewport();}
+  const names=['plot','resize_layout','_updateSetViewportFunction','_setViewport','_updateViewportFromProperty','remove','_alg_graphs_submit_relayout'];
+  const originals=new Map(names.map(key=>[key,f.target[key]]));
+  let value=f.target[name],armed=true,saved;
+  Object.defineProperty(f.target,name,{configurable:true,get:()=>value,set(next){
+    if(!armed){value=next;return;}saved=next;armed=false;if(timing==='after')value=next;throw error;
+  }});
+  assert.throws(f.install,e=>e===error);
+  for(const [key,original] of originals)assert.equal(f.target[key],original,key);
+  assert.equal(f.target._alg_graphs_dispose_viewport,undefined);
+  if(kind==='native'){assert.equal(f.target._alg_graphs_native_lifecycle,undefined);assert.equal(listeners.size,0);}
+  if(['plot','_updateSetViewportFunction','_setViewport','_updateViewportFromProperty','_alg_graphs_submit_relayout'].includes(name)&&typeof saved==='function'){
+    await saved.call(f.target,{'xaxis.range':[7,9]});assert.equal(f.calls.length,0);
+    for(const [key,original] of originals)assert.equal(f.target[key],original,key);
+  }
+  Object.defineProperty(f.target,name,{value:f.target[name],writable:true,configurable:true});f.install();
+  assert.equal(typeof f.target._alg_graphs_dispose_viewport,'function');
+});
+for(const timing of ['before','after','retire_before','retire_after']) test(`native abort-listener acquisition rolls back ${timing}`,()=>{
+  const f=fixture(),controller=new AbortController(),listeners=new Set(),error=Error('listener registration');
+  f.target.abort_signal=controller.signal;const signal=controller.signal,add=signal.addEventListener.bind(signal),remove=signal.removeEventListener.bind(signal);
+  signal.addEventListener=(event,fn,...args)=>{
+    if(timing.endsWith('after')){listeners.add(fn);add(event,fn,...args);}
+    if(!timing.startsWith('retire'))throw error;
+    f.target._alg_graphs_native_lifecycle.rollback();
+    if(timing.endsWith('before')){listeners.add(fn);add(event,fn,...args);}
+  };
+  signal.removeEventListener=(event,fn,...args)=>{listeners.delete(fn);return remove(event,fn,...args);};
+  const plot=f.target.plot;assert.throws(f.install,e=>timing.startsWith('retire')?e.message.includes('retired during installation'):e===error);
+  assert.equal(listeners.size,0);assert.equal(f.target.plot,plot);assert.equal(f.target._alg_graphs_native_lifecycle,undefined);
+});
+test('native listener rollback failure retains ownership and a later retry detaches once',()=>{
+  const f=fixture(),controller=new AbortController(),listeners=new Set(),setup=Error('setup'),rollback=Error('detach');f.target.abort_signal=controller.signal;
+  const signal=controller.signal,add=signal.addEventListener.bind(signal),remove=signal.removeEventListener.bind(signal);let fail=true,removals=0;
+  signal.addEventListener=(event,fn,...args)=>{listeners.add(fn);return add(event,fn,...args);};
+  signal.removeEventListener=(event,fn,...args)=>{removals++;if(fail){fail=false;throw rollback;}listeners.delete(fn);return remove(event,fn,...args);};
+  let resize=f.target.resize_layout;Object.defineProperty(f.target,'resize_layout',{configurable:true,get:()=>resize,set(){throw setup;}});
+  assert.throws(f.install,e=>e.errors?.[0]===setup&&e.errors?.[1]===rollback);
+  const pending=f.target._alg_graphs_native_lifecycle;f.install();assert.equal(f.target._alg_graphs_native_lifecycle,pending);assert.equal(listeners.size,1);
+  pending.rollback();pending.rollback();assert.equal(listeners.size,0);assert.equal(removals,2);
+  Object.defineProperty(f.target,'resize_layout',{value:resize,writable:true,configurable:true});f.install();assert.equal(listeners.size,1);
+});
+test('viewport acquisition preserves an existing submit owner across normal retirement',()=>{
+  const f=fixture(),submit=()=>{};f.target._alg_graphs_submit_relayout=submit;f.install();
+  f.target._alg_graphs_dispose_viewport();assert.equal(f.target._alg_graphs_submit_relayout,submit);
+});
+
+test('repeated failed native installations leave no stacked guards or abort registrations',async()=>{
+  const f=fixture(),controller=new AbortController(),listeners=new Set(),error=Error('resize binding');f.target.abort_signal=controller.signal;
+  const add=controller.signal.addEventListener.bind(controller.signal),remove=controller.signal.removeEventListener.bind(controller.signal);
+  controller.signal.addEventListener=(event,fn,...args)=>{listeners.add(fn);return add(event,fn,...args);};
+  controller.signal.removeEventListener=(event,fn,...args)=>{listeners.delete(fn);return remove(event,fn,...args);};
+  const plot=f.target.plot,resize=f.target.resize_layout;let saved;
+  Object.defineProperty(f.target,'resize_layout',{configurable:true,get:()=>resize,set(){saved=f.target.plot;throw error;}});
+  for(let i=0;i<2;i++){assert.throws(f.install,e=>e===error);assert.equal(f.target.plot,plot);assert.equal(listeners.size,0);await saved();assert.equal(f.state.plots,undefined);}
+  Object.defineProperty(f.target,'resize_layout',{value:resize,writable:true,configurable:true});f.install();assert.equal(listeners.size,1);
+});
+for(const kind of ['viewport','native']) test(`${kind} rollback preserves a later binding owner`,()=>{
+  const f=fixture(),error=Error('setup'),later=()=>{};if(kind==='viewport'){f.install();f.target._alg_graphs_dispose_viewport();}
+  const first=kind==='viewport'?'_updateViewportFromProperty':'plot',second=kind==='viewport'?'remove':'resize_layout',original=f.target[second];
+  Object.defineProperty(f.target,second,{configurable:true,get:()=>original,set(){f.target[first]=later;throw error;}});
+  assert.throws(f.install,e=>e===error);assert.equal(f.target[first],later);
+});
+test('native abort during acquisition restores attempted methods and blocks saved guards',async()=>{
+  const f=fixture(),controller=new AbortController();f.target.abort_signal=controller.signal;
+  const resize=f.target.resize_layout,plot=f.target.plot;let value=resize,saved;
+  Object.defineProperty(f.target,'resize_layout',{configurable:true,get:()=>value,set(next){value=next;if(next!==resize){saved=f.target.plot;controller.abort();}}});
+  assert.throws(f.install,e=>e.message==='Native adapter retired during installation');
+  assert.equal(f.target.plot,plot);assert.equal(f.target.resize_layout,resize);assert.equal(f.target._alg_graphs_native_lifecycle,undefined);
+  await saved();assert.equal(f.state.plots,undefined);
+});
+for(const mode of ['reenter','retire']) test(`viewport original-method getter can ${mode} after ownership is published`,()=>{
+  const f=fixture();f.install();f.target._alg_graphs_dispose_viewport();const original=f.target._updateViewportFromProperty;let value=original,armed=true,calls=0;
+  Object.defineProperty(f.target,'_updateViewportFromProperty',{configurable:true,get(){
+    if(armed){if(++calls>10)throw Error('getter recursion');armed=false;if(mode==='retire')f.target._alg_graphs_dispose_viewport();else f.install();}return value;
+  },set(next){value=next;}});
+  if(mode==='retire')assert.throws(f.install,e=>e.message==='Viewport adapter retired during installation');else f.install();
+  assert.equal(calls,1);f.target._alg_graphs_dispose_viewport?.();assert.equal(value,original);
+});
+
+for(const kind of ['viewport','native']) test(`${kind} incomplete installation never forwards initializer requests to a prior submit owner`,()=>{
+  const f=fixture();let forwarded=0;f.target._alg_graphs_submit_relayout=()=>{forwarded++;};
+  if(kind==='viewport'){f.install();f.target._alg_graphs_dispose_viewport();}
+  const first=kind==='viewport'?'_updateViewportFromProperty':'plot',second=kind==='viewport'?'remove':'resize_layout';
+  const original=f.target[first],other=f.target[second];let value=original;
+  Object.defineProperty(f.target,first,{configurable:true,get:()=>value,set(next){if(next===original)throw Error('rollback');value=next;}});
+  Object.defineProperty(f.target,second,{configurable:true,get:()=>other,set(){throw Error('setup');}});
+  f.data.relayout_request={sequence:901,payload:{}};assert.throws(f.install);
+  f.install();assert.equal(forwarded,0);
+});
+
+test('publisher reconfiguration keeps one timer, guard layer and abort subscription per native view',()=>{
+  const {getEventListeners}=require('node:events');
+  const f=fixture(),controller=new AbortController(),timers=new Map();let id=0;
+  f.context.Date={now:()=>100000};
+  f.target.abort_signal=controller.signal;f.target._updateSetViewportFunction=()=>{};
+  f.target.model.viewport_update_policy='throttle';f.target.model.viewport_update_throttle=10000;
+  f.context.window.setTimeout=fn=>{timers.set(++id,fn);return id;};f.context.window.clearTimeout=id=>timers.delete(id);
+  f.install();const helper=f.target._alg_graphs_native_lifecycle,plot=f.target.plot;
+  for(let i=0;i<50;i++){
+    f.target._updateSetViewportFunction();f.target._setViewport({'xaxis.range':[i,i+1]});f.target._setViewport({'xaxis.range':[i+2,i+3]});f.install();
+    assert.equal(timers.size,1);assert.equal(f.target.plot,plot);assert.equal(helper.bindings.size,6);
+    assert.equal(getEventListeners(controller.signal,'abort').length,1);
+  }
+  controller.abort();assert.equal(timers.size,0);assert.equal(getEventListeners(controller.signal,'abort').length,0);
+});

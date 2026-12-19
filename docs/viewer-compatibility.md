@@ -39,8 +39,8 @@ stable Python/Panel/Param/Plotly releases checked for this change. See the
    `pip check`, then repeat the same smoke checks outside the repository. Compare
    core dependency versions between source and wheel.
 
-The smoke script checks import origin, every active package module, all three bundled
-JavaScript files, 2D/3D basic and GUI figures, linked Bokeh model creation/JSON,
+The smoke script checks import origin, every active package module, bundled JavaScript
+resources through import-time loads and explicit reads, 2D/3D basic and GUI figures, linked Bokeh model creation/JSON,
 numeric marker preservation, one publication for a control edit, JSON settings
 round-trips and idempotent cleanup. It does not use `PYTHONPATH` or modify
 `sys.path`; a checkout cannot mask missing wheel modules/assets/dependencies.
@@ -49,7 +49,7 @@ Both jobs collect `build/compatibility/` (JUnit, installed versions and source/w
 smoke JSON) and built distributions even on execution failure. Failures before a
 runner starts cannot produce artifacts. Raw notebook outputs stay
 under ignored `build/executed/` and are not committed. The separate Node 22 job
-runs all three shipped JavaScript suites (33 cases).
+runs all shipped JavaScript suites selected by CI.
 
 ## Compatibility boundaries and corrections
 
@@ -120,7 +120,7 @@ or macOS environment lock. Normal user installation still uses the root
 package registry, resolve a clean environment from the root, install the build
 tools, and save `python -m pip freeze --all --exclude-editable` as the constraints
 snapshot. Retain the source-of-truth dependency bounds and rerun both complete
-jobs, all three JavaScript suites and live camera checks. Refresh the image digest and
+jobs, all shipped JavaScript suites and live camera checks. Refresh the image digest and
 document dated evidence together. Intermediate Python/dependency combinations,
 Windows/macOS CI remains additional coverage, not implied by these Linux jobs.
 The shared minimum/current browser matrix now checks actual controls, axe,
@@ -200,3 +200,10 @@ identify PR 15536's fix for that condition, alongside nested-layout corrections.
 Use the upstream patch instead of a viewer override of GridBoxView. All other
 minimum direct dependency pins and Python/Panel floors remain unchanged. Earlier
 3.10.0 results remain historical evidence; they do not qualify the new endpoint.
+
+
+The [R105–R107 results](viewer-r105-r107-results.md) qualify the native viewport
+publisher and transactional installation/disposal changes on both pinned endpoints.
+Fresh source/wheel byte comparisons enumerate every active Python/JS file, including
+all six bundled JavaScript assets; they supplement the smoke report's explicit asset
+list and import-time loads. The dependency floor remains Python 3.12 / Panel 1.11.

@@ -3091,3 +3091,75 @@ def test_viewport_cleanup_joins_reentrant_restoration_and_retry(page,viewer_url,
     page.wait_for_function("()=>cleanupViews.every(v=>{const size=v.container.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof size==='number'?size===29:Array.from(size).every(n=>n===29);})")
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after viewport retry')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('binding',['remove','_alg_graphs_submit_relayout'])
+@pytest.mark.parametrize('timing',['before','after','retire_before','retire_after'])
+def test_viewport_installation_is_transactional_and_retryable(page,viewer_url,dimension,binding,timing):
+    """R107: the actual viewport-only initializer rolls back partial effects and never captures an orphan on retry."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.transactionViews=('+_RENDERER_VIEWS+')();window.transactionTarget=transactionViews[0];window.transactionInit=Array.from(transactionTarget.parent._child_views.values()).find(v=>v.model.data?.target===transactionTarget.model);}')
+    page.wait_for_function('()=>transactionViews.length===2&&transactionViews.every(v=>v._plotInitialized&&!v._reacting&&v._alg_graphs_dispose_viewport)')
+    result=page.evaluate("""async options=>{const v=transactionTarget;v._alg_graphs_dispose();v._alg_graphs_dispose_viewport();
+      const originalUpdate=v._updateViewportFromProperty,originalRemove=v.remove,originalSubmit=v._alg_graphs_submit_relayout,error=Error('expected viewport acquisition failure');
+      let value=v[options.binding],update=originalUpdate,armed=true,attempted,exact=false;
+      Object.defineProperty(v,'_updateViewportFromProperty',{configurable:true,get:()=>update,set:next=>{if(next!==originalUpdate)attempted=next;update=next;}});
+      Object.defineProperty(v,options.binding,{configurable:true,get:()=>value,set:next=>{
+        if(!armed){value=next;return;}armed=false;if(options.timing.endsWith('after'))value=next;
+        if(options.timing.startsWith('retire')){v._alg_graphs_dispose_viewport();if(options.timing.endsWith('before'))value=next;}
+        else throw error;
+      }});
+      const payload=options.dimension===2?{'xaxis.range':[2,4]}:{'scene.camera.eye.x':1.6};
+      try{transactionInit.model.data.relayout_request={sequence:900,payload};}
+      catch(e){if(options.timing.startsWith('retire')){if(!e.message.includes('retired during installation'))throw e;exact=true;}else{if(e!==error)throw e;exact=true;}}
+      const restored=update===originalUpdate&&v.remove===originalRemove&&v._alg_graphs_submit_relayout===originalSubmit;
+      const missing=!v._alg_graphs_dispose_viewport;
+      Object.defineProperty(v,options.binding,{value,writable:true,configurable:true});
+      Object.defineProperty(v,'_updateViewportFromProperty',{value:update,writable:true,configurable:true});
+      const original=Plotly.relayout;let calls=0;
+      Plotly.relayout=function(el,...args){if(el===v.container)calls++;return original.call(this,el,...args);};
+      try{
+        if(attempted)await attempted.call(v);const inert=calls===0;
+        transactionInit.model.data.disposed=true;transactionInit.model.data.disposed=false;
+        await v._plot_promise;const accepted=v._updateViewportFromProperty;
+        transactionInit.model.data.disposed=true;
+        const retryRestored=v._updateViewportFromProperty===originalUpdate,before=calls;
+        await accepted.call(v);const successorInert=calls===before;
+        transactionInit.model.data.disposed=false;await v._plot_promise;transactionInit.after_layout();
+        return {exact,restored,missing,inert,retryRestored,successorInert,ready:v._alg_graphs_dispose_viewport?.ready===true&&v._alg_graphs_dispose_viewport.submit===v._alg_graphs_submit_relayout};
+      }finally{Plotly.relayout=original;}
+    }""",dict(dimension=dimension,binding=binding,timing=timing))
+    assert result==dict(exact=True,restored=True,missing=True,inert=True,retryRestored=True,successorInert=True,ready=True)
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.wait_for_function("()=>transactionViews.every(v=>{const size=v.container.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof size==='number'?size===29:Array.from(size).every(n=>n===29);})")
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after viewport acquisition recovery')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_viewport_installation_keeps_setup_and_rollback_errors_for_retry(page,viewer_url,dimension):
+    """R107: exact setup/rollback failures and incomplete ownership survive until a later explicit retry."""
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.rollbackViews=('+_RENDERER_VIEWS+')();window.rollbackTarget=rollbackViews[0];window.rollbackInit=Array.from(rollbackTarget.parent._child_views.values()).find(v=>v.model.data?.target===rollbackTarget.model);}')
+    page.wait_for_function('()=>rollbackViews.length===2&&rollbackViews.every(v=>v._plotInitialized&&!v._reacting&&v._alg_graphs_dispose_viewport)')
+    result=page.evaluate("""async()=>{const v=rollbackTarget;v._alg_graphs_dispose();v._alg_graphs_dispose_viewport();
+      const originalUpdate=v._updateViewportFromProperty,originalRemove=v.remove,setup=Error('expected viewport setup failure'),rollback=Error('expected viewport rollback failure');
+      let forwarded=0;v._alg_graphs_submit_relayout=()=>{forwarded++;};
+      let update=originalUpdate,remove=originalRemove,setupArmed=true,rollbackArmed=true,exact=false;
+      Object.defineProperty(v,'_updateViewportFromProperty',{configurable:true,get:()=>update,set:next=>{if(next===originalUpdate&&rollbackArmed){rollbackArmed=false;throw rollback;}update=next;}});
+      Object.defineProperty(v,'remove',{configurable:true,get:()=>remove,set:next=>{if(setupArmed){setupArmed=false;throw setup;}remove=next;}});
+      try{rollbackInit.model.data.relayout_request={sequence:901,payload:{}};}catch(e){exact=e.errors?.[0]===setup&&e.errors?.[1]===rollback;if(!exact)throw e;}
+      const pending=v._alg_graphs_dispose_viewport;rollbackInit.model.data.relayout_request={sequence:902,payload:{}};
+      const blocked=v._alg_graphs_dispose_viewport===pending;
+      Object.defineProperty(v,'_updateViewportFromProperty',{value:update,writable:true,configurable:true});
+      Object.defineProperty(v,'remove',{value:remove,writable:true,configurable:true});
+      pending();pending();const restored=v._updateViewportFromProperty===originalUpdate;
+      rollbackInit.model.data.relayout_request={sequence:903,payload:{}};await v._plot_promise;rollbackInit.after_layout();
+      return {exact,blocked,restored,forwarded,successor:v._alg_graphs_dispose_viewport!==pending&&v._alg_graphs_dispose_viewport.ready===true};
+    }""")
+    assert result==dict(exact=True,blocked=True,restored=True,forwarded=0,successor=True)
+    page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after rollback retry')
