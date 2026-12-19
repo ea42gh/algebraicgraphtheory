@@ -404,3 +404,14 @@ notebook/template checks and fresh source/isolated-wheel checks. The reassessmen
 is 4.0/5; private boundaries are inventoried with removal criteria. Hosted jobs
 remain quota-blocked; deployed OS/AT/physical-GPU and full performance release
 gates remain open. No dependency floor changed in this round.
+
+
+The [independent R97-R100 review](viewer-r97-r100-review.md) rates the result
+3.8/5. Original corrections pass their histories, but R101-R104 reproduce active
+native-drain dispatch after close, newer same-generation viewport intent dropped
+during final publication, unowned callbacks after partial camera installation,
+and a cleanup reentrancy regression introduced by R99. All four reproduce in
+Chromium/WebKit on both endpoints while 198 frontend, 303 focused Python per
+stack, three executed notebooks and 43 selected browser cases per engine/stack
+pass. Private boundary documentation helps but does not replace whole-lifetime
+contracts. Hosted/platform/AT/GPU and full performance gates remain open.
