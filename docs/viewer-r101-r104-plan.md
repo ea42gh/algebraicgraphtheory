@@ -91,3 +91,25 @@ r102-{red*,mutation-red,prewarm*,full*,complete*} and build/executed/r102-comple
 The main-pane callback/echo fix adds no native method override. Hidden prewarming
 retains its behavior through the shared lifecycle component; its small added
 wrapper/initializer cost is not a new full latency or GPU-memory qualification.
+
+### R103 - complete
+
+Camera setup publishes its disposer before acquiring observable resources. It
+records each attempted acquisition before provider effects, defers retirement
+requested inside an acquisition until that call unwinds, and rolls back failures.
+Only acquired stages are released; incomplete rollback retains inert ownership
+and blocks replacement. Exact original and rollback errors are preserved together.
+No new native method override or dependency floor was added.
+
+Twenty-six new shipped-source counterexamples fail against R102; two additional
+setup controls remain valid. All 245 frontend tests pass. Both endpoints pass
+93 configuration / 224 focused Python checks, execute companion/lifecycle/signal
+notebooks, and pass fresh source/isolated-wheel smoke. Chromium and WebKit each
+pass 51 cases per stack, including 16 before/after-effect registration failure or
+installation-retirement histories and two aggregate rollback/retry histories in
+2D/3D. Old callbacks remain inert, fresh camera capture/style edits work, hidden
+prewarm cleanup and independent caller controls survive public close. All 53
+source notebooks/templates validate. Evidence: build/quality/r103-* and
+build/executed/r103/. Cleanup reentrancy after installation remains R104's next
+step; deferred acquisition retirement does not pretend a still-running provider
+has already returned or completed cleanup.

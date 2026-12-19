@@ -397,3 +397,43 @@ test('a failed camera lifetime cannot install a replacement until retry complete
   assert.equal(f.plot.relayout_data,undefined);
   f.emit('pointerdown');f.emit('pointerup');for(let i=0;i<4;i++)f.flush();assert.ok(f.plot.relayout_data['scene.camera']);f.dispose();
 });
+
+
+for(const key of ['pointerdown','mousedown','keydown','wheel','mouseup','pointerup','plotly_relayouting','plotly_relayout','_alg_graphs_dispose','remove','_layout_data','_alg_graphs_camera_layout'])for(const after of [false,true])test(`camera installation rolls back ${key} (after effect: ${after})`,()=>{
+  const error=Error('camera setup failed');let armed=false;const captured=new Set();
+  const f=fixture({direct:true,intercept:t=>new Proxy(t,{set(target,name,value){if(armed&&name===key){armed=false;if(after)Reflect.set(target,name,value);throw error;}return Reflect.set(target,name,value);}})});
+  const method=key.startsWith('plotly_')?'on':'addEventListener',original=f.view.container[method];
+  f.view.container[method]=function(event,fn,...args){captured.add(fn);if(armed&&event===key){armed=false;if(after)original.call(this,event,fn,...args);throw error;}return original.call(this,event,fn,...args);};
+  armed=true;assert.throws(f.install,e=>e===error);
+  for(const entries of f.listeners.values())assert.equal(entries.size,0);
+  assert.equal(f.view._alg_graphs_dispose,undefined);assert.equal(f.view._alg_graphs_camera_layout,undefined);
+  assert.equal(f.view._layout_data,f.originalLayout);assert.equal(f.view.remove,f.originalRemove);
+  for(const callback of captured)callback({'scene.camera':dragged});for(let i=0;i<4;i++)f.flush();
+  assert.equal(f.plot.relayout_data,undefined);assert.equal(f.pending.size,0);
+  f.install();f.dispose();for(const entries of f.listeners.values())assert.equal(entries.size,0);
+});
+
+test('camera setup retains inert rollback ownership and both errors when detaching fails',()=>{
+  const f=fixture({direct:true}),setup=Error('setup failed'),cleanup=Error('rollback failed');
+  const on=f.view.container.on,remove=f.view.container.removeEventListener;let failSetup=true,failCleanup=true;
+  f.view.container.on=function(...args){on.apply(this,args);if(failSetup){failSetup=false;throw setup;}};
+  f.view.container.removeEventListener=function(event,...args){if(event==='wheel'&&failCleanup){failCleanup=false;throw cleanup;}return remove.call(this,event,...args);};
+  assert.throws(f.install,e=>e.errors?.[0]===setup&&e.errors?.[1]===cleanup);
+  const retire=f.view._alg_graphs_dispose;assert.equal(typeof retire,'function');f.install();assert.equal(f.view._alg_graphs_dispose,retire);
+  f.emit('wheel');f.flush();assert.equal(f.pending.size,0);assert.equal(f.plot.relayout_data,undefined);
+  retire();f.install();f.dispose();for(const entries of f.listeners.values())assert.equal(entries.size,0);
+});
+
+for(const after of [false,true])test(`camera installation defers reentrant retirement until acquisition returns (after effect: ${after})`,()=>{
+  const f=fixture({direct:true}),add=f.view.container.addEventListener;let armed=true;
+  f.view.container.addEventListener=function(event,...args){if(armed&&event==='wheel'){armed=false;if(after)add.call(this,event,...args);f.view._alg_graphs_dispose?.();if(!after)add.call(this,event,...args);return;}return add.call(this,event,...args);};
+  assert.throws(f.install,/retired during installation/);for(const entries of f.listeners.values())assert.equal(entries.size,0);
+  assert.equal(f.view._alg_graphs_dispose,undefined);f.install();f.dispose();
+});
+
+test('initial camera snapshot failure rolls back its published cleanup owner',()=>{
+  const f=fixture({direct:true}),scene=f.view.container._fullLayout.scene._scene,get=scene.getCamera;let armed=true;
+  scene.getCamera=function(){if(armed){armed=false;throw Error('camera snapshot failed');}return get.call(this);};
+  assert.throws(f.install,/camera snapshot failed/);assert.equal(f.view._alg_graphs_dispose,undefined);
+  f.install();f.dispose();for(const entries of f.listeners.values())assert.equal(entries.size,0);
+});

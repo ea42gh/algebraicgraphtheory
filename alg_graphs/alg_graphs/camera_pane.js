@@ -32,8 +32,9 @@ for (const view of views) {
   const original = original_layout.bind(view);
   const revisionOnly = typeof revision_camera !== "undefined" && revision_camera;
   let requested = signature({camera: revisionOnly ? null : JSON.parse(initial_camera), revision: initial_revision});
-  let retired = false, cleanupComplete = false;
+  let retired = false, cleanupComplete = false, installing = true;
   const completed = new Set();
+  const acquired = new Set(["frame"]);
   let live = null;
   let frame = null;
   let generation = 0;
@@ -70,7 +71,6 @@ for (const view of views) {
     }
   };
   // Notebook embedding may not emit DocumentReady; capture before the first redraw too.
-  remember();
   const release = () => {
     if (retired) return;
     cancel_capture();
@@ -101,16 +101,12 @@ for (const view of views) {
     frame = requestAnimationFrame(settle);
   };
   const starts = ['pointerdown', 'mousedown', 'keydown'];
-  for (const event of starts) container.addEventListener(event, begin, true);
   const events = ["mouseup", "pointerup"];
   const wheel = () => {begin(); release();};
-  container.addEventListener("wheel", wheel, true);
-  for (const event of events) container.addEventListener(event, release, true);
   const camera_events = ["plotly_relayouting", "plotly_relayout"];
   const camera_change = payload => {
     if (!retired && payload && Object.keys(payload).some(key => key.startsWith("scene.camera"))) release();
   };
-  for (const event of camera_events) container.on?.(event, camera_change);
   const original_remove = view.remove;
   const attempt = (errors, stage) => {try {return stage();} catch (error) {errors.push(error);}};
   const report = errors => {
@@ -118,12 +114,13 @@ for (const view of views) {
     if (errors.length) throw new AggregateError(errors, "Camera cleanup failed");
   };
   const stage = (errors, key, action) => {
-    if (completed.has(key)) return;
+    if (!acquired.has(key) || completed.has(key)) return;
     try {action(); completed.add(key);} catch (error) {errors.push(error);}
   };
   const dispose = () => {
     if (cleanupComplete) return;
     retired = true;
+    if (installing) return;
     const errors = [];
     stage(errors, 'wheel', () => container.removeEventListener("wheel", wheel, true));
     for (const event of starts) stage(errors, 'start:'+event, () => container.removeEventListener(event, begin, true));
@@ -173,8 +170,29 @@ for (const view of views) {
     requested = input;
     return layout;
   };
-  view._alg_graphs_dispose = dispose;
-  view.remove = remove;
-  view._layout_data = layout;
-  view._alg_graphs_camera_layout = layout;
+  const acquire = (key, action) => {
+    // Claim before invoking a provider: it may throw after its effect or request
+    // retirement reentrantly. Cleanup waits until this acquisition unwinds.
+    acquired.add(key);
+    action();
+    if (retired) throw new Error('Camera adapter retired during installation');
+  };
+  try {
+    acquire('helper', () => {view._alg_graphs_dispose = dispose;});
+    remember();
+    if (retired) throw new Error('Camera adapter retired during installation');
+    acquire('remove', () => {view.remove = remove;});
+    acquire('layout', () => {view._layout_data = layout;});
+    for (const event of starts) acquire('start:'+event, () => container.addEventListener(event, begin, true));
+    acquire('wheel', () => container.addEventListener('wheel', wheel, true));
+    for (const event of events) acquire('end:'+event, () => container.addEventListener(event, release, true));
+    for (const event of camera_events) acquire('camera:'+event, () => container.on?.(event, camera_change));
+    acquire('marker', () => {view._alg_graphs_camera_layout = layout;});
+    installing = false;
+  } catch (error) {
+    installing = false;
+    try {dispose();}
+    catch (cleanup) {throw new AggregateError([error, cleanup], 'Camera installation and rollback failed');}
+    throw error;
+  }
 }

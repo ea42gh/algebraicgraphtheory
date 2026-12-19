@@ -2899,3 +2899,76 @@ def test_owned_prewarm_native_work_stops_after_gui_close(page,viewer_url,dimensi
         assert result==dict(after=0,layout=False,destroyed=True)
     finally:page.evaluate('()=>{Plotly.relayout=prewarmRelayout;Plotly.react=prewarmReact;Plotly.newPlot=prewarmNewPlot;}')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after prewarm close')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('event',['wheel','plotly_relayouting'])
+@pytest.mark.parametrize('mode',['throw_before','throw_after','retire_before','retire_after'])
+def test_camera_installation_rolls_back_every_acquired_resource(page,viewer_url,dimension,event,mode):
+    """R103: a failed/cancelled registration leaves no unowned callback; a later install and controls recover."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.installViews=('+_RENDERER_VIEWS+')();window.installTarget=installViews[0];window.installInit=Array.from(installTarget.parent._child_views.values()).find(v=>v.model.data?.target===installTarget.model);}')
+    page.wait_for_function('()=>installViews.length===2&&installViews.every(v=>v._plotInitialized&&!v._reacting&&v._alg_graphs_dispose)')
+    result=page.evaluate("""options=>{
+      const v=installTarget,el=v.container;v._alg_graphs_dispose();
+      const add=el.addEventListener,remove=el.removeEventListener,on=el.on;
+      window.failedCameraCallbacks=new Set();window.installDOM=new Map();window.installPublications=0;
+      v.model.properties.relayout_data.change.connect(()=>installPublications++);
+      let armed=true;
+      const attempt=(event,fn,action)=>{
+        failedCameraCallbacks.add(fn);
+        if(!armed||event!==options.event)return action();armed=false;
+        if(options.mode.endsWith('after'))action();
+        if(options.mode.startsWith('throw'))throw Error('expected camera acquisition failure');
+        v._alg_graphs_dispose();
+        if(options.mode.endsWith('before'))action();
+      };
+      el.addEventListener=function(event,fn,...args){return attempt(event,fn,()=>{if(!installDOM.has(event))installDOM.set(event,new Set());installDOM.get(event).add(fn);return add.call(this,event,fn,...args);});};
+      el.removeEventListener=function(event,fn,...args){installDOM.get(event)?.delete(fn);return remove.call(this,event,fn,...args);};
+      el.on=function(event,fn,...args){return attempt(event,fn,()=>on.call(this,event,fn,...args));};
+      window.restoreInstallProvider=()=>{el.addEventListener=add;el.removeEventListener=remove;el.on=on;};
+      let error;try{installInit.after_layout();}catch(e){error=e.message;}
+      let frames=0;const raf=requestAnimationFrame;window.requestAnimationFrame=function(...args){frames++;return raf.apply(this,args);};
+      try{for(const callback of failedCameraCallbacks)callback({'scene.camera':{}});}finally{window.requestAnimationFrame=raf;}
+      return {error,helper:!!v._alg_graphs_dispose,marker:!!v._alg_graphs_camera_layout,listeners:[...installDOM.values()].reduce((n,s)=>n+s.size,0),frames,published:installPublications};
+    }""",dict(event=event,mode=mode))
+    try:
+        assert result==dict(error='expected camera acquisition failure' if mode.startswith('throw') else 'Camera adapter retired during installation',helper=False,marker=False,listeners=0,frames=0,published=0)
+        page.evaluate('()=>{restoreInstallProvider();installInit.after_layout();}')
+        assert page.evaluate('()=>typeof installTarget._alg_graphs_dispose==="function"')
+        if dimension==3:
+            page.evaluate("()=>{installTarget.container.dispatchEvent(new Event('pointerdown'));installTarget.container.dispatchEvent(new Event('pointerup'));}")
+            page.wait_for_function('()=>installPublications>0')
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+        page.wait_for_function("()=>installViews.every(v=>{const size=v.container.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof size==='number'?size===29:Array.from(size).every(n=>n===29);})")
+    finally:page.evaluate('()=>restoreInstallProvider()')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    assert page.evaluate("""()=>{let frames=0;const raf=requestAnimationFrame;window.requestAnimationFrame=function(...args){frames++;return raf.apply(this,args);};
+      try{for(const callback of failedCameraCallbacks)callback({'scene.camera':{}});}finally{window.requestAnimationFrame=raf;}return frames===0;}""")
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after transactional camera recovery')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_camera_installation_preserves_setup_and_rollback_failures_for_retry(page,viewer_url,dimension):
+    """R103: both exact failures stay observable and incomplete rollback blocks replacement until retry."""
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.rollbackViews=('+_RENDERER_VIEWS+')();window.rollbackTarget=rollbackViews[0];window.rollbackInit=Array.from(rollbackTarget.parent._child_views.values()).find(v=>v.model.data?.target===rollbackTarget.model);}')
+    page.wait_for_function('()=>rollbackViews.every(v=>v._plotInitialized&&!v._reacting&&v._alg_graphs_dispose)')
+    result=page.evaluate("""()=>{const v=rollbackTarget,el=v.container;v._alg_graphs_dispose();const on=el.on,remove=el.removeEventListener;
+      window.setupFailure=Error('expected setup failure');window.rollbackFailure=Error('expected rollback failure');let failSetup=true,failRollback=true;
+      el.on=function(...args){const value=on.apply(this,args);if(failSetup){failSetup=false;throw setupFailure;}return value;};
+      el.removeEventListener=function(event,...args){if(event==='wheel'&&failRollback){failRollback=false;throw rollbackFailure;}return remove.call(this,event,...args);};
+      window.restoreRollbackProvider=()=>{el.on=on;el.removeEventListener=remove;};
+      let exact=false;try{rollbackInit.after_layout();}catch(error){exact=error.errors?.[0]===setupFailure&&error.errors?.[1]===rollbackFailure;}
+      window.pendingCameraRollback=v._alg_graphs_dispose;rollbackInit.after_layout();
+      return {exact,pending:typeof pendingCameraRollback==='function',blocked:v._alg_graphs_dispose===pendingCameraRollback};
+    }""")
+    try:
+        assert result==dict(exact=True,pending=True,blocked=True)
+        page.evaluate('()=>{restoreRollbackProvider();pendingCameraRollback();pendingCameraRollback();rollbackInit.after_layout();}')
+        assert page.evaluate('()=>rollbackTarget._alg_graphs_dispose&&rollbackTarget._alg_graphs_dispose!==pendingCameraRollback')
+        page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+        page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    finally:page.evaluate('()=>restoreRollbackProvider()')
+    expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after rollback retry')

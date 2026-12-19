@@ -107,3 +107,15 @@ The hidden GUI-owned prewarm renderer now uses the same owned pane and close pat
 leaving one plain Plotly producer outside the boundary allowed post-purge resize.
 No separate prewarm native patch was introduced. Headless construction regressions
 cover both main and auxiliary producers with exact target identity.
+
+
+## Transactional camera acquisition (R103)
+
+Each camera lifetime publishes cleanup ownership first, records attempted binding/
+listener acquisitions before provider calls, and rolls back failures. A provider
+can throw after its effect, so attempted stages must be releasable. Retirement
+requested during acquisition becomes inert immediately and defers physical cleanup
+until that provider call unwinds. Setup and rollback errors remain observable;
+incomplete rollback retains the exact retry handle. This changes viewer-owned
+protocols, not Panel/Plotly source. Native private methods and scene reads are
+unchanged and still require endpoint qualification.
