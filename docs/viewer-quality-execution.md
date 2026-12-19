@@ -394,3 +394,13 @@ intent lost during final-commit replacement. All four reproduce in Chromium and
 WebKit on both endpoints while the existing focused checks pass. The recovery-
 capable fault-test caller is a separate contract from production parent cleanup.
 Hosted/platform/accessibility/GPU and full performance gates remain open.
+
+
+The [R97-R100 remediation results](viewer-r97-r100-results.md) record ordered,
+per-step pushed native-lifetime, parent-error, camera-retry and commit-phase
+ownership fixes. Final evidence: 2,016 Python passes per stack, 198 frontend
+passes, 43 affected cases per stack/engine, three executed notebooks, 52 source
+notebook/template checks and fresh source/isolated-wheel checks. The reassessment
+is 4.0/5; private boundaries are inventoried with removal criteria. Hosted jobs
+remain quota-blocked; deployed OS/AT/physical-GPU and full performance release
+gates remain open. No dependency floor changed in this round.
