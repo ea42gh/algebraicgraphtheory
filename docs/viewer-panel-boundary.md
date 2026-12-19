@@ -1,0 +1,50 @@
+# Why the viewer has private Panel compatibility code
+
+A graph viewer does not inherently need private Panel overrides. This viewer
+reuses Panel's Plotly pane for binary array transport, server/notebook integration,
+model sharing and ordinary widgets. Its public API exposes figure and interaction
+values, but not every native scheduling, completion and disposal boundary required
+by this viewer's stricter contracts.
+
+There are two distinct kinds of private use:
+
+- Subclass extension/routing hooks stage stable models, acquire/release parents,
+  project owned data, and dispose subscriptions. Their names are private even
+  where subclassing necessarily uses them; they still need version qualification.
+- Native instance compatibility adapters wrap specific live browser methods.
+  These are more fragile than public APIs and must be scoped, independently
+  tested, documented and removable. They are not a justification for global
+  prototype patches or copying dependency source into the library.
+
+| Boundary | Why it exists | Removal or alternative |
+| --- | --- | --- |
+| Model acquisition/linking/cleanup | Preserve stable public wrappers, exact root/parent leases and rollback across reentrancy. | Adopt an upstream/public acquisition and lifecycle contract that passes the same ownership histories. |
+| Trace/layout serialization | Panel extracts mutable trace containers; detach containers while preserving numeric buffers and the committed figure. | Remove when upstream serialization preserves the figure under source/wheel and notebook regressions. |
+| Source equality | NaN-separated geometry otherwise republishes unchanged numeric buffers. | Use native equal-NaN comparison once it matches correctness/performance tests. |
+| Viewport/camera update ordering | Coordinate shared views, camera intent and native render promises; public figure assignment alone does not define that ordering. | Prefer upstream ordering/shared-camera APIs; otherwise a fully owned frontend renderer must supply transport and lifecycle itself. |
+| Native terminal work (R97) | Panel's plot/resize/completion callbacks do not consistently check Bokeh view removal. Adapter retirement and native destruction are different lifetimes. | Use Bokeh's public abort/destroyed state now. Delete this guard layer once the upstream renderer obeys it at every dispatch/completion boundary. |
+| Camera interaction capture | Retain the final displayed camera across style refresh, including inertia and explicit camera revisions. | Replace native scene reads/layout hooks when public settled-camera events provide the same behavior. |
+| Owned accessibility/focus/header adapters | Preserve tested labels, keyboard focus and tab identity across framework rerenders. | Remove each adapter after native semantics/focus/remount tests pass on both endpoints. |
+
+R97 installs one native-work layer per Bokeh view. It guards plot, resize_layout,
+_updateViewportProperty, _install_callbacks and _apply_pending_updates. The last
+three are completion paths: stopping new plot dispatch alone cannot stop an
+already-running initial render from publishing or installing callbacks after
+removal. The guards return the original result while live, use Bokeh abort_signal
+and is_destroyed for native lifetime, and retain terminal behavior even after a
+camera/viewport adapter is replaced. They do not wrap native scheduling, replace
+caller remove methods, or change global prototypes. Later custom native-method
+owners remain responsible for their own contract if they bypass the retained
+guarded delegate.
+
+A fully owned Plotly frontend component could avoid these Panel internals. It
+would also need maintained packaging, binary transport, model sharing, notebook
+communications, resize handling, accessibility and error/lifecycle behavior. That
+is a design option, not automatically a smaller or safer change. Upstreaming
+minimal reproducers and adopting verified dependency fixes is usually the best
+way to shrink this boundary. No upstream messages are sent without authorization.
+
+Our queue, ownership, retry and reporting bugs remain our responsibility. Calling
+something a compatibility shim does not make its design correct. The R97-R100
+plan therefore tests complete lifetimes and failure propagation, and keeps
+external release gates separate from local passing tests.

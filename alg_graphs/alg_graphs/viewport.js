@@ -2,6 +2,32 @@
 // Plotly owns view.container. Install before first layout so another view's
 // initial viewport cannot relayout an uninitialized or non-Plotly element.
 const target_view = view.parent?._child_views?.get(data.target);
+// Native work has the Bokeh view's lifetime, not one adapter installation.
+// Keep one guard layer until that view is collected: restoring these methods
+// on adapter retirement would revive already scheduled native work.
+if (target_view && !target_view._alg_graphs_native_lifecycle) {
+  let terminal = false;
+  const dead = () => terminal || target_view.is_destroyed === true || target_view.abort_signal?.aborted === true;
+  const bindings = new Map();
+  for (const name of ['plot', 'resize_layout', '_updateViewportProperty', '_install_callbacks', '_apply_pending_updates']) {
+    const original = target_view[name];
+    if (typeof original !== 'function') continue;
+    const async = name === 'plot' || name === '_apply_pending_updates';
+    const guarded = function(...args) {
+      if (dead()) {
+        if (name === 'resize_layout') this._rendered = false;
+        return async ? Promise.resolve() : undefined;
+      }
+      return original.apply(this, args);
+    };
+    bindings.set(name, guarded);
+    target_view[name] = guarded;
+  }
+  target_view._alg_graphs_native_lifecycle = {
+    bindings,
+    terminate() {terminal = true; target_view._rendered = false;},
+  };
+}
 if (target_view) {
   if (data.disposed) {
     const errors = [];
@@ -132,10 +158,9 @@ if (target_view) {
     const remove = function(...args) {
       const errors = [];
       attempt(errors, dispose);
-      // Panel 1.11 leaves the rendered flag live after purge. Queued style /
-      // throttled resize callbacks use this flag to avoid retired containers.
-      // This is terminal native removal, not live adapter replacement.
-      attempt(errors, () => {this._rendered = false;});
+      // Explicit terminal intent also covers a native remove that itself fails
+      // before Bokeh can abort its view. Live adapter disposal does not do this.
+      attempt(errors, () => target_view._alg_graphs_native_lifecycle.terminate());
       const result = attempt(errors, () => original_remove.apply(this, args));
       report(errors);
       return result;

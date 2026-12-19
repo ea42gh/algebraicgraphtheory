@@ -7,8 +7,8 @@ const code = readFileSync(join(__dirname, '../alg_graphs/viewport.js'), 'utf8');
 function fixture() {
   const calls = [], state = {removed:0};
   const original = function() {throw Error('wrong viewport target');};
-  const remove = function() {state.removed++;};
-  const target = {container:{_fullLayout:{xaxis:{range:[0,1]}}},
+  const remove = function() {state.removed++; this.is_destroyed=true; this.abort_signal.aborted=true;};
+  const target = {is_destroyed:false,abort_signal:{aborted:false},plot(){state.plots=(state.plots??0)+1;return Promise.resolve();},resize_layout(){state.resizes=(state.resizes??0)+1;},_updateViewportProperty(){state.observations=(state.observations??0)+1;},_install_callbacks(){state.installs=(state.installs??0)+1;},_apply_pending_updates(){state.pending=(state.pending??0)+1;return Promise.resolve();},container:{_fullLayout:{xaxis:{range:[0,1]}}},
     model:{layout:{},viewport:{'xaxis.range':[2,4]}}, _plot_promise:Promise.resolve(), _updateViewportFromProperty:original, remove};
   const data = {target:target.model,disposed:false};
   const context = vm.createContext({structuredClone,window:{Plotly:{relayout:async (element, values)=>calls.push([element,values])}},
@@ -314,4 +314,25 @@ test('native removal still runs when terminal render-state invalidation fails',(
   const f=fixture(),error=Error('render flag failed');f.install();
   Object.defineProperty(f.target,'_rendered',{set(){throw error;}});
   assert.throws(()=>f.target.remove(),e=>e===error);assert.equal(f.state.removed,1);
+});
+
+
+for(const method of ['plot','resize_layout','_updateViewportProperty','_install_callbacks','_apply_pending_updates']) test(`native ${method} work stops after adapter retirement and real removal`,async()=>{
+  const f=fixture();f.install();const guard=f.target[method];f.data.disposed=true;f.install();
+  await f.target[method]();const before={...f.state};assert.equal(f.target[method],guard);
+  f.target.remove();await f.target[method]();await guard.call(f.target);
+  for(const name of ['plots','resizes','observations','installs','pending'])assert.equal(f.state[name],before[name]);
+});
+
+test('native guards keep exact identity across live adapter generations and caller remove replacement',async()=>{
+  const f=fixture();f.install();const plot=f.target.plot,resize=f.target.resize_layout;
+  f.data.disposed=true;f.install();f.data.disposed=false;f.install();
+  assert.equal(f.target.plot,plot);assert.equal(f.target.resize_layout,resize);await f.target.plot();assert.equal(f.state.plots,1);
+  f.target.remove=f.remove;f.target.remove();await f.target.plot();f.target.resize_layout();assert.equal(f.state.plots,1);assert.equal(f.state.resizes,undefined);
+});
+
+test('terminal native removal blocks scheduled work even if native removal fails',async()=>{
+  const f=fixture(),error=Error('native failed');f.target.remove=()=>{throw error;};f.install();
+  assert.throws(()=>f.target.remove(),e=>e===error);await f.target.plot();f.target.resize_layout();
+  assert.equal(f.state.plots,undefined);assert.equal(f.state.resizes,undefined);
 });

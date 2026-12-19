@@ -2621,3 +2621,65 @@ def test_viewport_cleanup_fault_attempts_native_removal_and_allows_retry(page,vi
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after cleanup faults')
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after final close')
+
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('retire_first',[False,True])
+def test_native_work_stops_after_parent_removal_independent_of_adapter_lifetime(page,viewer_url,dimension,retire_first):
+    """R97: native resize/render/completion work stays inert after removal, even after live retirement."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.nativeViews=('+_RENDERER_VIEWS+')();window.nativeTarget=nativeViews[0];}')
+    page.wait_for_function('()=>nativeViews.length===2&&nativeViews.every(v=>v._plotInitialized&&!v._reacting)')
+    page.evaluate("""retireFirst=>{
+      const v=nativeTarget;window.nativeMethods=[v.plot,v.resize_layout];
+      if(retireFirst){const initializer=Array.from(v.parent._child_views.values()).find(c=>c.model.data?.target===v.model);initializer.model.data.disposed=true;}
+      window.nativeRelayout=Plotly.relayout;window.invalidNativeCalls=0;
+      Plotly.relayout=function(el,...args){if(el===v.container&&!el._fullLayout)invalidNativeCalls++;return nativeRelayout.call(this,el,...args);};
+      v._throttled_resize();v._throttled_resize();v.parent.model.children=v.parent.model.children.filter(m=>m!==v.model);
+    }""",retire_first)
+    try:
+        page.wait_for_function('()=>nativeTarget.is_destroyed&&nativeTarget.abort_signal.aborted')
+        result=page.evaluate("""async()=>{const v=nativeTarget;await v.plot();await v._apply_pending_updates();v.resize_layout();v._updateViewportProperty();v._install_callbacks();
+          return {rendered:v._rendered,layout:!!v.container._fullLayout,invalid:invalidNativeCalls,stable:v.plot===nativeMethods[0]&&v.resize_layout===nativeMethods[1]};}""")
+        assert result==dict(rendered=False,layout=False,invalid=0,stable=True)
+    finally:page.evaluate('()=>{Plotly.relayout=nativeRelayout;}')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after native removal')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('initial',[False,True],ids=['refresh','initial'])
+def test_public_close_cancels_new_native_work_behind_active_render(page,viewer_url,dimension,initial):
+    """R97: releasing an actual render after public close must not dispatch another Plotly render."""
+    page.set_viewport_size(dict(width=2200,height=1200))
+    if initial:
+        page.add_init_script("""let library;Object.defineProperty(window,'Plotly',{configurable:true,get:()=>library,set:value=>{
+          library=value;window.initialNativeNewPlot=value.newPlot;let held=false;
+          value.newPlot=function(el,...args){const data=args[0]?.data??args[0];const result=initialNativeNewPlot.call(this,el,...args);
+            if(!held&&Array.isArray(data)&&data.some(trace=>trace.meta?.alg_graphs?.layer==='nodes')){held=true;window.initialContainer=el;
+              return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseInitialPlot=resolve));}return result;};
+        }});""")
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}')
+    if initial:page.wait_for_function('()=>typeof releaseInitialPlot==="function"')
+    else:plot(page).first.wait_for()
+    page.evaluate('()=>{window.closeViews=('+_RENDERER_VIEWS+')();window.closeTarget=window.initialContainer?closeViews.find(v=>v.container===initialContainer):closeViews[0];}')
+    if initial:page.wait_for_function('()=>closeTarget?._alg_graphs_native_lifecycle')
+    else:page.wait_for_function('()=>closeViews.every(v=>v._plotInitialized&&!v._reacting)')
+    page.evaluate("""initial=>{window.closeReact=Plotly.react;window.closePurge=Plotly.purge;window.closePurges=0;window.rendersAfterPurge=0;let held=initial;
+      Plotly.purge=function(el,...args){if(el===closeTarget.container)closePurges++;return closePurge.call(this,el,...args);};
+      Plotly.react=function(el,...args){if(el===closeTarget.container&&closePurges)rendersAfterPurge++;
+       const result=closeReact.call(this,el,...args);if(el===closeTarget.container&&!held){held=true;return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseCloseRender=resolve));}return result;};
+    }""",initial)
+    try:
+        if not initial:
+            page.get_by_role('button',name='Refresh viewport graph',exact=True).click();page.wait_for_function('()=>typeof releaseCloseRender==="function"')
+        page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        expect(plot(page)).to_have_count(0)
+        page.evaluate('()=>{if(window.releaseInitialPlot)releaseInitialPlot();else releaseCloseRender();}')
+        page.wait_for_function('()=>!closeTarget._reacting&&!closeTarget._plot_scheduled')
+        result=page.evaluate('()=>({calls:rendersAfterPurge,purges:closePurges,connected:closeTarget.container.isConnected,layout:!!closeTarget.container._fullLayout})')
+        assert result==dict(calls=0,purges=1,connected=False,layout=False)
+    finally:page.evaluate('()=>{Plotly.react=closeReact;Plotly.purge=closePurge;if(window.releaseCloseRender)releaseCloseRender();if(window.releaseInitialPlot)releaseInitialPlot();if(window.initialNativeNewPlot)Plotly.newPlot=initialNativeNewPlot;}')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after held render close')
