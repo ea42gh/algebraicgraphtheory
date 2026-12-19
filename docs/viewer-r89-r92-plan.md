@@ -222,3 +222,24 @@ lifecycle checks, and matched performance/memory runs against the recorded p95
 target. Continue independent review and invariant-based histories; retain the
 localized compatibility boundary until native framework behavior passes them.
 A larger ordinary test count alone does not establish release readiness.
+
+
+## Commit and hosted execution record
+
+| Step | Pushed implementation commit |
+| --- | --- |
+| R89 | [2a1599b](https://gitlab.com/ea42gh/algebraicgraphtheory/-/commit/2a1599b) |
+| R90 | [c8dd73d](https://gitlab.com/ea42gh/algebraicgraphtheory/-/commit/c8dd73d) |
+| R91 | [fcfabdf](https://gitlab.com/ea42gh/algebraicgraphtheory/-/commit/fcfabdf) |
+| R92 | [748a9af](https://gitlab.com/ea42gh/algebraicgraphtheory/-/commit/748a9af) |
+
+[Hosted pipeline 3221228866](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3221228866)
+for the R92 implementation SHA was rechecked through GitLab's API. All seven jobs
+failed before execution with ci_quota_exceeded and started_at=null. Raw response:
+build/quality/r89-r92-hosted-ci.json. No billing, runner or required-gate
+configuration changed, and local passes are not presented as hosted green CI.
+
+The task-started current/minimum312 compatibility containers were restored to
+stopped state after evidence collection. Only pre-existing optimistic_thompson
+and buildx_buildkit_gifted_chandrasekhar0 remain running. Source notebooks are
+cleared; unrelated checkout edits and legacy teaching material remain untouched.

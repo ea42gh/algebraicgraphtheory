@@ -359,3 +359,10 @@ notebooks and fresh package smoke, and 48 selected checks per final browser job
 Original counterexamples now pass in both engines/stacks. The implementation
 reassessment improves from 3.6 to 4.1/5; private framework integration and external
 release/performance gates remain explicit limits.
+
+
+R92 implementation [pipeline 3221228866](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3221228866)
+remains blocked before execution in all seven jobs by ci_quota_exceeded. Hosted
+green CI is unestablished. Task-started compatibility containers are stopped;
+pre-existing course/build services remain running. Per-step hashes and evidence
+locations are recorded in the plan.
