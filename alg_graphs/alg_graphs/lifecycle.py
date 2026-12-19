@@ -163,21 +163,43 @@ class _RootAcquisitionMixin:
 
     def _require_model_acquisition_live(self, attempt):
         self._require_live()
+        if attempt.get("unsupported_parent_reentry"):
+            raise RuntimeError("ReactiveHTML parent reentry during graph construction is unsupported; retry parent.param.trigger('objects') after the construction callback returns")
         if attempt["released"]:
             raise RuntimeError("Graph viewer model acquisition was released during construction")
 
     def _acquire_model(self, doc, root, parent=None, comm=None):
-        self._require_model_root_available(root)
+        self._require_live()
+        attempt = self._pending_model_acquisition(root)
+        if attempt is not None:
+            self._require_model_acquisition_live(attempt)
+            if (parent is None or attempt["parent"] is not parent or attempt["model"] is None
+                    or self._models.get(root.id, (None,))[0] is not attempt["model"]):
+                raise RuntimeError("Graph viewer is already being constructed for this root")
+            if "children" in parent.properties() and isinstance(parent.children, dict):
+                # ReactiveHTML does not implement ListPanel's RerenderError
+                # handshake. Refuse partial publication even if a caller catches
+                # this error; the primary attempt must roll back and be retried.
+                attempt["unsupported_parent_reentry"] = True
+                self._require_model_acquisition_live(attempt)
+            # Reuse only the staged public model and exact primary parent lease.
+            return super()._acquire_model(doc, root, parent, comm)
         if root.id in self._models or parent is None:
             return super()._acquire_model(doc, root, parent, comm)
         # Panel may reuse an unchanged child's cache during reentrant parent
         # publication. Its outer snapshot must then be reconciled after commit.
-        contents = {name: tuple(getattr(parent, name)) for name in ("children", "tabs")
+        def snapshot(value):
+            if isinstance(value, dict):
+                return tuple((key, snapshot(item)) for key, item in value.items())
+            if isinstance(value, (list, tuple)):
+                return tuple(snapshot(item) for item in value)
+            return value
+        contents = {name: snapshot(getattr(parent, name)) for name in ("children", "tabs")
                     if name in parent.properties()}
         model = super()._acquire_model(doc, root, parent, comm)
         # Compare actual contents: Document.hold can defer property callbacks
         # until after the enclosing publication, too late to request a rerender.
-        changed = any(tuple(getattr(parent, name)) != previous for name, previous in contents.items())
+        changed = any(snapshot(getattr(parent, name)) != previous for name, previous in contents.items())
         if changed:
             from panel.pane.base import RerenderError
             # The successful child is already committed. Panel retries from its

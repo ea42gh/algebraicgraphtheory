@@ -113,7 +113,12 @@ elif 'ownership_probe' in pn.state.session_args:
         owner=(GraphVisualizationGUI if gui_probe else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},**({'force_3d':dimension==3,'height':300} if gui_probe else {}))
         surface=owner.view();pane=owner._pane if gui_probe else surface
         if not gui_probe:surface.param.update(width=650,height=300,sizing_mode='fixed')
-        holder=pn.Column(height=350,sizing_mode='stretch_width',css_classes=['v2-holder'])
+        container=pn.state.session_args.get('container',[b'Column'])[0].decode()
+        holder=getattr(pn,container)(height=350,sizing_mode='stretch_width',css_classes=['v2-holder'])
+        def add(item,holder=holder,container=container):
+            if container=='Tabs':holder.append(('Graph' if item is surface else 'Caller',item))
+            elif container=='GridSpec':holder[0 if item is surface else 1,0]=item
+            else:holder.append(item)
         state=pn.pane.HTML('');caller=pn.widgets.TextInput(label='Caller added during construction',value='caller')
         construct=pn.widgets.Button(label='Construct with caller edit')
         edit=pn.widgets.Button(label='Edit reconciled graph',disabled=True)
@@ -121,7 +126,9 @@ elif 'ownership_probe' in pn.state.session_args:
         def report(phase,owner=owner,surface=surface,pane=pane,holder=holder,state=state,serialize=json.dumps,escape=escape):
             packet=dict(phase=phase,closed=owner.closed,objects=len(holder.objects),pending_drained=not surface._mounts.pending and not pane._mounts.pending)
             if not owner.closed:
-                key=next(iter(surface._models));packet['children']=len(holder._models[key][0].children)
+                key=next(iter(surface._models));model=holder._models[key][0]
+                children=getattr(model,'children',getattr(model,'tabs',[]))
+                packet['children']=sum(len(v) for v in children.values()) if isinstance(children,dict) else len(children)
             state.object='<pre data-v2-state>'+escape(serialize(packet))+'</pre>'
         def build_with_caller(event):
             phase=pn.state.session_args.get('phase',[b'bootstrap'])[0].decode()
@@ -132,7 +139,7 @@ elif 'ownership_probe' in pn.state.session_args:
             def mutate():
                 nonlocal fired
                 if fired:return
-                fired=True;holder.append(caller)
+                fired=True;add(caller)
                 if outcome!='success':raise original
             def bootstrap(initializer,*args,**kwargs):
                 model=build(initializer,*args,**kwargs)
@@ -144,12 +151,16 @@ elif 'ownership_probe' in pn.state.session_args:
                 return value
             CameraInitializer._get_model=bootstrap;pn.pane.Plotly._link_props=linking
             try:
-                try:holder.append(surface)
+                try:add(surface)
                 except BaseException as error:
-                    if outcome=='success' or error is not original:raise
-                    holder.remove(surface)
+                    if mode=='r94' and container=='FlexBox' and isinstance(error,RuntimeError) and 'ReactiveHTML' in str(error):
+                        state.object='expected reentry rejection'
+                    else:
+                        if outcome=='success' or error is not original:raise
+                        holder.remove(surface)
             finally:CameraInitializer._get_model=build;pn.pane.Plotly._link_props=link
-            if outcome!='success':holder.append(surface)
+            if mode=='r94' and container=='FlexBox':holder.param.trigger('objects')
+            elif outcome!='success':add(surface)
             assert fired
             construct.disabled=True;edit.disabled=False;close.disabled=False;report('constructed')
         def edit_graph(event,owner=owner,gui_probe=gui_probe,report=report):

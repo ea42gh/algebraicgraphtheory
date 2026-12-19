@@ -48,7 +48,9 @@ def test_compatibility_jobs_have_distinct_pinned_endpoints():
             supported = SpecifierSet(project["requires-python"])
             assert "3.11.18" not in supported and "3.12.0" in supported
             assert row["PYTHON_IMAGE"].startswith("python:3.12.")
-            assert pin_map["bokeh"] == "3.10.0"
+            assert pin_map["bokeh"] == "3.10.2"
+            requirement = next(Requirement(item) for item in project["dependencies"] if Requirement(item).name == "bokeh")
+            assert "3.10.0" not in requirement.specifier and "3.10.2" in requirement.specifier
     assert job.get("allow_failure", False) is False
     assert any("pip install --no-build-isolation" in command for command in job["script"])
     assert any("build --no-isolation" in command for command in job["script"])

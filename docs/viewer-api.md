@@ -207,3 +207,24 @@ remain untouched. Supported Panel versions own native child-update serialization
 including retained caller handles; the header adapter never wraps child updates.
 Custom native views retain responsibility for their own update contract.
 See [tab reliability and ownership](viewer-webkit-tab-reliability.md).
+
+
+### Construction-time parent edits
+
+Assemble caller contents before initial root construction whenever possible.
+After a parent is mounted, direct Column/Row/Tabs/GridBox/GridSpec acquisition
+supports an observer adding caller controls to the same primary parent while the
+viewer builds. Reuse is limited to the staged public model and exact primary
+parent; independent pending parents remain rejected. A failed Tabs acquisition
+should be removed and readded to release its caller-owned tab cache before retry.
+
+ReactiveHTML parents such as FlexBox do not implement Panel's native rerender
+handshake. Reentrant acquisition there raises an explicit RuntimeError and rolls
+back the viewer, even if the nested callback catches the first error. The caller's
+Python contents are preserved. After that construction callback returns, retry
+with parent.param.trigger('objects'), or remove/readd the failed item. Both caller
+and viewer models then build normally. Do not retrigger inside the same callback.
+Accordion's intermediate Cards are not qualified for construction-time parent
+mutation: populate before construction or edit after it returns. Ordinary mounting
+and subsequent controls/edits in all these containers remain supported. This limit
+does not restrict normal GUI control edits after the view has mounted.

@@ -9,7 +9,7 @@ when an upstream release appears.
 
 | Endpoint | Python | Panel | Param | Plotly | NumPy / SciPy | Bokeh |
 | --- | --- | --- | --- | --- | --- | --- |
-| minimum | 3.12.16 | 1.11.0 | 2.1.0 | 5.24.0 | 1.26.0 / 1.12.0 | 3.10.0 |
+| minimum | 3.12.16 | 1.11.0 | 2.1.0 | 5.24.0 | 1.26.0 / 1.12.0 | 3.10.2 |
 | current | 3.15.3 | 1.11.2 | 2.5.0 | 7.2.0 | 2.5.5 / 1.18.1 | 3.10.2 |
 
 Python 3.12 is the minimum minor series; the image uses its patched release.
@@ -59,7 +59,7 @@ to write a constant `value_throttled` parameter during Python parameter batches
 and settings loads. Panel's changelog records the binding fix in 1.7.5 (#8057).
 That checkpoint raised the bound to Panel 1.7.5 without a global monkey patch.
 R81 supersedes it: the supported floor is Python 3.12 and Panel 1.11.0, with
-Bokeh 3.10.0 resolved by Panel. Param remains 2.1.0 and Plotly remains 5.24.0.
+Bokeh originally resolved to 3.10.0; R94 now requires 3.10.2. Param remains 2.1.0 and Plotly remains 5.24.0.
 Earlier Panel releases can lose pending frame futures when a WebSocket closes
 mid-message. See the [R77-R81 results](viewer-r77-r81-plan.md) for reproduction,
 upstream evidence and matched minimum/current verification. Python 3.11 and
@@ -187,3 +187,16 @@ focus outline across both pinned endpoints. The [R43 report](viewer-r43-keyboard
 records WebKit/WPE, native Edge, notebook and regression results, with no browser
 version sniff or forced focus emulation. Hosted execution and actual spoken
 accessibility remain independently unverified gates.
+
+
+### R94: Bokeh grid-child lifecycle correction
+
+The minimum Bokeh floor is now 3.10.2, explicitly declared in root pyproject.toml
+and pinned in ci/constraints-minimum.txt. R94 native GridSpec GUI cleanup on
+3.10.0 reproduced TypeError reading parent_style when native child views lagged
+model publication. The same checks pass on the current endpoint with 3.10.2.
+[Bokeh 3.10.2 release notes](https://docs.bokeh.org/en/3.10.2/docs/releases.html)
+identify PR 15536's fix for that condition, alongside nested-layout corrections.
+Use the upstream patch instead of a viewer override of GridBoxView. All other
+minimum direct dependency pins and Python/Panel floors remain unchanged. Earlier
+3.10.0 results remain historical evidence; they do not qualify the new endpoint.

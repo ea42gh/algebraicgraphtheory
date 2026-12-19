@@ -2515,3 +2515,21 @@ def test_retired_queued_generation_settles_and_replacement_controls_recover(page
         page.evaluate('()=>{Plotly.react=generationReact;if(window.releaseGeneration)releaseGeneration();}')
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after generation replacement')
+
+
+@pytest.mark.parametrize('container',['Column','Tabs','FlexBox','GridBox','GridSpec'])
+@pytest.mark.parametrize('pane_kind',['standalone','gui'])
+def test_primary_container_contract_keeps_reconciled_controls_live(page,viewer_url,container,pane_kind):
+    """R94: direct retry hosts and explicit ReactiveHTML retry preserve visible caller and viewer controls."""
+    page.set_viewport_size(dict(width=1800,height=1200))
+    page.goto(viewer_url+f'?ownership_probe=r94&container={container}&pane_kind={pane_kind}')
+    page.get_by_role('button',name='Construct with caller edit',exact=True).click()
+    state=page.locator('[data-v2-state]');expect(state).to_contain_text('constructed')
+    packet=json.loads(state.inner_text());assert packet['children']==packet['objects']==2 and packet['pending_drained']
+    plot(page).first.wait_for()
+    page.get_by_role('button',name='Edit reconciled graph',exact=True).click()
+    page.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===29:Array.from(s).every(v=>v===29)}",arg=plot(page).first.element_handle())
+    if container=='Tabs':page.locator('.v2-holder .bk-tab').filter(has_text=re.compile('^Caller$')).click()
+    caller=page.get_by_label('Caller added during construction',exact=True);caller.fill('caller after primary publication')
+    page.get_by_role('button',name='Close reconciled graph',exact=True).click();expect(state).to_contain_text('closed')
+    caller.fill('caller after cleanup')

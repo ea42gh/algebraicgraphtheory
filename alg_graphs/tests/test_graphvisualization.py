@@ -3140,3 +3140,91 @@ def test_relayout_broadcast_preserves_reentrant_latest_request_for_all_roots():
     finally:
         initializers[0].param.unwatch(watcher);owner.close()
         for root in roots:pn.state._views.pop(root.id,None)
+
+
+@pytest.mark.parametrize('gui_mode',[False,True])
+@pytest.mark.parametrize('container',['Column','Row','Tabs','GridBox','GridSpec'])
+@pytest.mark.parametrize('outcome',['success','error','cancel'])
+def test_primary_container_publication_uses_native_retry(monkeypatch,gui_mode,container,outcome):
+    """R94: native-retry containers preserve primary reentrant caller edits, leases and recovery."""
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    from alg_graphs.camera_pane import CameraInitializer
+    owner=(GraphVisualizationGUI if gui_mode else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2)) for i in range(3)})
+    surface=owner.view();pane=owner._pane if gui_mode else surface
+    holder=getattr(pn,container)();host=pn.Column(holder);caller=pn.widgets.TextInput(value='caller')
+    doc=Document();root=host.get_root(doc);doc.add_root(root);build=CameraInitializer._get_model;fired=False
+    original=KeyboardInterrupt('container cancelled') if outcome=='cancel' else ValueError('container failed')
+    def add(item):
+        if container in ('Tabs','Accordion'):holder.append(('Graph' if item is surface else 'Caller',item))
+        elif container=='GridSpec':holder[0 if item is surface else 1,0]=item
+        else:holder.append(item)
+    def bootstrap(initializer,*args,**kwargs):
+        nonlocal fired
+        model=build(initializer,*args,**kwargs)
+        if not fired:
+            fired=True;add(caller)
+            if outcome!='success':raise original
+        return model
+    monkeypatch.setattr(CameraInitializer,'_get_model',bootstrap)
+    try:
+        if outcome=='success':add(surface)
+        else:
+            with pytest.raises(BaseException) as failure:add(surface)
+            assert failure.value is original
+            monkeypatch.setattr(CameraInitializer,'_get_model',build)
+            if container=='Tabs':
+                holder.remove(surface);add(surface)
+            else:holder.param.trigger('objects')
+        assert fired and not surface._mounts.pending and not pane._mounts.pending
+        assert len(surface._model_parents[root.id])==1
+        parent=holder._models[root.id][0]
+        assert surface._models[root.id][0] in parent.references()
+        assert caller._models[root.id][0] in parent.references()
+        caller.value='caller after publication';assert caller._models[root.id][0].value==caller.value
+        if gui_mode:owner._node_size_widget.value=29
+        else:owner.node_size=29;owner.update()
+        assert pane._plot_models[root.id][0].data
+        owner.close();owner.close();assert not pane._models
+    finally:
+        monkeypatch.setattr(CameraInitializer,'_get_model',build);owner.close();host._cleanup(root)
+        doc.remove_root(root);pn.state._views.pop(root.id,None)
+
+
+@pytest.mark.parametrize('gui_mode',[False,True])
+@pytest.mark.parametrize('swallow',[False,True])
+def test_primary_container_reactive_reentry_rejects_and_retries_without_stale_children(monkeypatch,gui_mode,swallow):
+    """R94: unsupported ReactiveHTML reentry is explicit, failure-safe and retriable outside construction."""
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    from alg_graphs.camera_pane import CameraInitializer
+    owner=(GraphVisualizationGUI if gui_mode else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2)) for i in range(3)})
+    surface=owner.view();pane=owner._pane if gui_mode else surface
+    caller=pn.widgets.TextInput(value='caller');holder=pn.FlexBox();host=pn.Column(holder)
+    doc=Document();root=host.get_root(doc);doc.add_root(root);build=CameraInitializer._get_model;fired=False
+    def bootstrap(initializer,*args,**kwargs):
+        nonlocal fired
+        model=build(initializer,*args,**kwargs)
+        if not fired:
+            fired=True
+            try:holder.append(caller)
+            except RuntimeError:
+                if not swallow:raise
+        return model
+    monkeypatch.setattr(CameraInitializer,'_get_model',bootstrap)
+    try:
+        with pytest.raises(RuntimeError,match='ReactiveHTML.*retry'):holder.append(surface)
+        assert not surface._mounts.pending and not pane._mounts.pending and not owner.closed
+        assert root.id not in surface._models and root.id not in pane._models
+        assert holder.objects==[surface,caller]
+        monkeypatch.setattr(CameraInitializer,'_get_model',build);holder.param.trigger('objects')
+        parent=holder._models[root.id][0]
+        assert surface._models[root.id][0] in parent.references() and caller._models[root.id][0] in parent.references()
+        assert len(surface._model_parents[root.id])==1
+        holder.remove(caller);assert root.id not in caller._models
+        holder.append(caller);caller.value='caller after retry'
+        assert caller._models[root.id][0].value==caller.value
+        owner.close();owner.close()
+    finally:
+        monkeypatch.setattr(CameraInitializer,'_get_model',build);owner.close();host._cleanup(root)
+        doc.remove_root(root);pn.state._views.pop(root.id,None)

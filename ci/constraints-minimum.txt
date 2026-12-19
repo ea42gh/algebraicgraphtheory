@@ -16,7 +16,7 @@ attrs==26.1.0
 babel==2.19.0
 beautifulsoup4==4.15.0
 bleach==6.4.0
-bokeh==3.10.0
+bokeh==3.10.2
 build==1.6.1
 certifi==2026.11.20
 cffi==2.1.1
