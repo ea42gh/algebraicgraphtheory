@@ -415,3 +415,15 @@ Chromium/WebKit on both endpoints while 198 frontend, 303 focused Python per
 stack, three executed notebooks and 43 selected browser cases per engine/stack
 pass. Private boundary documentation helps but does not replace whole-lifetime
 contracts. Hosted/platform/AT/GPU and full performance gates remain open.
+
+
+The [R101-R104 remediation results](viewer-r101-r104-results.md) record ordered,
+per-step pushed fixes for active native-drain cancellation, exact viewport echo
+ownership, transactional camera acquisition and reentrant cleanup attempts.
+Validation additionally exposed and corrected the unguarded hidden prewarm pane,
+with main/auxiliary construction coverage. Final evidence: 2,030 Python tests per
+stack, 267 frontend tests, 89 combined browser cases per engine/stack, three
+executed notebooks per endpoint, 53 source notebook/template checks, fresh
+source/isolated-wheel smoke and matching installed/wheel source fingerprints.
+The reassessment is 4.0/5. Private compatibility contracts, hosted quota, deployed
+OS/AT/physical-GPU and full performance gates remain explicit limitations.
