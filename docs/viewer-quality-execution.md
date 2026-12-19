@@ -336,3 +336,12 @@ was rechecked: all seven jobs failed before starting with ci_quota_exceeded.
 Local matched-stack validation passes; hosted green CI remains unestablished.
 Task-started compatibility containers are stopped and pre-existing services remain
 running. Per-step commits and raw-evidence locations are recorded in the plan.
+
+
+The subsequent [R86-R88 independent review](viewer-r86-r88-review.md) rates the
+result 3.6/5 and records R89-R92: pending parent-cache reuse can omit caller
+controls; busy viewport requests can lose the latest state; dimensional changes
+miss adapter installation; composed camera cleanup overwrites later caller
+methods. All four reproduce on both supported stacks and both browser engines.
+R86's primary-token attribution and R88's typed crash observation meet their
+reviewed acceptance histories. Hosted/platform release gates remain separate.
