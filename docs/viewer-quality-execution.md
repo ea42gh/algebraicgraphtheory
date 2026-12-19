@@ -345,3 +345,8 @@ miss adapter installation; composed camera cleanup overwrites later caller
 methods. All four reproduce on both supported stacks and both browser engines.
 R86's primary-token attribution and R88's typed crash observation meet their
 reviewed acceptance histories. Hosted/platform release gates remain separate.
+
+
+The [R89-R92 implementation plan](viewer-r89-r92-plan.md) addresses parent
+publication reentrancy, eventual viewport updates, dimensional adapter behavior
+and composed cleanup ownership in that order.
