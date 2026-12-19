@@ -65,3 +65,5 @@ location.
 R111 complete and verified on both stacks; see the results record.
 
 R112 complete after R111, with both-stack notebook/browser acceptance.
+
+R113 complete after R112, with equivalent-input regressions and both-stack acceptance.

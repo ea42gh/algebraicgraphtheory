@@ -267,3 +267,9 @@ remain unchanged. Other live guard return values are forwarded directly. Actual
 input frames retain precedence during rendering, and fresh layout axes with no
 intervening input remain authoritative. Rejected render effects require a later
 valid render/input; the guard does not turn that failure into successful repair.
+
+
+R113 normalizes only axis-input provenance: flat range, indexed endpoints and
+nested range/autorange objects share the same native-input classification.
+Effective coordinates still come from Plotly. Size and non-range axis style
+updates are projections, including while older owned work is settling.

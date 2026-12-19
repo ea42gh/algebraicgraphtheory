@@ -3486,3 +3486,42 @@ def test_native_render_intent_rejection_is_exact_and_recovers(page,viewer_url):
     assert result==dict(exact=True,renders=0,reacting=False,model=[17,19],display=[17,19])
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after native render failure recovery')
+
+
+@pytest.mark.parametrize('policy',['continuous','throttle'])
+@pytest.mark.parametrize('phase',['owned','native_render'])
+@pytest.mark.parametrize('form',['flat','indexed','nested','flat-auto','nested-auto'])
+def test_axis_input_provenance_equivalent_updates_survive_overlap(page,viewer_url,policy,phase,form):
+    """R113: actual equivalent axis patches supersede old owned/render work and retain effective Plotly ranges."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2'+('&single=1' if phase=='native_render' else ''));plot(page).first.wait_for()
+    page.evaluate('()=>{window.axisViews=('+_RENDERER_VIEWS+')();window.axisA=axisViews[0];}')
+    page.wait_for_function('()=>axisViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    page.evaluate("""async options=>{const v=axisA;v.model.viewport_update_policy=options.policy;v.model.viewport_update_throttle=10000;
+      await Plotly.relayout(v.container,{'xaxis.range':[1,3]});for(let i=0;i<4;i++)await Promise.all(axisViews.map(v=>v._plot_promise));
+      window.axisRelayout=Plotly.relayout;window.axisReact=Plotly.react;let held=false;
+      if(options.phase==='owned'){
+        Plotly.relayout=function(el,payload,...args){const result=axisRelayout.call(this,el,payload,...args);if(el===v.container&&payload._update_from_property&&!held){held=true;return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseAxisInput=resolve));}return result;};
+        v.model.viewport={'xaxis.range':[3,5]};
+      }else Plotly.react=function(el,...args){if(el!==v.container||held)return axisReact.call(this,el,...args);held=true;let done=false;return new Promise(resolve=>window.releaseAxisInput=()=>{if(done)return;done=true;resolve(axisReact.call(this,el,...args));});};
+      window.publishAxisInput=async payload=>{const set=setTimeout,clear=clearTimeout;let timer;
+        window.setTimeout=function(fn,delay,...args){const id=set(fn,delay,...args);if(delay>=9000&&delay<=10000)timer={id,fn,args};return id;};
+        try{await Plotly.relayout(v.container,payload);}finally{window.setTimeout=set;}
+        if(timer){clear(timer.id);timer.fn(...timer.args);}
+      };
+    }""",dict(policy=policy,phase=phase))
+    try:
+        if phase=='native_render':page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
+        page.wait_for_function('()=>typeof releaseAxisInput==="function"')
+        result=page.evaluate("""async options=>{const v=axisA;
+          if(options.phase==='native_render')await publishAxisInput({'xaxis.range':[3,5]});
+          const patches={flat:{'xaxis.range':[7,9]},indexed:{'xaxis.range[0]':7,'xaxis.range[1]':9},nested:{xaxis:{range:[7,9]}},'flat-auto':{'xaxis.autorange':true},'nested-auto':{xaxis:{autorange:true}}};
+          await publishAxisInput(patches[options.form]);const expected=structuredClone(v.container._fullLayout.xaxis.range),accepted=structuredClone(v.model._alg_graphs_viewport_state.viewport['xaxis.range']);
+          releaseAxisInput();for(let i=0;i<4;i++)await Promise.all(axisViews.map(v=>v._plot_promise));
+          return {expected,accepted,model:v.model.viewport['xaxis.range'],displays:axisViews.map(v=>v.container._fullLayout.xaxis.range)};
+        }""",dict(phase=phase,form=form))
+        if 'auto' not in form:assert result['expected']==[7,9]
+        assert result['accepted']==result['expected']==result['model']
+        assert all(r==result['expected'] for r in result['displays'])
+    finally:page.evaluate('()=>{Plotly.relayout=axisRelayout;Plotly.react=axisReact;releaseAxisInput();}')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after canonical axis input')

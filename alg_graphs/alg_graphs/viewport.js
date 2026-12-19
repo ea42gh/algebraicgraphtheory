@@ -266,10 +266,15 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
       // processing, so abandoned frames are released at the end of this turn.
       queueMicrotask(() => {const index = pendingInput.indexOf(input); if (index >= 0) pendingInput.splice(index, 1);});
     };
-    const settled = event => {
-      const axis = Object.keys(event ?? {}).some(key => /^[xy]axis\d*\.(range(?:\[\d\])?|autorange)$/.test(key));
-      observe(event, !axis);
-    };
+    const axisRangePath = /^[xy]axis\d*\.(range(?:\[\d\])?|autorange)$/;
+    const changesAxisRange = event => Object.entries(event ?? {}).some(([key, value]) => {
+      if (axisRangePath.test(key)) return true;
+      // Plotly accepts both complete axis objects and flattened attribute paths.
+      // Normalize provenance only; the effective range still comes from Plotly.
+      return /^[xy]axis\d*$/.test(key) && value && typeof value === 'object' &&
+        Object.keys(value).some(part => axisRangePath.test(`${key}.${part}`));
+    });
+    const settled = event => observe(event, !changesAxisRange(event));
     const moving = event => {if (target_view.model.viewport_update_policy !== 'mouseup') observe(event, false);};
     try {
       for (const [event, callback] of [['plotly_relayout', settled], ['plotly_relayouting', moving]])

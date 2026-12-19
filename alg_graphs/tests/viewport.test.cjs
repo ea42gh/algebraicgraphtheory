@@ -1028,7 +1028,7 @@ function nativeRenderFixture(policy='continuous',late=true,fail=false,range=[1,3
   f.install();f.target._install_callbacks();let value=f.target.model.viewport;
   Object.defineProperty(f.target.model,'viewport',{configurable:true,get:()=>value,set(next){if(JSON.stringify(value)===JSON.stringify(next))return;value=next;f.target._updateViewportFromProperty();}});
   f.context.window.Plotly.relayout=async(el,payload)=>{f.calls.push(payload);el._fullLayout.xaxis.range=payload['xaxis.range'];};
-  f.input=range=>{f.target.container._fullLayout.xaxis.range=range;for(const fn of [...listeners.get('plotly_relayout')])fn({'xaxis.range':range});};
+  f.input=(range,event={'xaxis.range':range})=>{f.target.container._fullLayout.xaxis.range=range;for(const fn of [...listeners.get('plotly_relayout')])fn(event);};
   f.flush=()=>{for(const [id,fn] of [...f.timers]){f.timers.delete(id);fn();}};f.release=gate.resolve;
   return f;
 }
@@ -1073,4 +1073,31 @@ test('native render reconciles the retained snapshot after its publishing peer a
   const render=b.target.plot();b.target._plot_promise=render;a.target.container._fullLayout.xaxis.range=[7,9];a.target._setViewport({'xaxis.range':[7,9]});a.target._alg_graphs_native_lifecycle.terminate();
   b.release();await render;await settleIntent([b,c]);assert.deepEqual(Array.from(model.viewport['xaxis.range']),[1,3]);
   for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[1,3]);
+});
+
+const axisPatchForms = range => [
+  ['flat',{'xaxis.range':range}],
+  ['indexed',{'xaxis.range[0]':range[0],'xaxis.range[1]':range[1]}],
+  ['nested',{xaxis:{range}}],
+  ['flat-auto',{'xaxis.autorange':true}],
+  ['nested-auto',{xaxis:{autorange:true}}],
+];
+for(const policy of ['continuous','mouseup','throttle']) for(const replacement of [false,true])
+for(const [form,event] of axisPatchForms([7,9])) test(`axis input provenance preserves equivalent owned overlap (${policy},${form},replacement=${replacement})`,async()=>{
+  const f=nativeRenderFixture(policy),entered=deferred(),gate=deferred(),original=f.context.window.Plotly.relayout;f.input([0,1]);let held=false;
+  f.context.window.Plotly.relayout=async(...args)=>{await original(...args);if(!held){held=true;entered.resolve();await gate.promise;}};
+  f.target.model.viewport={'xaxis.range':[1,3]};const first=f.target._plot_promise;await entered.promise;
+  if(replacement){f.target._alg_graphs_dispose_viewport();f.install();}
+  f.input([7,9],event);f.flush();gate.resolve();await first;await settleIntent([f]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[7,9]);
+  assert.deepEqual(Array.from(f.target.model._alg_graphs_viewport_state.viewport['xaxis.range']),[7,9]);
+});
+for(const [form,event] of axisPatchForms([9,7])) test(`axis input provenance preserves reversed later input during native render (${form})`,async()=>{
+  const f=nativeRenderFixture();f.input([1,3]);const render=f.target.plot();f.target._plot_promise=render;f.input([3,5]);f.input([9,7],event);f.release();await render;await settleIntent([f]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[9,7]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[9,7]);
+});
+for(const event of [{width:600,height:300},{xaxis:{tickfont:{size:18}}}]) test(`axis input provenance leaves non-range projections subordinate (${JSON.stringify(event)})`,async()=>{
+  const f=nativeRenderFixture();f.input([1,3]);const render=f.target.plot();f.target._plot_promise=render;f.input([3,5]);const sequence=f.target.model._alg_graphs_viewport_state.sequence;
+  f.input([7,9],event);f.release();await render;await settleIntent([f]);
+  assert.equal(f.target.model._alg_graphs_viewport_state.sequence,sequence);assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[3,5]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[3,5]);
 });
