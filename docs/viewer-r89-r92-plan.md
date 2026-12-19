@@ -33,3 +33,29 @@ evidence beyond these fixes. Do not promise a rating solely from test counts.
 ## Results
 
 Results and limitations will be recorded per step before its commit/push.
+
+
+### R89 - complete
+
+The pane stages its stable wrapper and exact inner-model routing at the base
+model-link boundary, before linking callbacks or camera bootstrap can reenter.
+A new acquisition compares actual caller child-list contents before/after the
+build (property callbacks can be deferred by Document.hold). If contents changed,
+the committed model is handed back through Panel's native RerenderError retry
+contract. Panel rereads current objects and reuses the exact wrapper/parent lease.
+No caller class, global cache, prototype or dependency source is replaced.
+
+All 24 new histories fail on baseline and pass after correction. They cover
+standalone/GUI, prior mounts, linking/bootstrap, success/error/cancellation,
+transient wrapper identity, live caller/model bindings, retry, parent leases and
+final cleanup. Both stacks pass 93 configuration and 172 focused model tests,
+execute the new companion plus lifecycle/signal-camera notebooks, and pass fresh
+editable/isolated-wheel smoke. Fourteen native checks per Chromium/WebKit job
+pass on both stacks (12 new caller-publication histories and two camera checks).
+All 115 shipped frontend tests and 50 notebook/template source checks pass.
+
+A minimal Panel-only reentrant Markdown reproducer is retained as
+build/quality/r89_upstream_reproducer.py; it independently reports two Python
+items but one native child under Panel 1.11.2. No upstream message was sent.
+Evidence: r89-red/local/current/minimum/ frontend and notebook-source logs under
+build/quality/, with executed notebooks in the containers' build/executed/r89/.

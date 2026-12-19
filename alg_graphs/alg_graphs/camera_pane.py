@@ -118,6 +118,16 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
         if owner is not None:
             owner._require_open()
 
+    def _link_props(self, model, properties, doc, root, comm=None):
+        attempt = self._pending_model_acquisition(root)
+        if attempt is not None:
+            # PaneBase has just cached the inner model. Stage the stable public
+            # wrapper before linking can invoke caller observers/cache reuse.
+            attempt["plot_model"] = model
+            self._plot_models[root.id] = (model, attempt["model"])
+            self._models[root.id] = (attempt["model"], attempt["parent"])
+        return super()._link_props(model, properties, doc, root, comm)
+
     def _get_model(self, doc, root=None, parent=None, comm=None):
         token = object()
         acquisition = self._claim_root_acquisition(token)

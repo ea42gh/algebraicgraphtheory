@@ -73,6 +73,66 @@ elif 'shared_tabs' in pn.state.session_args:
     remove_host.on_click(remove_caller_host)
     surface.append(remove_host)
     surface.servable()
+elif 'ownership_probe' in pn.state.session_args:
+    import json,networkx as nx
+    from html import escape
+    from alg_graphs import GraphVisualization,GraphVisualizationGUI
+    from alg_graphs.camera_pane import CameraInitializer
+    pn.extension('plotly')
+    mode=pn.state.session_args['ownership_probe'][0].decode()
+    dimension=int(pn.state.session_args.get('dimension',[b'2'])[0])
+    gui_probe=pn.state.session_args.get('pane_kind',[b'standalone'])[0]==b'gui'
+    owner=(GraphVisualizationGUI if gui_probe else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},**({'force_3d':dimension==3,'height':300} if gui_probe else {}))
+    surface=owner.view();pane=owner._pane if gui_probe else surface
+    if not gui_probe:surface.param.update(width=650,height=300,sizing_mode='fixed')
+    holder=pn.Column(height=350,sizing_mode='stretch_width',css_classes=['v2-holder'])
+    state=pn.pane.HTML('');caller=pn.widgets.TextInput(label='Caller added during construction',value='caller')
+    construct=pn.widgets.Button(label='Construct with caller edit')
+    edit=pn.widgets.Button(label='Edit reconciled graph',disabled=True)
+    close=pn.widgets.Button(label='Close reconciled graph',disabled=True)
+    def report(phase,owner=owner,surface=surface,pane=pane,holder=holder,state=state,serialize=json.dumps,escape=escape):
+        packet=dict(phase=phase,closed=owner.closed,objects=len(holder.objects),pending_drained=not surface._mounts.pending and not pane._mounts.pending)
+        if not owner.closed:
+            key=next(iter(surface._models));packet['children']=len(holder._models[key][0].children)
+        state.object='<pre data-v2-state>'+escape(serialize(packet))+'</pre>'
+    def build_with_caller(event):
+        phase=pn.state.session_args.get('phase',[b'bootstrap'])[0].decode()
+        outcome=pn.state.session_args.get('outcome',[b'success'])[0].decode()
+        build=CameraInitializer._get_model;link=pn.pane.Plotly._link_props
+        original=KeyboardInterrupt('primary cancelled') if outcome=='cancel' else ValueError('primary failed')
+        fired=False
+        def mutate():
+            nonlocal fired
+            if fired:return
+            fired=True;holder.append(caller)
+            if outcome!='success':raise original
+        def bootstrap(initializer,*args,**kwargs):
+            model=build(initializer,*args,**kwargs)
+            if phase=='bootstrap':mutate()
+            return model
+        def linking(instance,*args,**kwargs):
+            value=link(instance,*args,**kwargs)
+            if instance is pane and phase=='linking':mutate()
+            return value
+        CameraInitializer._get_model=bootstrap;pn.pane.Plotly._link_props=linking
+        try:
+            try:holder.append(surface)
+            except BaseException as error:
+                if outcome=='success' or error is not original:raise
+                holder.remove(surface)
+        finally:CameraInitializer._get_model=build;pn.pane.Plotly._link_props=link
+        if outcome!='success':holder.append(surface)
+        assert fired
+        construct.disabled=True;edit.disabled=False;close.disabled=False;report('constructed')
+    def edit_graph(event,owner=owner,gui_probe=gui_probe,report=report):
+        if gui_probe:owner._node_size_widget.value=29
+        else:owner.node_size=29;owner.update()
+        report('edited')
+    def close_graph(event,owner=owner,report=report,edit=edit,close=close):
+        owner.close();owner.close();edit.disabled=True;close.disabled=True;report('closed')
+    construct.on_click(build_with_caller);edit.on_click(edit_graph);close.on_click(close_graph)
+    pn.state.curdoc.on_session_destroyed(lambda context,owner=owner:owner.close())
+    pn.Column(pn.Row(construct,edit,close),state,holder,height=500,sizing_mode='stretch_width').servable()
 elif 'remediation' in pn.state.session_args:
     import json
     import networkx as nx

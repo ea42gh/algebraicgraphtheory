@@ -2311,3 +2311,20 @@ def test_owned_chromium_crash_probe(existing_page):
     assert result.returncode==0,result.stdout+'\n'+result.stderr
     report=json.loads(output.read_text(encoding='utf-8'))
     assert report['closed'] and [error['event'] for error in report['errors']]==['crash'],report
+
+
+@pytest.mark.parametrize('pane_kind',['standalone','gui'])
+@pytest.mark.parametrize('phase,outcome',[('bootstrap','success'),('linking','error'),('bootstrap','cancel')])
+def test_parent_publication_keeps_native_caller_control(viewer,viewer_url,pane_kind,phase,outcome):
+    """R89: primary parent reentry retains a visible live caller and the committed graph."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?ownership_probe=r89&dimension={dimension}&pane_kind={pane_kind}&phase={phase}&outcome={outcome}')
+    viewer.get_by_role('button',name='Construct with caller edit',exact=True).click()
+    state=viewer.locator('[data-v2-state]');expect(state).to_contain_text('constructed')
+    packet=json.loads(state.inner_text());assert packet['objects']==packet['children']==2 and packet['pending_drained'] and not packet['closed']
+    caller=viewer.get_by_label('Caller added during construction',exact=True);caller.fill('caller before cleanup')
+    plot(viewer).wait_for();viewer.get_by_role('button',name='Edit reconciled graph',exact=True).click()
+    viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===29:Array.from(s).every(v=>v===29)}",arg=plot(viewer).element_handle())
+    viewer.get_by_role('button',name='Close reconciled graph',exact=True).click();expect(state).to_contain_text('closed')
+    expect(plot(viewer)).to_have_count(0);caller.fill('caller after cleanup')
+    assert json.loads(state.inner_text())['closed']

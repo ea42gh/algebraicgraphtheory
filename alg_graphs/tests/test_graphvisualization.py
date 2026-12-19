@@ -3017,3 +3017,66 @@ def test_pending_same_root_reuse_rejects_without_parent_leaks(monkeypatch,gui_mo
     finally:
         monkeypatch.setattr(CameraInitializer,'_get_model',build)
         owner.close();host._cleanup(root);doc.remove_root(root);pn.state._views.pop(root.id,None)
+
+
+@pytest.mark.parametrize('gui_mode',[False,True])
+@pytest.mark.parametrize('mounted',[False,True])
+@pytest.mark.parametrize('phase',['linking','bootstrap'])
+@pytest.mark.parametrize('outcome',['success','error','cancel'])
+def test_parent_publication_reconciles_reentrant_caller_contents(monkeypatch,gui_mode,mounted,phase,outcome):
+    """R89: a primary parent edit cannot expose an inner model or lose a caller control."""
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    from alg_graphs.camera_pane import CameraInitializer
+    owner=(GraphVisualizationGUI if gui_mode else GraphVisualization)(nx.path_graph(3),pos={i:(float(i),float(i%2)) for i in range(3)})
+    surface=owner.view();pane=owner._pane if gui_mode else surface
+    prior=surface.get_root(Document()) if mounted else None
+    caller=pn.widgets.TextInput(value='caller');left=pn.Column();host=pn.Row(left)
+    doc=Document();root=host.get_root(doc);doc.add_root(root);parent=left._models[root.id][0]
+    callbacks=list(parent._callbacks.get('children',[]));fired=False
+    original=KeyboardInterrupt('primary cancelled') if outcome=='cancel' else ValueError('primary failed')
+    def mutate():
+        nonlocal fired
+        if fired:return
+        fired=True;left.append(caller)
+        assert parent.children[0] is surface._models[root.id][0]
+        assert parent.children[0] is not pane._plot_models[root.id][0]
+        assert caller._models[root.id][0] in parent.children
+        if outcome!='success':raise original
+    build=CameraInitializer._get_model;link=pn.pane.Plotly._link_props
+    def bootstrap(initializer,*args,**kwargs):
+        model=build(initializer,*args,**kwargs)
+        if phase=='bootstrap':mutate()
+        return model
+    def linking(instance,*args,**kwargs):
+        result=link(instance,*args,**kwargs)
+        if instance is pane and phase=='linking':mutate()
+        return result
+    monkeypatch.setattr(CameraInitializer,'_get_model',bootstrap)
+    monkeypatch.setattr(pn.pane.Plotly,'_link_props',linking)
+    try:
+        if outcome=='success':left.append(surface)
+        else:
+            with pytest.raises(BaseException) as failure:left.append(surface)
+            assert failure.value is original
+            left.remove(surface)
+        assert fired and not owner.closed and caller in left.objects
+        assert not surface._mounts.pending and not pane._mounts.pending
+        assert list(parent._callbacks.get('children',[]))==callbacks
+        monkeypatch.setattr(CameraInitializer,'_get_model',build)
+        monkeypatch.setattr(pn.pane.Plotly,'_link_props',link)
+        if outcome!='success':left.append(surface)
+        expected=[item._models[root.id][0] for item in left.objects]
+        assert parent.children==expected and len(expected)==2
+        assert len(surface._model_parents[root.id])==1
+        caller.value='caller after reconciliation';assert caller._models[root.id][0].value==caller.value
+        if gui_mode:owner._node_size_widget.value=29
+        else:owner.node_size=29;owner.update()
+        assert pane._plot_models[root.id][0].data
+        left.clear()
+        assert not owner.closed if mounted else owner.closed
+        owner.close();owner.close()
+    finally:
+        monkeypatch.setattr(CameraInitializer,'_get_model',build);monkeypatch.setattr(pn.pane.Plotly,'_link_props',link)
+        owner.close();host._cleanup(root);doc.remove_root(root);pn.state._views.pop(root.id,None)
+        if prior is not None:pn.state._views.pop(prior.id,None)
