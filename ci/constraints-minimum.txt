@@ -1,4 +1,4 @@
-# Resolved Linux CI minimum environment, 2026-12-18 (R81 corrected transport floor).
+# Resolved Linux CI minimum environment, 2026-12-19 (R94 Bokeh grid lifecycle floor).
 # Install the root project with -c this file; see docs/viewer-compatibility.md.
 Jinja2==3.1.6
 Markdown==3.11.4

@@ -374,3 +374,13 @@ replacement deadlock, remaining FlexBox/Tabs primary-parent reentry gaps,
 unbounded camera backlog, and incomplete viewport-stage failure cleanup. Fresh
 focused tests pass while the additional diagnostics reproduce on both stacks and
 both engines. Hosted/platform/performance release gates remain separate.
+
+
+The [R93-R96 remediation results](viewer-r93-r96-results.md) record ordered,
+per-step pushed fixes and a 4.0/5 reassessment. Final local evidence is 2,016 Python
+passes per stack, 169 frontend passes, 35 selected cases per stack/browser job,
+three executed notebooks and fresh source/isolated-wheel checks. Bokeh now requires
+3.10.2. Camera bursts retain one compatible pending operation; construction-time
+container limits and Panel terminal-removal compatibility remain explicit. Hosted
+CI is still quota-blocked; deployed platform, spoken-AT, physical-GPU and full
+latency/memory release gates remain open.
