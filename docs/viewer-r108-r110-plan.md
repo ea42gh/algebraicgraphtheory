@@ -1,4 +1,4 @@
-# R108Ã¢â‚¬â€œR110 implementation plan
+# R108-R110 implementation plan
 
 Baseline: 38b86f3. Address [the independent review](viewer-r105-r107-review.md)
 in order. Each step gets failing shipped-source regressions, native Chromium/
@@ -52,3 +52,11 @@ and native guards keep their separate native lifetime.
 R108 completed and verified on both stacks; see the results record.
 
 R109 completed after R108, with both-stack notebook/browser acceptance recorded.
+
+
+Final R110 acceptance also includes the newly established R108 shared-root
+unpublished-input projection history. Preserve that input during other-root
+render/resize even with no owned axes pending; keep the superseded acceptance
+logs separate from the corrected r110-accepted records.
+
+R110 completed after R109, including the final-audit R108 extension. Both-stack notebook/browser acceptance and the criteria-based 4.1/5 assessment are recorded in the results.

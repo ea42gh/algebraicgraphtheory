@@ -226,3 +226,21 @@ no chain of rollback setters. Retirement makes callbacks inert before cancelling
 exact timer handles and carries still-current pending input to the new publisher.
 Provider-fault regressions describe the supported recovery contract, not the
 frequency of exceptions from ordinary writable Panel view properties.
+
+
+## Independent native cancellation (R110)
+
+Terminal cancellation attempts timers, input subscriptions, each detached active
+array and the current queue independently. Termination also preserves rollback
+and rendered-flag failures without skipping other releases. Timer cancellation
+retires callbacks logically before physical clear and retains failed exact handles
+for retry. Aggregation preserves all original error objects; errors remain visible
+through normal native removal/abort reporting. The private Panel detached-array
+contract remains unchanged and must still be checked against each supported stack.
+
+
+The final R108 audit also treats accepted native input waiting for publication as
+pending intent. A different root's old render/resize projection cannot supersede
+it merely because the owned-axis count is zero. Real input still advances capture
+order. This follow-up was established with failing unit and native WebKit controls
+before the final R110 acceptance, and is recorded explicitly in the results.

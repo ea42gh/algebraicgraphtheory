@@ -461,3 +461,16 @@ tests, 317 focused Python checks per stack, 126 affected browser cases per engin
 stack, three notebook executions per stack, 54 source checks and 20 native diagnostic
 histories. Source/previous wheel bytes match. Hosted and deployed release gates
 remain open; no production code changed.
+
+
+R108-R110 follow the [ordered remediation plan](viewer-r108-r110-plan.md): shared
+native/owned capture order, transactional active publisher replacement, and
+independent native cancellation with retryable timer ownership. Final validation
+also caught and corrected another root's projection superseding unpublished
+native input. [Results and rating](viewer-r108-r110-results.md): 4.1/5, 402 frontend
+tests, 2,030 full Python tests per stack, 317 final-source focused checks per stack,
+three executed notebooks per stack, 157 affected cases per engine/stack, 55 source
+notebooks/templates, and all 34 installed/wheel source/assets matching. Original
+failed controls and superseded runs remain retained separately from final proof.
+Private Panel coupling and hosted/platform/AT/GPU/performance gates remain limits;
+no dependency floor or public Python API changed.

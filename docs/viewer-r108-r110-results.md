@@ -1,4 +1,4 @@
-# R108ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“R110 results
+# R108-R110 results
 
 Baseline: 38b86f3. See [the ordered plan](viewer-r108-r110-plan.md) and
 [the companion notebook](../notebooks/viewer_r108_r110_remediation.ipynb).
@@ -94,7 +94,11 @@ rollback references; a forced-GC regression verifies that 50 replaced setters ar
 collectible. The existing 50-cycle timer/guard/subscription budget still passes.
 All 380 JavaScript tests pass, including 15 new R109 cases. The ten initial active
 configuration cases were run against R108 before applying the correction; failures
-are retained in r109-red.log. Eight new native browser cases cover before/after
+are retained in r109-red.log. The final full baseline comparison gives 14
+failing behavior/recovery cases and one passing GC control (r109-red-all.log).
+Publication behavior is asserted before the new readiness diagnostic, and the
+GC subprocess receives the actual tested source rather than rereading the checkout.
+Eight new native browser cases cover before/after
 assignment under every policy plus setup/rollback recovery through actual policy
 and render entry points. No global provider override ships in the library.
 
@@ -105,3 +109,119 @@ editable/isolated-wheel smoke, and 41 Chromium plus 41 WebKit cases per stack
 and isolated wheels. Notebook source checks pass with cleared outputs. The
 external pytest-playwright deprecation remains visible. Initial WebKit diagnostic
 results are separate from the r109-accepted logs used for acceptance.
+
+
+## R110: independent native cancellation
+
+Terminal intent now attempts publisher timers, input subscriptions, every tracked
+active native array, and the current queue independently. Termination also attempts
+unfinished installation rollback and the rendered flag even if another stage
+fails. Exact single errors and aggregate leaves remain observable. Failed timer
+leases stay owned for retry and their callbacks are immediately inert. No native
+queue implementation is copied: the version-qualified exact-array cancellation
+contract remains documented compatibility debt.
+
+Twenty new shipped-source cases fail against R109 and pass with the correction;
+all 400 JavaScript tests pass. They cover two active drains plus the current queue,
+relayout/restyle/mixed batches, 2D/3D, terminal/abort/remove routes, and simultaneous
+timer/input/queue/flag faults followed by retry. The native browser cases hold real
+Panel drains and real Plotly operations. In 3D they deliberately construct a native
+Cartesian timer through the setter; this does not claim normal camera gestures
+create that timer. Faults are scoped to the exact owned timer ID and providers are
+restored before leaving each diagnostic.
+
+
+The initial native-browser harness armed the timer fault before the first annotation
+operation. Native viewport processing therefore failed before the intended drain
+pause. The corrected harness first pauses the actual native operation, then creates
+a native trailing timer from the current viewport and scopes the fault to its exact
+ID. Both 2D and 3D use this explicit native timer construction. Initial failures
+remain in r110-probe-webkit.log and are excluded from final acceptance. A text
+encoding error in the new notebook/plan/results titles was also corrected; no
+existing notebook or documentation prose was changed.
+
+
+## Rating and remaining improvement work
+
+Final implementation assessment after local acceptance: **4.1/5**,
+up from the preceding independent review's 3.9/5. The same seven equally weighted
+criteria total 28.7/7. This is engineering judgment, not certification or an
+independent post-implementation review.
+
+| Criterion | Stars / 5 | Evidence and limit |
+| --- | --- | --- |
+| Correctness | 4.5 | Native/owned intent has a common capture order; render/resize projections and exact echoes are distinct. |
+| Ownership/recovery | 4.6 | Active replacement is transactional; incomplete child cleanup remains retryable; independent cancellation preserves all failures. |
+| Performance architecture | 4.0 | Healthy timer/guard/subscription budgets and retired-closure collection pass; no full input-to-paint or CPU/GPU retained-memory qualification was rerun. |
+| Maintainability | 3.7 | Publisher children reuse the acquisition journal, but the private frontend boundary remains substantial. |
+| Test effectiveness | 4.7 | Counterexamples fail on preceding source; native shared-root, policy/render, removal and multi-fault histories are covered. This is finite scenario coverage, not a proof of arbitrary provider behavior. |
+| Dependency compatibility | 4.2 | Both pinned dependency stacks and isolated wheels are checked; the complete allowed version/platform space is not qualified. |
+| Release confidence | 3.0 | Hosted quota, deployed OS, spoken assistive technology, physical GPU and full performance gates remain open. |
+
+For a higher rating, first obtain hosted execution of the existing gates without
+changing their assertions, then qualify target Windows/macOS browsers, spoken
+screen readers and physical-GPU disposal. Rerun matched representative p95
+input-to-paint and retained CPU/GPU memory budgets, including prewarm and shared
+roots. Reduce private coupling through qualified public/upstream publication,
+settled-camera and cancellation APIs, with explicit adapter-removal regressions.
+An owned frontend prototype should be compared against the full notebook,
+transport, sharing, accessibility and performance requirements before choosing
+another rewrite. More passing scenario counts alone do not establish these gates.
+
+R108-R110 correct viewer-owned coordination and recovery logic. They are not
+HoloViews bug workarounds. Private Panel overrides still compensate for its
+container-targeting, publication/throttle and cancellation boundary; the dependency
+floor does not remove those separate requirements. The new input subscriptions use
+public Plotly event APIs; no Plotly source, global prototype, error filter or
+native queue implementation is patched or copied. Dependency constraints and
+public Python APIs are preserved.
+
+
+### Final-audit R108 follow-up
+
+Two additional shipped-source regressions exposed a shared-root projection gap
+before R110 was committed: when native input was accepted but not yet published,
+an idle second root could treat its older render/resize snapshot as newer intent.
+Both unit cases failed; actual WebKit reproduced the render history (one failing
+case and a passing resize control). The pending-intent predicate now includes
+unpublished accepted native input as well as in-flight axes work. Actual axis input
+still captures a new sequence. All 402 JavaScript tests pass.
+
+The superseded r110-final runs were interrupted gracefully with fixture cleanup;
+their logs remain retained. Final acceptance is r110-accepted on the corrected
+source and includes both new native shared-root cases. This is a late R108
+hardening within the R110 completion, not a claim that the earlier committed R108
+acceptance covered this additional history. No Python implementation changed after
+the 2,030-test runs; focused Python, all three notebooks, fresh wheels and the full
+affected browser matrix are rerun against the final source.
+
+
+## Final acceptance
+
+| Check | Current stack | Minimum stack |
+| --- | --- | --- |
+| Full Python suite (unchanged Python implementation, before last JS-only projection extension) | 2,030 passed | 2,030 passed |
+| Final-source focused Python | 93 configuration + 224 model checks passed | 93 configuration + 224 model checks passed |
+| Companion, lifecycle and signal notebooks | All three executed | All three executed |
+| Chromium affected matrix | 157 passed | 157 passed |
+| WebKit affected matrix | 157 passed | 157 passed |
+| Editable and isolated-wheel smoke | Passed | Passed |
+| Shipped installed/wheel Python and JS source/assets | All 34 files match byte for byte | All 34 files match byte for byte |
+
+All 402 JavaScript tests pass on Node 25.2.1. All 55 notebook/template sources
+validate; the companion has cleared outputs and stable cell IDs. The final browser
+matrix totals 628 tests. Ordinary context records are closed and error-free;
+eight explicit negative cancellation records per stack contain exactly the two
+expected errors. Both engines' owned servers acknowledge zero-connection shutdown
+on both stacks. Expected fault errors remain observable; no skip or error filter
+was introduced. Existing dependency and pytest-playwright deprecations remain
+visible. The plan, notebook and boundary documentation are updated.
+
+Acceptance evidence uses r108-accepted, r109-accepted and r110-accepted logs and
+source-qualified proof manifests under ignored build/quality. Historical failed
+and interrupted trials remain retained and are excluded from final acceptance.
+Per-stack archives and a hash-manifested host archive preserve executed notebooks,
+native records, shutdown logs, wheels, source fingerprints and baseline controls.
+No generated notebook output is committed. Task-started compatibility containers
+are restored to stopped state after collection; existing course/build services
+and unrelated main-checkout changes are preserved.

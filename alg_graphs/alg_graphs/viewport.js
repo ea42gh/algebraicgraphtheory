@@ -85,6 +85,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     return viewportState.sequence;
   };
   const currentViewport = intent => intent === viewportState.sequence;
+  const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.native && !viewportState.published);
   const releaseAxes = () => {
     if (axisContribution) {viewportState.pendingAxes -= pendingAxes; axisContribution = false;}
   };
@@ -101,10 +102,10 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   };
   const publishers = new Set(), ownedPublishers = new WeakSet();
   let activePublisher = null, configuring = false;
-  const attemptPublisher = (errors, action) => {try {return action();} catch (error) {errors.push(error);}};
-  const reportPublisher = errors => {
+  const attemptNative = (errors, action) => {try {return action();} catch (error) {errors.push(error);}};
+  const reportNative = (errors, message = 'Viewport publisher cleanup failed') => {
     if (errors.length === 1) throw errors[0];
-    if (errors.length) throw new AggregateError(errors, 'Viewport publisher cleanup failed');
+    if (errors.length) throw new AggregateError(errors, message);
   };
   const clearTimer = (config, timer) => {
     if (timer.clearing) return;
@@ -117,18 +118,18 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   };
   const clearPublisherTimers = config => {
     const errors = [];
-    for (const timer of [...config.timers]) attemptPublisher(errors, () => clearTimer(config, timer));
-    reportPublisher(errors);
+    for (const timer of [...config.timers]) attemptNative(errors, () => clearTimer(config, timer));
+    reportNative(errors);
   };
   const retryPublishers = () => {
     const errors = [];
-    for (const config of [...publishers]) if (!config.active) attemptPublisher(errors, config.scope.dispose);
-    reportPublisher(errors);
+    for (const config of [...publishers]) if (!config.active) attemptNative(errors, config.scope.dispose);
+    reportNative(errors);
   };
   const cancelViewport = () => {
     const errors = [];
-    for (const config of [...publishers]) attemptPublisher(errors, config.scope.dispose);
-    reportPublisher(errors);
+    for (const config of [...publishers]) attemptNative(errors, config.scope.dispose);
+    reportNative(errors);
   };
   const publishViewport = (viewport, intent, projection = false) => {
     if (dead() || !installed || (!projection && !currentViewport(intent)) || (target_view._settingViewport && !settingOwner)) return;
@@ -167,13 +168,13 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
         if (pendingInput.length) {
           const input = pendingInput.pop();
           if (input.projection) {
-            if (viewportState.pendingAxes) return publishViewport(viewport, null, true);
+            if (pendingViewport()) return publishViewport(viewport, null, true);
           } else {
             if (!currentViewport(input.intent)) return publishViewport(viewport, null, true);
             viewport = input.viewport; intent = input.intent;
           }
         }
-        if (intent === undefined && this._reacting && viewportState.pendingAxes) return publishViewport(viewport, null, true);
+        if (intent === undefined && this._reacting && pendingViewport()) return publishViewport(viewport, null, true);
         intent ??= acceptViewport(viewport, true);
         if (this.model.viewport_update_policy !== 'throttle') return publishViewport(viewport, intent);
         if (config.pending) clearTimer(config, config.pending);
@@ -214,11 +215,11 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
       activePublisher = config;
       config.rollbackSetter = undefined;
       const errors = [];
-      if (previous) attemptPublisher(errors, previous.scope.dispose);
-      if (carry && currentViewport(carry.intent)) attemptPublisher(errors, () => {
+      if (previous) attemptNative(errors, previous.scope.dispose);
+      if (carry && currentViewport(carry.intent)) attemptNative(errors, () => {
         publishViewport(carry.viewport, carry.intent); config.lastRan = Date.now();
       });
-      reportPublisher(errors);
+      reportNative(errors);
     } finally {
       // Successful child scopes retain no rollback chain of previous publishers.
       previous = null; carry = null; configuring = false;
@@ -266,12 +267,18 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   const cancelDrains = () => {
     releaseAxes();
     pendingInput.length = 0;
-    cancelViewport();
-    inputBinding?.lifetime.dispose();
+    const errors = [];
+    // A failing provider cannot skip independent cancellation. Each owner keeps
+    // its unfinished releases for retry; logical retirement happens first.
+    attemptNative(errors, cancelViewport);
+    attemptNative(errors, () => inputBinding?.lifetime.dispose());
     // Panel detaches each pending array synchronously, then reads its length
     // between awaited operations. Cancel those exact leases, not a copied queue.
-    for (const lease of drains) lease.pending.length = 0;
-    if (Array.isArray(target_view._pending_updates)) target_view._pending_updates.length = 0;
+    for (const lease of drains) attemptNative(errors, () => {lease.pending.length = 0;});
+    attemptNative(errors, () => {
+      if (Array.isArray(target_view._pending_updates)) target_view._pending_updates.length = 0;
+    });
+    reportNative(errors, 'Native pending work cancellation failed');
   };
   let removal = null;
   const notify = errors => {
@@ -301,8 +308,11 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     get publication() {return publication?.viewport;},
     terminate() {
       terminal = true;
-      if (!installed) lifetime.dispose();
-      try {cancelDrains();} finally {target_view._rendered = false;}
+      const errors = [];
+      if (!installed) attemptNative(errors, lifetime.dispose);
+      attemptNative(errors, cancelDrains);
+      attemptNative(errors, () => {target_view._rendered = false;});
+      reportNative(errors, 'Native termination failed');
     },
     report(errors) {if (removal) removal.errors.push(...errors); else notify(errors);},
     remove(work) {

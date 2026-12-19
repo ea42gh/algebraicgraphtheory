@@ -824,9 +824,9 @@ test(`publisher configuration preserves the active publisher after ${timing} ass
   f.native([1,3]);const old=f.target._setViewport,error=Error('candidate assignment');let value=old,armed=true;
   Object.defineProperty(f.target,'_setViewport',{configurable:true,get:()=>value,set(next){if(armed){armed=false;if(timing==='after')value=next;throw error;}value=next;}});
   assert.throws(()=>f.target._updateSetViewportFunction(),e=>e===error);
-  assert.equal(f.target._setViewport,old);assert.equal(helper.publisherReady,true);assert.equal(f.target.plot,plot);
+  assert.equal(f.target._setViewport,old);assert.equal(f.target.plot,plot);
   f.native([7,9]);f.flush();await f.target._plot_promise;
-  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[7,9]);assert.equal(helper.publisherReady,true);
   helper.retryPublisherConfiguration();helper.retryPublisherConfiguration();assert.equal(helper.publisherReady,true);
 });
 test('publisher configuration retains failed rollback for explicit retry',()=>{
@@ -878,15 +878,89 @@ for(const terminal of ['terminate','abort']) test(`publisher configuration rolls
 });
 test('publisher configuration releases retired setter closures after healthy replacement',()=>{
   const {spawnSync}=require('node:child_process');
-  const prefix=readFileSync(__filename,'utf8').split("test('shared viewport applies")[0];
+  const prefix=readFileSync(__filename,'utf8').split("test('shared viewport applies")[0]
+    .replace(/const code = readFileSync\([^\n]+;/,()=> 'const code = '+JSON.stringify(code)+';');
   const result=spawnSync(process.execPath,['--expose-gc','-e','const __dirname='+JSON.stringify(__dirname)+';'+prefix+`
     (async()=>{
       const f=fixture();f.target._updateSetViewportFunction=()=>{};f.install();const refs=[];
       for(let i=0;i<50;i++){refs.push(new WeakRef(f.target._setViewport));f.target._updateSetViewportFunction();}
       for(let i=0;i<3;i++){await new Promise(setImmediate);global.gc();}
       assert.equal(refs.filter(ref=>ref.deref()).length,0);
-      assert.equal(f.target._alg_graphs_native_lifecycle.publisherReady,true);
+      assert.equal(f.target._alg_graphs_native_lifecycle.ready,true);
     })().catch(error=>{console.error(error);process.exitCode=1;});
   `],{encoding:'utf8',cwd:__dirname,env:{...process.env,NODE_TEST_CONTEXT:''}});
   assert.equal(result.status,0,result.stderr||result.stdout);
+});
+
+for(const scene of [false,true]) for(const kind of ['relayout','restyle','mixed']) for(const ending of ['terminate','abort','remove'])
+test(`native cancellation attempts active and current ${kind} queues despite timer failure (${ending},scene=${scene})`,async()=>{
+  const f=fixture(),finish=deferred(),batches=[],error=Error('clear timer');let abort;
+  f.target.abort_signal={aborted:false,addEventListener(name,fn){abort=fn;},removeEventListener(){}};
+  f.target._updateSetViewportFunction=()=>{};if(scene)f.target.model.layout.scene={};
+  f.context.Date={now:()=>100000};f.target.model.viewport_update_policy='throttle';f.target.model.viewport_update_throttle=10000;
+  const timers=new Map();let id=0;f.context.window.setTimeout=fn=>{timers.set(++id,fn);return id;};
+  f.context.window.clearTimeout=()=>{throw error;};
+  f.target._apply_pending_updates=async function(){const pending=this._pending_updates;this._pending_updates=[];
+    for(let i=0;i<pending.length;i++){f.calls.push(pending[i].kind);await finish.promise;}
+  };
+  f.install();const runs=[];
+  for(let i=0;i<2;i++){
+    const batch=[{kind:kind==='restyle'?'restyle':'relayout'},{kind:kind==='relayout'?'relayout':'restyle'}];batches.push(batch);
+    f.target._pending_updates=batch;runs.push(f.target._apply_pending_updates());
+  }
+  const current=[{kind:'relayout'}];f.target._pending_updates=current;
+  f.target._setViewport({'xaxis.range':[1,3]});f.target._setViewport({'xaxis.range':[7,9]});const callback=timers.get(1);
+  if(ending==='remove'){f.target.remove();f.flushErrors();assert.deepEqual(f.reports,[error]);}
+  else assert.throws(()=>{if(ending==='abort'){f.target.abort_signal.aborted=true;abort();}else f.target._alg_graphs_native_lifecycle.terminate();},e=>e===error);
+  assert.deepEqual(batches.map(batch=>batch.length),[0,0]);assert.equal(current.length,0);
+  f.context.window.clearTimeout=id=>timers.delete(id);f.target._alg_graphs_native_lifecycle.terminate();assert.equal(timers.size,0);
+  callback();finish.resolve();await Promise.all(runs);assert.equal(f.calls.length,2);
+  assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[1,3]);
+});
+test('native cancellation attempts every independent resource and preserves all error identities',async()=>{
+  const f=fixture(),finish=deferred(),errors=['timer','input','queue','flag'].map(name=>Error(name));let fault=true;
+  f.target._updateSetViewportFunction=()=>{};f.context.Date={now:()=>100000};
+  f.target.model.viewport_update_policy='throttle';f.target.model.viewport_update_throttle=10000;
+  const timers=new Map();f.context.window.setTimeout=fn=>{timers.set(1,fn);return 1;};f.context.window.clearTimeout=id=>{if(fault)throw errors[0];timers.delete(id);};
+  const listeners=new Map();f.target.container.on=(name,fn)=>listeners.set(name,fn);f.target.container.removeListener=name=>{if(fault)throw errors[1];listeners.delete(name);};
+  const batch=[1,2],queued=[3],current=new Proxy(queued,{set(target,key,value){if(key==='length'&&fault)throw errors[2];return Reflect.set(target,key,value);}});
+  f.target._pending_updates=batch;f.target._apply_pending_updates=async function(){const pending=this._pending_updates;this._pending_updates=[];for(let i=0;i<pending.length;i++){f.calls.push(i);await finish.promise;}};
+  f.install();f.target._install_callbacks();const run=f.target._apply_pending_updates();f.target._pending_updates=current;
+  f.target._setViewport({'xaxis.range':[1,3]});f.target._setViewport({'xaxis.range':[7,9]});
+  Object.defineProperty(f.target,'_rendered',{configurable:true,set(){if(fault)throw errors[3];}});
+  const leaves=e=>e.errors?Array.from(e.errors).flatMap(leaves):[e];
+  assert.throws(()=>f.target._alg_graphs_native_lifecycle.terminate(),e=>{
+    const found=leaves(e);return errors.every(error=>found.includes(error))&&found.every(error=>errors.includes(error));
+  });
+  assert.equal(batch.length,0);assert.equal(queued.length,1);assert.equal(timers.size,1);
+  fault=false;f.target._alg_graphs_native_lifecycle.terminate();f.target._alg_graphs_native_lifecycle.terminate();
+  assert.equal(timers.size,0);assert.equal(listeners.size,0);assert.equal(queued.length,0);finish.resolve();await run;assert.equal(f.calls.length,1);
+});
+
+
+test('native cancellation continues after one active lease refuses truncation',async()=>{
+  const f=fixture(),finish=deferred(),error=Error('active lease length');let armed=true;
+  const first=new Proxy([1,2],{set(target,key,value){if(key==='length'&&armed)throw error;return Reflect.set(target,key,value);}}),second=[3,4],current=[5];
+  f.target._apply_pending_updates=async function(){const pending=this._pending_updates;this._pending_updates=[];for(let i=0;i<pending.length;i++){f.calls.push(pending[i]);await finish.promise;}};
+  f.install();f.target._pending_updates=first;const a=f.target._apply_pending_updates();f.target._pending_updates=second;const b=f.target._apply_pending_updates();f.target._pending_updates=current;
+  assert.throws(()=>f.target._alg_graphs_native_lifecycle.terminate(),e=>e===error);
+  assert.equal(first.length,2);assert.equal(second.length,0);assert.equal(current.length,0);
+  armed=false;f.target._alg_graphs_native_lifecycle.terminate();assert.equal(first.length,0);finish.resolve();await Promise.all([a,b]);assert.deepEqual(f.calls,[1,3]);
+});
+
+
+for(const projection of ['resize','render']) test(`shared-root ${projection} cannot supersede unpublished native input`,async()=>{
+  const a=viewportOrderFixture(),b=fixture(),listeners=new Map();
+  b.target.model=a.target.model;b.data.target=a.target.model;b.context.view.parent._child_views=new Map([[b.data.target,b.target]]);
+  b.context.Date={now:()=>100000};b.target._updateSetViewportFunction=()=>{};
+  b.target.container.on=(name,fn)=>{if(!listeners.has(name))listeners.set(name,[]);listeners.get(name).push(fn);};b.target.container.removeListener=()=>{};
+  b.install();b.target._install_callbacks();b.context.window.Plotly.relayout=async(el,payload)=>{el._fullLayout.xaxis.range=payload['xaxis.range'];};
+  let value=a.target.model.viewport;Object.defineProperty(a.target.model,'viewport',{configurable:true,get:()=>value,set(next){if(JSON.stringify(value)===JSON.stringify(next))return;value=next;a.target._updateViewportFromProperty();b.target._updateViewportFromProperty();}});
+  a.native([1,3]);await Promise.all([a.target._plot_promise,b.target._plot_promise]);a.native([7,9]);
+  assert.equal(a.target.model._alg_graphs_viewport_state.pendingAxes,0);assert.equal(a.target.model._alg_graphs_viewport_state.published,false);
+  if(projection==='resize')for(const fn of listeners.get('plotly_relayout'))fn({width:600,height:300});
+  else b.target._reacting=true;
+  b.target._setViewport({'xaxis.range':[1,3]});b.target._reacting=false;a.flush();
+  await Promise.all([a.target._plot_promise,b.target._plot_promise]);
+  assert.deepEqual(Array.from(value['xaxis.range']),[7,9]);assert.deepEqual(Array.from(b.target.container._fullLayout.xaxis.range),[7,9]);
 });

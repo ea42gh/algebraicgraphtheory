@@ -3288,3 +3288,112 @@ def test_publisher_configuration_failed_rollback_has_explicit_retry(page,viewer_
     page.get_by_role('button',name='Refresh viewport graph',exact=True).click()
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after publisher rollback retry')
+
+
+_NATIVE_CANCELLATION_START = """async options=>{
+  const v=cancelTarget;v.model.viewport_update_throttle=10000;v.model.viewport_update_policy='throttle';
+  if(options.dimension===2){await Plotly.relayout(v.container,{'xaxis.range':[1,3]});await Promise.all(cancelViews.map(v=>v._plot_promise));}
+  else v._setViewport({'xaxis.range':[1,3]});
+  window.cancelCalls=[];window.cancelAfterPurge=0;window.cancelPurged=false;
+  window.cancelRelayout=Plotly.relayout;window.cancelRestyle=Plotly.restyle;window.cancelPurge=Plotly.purge;let held=false;
+  for(const name of ['relayout','restyle']){const original=Plotly[name];Plotly[name]=function(el,...args){
+    if(el!==v.container)return original.call(this,el,...args);cancelCalls.push(name);if(cancelPurged)cancelAfterPurge++;
+    const result=original.call(this,el,...args);if(!held){held=true;return Promise.resolve(result).then(()=>new Promise(resolve=>window.releaseCancelDrain=resolve));}return result;
+  };}
+  Plotly.purge=function(el,...args){if(el===v.container)cancelPurged=true;return cancelPurge.call(this,el,...args);};
+  const insertion=text=>({kind:'relayout',data:{'annotations[0]':{text,x:0,y:0,xref:'paper',yref:'paper',showarrow:false}}});
+  const style={kind:'restyle',trace:0,data:{'marker.opacity':0.7}};
+  window.cancelBatch=options.kind==='relayout'?[insertion('first'),insertion('second')]:options.kind==='restyle'?[style,{kind:'restyle',trace:0,data:{'marker.size':19}}]:[insertion('first'),style];
+  v._pending_updates=cancelBatch;window.cancelDrain=v._apply_pending_updates();
+  window.cancelQueue=[insertion('queued')];v._pending_updates=cancelQueue;
+}"""
+
+
+def _start_native_cancellation(page,viewer_url,dimension,kind):
+    page.goto(viewer_url+f'?ownership_probe=r92&dimension={dimension}');plot(page).first.wait_for()
+    page.evaluate('()=>{window.cancelViews=('+_RENDERER_VIEWS+')();window.cancelTarget=cancelViews[0];}')
+    page.wait_for_function('()=>cancelViews.length===2&&cancelViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    page.evaluate(_NATIVE_CANCELLATION_START,dict(dimension=dimension,kind=kind))
+    page.wait_for_function('()=>typeof releaseCancelDrain==="function"')
+    page.evaluate("""dimension=>{const v=cancelTarget;v._updateSetViewportFunction();
+      const viewport=dimension===3?{'xaxis.range':[1,3]}:Object.fromEntries(Object.entries(v.container._fullLayout).filter(([key])=>/^[xy]axis[0-9]*$/.test(key)).map(([key,axis])=>[key+'.range',structuredClone(axis.range)]));
+      v._setViewport(viewport);
+      window.cancelSet=setTimeout;window.cancelClear=clearTimeout;window.cancelTimer=null;window.cancelFault=true;
+      window.cancelError=Error('expected native cancellation timer failure');
+      window.setTimeout=function(fn,delay,...args){const id=cancelSet(fn,delay,...args);if(delay>=9000&&delay<=10000)cancelTimer={id,fn,args};return id;};
+      try{v._setViewport(structuredClone(viewport));}finally{window.setTimeout=cancelSet;}
+      if(!cancelTimer)throw Error('Expected native timer was not acquired');
+      window.clearTimeout=function(id){if(cancelFault&&id===cancelTimer.id)throw cancelError;return cancelClear(id);};
+    }""",dimension)
+
+
+
+def _restore_native_cancellation(page):
+    page.evaluate('()=>{window.clearTimeout=cancelClear;window.setTimeout=cancelSet;Plotly.relayout=cancelRelayout;Plotly.restyle=cancelRestyle;Plotly.purge=cancelPurge;cancelClear(cancelTimer.id);if(window.releaseCancelDrain)releaseCancelDrain();}')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('kind',['relayout','restyle','mixed'])
+def test_native_cancellation_timer_failure_still_cancels_all_queues(page,viewer_url,dimension,kind):
+    """R110: physical timer failure must not let Panel dispatch a second active or queued operation."""
+    _start_native_cancellation(page,viewer_url,dimension,kind)
+    try:
+        result=page.evaluate("""async()=>{const helper=cancelTarget._alg_graphs_native_lifecycle;let exact=false;
+          try{helper.terminate();}catch(e){if(e!==cancelError)throw e;exact=true;}
+          const empty=cancelBatch.length===0&&cancelQueue.length===0;
+          cancelFault=false;helper.terminate();helper.terminate();const before=JSON.stringify(cancelTarget.model.viewport);
+          cancelTimer.fn(...cancelTimer.args);const inert=before===JSON.stringify(cancelTarget.model.viewport);
+          releaseCancelDrain();await cancelDrain;return {exact,empty,inert,calls:cancelCalls,after:cancelAfterPurge,ready:helper.ready};
+        }""")
+        assert result==dict(exact=True,empty=True,inert=True,calls=['restyle' if kind=='restyle' else 'relayout'],after=0,ready=False)
+    finally:_restore_native_cancellation(page)
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after native timer failure')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('ending',['native','public'])
+def test_native_cancellation_removal_reports_fault_and_stops_dispatch(browser,viewer_url,frontend_error_recorder,tmp_path,dimension,ending):
+    """R110: persistent timer fault remains observable through real abort/removal; no work runs after purge."""
+    from contextlib import closing
+    with closing(browser.new_context(viewport=dict(width=2200,height=1200))) as context:
+        recorder=frontend_error_recorder(context,'native-cancellation-negative');page=context.new_page()
+        _start_native_cancellation(page,viewer_url,dimension,'mixed')
+        page.evaluate('()=>{window.cancelObserved=[];addEventListener("error",event=>cancelObserved.push(event.error===cancelError));}')
+        try:
+            if ending=='native':page.evaluate('()=>{const v=cancelTarget;v.parent.model.children=v.parent.model.children.filter(m=>m!==v.model);}')
+            else:
+                page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+            page.wait_for_function('()=>cancelTarget.is_destroyed&&cancelTarget.abort_signal.aborted&&cancelObserved.length>=1')
+            result=page.evaluate('async()=>{cancelFault=false;cancelTarget._alg_graphs_native_lifecycle.terminate();releaseCancelDrain();await cancelDrain;return {empty:cancelBatch.length===0&&cancelQueue.length===0,calls:cancelCalls,after:cancelAfterPurge,exact:cancelObserved.every(Boolean),errors:cancelObserved.length};}')
+            assert result==dict(empty=True,calls=['relayout'],after=0,exact=True,errors=2)
+        finally:_restore_native_cancellation(page)
+        if ending=='native':
+            page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+        page.get_by_label('Independent viewport caller',exact=True).fill('caller after removal cancellation fault')
+    report=tmp_path/'native-cancellation-negative.json'
+    with pytest.raises(AssertionError,match='expected native cancellation timer failure'):recorder.finish(report)
+    packet=json.loads(report.read_text(encoding='utf-8'));assert packet['closed'] and len(packet['errors'])==2
+
+
+@pytest.mark.parametrize('projection',['resize','render'])
+def test_viewport_intent_other_root_projection_preserves_unpublished_input(page,viewer_url,projection):
+    """R108 final audit: another idle root must not turn an old display snapshot into newer intent."""
+    page.goto(viewer_url+'?ownership_probe=r92&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.projectionViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>projectionViews.length===2&&projectionViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    result=page.evaluate("""async projection=>{const [a,b]=projectionViews;
+      a.model.viewport_update_throttle=10000;a.model.viewport_update_policy='throttle';
+      await Plotly.relayout(a.container,{'xaxis.range':[1,3]});await Promise.all(projectionViews.map(v=>v._plot_promise));
+      const set=window.setTimeout,clear=window.clearTimeout;let timer;
+      window.setTimeout=function(fn,delay,...args){const id=set(fn,delay,...args);if(delay>=9000&&delay<=10000)timer={id,fn,args};return id;};
+      try{await Plotly.relayout(a.container,{'xaxis.range':[7,9]});}finally{window.setTimeout=set;}
+      if(!timer)throw Error('Expected native trailing input');
+      try{if(projection==='resize')await Plotly.relayout(b.container,{width:b.container._fullLayout.width+1});else await b.plot();
+        clear(timer.id);timer.fn(...timer.args);await Promise.all(projectionViews.map(v=>v._plot_promise));
+        return {model:a.model.viewport['xaxis.range'],displays:projectionViews.map(v=>v.container._fullLayout.xaxis.range)};
+      }finally{clear(timer.id);}
+    }""",projection)
+    assert result==dict(model=[7,9],displays=[[7,9],[7,9]])
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(page.locator('[data-viewport-state]')).to_have_text('closed')
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after other-root projection')
