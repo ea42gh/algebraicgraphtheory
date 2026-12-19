@@ -476,3 +476,16 @@ Private Panel coupling and hosted/platform/AT/GPU/performance gates remain limit
 no dependency floor or public Python API changed.
 
 Hosted [pipeline 3223228632](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223228632) for R110 source 4ff5397 remains quota-blocked in all seven jobs before runner start. The local acceptance and external release gates remain distinct.
+
+
+The [R108-R110 review](viewer-r108-r110-review.md) rates the result 3.9/5.
+Original R109/R110 acceptance histories pass, but R111 leaves shared unpublished
+intent pending after its publishing root retires, R112 loses published input to an
+older native render without an owned barrier, and R113 misses nested axis input.
+R114 is a pre-existing conditional Python subscription-cleanup gap. Fresh review
+verification: 402 frontend tests, 2,030 Python tests per stack, three executed
+notebooks per stack, 157 affected cases per engine/stack, 55 source checks and all
+34 installed/fresh-wheel source/assets matching. Twenty native diagnostic histories
+separately establish twelve counterexamples and eight controls; both Python
+unwatch-fault probes also reproduce the cleanup gap. No production code changed.
+Hosted and deployed release gates remain open.
