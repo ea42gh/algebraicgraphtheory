@@ -489,3 +489,18 @@ notebooks per stack, 157 affected cases per engine/stack, 55 source checks and a
 separately establish twelve counterexamples and eight controls; both Python
 unwatch-fault probes also reproduce the cleanup gap. No production code changed.
 Hosted and deployed release gates remain open.
+
+
+R111-R114 follow the [ordered plan](viewer-r111-r114-plan.md): retire native
+intent with its owner, reconcile published input after stale native renders,
+normalize equivalent axis-input provenance, and independently release/retry Python
+subscriptions after terminal close. R114 also guards all declared dependencies
+against retained callbacks reading the released graph. [Results](viewer-r111-r114-results.md)
+rate the implementation 4.2/5, with private coupling and external release gates
+remaining. Final qualification: 466 frontend tests, 2,055 full Python tests per
+stack, three executed notebooks per stack, 43 affected cases per engine/stack,
+56 source notebook/template checks and all 34 installed/fresh-wheel source/assets
+matching. A preceding broader matrix passes 196 cases per engine/stack before the
+last terminal guards; its source record remains separate from final acceptance.
+Hosted GitLab jobs remain quota-blocked before runner start; moving the repository
+to GitLab is unnecessary because it already resides there.

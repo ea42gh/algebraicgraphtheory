@@ -54,9 +54,54 @@ def parameter_watchers(obj):
 
 
 def unwatch_all(watchers):
-    for watcher in watchers:
-        (watcher.inst if watcher.inst is not None else watcher.cls).param.unwatch(watcher)
-    watchers.clear()
+    errors = CleanupErrors()
+    for watcher in list(watchers):
+        def release(watcher=watcher):
+            source = watcher.inst if watcher.inst is not None else watcher.cls
+            # A provider can remove its handle before raising. Retrying that
+            # exact release must not unwatch again or touch caller handles.
+            if any(current is watcher for current in parameter_watchers(source)):
+                source.param.unwatch(watcher)
+            watchers[:] = [current for current in watchers if current is not watcher]
+        errors.run(release)
+    errors.raise_if_any()
+
+
+class CleanupRetries:
+    """Retain only unfinished release actions, joining recursive attempts."""
+
+    def __init__(self):
+        self._pending = []
+        self._running = set()
+
+    @property
+    def pending_count(self):
+        return len(self._pending)
+
+    def run(self, errors, function, *args):
+        entry = next((item for item in self._pending
+                      if (item[0] is function or
+                          (getattr(item[0], "__self__", None) is getattr(function, "__self__", None)
+                           and getattr(item[0], "__func__", item[0]) is getattr(function, "__func__", function)))
+                      and len(item[1]) == len(args)
+                      and all(a is b for a, b in zip(item[1], args))), None)
+        if entry is None:
+            entry = (function, args)
+            self._pending.append(entry)
+        if id(entry) in self._running:
+            return
+        self._running.add(id(entry))
+        def release():
+            function(*args)
+            self._pending[:] = [item for item in self._pending if item is not entry]
+        try:
+            errors.run(release)
+        finally:
+            self._running.remove(id(entry))
+
+    def retry(self, errors):
+        for function, args in list(self._pending):
+            self.run(errors, function, *args)
 
 
 class _Mounts:
@@ -325,10 +370,12 @@ class _LifecycleRow(_RootAcquisitionMixin, pn.Row):
 
 def detach_param_pane(pane):
     # Param owns the exact widget/model binding handles in this list.
-    unwatch_all(pane._internal_callbacks)
+    errors = CleanupErrors()
+    errors.run(unwatch_all, pane._internal_callbacks)
     with param.parameterized.discard_events(pane):
-        pane.object = None
-    pane._widgets.clear()
+        errors.run(setattr, pane, "object", None)
+    errors.run(pane._widgets.clear)
+    errors.raise_if_any()
 
 
 def cleanup_components(components, roots):

@@ -63,6 +63,28 @@ installed callbacks. Renderer `__panel__` now returns its owned cached pane
 directly, avoiding an extra unowned `ParamMethod` binding; explicit renderer
 `update`/`refresh_display` remains the publication contract.
 
+## Failed subscription release and retry
+
+A failed subscription release does not reopen the GUI. Close still attempts
+independent GUI/pane ledger entries, declared dependencies and control bindings,
+and reports the exact exception (or an exception group for multiple failures).
+Only unfinished release actions and exact handles remain queued. After repairing
+the provider, call the same GUI's public `close()` again to retry those actions.
+Completed graph/model teardown is not repeated. Recursive close during an active
+attempt joins that attempt. Caller subscriptions remain registered.
+
+A provider may remove a watcher and then raise. Retry checks registration by
+identity before unwatching, avoiding duplicate removal. Mounted slider services
+retain failed release ownership after independently disposing initializer models;
+parent retirement does not repeatedly attempt a terminal failure within the same
+close. Failed watcher-install rollback also retains its handles and blocks a new
+installation until release succeeds. Declared layout/reset, camera and size callbacks also
+check terminal state, so an unfinished physical release cannot access a dropped
+graph or reopen rendering. This contract covers ordinary Python release
+exceptions; it does not promise recovery from arbitrary process cancellation or
+all possible third-party model teardown failures. Until repair, the failed action
+can retain its source/callback references; closed-owner guards keep it inert.
+
 ## Mount and session lifetime
 
 Each GUI layout and renderer pane records its mounted roots and weak owner.

@@ -67,3 +67,13 @@ R111 complete and verified on both stacks; see the results record.
 R112 complete after R111, with both-stack notebook/browser acceptance.
 
 R113 complete after R112, with equivalent-input regressions and both-stack acceptance.
+
+R114 validation also reproduced retained declared layout/reset callbacks reading
+the released graph after a failed unwatch. Guard all four declared dependency
+callbacks at terminal entry, extend before/after-effect tests to every group, and
+include declared-dependency failure/trigger/retry in notebook and native browser
+acceptance. Rerun the full Python suites and affected browser histories after this
+final change; retain the preceding broader matrix separately.
+
+R114 complete after R113, including terminal dependency guards, final full Python
+reruns and final-source notebook/browser/package acceptance on both stacks.

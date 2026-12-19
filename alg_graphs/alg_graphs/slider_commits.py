@@ -4,7 +4,7 @@ from weakref import ref
 from bokeh.models import Column
 import panel as pn
 import param
-from .lifecycle import _dispose_initializer
+from .lifecycle import CleanupErrors, CleanupRetries, _dispose_initializer
 from .subscriptions import _Subscriptions
 
 _SCRIPT=files(__package__).joinpath('slider_commits.js').read_text(encoding='utf-8')
@@ -37,6 +37,8 @@ class _CameraSliderCommits(pn.pane.base.Pane):
         self._roots={}
         self._revision=0
         self._disposed=False
+        self._cleanup_attempts={}
+        self._closing=False
         super().__init__(height=0,width=0,margin=0)
 
     def _get_model(self,doc,root=None,parent=None,comm=None):
@@ -60,22 +62,40 @@ class _CameraSliderCommits(pn.pane.base.Pane):
         for initializer in self._initializers.values():initializer.revision=revision
 
     def _cleanup(self,root=None):
+        errors=CleanupErrors()
         keys=list(self._roots) if root is None else [root.id]
         for key in keys:
-            mounted=self._roots.pop(key,None)
+            mounted=self._roots.get(key)
             if mounted is None:continue
-            self._subscriptions.pop(key).clear()
-            initializer=self._initializers.pop(key)
-            _dispose_initializer(initializer)
-            initializer._cleanup(mounted)
-            # The parent owns removal of this wrapper. Mutating its children
-            # during cleanup can enqueue a patch after the parent detached it.
-            # Releasing our cached model is sufficient; the remove script owns
-            # frontend handler disposal, and the initializer is already stopped.
-            super()._cleanup(mounted)
+            journal=self._cleanup_attempts.get(key)
+            if journal is None:
+                journal=CleanupRetries()
+                self._cleanup_attempts[key]=journal
+                initializer=self._initializers[key]
+                journal.run(errors,self._subscriptions[key].clear)
+                journal.run(errors,_dispose_initializer,initializer)
+                journal.run(errors,initializer._cleanup,mounted)
+                # The parent removes this wrapper. Changing children here can
+                # enqueue a patch after detachment; release only our model cache.
+                journal.run(errors,super()._cleanup,mounted)
+            else:
+                # Parent/model retirement may visit this root again in the same
+                # GUI close. Only an explicit close retries terminal failures.
+                if self._disposed and not self._closing:continue
+                journal.retry(errors)
+            if not journal.pending_count:
+                self._cleanup_attempts.pop(key,None)
+                self._subscriptions.pop(key,None)
+                self._initializers.pop(key,None)
+                self._roots.pop(key,None)
+        errors.raise_if_any()
 
     def close(self):
-        if self._disposed:return
+        if self._closing:return
         self._disposed=True
-        self._cleanup()
-        self._owner=lambda:None
+        self._closing=True
+        try:
+            self._cleanup()
+        finally:
+            self._owner=lambda:None
+            self._closing=False

@@ -103,8 +103,59 @@ elif 'ownership_probe' in pn.state.session_args:
             if mode in ('r91','r92','r95','r111'):owner._node_size_widget.value=29
             else:owner.node_size=29;owner.update()
             state.object='<pre data-viewport-state>refreshed</pre>'
+        fault_result=pn.pane.HTML('')
+        caller_changes=pn.pane.HTML('<pre data-caller-changes>caller</pre>')
+        def caller_changed(event):caller_changes.object='<pre data-caller-changes>'+escape(event.new)+'</pre>'
+        caller.param.watch(caller_changed,'value')
         def close_graph(event,owner=owner,state=state,pane=pane,refresh=refresh,close=close):
-            owner.close();owner.close();refresh.disabled=True;close.disabled=True
+            fault=pn.state.session_args.get('close_fault',[b''])[0].decode()
+            if fault:
+                import param
+                from alg_graphs.lifecycle import parameter_watchers
+                service=owner._camera_slider_commits
+                initializers=list(service._initializers.values())
+                if fault=='gui':
+                    target=owner._subscriptions.watch(caller,lambda event:None,'value')
+                elif fault=='dependency':
+                    target=next(w for w in owner._dependency_watchers if w.parameter_names==('layout',))
+                else:
+                    target=next(w for w in parameter_watchers(initializers[0]) if w.parameter_names==('commit',))
+                after=pn.state.session_args.get('close_timing',[b'before'])[0]==b'after'
+                original=param.parameterized.Parameters.unwatch
+                expected=RuntimeError('expected exact release failure')
+                attempts=[];retries=[]
+                def fail(instance,watcher):
+                    if watcher is target:
+                        attempts.append(1)
+                        if after:original(instance,watcher)
+                        raise expected
+                    return original(instance,watcher)
+                def recover(instance,watcher):
+                    if watcher is target:retries.append(1)
+                    return original(instance,watcher)
+                param.parameterized.Parameters.unwatch=fail
+                try:
+                    try:owner.close()
+                    except RuntimeError as error:
+                        if error is not expected:raise
+                    else:raise AssertionError('release fault was not reported')
+                    assert owner.closed and owner.vis is None
+                    if fault=='dependency':owner.param.trigger('layout')
+                    assert not owner._pane_subscriptions._disconnectors
+                    assert all(item.disposed and not item._models for item in initializers)
+                    assert not service._models
+                    first_pending=owner._cleanup_retries.pending_count
+                    assert first_pending==1
+                    param.parameterized.Parameters.unwatch=recover
+                    owner.close();owner.close()
+                    assert not owner._cleanup_retries.pending_count
+                    assert not owner._subscriptions._disconnectors
+                    assert not service._subscriptions
+                    assert len(attempts)==1 and len(retries)==(0 if after else 1)
+                    fault_result.object='<pre data-close-fault>'+escape(json.dumps(dict(error=str(expected),first_pending=first_pending,retries=len(retries),pending=owner._cleanup_retries.pending_count)))+'</pre>'
+                finally:param.parameterized.Parameters.unwatch=original
+            else:owner.close();owner.close()
+            refresh.disabled=True;close.disabled=True
             assert not pane._models
             state.object='<pre data-viewport-state>closed</pre>'
         refresh.on_click(refresh_graph);close.on_click(close_graph)
@@ -118,7 +169,7 @@ elif 'ownership_probe' in pn.state.session_args:
         if mode=='r95':burst.on_click(camera_burst)
         else:burst.visible=False
         pn.state.curdoc.on_session_destroyed(lambda context,owner=owner:owner.close())
-        pn.Column(pn.Row(refresh,close,burst),caller,state,pn.Row(*plots,width=1750 if mode!='r90' else 1400,height=400),width=1800 if mode!='r90' else 1450,height=550).servable()
+        pn.Column(pn.Row(refresh,close,burst),caller,caller_changes,fault_result,state,pn.Row(*plots,width=1750 if mode!='r90' else 1400,height=400),width=1800 if mode!='r90' else 1450,height=550).servable()
     else:
         dimension=int(pn.state.session_args.get('dimension',[b'2'])[0])
         gui_probe=pn.state.session_args.get('pane_kind',[b'standalone'])[0]==b'gui'

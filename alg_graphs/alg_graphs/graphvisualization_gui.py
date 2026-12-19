@@ -15,7 +15,7 @@ try:
 except ImportError:  # pragma: no cover - absent required dependency
     go = None
 
-from .lifecycle import CleanupErrors, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
+from .lifecycle import CleanupErrors, CleanupRetries, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
 from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
@@ -160,6 +160,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def __init__(self, G, pos=None, signal=None, signal_bounds=None, **params):
         self._closed = False
+        self._closing = False
+        self._cleanup_retries = CleanupRetries()
         super().__init__(**params)
         self._dependency_watchers = parameter_watchers(self)
         self.G = G
@@ -770,10 +772,18 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._require_open()
         if self._watchers_installed:
             return
+        errors = CleanupErrors(catch=BaseException)
+        self._cleanup_retries.retry(errors)
+        errors.raise_if_any()
+        if self._subscriptions._disconnectors or self._pane_subscriptions._disconnectors:
+            self._cleanup_retries.run(errors, self._disconnect_watchers)
+            errors.raise_if_any()
         try:
             self._install_owned_watchers()
-        except BaseException:
-            self._disconnect_watchers()
+        except BaseException as error:
+            self._cleanup_retries.run(errors, self._disconnect_watchers)
+            if errors.errors:
+                raise BaseExceptionGroup("Watcher installation and rollback failed", [error, *errors.errors]) from None
             raise
         self._watchers_installed = True
 
@@ -882,10 +892,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     def _disconnect_watchers(self):
         """Detach imperative callbacks only; this is not full viewer disposal."""
-        self._subscriptions.clear()
-        self._pane_subscriptions.clear()
+        errors = CleanupErrors()
+        errors.run(self._subscriptions.clear)
+        errors.run(self._pane_subscriptions.clear)
         self._vis_watchers.clear()
         self._watchers_installed = False
+        errors.raise_if_any()
 
     def _is_3d_pos(self, pos):
         if not pos:
@@ -2046,6 +2058,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     @param.depends('reset_layout', watch=True)
     def custom_layout(self):
+        if self.closed:
+            return
         if self._initial_pos is not None:
             self.pos = self._coerce_pos_dimension(self._initial_pos)
             self._refresh_controls()
@@ -2059,6 +2073,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     @param.depends('layout', watch=True)
     def _change_layout(self):
+        if self.closed:
+            return
         if getattr(self, "_loading_settings", False):
             return
         candidate = self._coerce_pos_dimension(self.layout(self.G))
@@ -2140,6 +2156,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     @param.depends('camera_r', 'camera_azimuth', 'camera_elevation', watch=True)
     def set_view_point_from_params(self):
+        if self.closed:
+            return
         self._apply_camera_params()
         if getattr(self, "_loading_settings", False):
             if hasattr(self, 'vis') and self.vis is not None:
@@ -2157,6 +2175,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
 
     @param.depends('height', 'width', watch=True)
     def _update_size(self):
+        if self.closed:
+            return
         if self._rendering or getattr(self, "_loading_settings", False):
             return
         self._request_gui_update(size=True)
@@ -2911,58 +2931,66 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             raise RuntimeError("GraphVisualizationGUI is closed")
 
     def close(self):
-        """Permanently detach this GUI and dispose its renderer. Safe to repeat."""
-        if self.closed:
+        """Dispose permanently; repeated calls retry unfinished owned releases."""
+        if self._closing:
             return
-        self._closed = True
         errors = CleanupErrors()
-        self._suppress_widget_callbacks = True
-        self._gui_pending.clear()
-        self._camera_interactions.clear()
-        self._camera_slider_interactions.clear()
-        errors.run(self._camera_slider_commits.close)
-        self._pending_render = False
-        errors.run(self._disconnect_watchers)
-        errors.run(unwatch_all, self._dependency_watchers)
-        layout = self._view_layout
-        components = {id(c): c for top in (self.controls, self._pane, self._prewarm_pane)
-                      if top is not None for c in top.select()}
-        roots = {}
-        if layout is not None:
-            roots.update(layout._mounts.roots_for_cleanup(layout))
-            roots.update((life.root.id, life.root) for life in layout._tab_header_lifetimes.values())
-        roots = list(roots.values())
-        for component in components.values():
-            if isinstance(component, pn.Param):
-                errors.run(detach_param_pane, component)
-            if isinstance(component, pn.widgets.Widget):
-                with param.parameterized.discard_events(component):
-                    component.disabled = True
-        with param.parameterized.discard_events(self._settings_download_widget):
-            self._settings_download_widget.callback = None
-        if layout is not None:
-            # Update live parents before model/comm teardown, removing plot views.
-            errors.run(setattr, layout, "objects", [])
-        if self._pane is not None:
-            errors.run(self._pane.close)
-        if self._prewarm_pane is not None:
-            errors.run(self._prewarm_pane.close)
-        errors.run(cleanup_components, components.values(), roots)
-        if layout is not None:
-            errors.run(layout._mounts.dispose, layout)
-            # A caller observer can close during model acquisition, before that
-            # root enters _mounts. Retire its already-published lifetime as well.
-            errors.run(layout._release_accessibility)
-        for component in components.values():
-            if isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
-                errors.run(setattr, component, "objects", [])
-        if self.vis is not None:
-            errors.run(self.vis.close)
-        for name, value in list(vars(self).items()):
-            if isinstance(value, (pn.viewable.Viewable, BkModel)) or name.startswith("_cb_"):
+        self._closing = True
+        try:
+            if self.closed:
+                self._cleanup_retries.retry(errors)
+                errors.raise_if_any()
+                return
+            self._closed = True
+            self._suppress_widget_callbacks = True
+            self._gui_pending.clear()
+            self._camera_interactions.clear()
+            self._camera_slider_interactions.clear()
+            self._cleanup_retries.run(errors, self._camera_slider_commits.close)
+            self._pending_render = False
+            self._cleanup_retries.run(errors, self._disconnect_watchers)
+            self._cleanup_retries.run(errors, unwatch_all, self._dependency_watchers)
+            layout = self._view_layout
+            components = {id(c): c for top in (self.controls, self._pane, self._prewarm_pane)
+                          if top is not None for c in top.select()}
+            roots = {}
+            if layout is not None:
+                roots.update(layout._mounts.roots_for_cleanup(layout))
+                roots.update((life.root.id, life.root) for life in layout._tab_header_lifetimes.values())
+            roots = list(roots.values())
+            for component in components.values():
+                if isinstance(component, pn.Param):
+                    self._cleanup_retries.run(errors, detach_param_pane, component)
+                if isinstance(component, pn.widgets.Widget):
+                    with param.parameterized.discard_events(component):
+                        component.disabled = True
+            with param.parameterized.discard_events(self._settings_download_widget):
+                self._settings_download_widget.callback = None
+            if layout is not None:
+                # Update live parents before model/comm teardown, removing plot views.
+                errors.run(setattr, layout, "objects", [])
+            if self._pane is not None:
+                errors.run(self._pane.close)
+            if self._prewarm_pane is not None:
+                errors.run(self._prewarm_pane.close)
+            errors.run(cleanup_components, components.values(), roots)
+            if layout is not None:
+                errors.run(layout._mounts.dispose, layout)
+                # A caller observer can close during model acquisition, before that
+                # root enters _mounts. Retire its already-published lifetime as well.
+                errors.run(layout._release_accessibility)
+            for component in components.values():
+                if isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
+                    errors.run(setattr, component, "objects", [])
+            if self.vis is not None:
+                errors.run(self.vis.close)
+            for name, value in list(vars(self).items()):
+                if isinstance(value, (pn.viewable.Viewable, BkModel)) or name.startswith("_cb_"):
+                    setattr(self, name, None)
+            self._tabs_all = []
+            self._trace_lines.clear()
+            for name in ("vis", "G", "pos", "custom_pos", "_initial_pos", "signal", "signal_bounds"):
                 setattr(self, name, None)
-        self._tabs_all = []
-        self._trace_lines.clear()
-        for name in ("vis", "G", "pos", "custom_pos", "_initial_pos", "signal", "signal_bounds"):
-            setattr(self, name, None)
-        errors.raise_if_any()
+            errors.raise_if_any()
+        finally:
+            self._closing = False

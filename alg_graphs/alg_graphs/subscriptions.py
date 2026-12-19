@@ -4,6 +4,7 @@ from functools import wraps
 from types import FunctionType
 from weakref import WeakMethod, WeakSet, ref
 import panel as pn
+from .lifecycle import CleanupErrors, unwatch_all
 
 
 class _OwnedBokeh(pn.pane.Bokeh):
@@ -78,6 +79,7 @@ class _OwnedBokeh(pn.pane.Bokeh):
 class _Subscriptions:
     def __init__(self, owner=None):
         self._disconnectors = []
+        self._clearing = False
         self._callbacks = []
         self._owner = ref(owner) if owner is not None else None
 
@@ -99,12 +101,14 @@ class _Subscriptions:
 
     def watch(self, source, callback, parameters, *, onlychanged=True):
         watcher = source.param.watch(self._guard(callback, source), parameters, onlychanged=onlychanged)
-        self._disconnectors.append(lambda: source.param.unwatch(watcher))
+        handles = [watcher]
+        self._disconnectors.append(lambda: unwatch_all(handles))
         return watcher
 
     def click(self, button, callback):
         watcher = button.on_click(self._guard(callback, button))
-        self._disconnectors.append(lambda: button.param.unwatch(watcher))
+        handles = [watcher]
+        self._disconnectors.append(lambda: unwatch_all(handles))
         return watcher
 
     def change(self, pane, attribute, callback):
@@ -115,7 +119,18 @@ class _Subscriptions:
 
     def clear(self):
         # Remove only callbacks registered here, preserving external subscriptions.
-        while self._disconnectors:
-            self._disconnectors[-1]()
-            self._disconnectors.pop()
-        self._callbacks.clear()
+        if self._clearing:
+            return
+        self._clearing = True
+        errors = CleanupErrors()
+        try:
+            for disconnect in reversed(list(self._disconnectors)):
+                def release(disconnect=disconnect):
+                    disconnect()
+                    self._disconnectors[:] = [item for item in self._disconnectors if item is not disconnect]
+                errors.run(release)
+            if not self._disconnectors:
+                self._callbacks.clear()
+        finally:
+            self._clearing = False
+        errors.raise_if_any()
