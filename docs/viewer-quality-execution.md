@@ -474,3 +474,5 @@ notebooks/templates, and all 34 installed/wheel source/assets matching. Original
 failed controls and superseded runs remain retained separately from final proof.
 Private Panel coupling and hosted/platform/AT/GPU/performance gates remain limits;
 no dependency floor or public Python API changed.
+
+Hosted [pipeline 3223228632](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223228632) for R110 source 4ff5397 remains quota-blocked in all seven jobs before runner start. The local acceptance and external release gates remain distinct.

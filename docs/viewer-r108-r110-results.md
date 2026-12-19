@@ -225,3 +225,11 @@ native records, shutdown logs, wheels, source fingerprints and baseline controls
 No generated notebook output is committed. Task-started compatibility containers
 are restored to stopped state after collection; existing course/build services
 and unrelated main-checkout changes are preserved.
+
+
+The pushed R110 implementation is 4ff5397 (R108: c96432e; R109: 676d875).
+Hosted [pipeline 3223228632](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223228632)
+for that source remains blocked: all seven jobs report ci_quota_exceeded with
+started_at=null. Local acceptance is not green hosted CI. No runner, billing or
+gate was changed. The restored container/service state and local/remote source
+revision were verified after push.
