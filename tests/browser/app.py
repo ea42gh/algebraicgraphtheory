@@ -87,7 +87,7 @@ elif 'recovery_step' in pn.state.session_args:
     cancel=pn.state.session_args.get('cancel',[b'0'])[0]==b'1'
     owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=350)
     host=pn.Column()
-    initially_mounted=(step=='r119'
+    initially_mounted=(step in ('r119','r124')
                        or step=='r121' and pn.state.session_args.get('phase',[b'mount'])[0]==b'close'
                        or step=='r123' and pn.state.session_args.get('phase',[b'watch'])[0]!=b'inflight')
     if initially_mounted:host.append(owner.view())
@@ -99,6 +99,35 @@ elif 'recovery_step' in pn.state.session_args:
     close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
     def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
     def recover(event):
+        if step=='r124':
+            import param
+            owner._disconnect_watchers();source=owner._color_text_widgets['node_color'];before=owner.vis.node_color;captured=[];foreign=[]
+            source.param.watch(lambda e:foreign.append(e.new),'value')
+            watch=param.parameterized.Parameters.watch;unwatch=param.parameterized.Parameters.unwatch
+            primary=KeyboardInterrupt('expected registration cancellation') if cancel else ValueError('expected registration failure')
+            cleanup=RuntimeError('expected rollback failure')
+            def acquire(parameters,*args,**kwargs):
+                if parameters.self is source:
+                    captured.append(watch(parameters,*args,**kwargs));source.value='#123456';raise primary
+                return watch(parameters,*args,**kwargs)
+            def release(parameters,watcher):
+                if any(watcher is w for w in captured):raise cleanup
+                return unwatch(parameters,watcher)
+            def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+            param.parameterized.Parameters.watch=acquire;param.parameterized.Parameters.unwatch=release
+            try:
+                try:owner._install_watchers()
+                except BaseExceptionGroup as error:
+                    faults=leaves(error);assert primary in faults and cleanup in faults
+                    assert all(e is primary or e is cleanup for e in faults)
+                else:raise AssertionError('Expected acquisition and rollback failure')
+            finally:param.parameterized.Parameters.watch=watch;param.parameterized.Parameters.unwatch=unwatch
+            assert not owner._watchers_installed and owner._cleanup_retries.pending_count==1
+            source.value='#234567';assert owner.vis.node_color==before and foreign==['#123456','#234567']
+            owner._install_watchers();source.value='#345678'
+            assert owner.vis.node_color=='#345678' and not owner._cleanup_retries.pending_count
+            publish(dict(phase='recovered',retired=True,pending=0));trigger.disabled=True;close.disabled=False
+            return
         if step=='r123':
             import param
             phase=pn.state.session_args['phase'][0].decode()

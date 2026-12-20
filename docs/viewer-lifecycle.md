@@ -220,3 +220,13 @@ retains an exact sequence-qualified release; repeat termination repairs it only
 when newer intent has not superseded it. See the [ordered plan](viewer-r115-r119-plan.md),
 [results and limits](viewer-r115-r119-results.md) and
 [companion notebook](../notebooks/viewer_r115_r119_remediation.ipynb).
+
+
+### Callback delivery phases
+
+A registration is preparing until its provider returns and owner/generation checks
+commit it. Events delivered synchronously during that preparation are discarded.
+Clear retires the complete owned snapshot before invoking release providers.
+Acquisition rollback also retires before physical unwatch. A retired callback is
+inert even while its owner remains open and the exact physical release is pending.
+Provider repair alone does not reactivate it; a fresh successful registration does.

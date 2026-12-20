@@ -3791,3 +3791,15 @@ def test_inflight_registration_crossing_clear_recovers_native_controls(page,view
     state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered')
     assert json.loads(state.text_content())==dict(phase='recovered',drained=True)
     _exercise_recovered_controls(page,dimension)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('cancel',[False,True])
+def test_retired_failed_registration_cannot_edit_before_retry(page,viewer_url,dimension,cancel):
+    """R124: pending physical rollback cannot deliver; repaired reinstall revives only new routes."""
+    page.goto(viewer_url+f'?recovery_step=r124&dimension={dimension}&cancel={int(cancel)}');plot(page).wait_for()
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered')
+    assert json.loads(state.text_content())==dict(phase='recovered',retired=True,pending=0)
+    wait_plot(page,"p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.color==='rgb(52,86,120)'")
+    _exercise_recovered_controls(page,dimension)

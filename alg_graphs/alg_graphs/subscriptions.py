@@ -78,6 +78,21 @@ class _OwnedBokeh(pn.pane.Bokeh):
                 model.remove_on_change(attribute, current)
 
 
+class _CallbackPhase:
+    """Logical delivery is independent of unfinished physical release."""
+
+    def __init__(self):
+        self.state = "preparing"
+
+    def activate(self):
+        if self.state != "preparing":
+            raise RuntimeError("Callback registration was retired before commitment")
+        self.state = "active"
+
+    def retire(self):
+        self.state = "retired"
+
+
 class _Subscriptions:
     def __init__(self, owner=None):
         self._disconnectors = []
@@ -86,11 +101,13 @@ class _Subscriptions:
         self._callbacks = []
         self._owner = ref(owner) if owner is not None else None
 
-    def _guard(self, callback, source=None):
+    def _guard(self, callback, phase, source=None):
         weak_callback = WeakMethod(callback) if getattr(callback, "__self__", None) is not None else ref(callback)
         weak_owner = self._owner
         source_id = id(source) if source is not None else None
         def guarded(*args):
+            if phase.state != "active":
+                return
             owner = weak_owner() if weak_owner is not None else None
             if weak_owner is not None and (owner is None or owner.closed):
                 return
@@ -109,13 +126,14 @@ class _Subscriptions:
             if owner is None or owner.closed:
                 raise RuntimeError("Subscription owner is closed")
 
-    def _acquire(self, callback, acquire, release):
+    def _acquire(self, callback, acquire, release, phase):
         self._require_owner_open()
         generation = self._release_generation
         # The release and callback keeper exist before a provider can have any
         # effect. Native callbacks retain only the weak guard, not this keeper.
         keeper = (callback,)
         def disconnect():
+            phase.retire()
             release()
             self._disconnectors[:] = [item for item in self._disconnectors if item is not disconnect]
             self._callbacks[:] = [item for item in self._callbacks if item is not keeper]
@@ -124,12 +142,14 @@ class _Subscriptions:
                 self._disconnectors.append(disconnect)
             if not any(item is keeper for item in self._callbacks):
                 self._callbacks.append(keeper)
+        disconnect.retire = phase.retire
         claim()
         try:
             result = acquire()
             self._require_owner_open()
             if generation != self._release_generation:
                 raise RuntimeError("Subscription acquisition was released during registration")
+            phase.activate()
             return result
         except BaseException as primary:
             # Reentrant close may have released the stage before the provider
@@ -143,7 +163,8 @@ class _Subscriptions:
 
     def _watch(self, source, callback, acquire):
         self._require_owner_open()
-        guarded = self._guard(callback, source)
+        phase = _CallbackPhase()
+        guarded = self._guard(callback, phase, source)
         handles = []
         def register():
             watcher = acquire(guarded)
@@ -155,7 +176,7 @@ class _Subscriptions:
             targets = {id(w): w for w in handles}
             targets.update((id(w), w) for w in parameter_watchers(source) if w.fn is guarded)
             unwatch_all(list(targets.values()))
-        return self._acquire(callback, register, release)
+        return self._acquire(callback, register, release, phase)
 
     def watch(self, source, callback, parameters, *, onlychanged=True):
         return self._watch(source, callback, lambda guarded:
@@ -168,11 +189,12 @@ class _Subscriptions:
     def change(self, pane, attribute, callback):
         self._require_owner_open()
         model = pane.object
-        guarded = self._guard(callback, model)
+        phase = _CallbackPhase()
+        guarded = self._guard(callback, phase, model)
         def changed(attr, old, new):
             return guarded(attr, old, new)
         self._acquire(callback, lambda: pane.watch_change(attribute, changed),
-                      lambda: pane._disconnect_change(model, attribute, changed))
+                      lambda: pane._disconnect_change(model, attribute, changed), phase)
 
     def clear(self):
         # Remove only callbacks registered here, preserving external subscriptions.
@@ -183,7 +205,12 @@ class _Subscriptions:
         self._release_generation += 1
         errors = CleanupErrors()
         try:
-            for disconnect in reversed(list(self._disconnectors)):
+            snapshot = list(self._disconnectors)
+            for disconnect in snapshot:
+                retire = getattr(disconnect, "retire", None)
+                if retire is not None:
+                    retire()
+            for disconnect in reversed(snapshot):
                 def release(disconnect=disconnect):
                     disconnect()
                     self._disconnectors[:] = [item for item in self._disconnectors if item is not disconnect]

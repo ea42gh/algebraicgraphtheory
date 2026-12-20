@@ -707,3 +707,116 @@ def test_r123_terminal_join_retains_outer_release_failure(monkeypatch,ledger_nam
     assert not ledger._disconnectors and not ledger._callbacks and not gui._cleanup_retries.pending_count
     assert not any(w is target for w in parameter_watchers(source))
     source.value='caller after joined failure';assert foreign==['caller after joined failure']
+
+
+@pytest.mark.parametrize('mode',['watch','click','change'])
+@pytest.mark.parametrize('error_type',[ValueError,KeyboardInterrupt])
+@pytest.mark.parametrize('release_after',[False,True])
+def test_r124_failed_registration_is_inert_before_physical_release(monkeypatch,mode,error_type,release_after):
+    """Failed registration stays retired while exact unwatch is pending and after provider repair."""
+    gui=gui_fixture();gui._disconnect_watchers();captured=[];foreign=[]
+    primary=error_type('registration');cleanup=RuntimeError('release')
+    if mode in ('watch','click'):
+        source=gui._color_text_widgets['node_color'] if mode=='watch' else gui._force3d_button
+        parameter='value' if mode=='watch' else 'clicks'
+        source.param.watch(lambda e:foreign.append(e.new),parameter)
+        register=param.parameterized.Parameters.watch;unregister=param.parameterized.Parameters.unwatch
+        def emit(value):
+            if mode=='watch':source.value=value
+            else:source.clicks+=1
+        def acquire(parameters,*args,**kwargs):
+            if parameters.self is source:
+                captured.append(register(parameters,*args,**kwargs));emit('#123456');raise primary
+            return register(parameters,*args,**kwargs)
+        def release(parameters,watcher):
+            if any(watcher is w for w in captured):
+                if release_after:unregister(parameters,watcher)
+                raise cleanup
+            return unregister(parameters,watcher)
+        target=param.parameterized.Parameters;add='watch';remove='unwatch'
+    else:
+        source=gui._height_pane.object
+        source.on_change('value_throttled',lambda a,o,n:foreign.append(n))
+        register=type(source).on_change;unregister=type(source).remove_on_change
+        def emit(value):source.trigger('value_throttled',source.value,source.value+10)
+        def acquire(model,name,*callbacks):
+            if model is source and name=='value_throttled':
+                register(model,name,*callbacks);captured.extend(callbacks);emit(None);raise primary
+            return register(model,name,*callbacks)
+        def release(model,name,*callbacks):
+            if model is source and any(any(c is owned for owned in captured) for c in callbacks):
+                if release_after:unregister(model,name,*callbacks)
+                raise cleanup
+            return unregister(model,name,*callbacks)
+        target=type(source);add='on_change';remove='remove_on_change'
+    before=(gui.vis.node_color,gui.force_3d,gui.height)
+    def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+    with monkeypatch.context() as scoped:
+        scoped.setattr(target,add,acquire);scoped.setattr(target,remove,release)
+        with pytest.raises(BaseExceptionGroup) as caught:gui._install_watchers()
+    faults=leaves(caught.value);assert primary in faults and cleanup in faults
+    assert all(e is primary or e is cleanup for e in faults)
+    assert not gui._watchers_installed
+    emit('#234567')
+    assert (gui.vis.node_color,gui.force_3d,gui.height)==before and len(foreign)==2
+    gui._install_watchers();emit('#345678')
+    if mode=='watch':assert gui.vis.node_color=='#345678'
+    elif mode=='click':assert gui.force_3d!=before[1]
+    else:assert gui.height!=before[2]
+    assert len(foreign)==3
+    gui.close();gui.close();assert not gui._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r124_clear_retires_all_callbacks_before_first_release(monkeypatch,error_type):
+    """A release provider cannot dispatch still-registered siblings or resurrect a failed route."""
+    source=pn.widgets.TextInput();ledger=_Subscriptions();events=[];foreign=[]
+    source.param.watch(lambda e:foreign.append(e.new),'value')
+    ledger.watch(source,lambda e:events.append('first'),'value')
+    last=ledger.watch(source,lambda e:events.append('last'),'value')
+    source.value='active';assert events==['first','last'];events.clear()
+    unwatch=param.parameterized.Parameters.unwatch;primary=error_type('release')
+    def release(parameters,watcher):
+        if watcher is last:source.value='during release';raise primary
+        return unwatch(parameters,watcher)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(param.parameterized.Parameters,'unwatch',release)
+        with pytest.raises(error_type) as caught:ledger.clear()
+    assert caught.value is primary
+    source.value='after repair before retry';assert not events
+    ledger.clear();ledger.clear();assert not ledger._disconnectors
+    assert foreign==['active','during release','after repair before retry']
+
+
+@pytest.mark.parametrize('mode',['watch','click','change'])
+def test_r124_delivery_starts_only_after_registration_returns(monkeypatch,mode):
+    """Acquisition-time events are ignored; a successful registration then delivers normally."""
+    from alg_graphs.subscriptions import _OwnedBokeh
+    from bokeh.models import Slider
+    ledger=_Subscriptions();events=[]
+    if mode=='watch':
+        source=pn.widgets.TextInput();native=param.parameterized.Parameters.watch
+        def acquire(parameters,*args,**kwargs):
+            result=native(parameters,*args,**kwargs)
+            if parameters.self is source:source.value='during'
+            return result
+        monkeypatch.setattr(param.parameterized.Parameters,'watch',acquire)
+        ledger.watch(source,lambda e:events.append(e.new),'value');assert not events
+        source.value='after'
+    elif mode=='click':
+        source=pn.widgets.Button();native=source.on_click
+        def acquire(callback):
+            result=native(callback);source.clicks+=1;return result
+        monkeypatch.setattr(source,'on_click',acquire)
+        ledger.click(source,lambda e:events.append('after'));assert not events
+        source.clicks+=1
+    else:
+        source=Slider(start=0,end=10,value=1);pane=_OwnedBokeh(source);native=type(source).on_change
+        def acquire(model,name,*callbacks):
+            result=native(model,name,*callbacks)
+            if model is source:source.trigger('value_throttled',1,2)
+            return result
+        monkeypatch.setattr(type(source),'on_change',acquire)
+        ledger.change(pane,'value_throttled',lambda *e:events.append('after'));assert not events
+        source.trigger('value_throttled',1,3)
+    assert events==['after'];ledger.clear()
