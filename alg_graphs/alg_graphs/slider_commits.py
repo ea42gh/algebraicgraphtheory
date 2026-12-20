@@ -98,7 +98,9 @@ class _CameraSliderCommits(pn.pane.base.Pane):
         for initializer in self._initializers.values():initializer.revision=revision
 
     def _cleanup(self,root=None):
-        errors=CleanupErrors()
+        # Release all independent stages even when a native provider cancels.
+        # Report cancellation after retaining the exact unfinished inventory.
+        errors=CleanupErrors(catch=BaseException)
         keys=list(self._roots) if root is None else [root.id]
         for key in keys:
             mounted=self._roots.get(key)
@@ -108,17 +110,17 @@ class _CameraSliderCommits(pn.pane.base.Pane):
                 journal=CleanupRetries()
                 self._cleanup_attempts[key]=journal
                 initializer=self._initializers[key]
-                journal.run(errors,self._subscriptions[key].clear)
-                journal.run(errors,_dispose_initializer,initializer)
-                journal.run(errors,initializer._cleanup,mounted)
+                journal.add(self._subscriptions[key].clear)
+                journal.add(_dispose_initializer,initializer)
+                journal.add(initializer._cleanup,mounted)
                 # The parent removes this wrapper. Changing children here can
                 # enqueue a patch after detachment; release only our model cache.
-                journal.run(errors,super()._cleanup,mounted)
-            else:
-                # Parent/model retirement may visit this root again in the same
-                # GUI close. Only an explicit close retries terminal failures.
-                if self._disposed and not self._closing:continue
-                journal.retry(errors)
+                journal.add(super()._cleanup,mounted)
+            elif self._disposed and not self._closing:
+                # Parent/model retirement can revisit a terminal failure. Only
+                # an explicit close retries that root's unfinished inventory.
+                continue
+            journal.retry(errors)
             if not journal.pending_count:
                 self._cleanup_attempts.pop(key,None)
                 self._subscriptions.pop(key,None)

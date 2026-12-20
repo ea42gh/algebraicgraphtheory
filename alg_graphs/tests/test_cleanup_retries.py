@@ -546,3 +546,75 @@ def test_r120_registration_rollback_preserves_foreign_reentry_and_cleanup_errors
     armed=False;gui.close();gui.close()
     assert not any(w is owned for w in parameter_watchers(source))
     source.value='#234567';assert foreign==['#234567']
+
+
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+@pytest.mark.parametrize('existing_root',[False,True])
+def test_r121_slider_rollback_enrolls_every_stage_before_cancellation(monkeypatch,after,error_type,existing_root):
+    """A cancelled exact unwatch must not strand the initializer and wrapper stages."""
+    from alg_graphs.slider_commits import SliderCommitInitializer
+    gui=gui_fixture();service=gui._camera_slider_commits
+    if existing_root:gui.view().get_root(Document())
+    preserved=dict(service._models);captured=[];target=None
+    build=SliderCommitInitializer._get_model;unwatch=param.parameterized.Parameters.unwatch
+    primary=ValueError('model acquisition');cleanup=error_type('exact unwatch')
+    def acquire(initializer,*args,**kwargs):
+        nonlocal target
+        result=build(initializer,*args,**kwargs)
+        captured.append(initializer);target=next(w for w in parameter_watchers(initializer) if w.parameter_names==('commit',))
+        raise primary
+    def release(parameters,watcher):
+        if watcher is target:
+            if after:unwatch(parameters,watcher)
+            raise cleanup
+        return unwatch(parameters,watcher)
+    def leaves(error):
+        return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+    with monkeypatch.context() as scoped:
+        scoped.setattr(SliderCommitInitializer,'_get_model',acquire)
+        scoped.setattr(param.parameterized.Parameters,'unwatch',release)
+        with pytest.raises(BaseExceptionGroup) as caught:gui.view().get_root(Document())
+    faults=leaves(caught.value)
+    assert primary in faults and cleanup in faults and all(e is primary or e is cleanup for e in faults)
+    assert captured and all(i.disposed and not i._models for i in captured)
+    assert service._models==preserved
+    gui.close();gui.close()
+    assert not service._models and not service._initializers and not service._roots and not service._subscriptions and not service._cleanup_attempts
+    assert not gui._cleanup_retries.pending_count
+    assert all(not any(w.parameter_names==('commit',) for w in parameter_watchers(i)) for i in captured)
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_r121_public_close_finishes_independent_stages_after_cancellation(monkeypatch,after):
+    """Public close retains the cancelled release and still retires renderer and model resources."""
+    gui=gui_fixture();gui.view().get_root(Document());service=gui._camera_slider_commits;renderer=gui.vis;pane=gui._pane
+    initializer=next(iter(service._initializers.values()))
+    target=next(w for w in parameter_watchers(initializer) if w.parameter_names==('commit',))
+    unwatch=param.parameterized.Parameters.unwatch;primary=KeyboardInterrupt('public close cancellation')
+    def release(parameters,watcher):
+        if watcher is target:
+            if after:unwatch(parameters,watcher)
+            raise primary
+        return unwatch(parameters,watcher)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(param.parameterized.Parameters,'unwatch',release)
+        with pytest.raises(KeyboardInterrupt) as caught:gui.close()
+    assert caught.value is primary
+    assert gui.closed and renderer.closed and not pane._models
+    assert initializer.disposed and not initializer._models and not service._models
+    assert gui._cleanup_retries.pending_count==1
+    gui.close();gui.close()
+    assert not gui._cleanup_retries.pending_count and not service._roots
+
+
+def test_r121_cleanup_inventory_is_enrolled_without_effect_and_deduplicates():
+    from alg_graphs.lifecycle import CleanupErrors,CleanupRetries
+    queue=CleanupRetries();events=[]
+    class Resource:
+        def release(self):events.append('released')
+    resource=Resource()
+    first=queue.add(resource.release)
+    assert queue.add(resource.release) is first and not events and queue.pending_count==1
+    errors=CleanupErrors();queue.retry(errors);queue.retry(errors);errors.raise_if_any()
+    assert events==['released'] and not queue.pending_count

@@ -3668,3 +3668,26 @@ def test_native_registration_failure_recovers_controls(page,viewer_url,dimension
     state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered')
     assert json.loads(state.text_content())==dict(phase='recovered',drained=True,error='KeyboardInterrupt' if cancel else 'ValueError')
     _exercise_recovered_controls(page,dimension)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('phase',['mount','close'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('cancel',[False,True])
+def test_complete_cleanup_inventory_recovers_or_retires_controls(page,viewer_url,dimension,phase,after,cancel):
+    """R121: cancellation cannot prevent independent physical disposal or a repaired remount."""
+    page.goto(viewer_url+f'?recovery_step=r121&dimension={dimension}&phase={phase}&after={int(after)}&cancel={int(cancel)}')
+    if phase=='close':
+        plot(page).wait_for();tab(page,'Nodes');number(page,'Node size',31)
+        wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===31:Array.from(s).every(x=>x===31);}")
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered' if phase=='mount' else 'closed')
+    packet=dict(phase='recovered',drained=True,error='KeyboardInterrupt' if cancel else 'RuntimeError')
+    if phase=='mount':
+        assert json.loads(state.text_content())==packet
+        _exercise_recovered_controls(page,dimension)
+    else:
+        packet.update(phase='closed',pending=0);assert json.loads(state.text_content())==packet
+        expect(plot(page)).to_have_count(0)
+        caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after cancelled close');caller.press('Tab')
+        expect(page.locator('[data-recovery-caller]')).to_have_text('caller after cancelled close')

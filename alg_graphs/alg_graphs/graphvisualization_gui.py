@@ -2938,7 +2938,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         """Dispose permanently; repeated calls retry unfinished owned releases."""
         if self._closing:
             return
-        errors = CleanupErrors()
+        # A cancellation must not prevent independent owned teardown.
+        errors = CleanupErrors(catch=BaseException)
         self._closing = True
         try:
             if self.closed:

@@ -87,7 +87,7 @@ elif 'recovery_step' in pn.state.session_args:
     cancel=pn.state.session_args.get('cancel',[b'0'])[0]==b'1'
     owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=350)
     host=pn.Column()
-    if step=='r119':host.append(owner.view())
+    if step=='r119' or step=='r121' and pn.state.session_args.get('phase',[b'mount'])[0]==b'close':host.append(owner.view())
     caller=pn.widgets.TextInput(label='Independent recovery caller',value='caller')
     echo=pn.pane.HTML('<pre data-recovery-caller>caller</pre>')
     caller.param.watch(lambda event:setattr(echo,'object','<pre data-recovery-caller>'+escape(event.new)+'</pre>'),'value')
@@ -96,6 +96,52 @@ elif 'recovery_step' in pn.state.session_args:
     close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
     def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
     def recover(event):
+        if step=='r121':
+            import param
+            phase=pn.state.session_args['phase'][0].decode()
+            service=owner._camera_slider_commits;renderer=owner.vis;pane=owner._pane
+            captured=[];target=None;build=SliderCommitInitializer._get_model;unwatch=param.parameterized.Parameters.unwatch
+            primary=ValueError('expected model acquisition')
+            cleanup=KeyboardInterrupt('expected cleanup cancellation') if cancel else RuntimeError('expected cleanup failure')
+            def acquire(initializer,*args,**kwargs):
+                nonlocal target
+                build(initializer,*args,**kwargs);captured.append(initializer)
+                target=next(w for w in parameter_watchers(initializer) if w.parameter_names==('commit',))
+                raise primary
+            def release(parameters,watcher):
+                if watcher is target:
+                    if after:unwatch(parameters,watcher)
+                    raise cleanup
+                return unwatch(parameters,watcher)
+            def leaves(error):
+                return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+            if phase=='mount':SliderCommitInitializer._get_model=acquire
+            else:
+                initializer=next(iter(service._initializers.values()));captured.append(initializer)
+                target=next(w for w in parameter_watchers(initializer) if w.parameter_names==('commit',))
+            param.parameterized.Parameters.unwatch=release
+            try:
+                try:
+                    if phase=='mount':owner.view().get_root(Document())
+                    else:owner.close()
+                except BaseException as error:
+                    faults=leaves(error)
+                    assert cleanup in faults and (phase!='mount' or primary in faults)
+                    assert all(e is primary or e is cleanup for e in faults)
+                else:raise AssertionError('Cleanup fault was not reported')
+            finally:
+                SliderCommitInitializer._get_model=build;param.parameterized.Parameters.unwatch=unwatch
+            assert captured and all(i.disposed and not i._models for i in captured) and not service._models
+            if phase=='mount':
+                host.append(owner.view());publish(dict(phase='recovered',drained=True,error=type(cleanup).__name__))
+                close.disabled=False
+            else:
+                assert renderer.closed and not pane._models
+                owner.close();owner.close();host.clear()
+                assert not owner._cleanup_retries.pending_count and not service._roots
+                publish(dict(phase='closed',pending=0,drained=True,error=type(cleanup).__name__))
+            trigger.disabled=True
+            return
         if step=='r120':
             import param
             mode=pn.state.session_args['phase'][0].decode()

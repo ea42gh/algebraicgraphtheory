@@ -79,7 +79,8 @@ class CleanupRetries:
     def pending_count(self):
         return len(self._pending)
 
-    def run(self, errors, function, *args):
+    def add(self, function, *args):
+        """Enroll an exact release without executing a provider."""
         entry = next((item for item in self._pending
                       if (item[0] is function or
                           (getattr(item[0], "__self__", None) is getattr(function, "__self__", None)
@@ -89,7 +90,10 @@ class CleanupRetries:
         if entry is None:
             entry = (function, args)
             self._pending.append(entry)
-        self._run_entry(errors, entry)
+        return entry
+
+    def run(self, errors, function, *args):
+        self._run_entry(errors, self.add(function, *args))
 
     def _run_entry(self, errors, entry):
         if not any(item is entry for item in self._pending) or id(entry) in self._running:
