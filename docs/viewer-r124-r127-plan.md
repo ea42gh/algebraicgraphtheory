@@ -44,3 +44,14 @@ main-checkout work, public APIs, caller-owned data/resources and cleared noteboo
 sources. Assess the same seven equally weighted criteria from the 4.2/5 review;
 external platform/AT/GPU and representative performance budgets remain separate
 release gates. See [results](viewer-r124-r127-results.md).
+
+## Completion
+
+R124, R125, R126 and R127 were implemented in order with separate verified
+checkpoints and canonical pushes. The baseline follow-up finished all seven jobs
+before implementation pushes. Per-step regressions, notebook/native browser
+checks on both stacks, final full local suites and package smoke are recorded in
+[results](viewer-r124-r127-results.md). R127 selected and implemented conservative
+cancellation of unconfirmed input, including acceptance-read and reentry guards.
+Post-push hosted status is reported separately from completed baseline/local
+acceptance; target platform/performance release gates remain explicit.

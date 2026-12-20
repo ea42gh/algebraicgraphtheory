@@ -1283,3 +1283,66 @@ test(`R126 effective history survives newer failure (${policy},shared=${shared},
  assert.deepEqual(Array.from(state.committed['xaxis.range']),oracle.confirmed);
  for(const f of roots.slice(1))assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),oracle.confirmed);
 });
+
+
+for(const shared of [false,true])for(const setterError of [false,true])for(const action of ['repair','retire-unrepaired','repeat','supersede'])
+test(`R127 unconfirmed input cancels to confirmed history (shared=${shared},setterError=${setterError},${action})`,async()=>{
+ const roots=shared?sharedIntentFixture():[viewportOrderFixture('continuous')],a=roots[0],model=a.target.model;
+ a.native([1,3]);await settleIntent(roots);model.viewport_update_policy='continuous';a.target._updateSetViewportFunction();
+ const descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),primary=Error('setter'),inspection=Error('inspection');let writing=true,remaining=0;
+ Object.defineProperty(model,'viewport',{configurable:true,get(){if(remaining){remaining--;throw inspection;}return descriptor.get();},set(next){
+  descriptor.set(next);
+  if(writing&&JSON.stringify(next['xaxis.range'])==='[7,9]'){
+   writing=false;remaining=shared?1:action==='repeat'?3:action==='retire-unrepaired'?2:1;
+   if(setterError)throw primary;
+  }
+ }});
+ assert.throws(()=>a.native([7,9]),e=>setterError?e.errors?.length===2&&e.errors[0]===primary&&e.errors[1]===inspection:e===inspection);
+ const state=model._alg_graphs_viewport_state;
+ assert.equal(state.published,shared);assert.deepEqual(Array.from(state.committed['xaxis.range']),shared?[7,9]:[1,3]);
+ assert.equal(model._alg_graphs_native_publication,undefined);
+ if(action==='supersede'){remaining=0;model.viewport={'xaxis.range':[11,13]};}
+ const attempts=action==='repeat'?2:action==='retire-unrepaired'?1:0;
+ for(let i=0;i<attempts;i++){
+  if(shared)a.target._alg_graphs_native_lifecycle.terminate();
+  else assert.throws(()=>a.target._alg_graphs_native_lifecycle.terminate(),e=>e===inspection);
+ }
+ remaining=0;a.target._alg_graphs_native_lifecycle.terminate();a.target._alg_graphs_native_lifecycle.terminate();await settleIntent(roots);
+ const expected=action==='supersede'?[11,13]:shared?[7,9]:[1,3];
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),expected);
+ assert.deepEqual(Array.from(state.viewport['xaxis.range']),expected);assert.deepEqual(Array.from(state.committed['xaxis.range']),expected);
+ assert.equal(state.published,true);assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,false);
+ assert.equal(model._alg_graphs_native_publication,undefined);assert.ok(!a.target._settingViewport);
+});
+for(const shared of [false,true])test(`R127 acceptance read failure never inherits publication status (shared=${shared})`,async()=>{
+ const roots=shared?sharedIntentFixture():[viewportOrderFixture('continuous')],a=roots[0],model=a.target.model;
+ a.native([1,3]);await settleIntent(roots);model.viewport_update_policy='continuous';a.target._updateSetViewportFunction();
+ const descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),error=Error('acceptance inspection');let armed=true;
+ Object.defineProperty(model,'viewport',{configurable:true,get(){if(armed){armed=false;throw error;}return descriptor.get();},set:descriptor.set});
+ assert.throws(()=>a.native([7,9]),e=>e===error);
+ assert.equal(model._alg_graphs_viewport_state.published,false);
+ a.target._alg_graphs_native_lifecycle.terminate();await settleIntent(roots);
+ assert.deepEqual(Array.from(model._alg_graphs_viewport_state.viewport['xaxis.range']),[1,3]);
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),[1,3]);
+});
+for(const shared of [false,true])for(const kind of ['owned','native'])test(`R127 acceptance getter reentry preserves newer input (shared=${shared},${kind})`,async()=>{
+ const roots=shared?sharedIntentFixture():[viewportOrderFixture('continuous')],a=roots[0],model=a.target.model;
+ a.native([1,3]);await settleIntent(roots);model.viewport_update_policy='continuous';a.target._updateSetViewportFunction();
+ const descriptor=Object.getOwnPropertyDescriptor(model,'viewport');let armed=true;
+ Object.defineProperty(model,'viewport',{configurable:true,get(){const value=descriptor.get();if(armed){armed=false;if(kind==='owned')model.viewport={'xaxis.range':[11,13]};else a.native([11,13]);}return value;},set:descriptor.set});
+ a.native([7,9]);await settleIntent(roots);
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),[11,13]);
+ assert.deepEqual(Array.from(model._alg_graphs_viewport_state.viewport['xaxis.range']),[11,13]);
+ assert.equal(model._alg_graphs_viewport_state.published,true);
+ a.target._alg_graphs_native_lifecycle.terminate();await settleIntent(roots);
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),[11,13]);
+});
+test('R127 failed confirmation is not retried by reentrant lease retirement',()=>{
+ const a=viewportOrderFixture('continuous'),model=a.target.model;a.native([1,3]);
+ const descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),error=Error('confirmation');let writing=true,inspect=false,retire=false,setting=a.target._settingViewport;
+ Object.defineProperty(a.target,'_settingViewport',{configurable:true,get:()=>setting,set(next){setting=next;if(next!==true&&retire){retire=false;a.target._alg_graphs_native_lifecycle.terminate();}}});
+ Object.defineProperty(model,'viewport',{configurable:true,get(){if(inspect){inspect=false;throw error;}return descriptor.get();},set(next){descriptor.set(next);if(writing&&JSON.stringify(next['xaxis.range'])==='[7,9]'){writing=false;inspect=true;retire=true;}}});
+ assert.throws(()=>a.native([7,9]),e=>e===error);
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),[1,3]);
+ assert.equal(model._alg_graphs_native_publication,undefined);
+});

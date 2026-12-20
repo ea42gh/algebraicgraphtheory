@@ -251,3 +251,20 @@ confirmed write. Confirming that earlier frame updates history without promoting
 it to latest accepted input. A later confirmed write wins over older frames.
 Native retirement chooses the confirmed snapshot after checking active nested
 frames; explicit retirement prevents a frame from being revived by a late effect.
+
+
+### Failed viewport inspection policy
+
+A failed acceptance or confirmation read does not confirm the input. The error is
+reported. Retirement cancels that unconfirmed input and restores the latest
+independently confirmed snapshot; merely repairing the getter does not replay or
+retroactively confirm an abandoned publication. A fresh explicit input or another
+root's successful observation may provide new confirmation. A later accepted input
+keeps its own token/status even if an older acceptance getter reenters.
+
+If restoration itself fails, its exact snapshot remains retryable until provider
+repair or newer supersession. Repeated retirement retries only unfinished work.
+For example, baseline [1,3] followed by unconfirmed [7,9] retires to [1,3]; independent
+confirmation of [7,9] retains [7,9]; a newer confirmed [11,13] retains [11,13].
+Transient publication frames/setting leases are released even when inspection
+fails. There is no unbounded confirmation queue or implicit success after repair.

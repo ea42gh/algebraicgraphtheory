@@ -85,24 +85,37 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
       viewportState.origin = native ? 'native' : 'owned';
       viewportState.owner = native ? nativeOwner : null;
     }
-    viewportState.published = !native || equalViewport(target_view.model.viewport, viewport);
-    if (viewportState.published) {
+    const intent = viewportState.sequence;
+    // A throwing read leaves this input unconfirmed. A reentrant getter may
+    // accept a successor; neither its flags nor its token belong to this input.
+    viewportState.published = !native;
+    const published = !native || equalViewport(target_view.model.viewport, viewport);
+    if (intent !== viewportState.sequence) return intent;
+    viewportState.published = published;
+    if (published) {
       viewportState.committed = structuredClone(viewport);
-      viewportState.committedSequence = viewportState.sequence;
+      viewportState.committedSequence = intent;
     }
-    return viewportState.sequence;
+    return intent;
   };
   const currentViewport = intent => intent === viewportState.sequence;
   const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.origin !== 'owned' && !viewportState.published);
   const staleRender = () => [...renders].some(render => render.sequence !== viewportState.sequence);
   let retainedRestore = null;
   const commitPublication = frame => {
-    if (frame.projection || frame.retirement || frame.intent < viewportState.committedSequence) return;
+    if (frame.projection || frame.retirement || frame.confirmationFailed || frame.intent < viewportState.committedSequence) return;
     // Accepted intent and confirmed-write order are independent. A stale frame
     // may confirm an effective write beneath newer pending input, but must not
     // replace a later confirmation or revive an explicitly retired frame.
-    const effective = equalViewport(target_view.model.viewport, frame.viewport);
-    if (effective && !frame.retirement && frame.intent >= viewportState.committedSequence) {
+    let effective;
+    try {effective = equalViewport(target_view.model.viewport, frame.viewport);}
+    catch (error) {
+      // Confirmation failure cancels this frame's right to confirm implicitly.
+      // Repair alone does not publish it; independent/new input may confirm.
+      frame.confirmationFailed = true;
+      throw error;
+    }
+    if (effective && !frame.retirement && !frame.confirmationFailed && frame.intent >= viewportState.committedSequence) {
       viewportState.committed = structuredClone(frame.viewport);
       viewportState.committedSequence = frame.intent;
       if (currentViewport(frame.intent)) {viewportState.published = true; viewportState.owner = null;}
@@ -200,6 +213,8 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
       });
     } finally {
       attemptNative(errors, () => releaseSetting(frame.lease));
+      // Frames are transient even after failed inspection. Retirement cancels
+      // unconfirmed accepted input to the last independently confirmed snapshot.
       if (publication === frame) publication = previous;
       if (!projection && target_view.model._alg_graphs_native_publication === frame) {
         if (previousNative === undefined) delete target_view.model._alg_graphs_native_publication;

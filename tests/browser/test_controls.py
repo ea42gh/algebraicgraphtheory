@@ -3861,3 +3861,53 @@ def test_confirmed_write_history_survives_nested_native_failure(page,viewer_url,
                         committed=confirmed,published=True,frames=True,setting=False,displays=[confirmed,confirmed] if shared else [])
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after confirmed write history')
+
+
+@pytest.mark.parametrize('kind,shared,setter_error,action',[(kind,shared,setter_error,action) for kind in ['confirm'] for shared in [False,True] for setter_error in [False,True] for action in ['repair','retire-unrepaired','repeat','supersede']]+[(kind,shared,False,'repair') for kind in ['accept-fail','accept-owned','accept-native'] for shared in [False,True]])
+def test_unconfirmed_native_input_has_explicit_retirement_policy(page,viewer_url,kind,shared,setter_error,action):
+    """R127: failed inspection is not confirmation, repeated restoration stays owned, and newer input wins."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2'+('' if shared else '&single=1'));plot(page).first.wait_for()
+    page.evaluate('()=>{window.policyViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('n=>policyViews.length===n&&policyViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)',arg=3 if shared else 1)
+    result=page.evaluate("""async options=>{
+      const roots=policyViews,a=roots[options.shared?1:0],model=a.model;
+      model.viewport_update_policy='continuous';await Plotly.relayout(a.container,{'xaxis.range':[1,3]});
+      for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
+      const own=Object.getOwnPropertyDescriptor(model,'viewport');let proto=model,descriptor;
+      while(proto&&!descriptor){descriptor=Object.getOwnPropertyDescriptor(proto,'viewport');proto=Object.getPrototypeOf(proto);}
+      const primary=Error('expected setter failure'),inspection=Error('expected inspection failure');let writing=true,remaining=0,accept=options.kind!=='confirm',caught=false,retireErrors=0;
+      Object.defineProperty(model,'viewport',{configurable:true,get(){
+        const value=descriptor.get.call(this);
+        if(accept){accept=false;if(options.kind==='accept-fail')throw inspection;
+          if(options.kind==='accept-owned')this.viewport={'xaxis.range':[11,13]};else a._setViewport({'xaxis.range':[11,13]});}
+        if(remaining){remaining--;throw inspection;}return value;
+      },set(next){
+        descriptor.set.call(this,next);
+        if(options.kind==='confirm'&&writing&&JSON.stringify(next['xaxis.range'])==='[7,9]'){
+          writing=false;remaining=options.shared?1:options.action==='repeat'?3:options.action==='retire-unrepaired'?2:1;
+          if(options.setter_error)throw primary;
+        }
+      }});
+      try{
+        try{if(options.kind==='confirm')await Plotly.relayout(a.container,{'xaxis.range':[7,9]});else a._setViewport({'xaxis.range':[7,9]});}
+        catch(error){if(error!==inspection&&!(error.errors?.length===2&&error.errors[0]===primary&&error.errors[1]===inspection))throw error;caught=true;}
+        const state=model._alg_graphs_viewport_state;
+        const intermediate={accepted:structuredClone(state.viewport['xaxis.range']),committed:structuredClone(state.committed['xaxis.range']),published:state.published};
+        if(options.action==='supersede'){remaining=0;model.viewport={'xaxis.range':[11,13]};}
+        const attempts=options.action==='repeat'?2:options.action==='retire-unrepaired'?1:0;
+        for(let i=0;i<attempts;i++){try{a._alg_graphs_native_lifecycle.terminate();}catch(error){if(error!==inspection)throw error;retireErrors++;}}
+        remaining=0;a._alg_graphs_native_lifecycle.terminate();a._alg_graphs_native_lifecycle.terminate();
+        for(let i=0;i<4;i++)await Promise.all(roots.filter(v=>v!==a).map(v=>v._plot_promise));
+        return {caught,intermediate,retireErrors,model:model.viewport['xaxis.range'],accepted:state.viewport['xaxis.range'],committed:state.committed['xaxis.range'],published:state.published,
+          restoration:a._alg_graphs_native_lifecycle.restorationPending,frames:model._alg_graphs_native_publication===undefined,setting:!!a._settingViewport,
+          displays:roots.filter(v=>v!==a).map(v=>v.container._fullLayout.xaxis.range)};
+      }finally{remaining=0;if(own)Object.defineProperty(model,'viewport',own);else delete model.viewport;}
+    }""",dict(kind=kind,shared=shared,setter_error=setter_error,action=action))
+    newer=kind in ('accept-owned','accept-native')
+    intermediate=dict(accepted=[11,13] if newer else [7,9],committed=[11,13] if newer else [7,9] if kind=='confirm' and shared else [1,3],published=newer or kind=='confirm' and shared)
+    expected=[11,13] if newer or action=='supersede' else [7,9] if kind=='confirm' and shared else [1,3]
+    errors=(2 if action=='repeat' else 1 if action=='retire-unrepaired' else 0) if not shared else 0
+    assert result==dict(caught=not newer,intermediate=intermediate,retireErrors=errors,model=expected,accepted=expected,committed=expected,published=True,
+                        restoration=False,frames=True,setting=False,displays=[expected,expected] if shared else [])
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after confirmation policy')
