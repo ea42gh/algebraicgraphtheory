@@ -3,8 +3,10 @@
 Baseline f0662e8 (review documentation), runtime bff381d. Findings and conditional
 fault scope: [independent review](viewer-r124-r127-review.md). Preserve completed
 [follow-up CI](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50667328214)
-before the first implementation push; four jobs have passed and three browser
-jobs are still running at plan preparation.
+before the first implementation push. It has now completed: six successful jobs;
+current WebKit failed one keyboard-entry focus-indicator assertion (754 passed).
+Retain that failure and investigate it separately from the provider fixes; do not
+claim full hosted acceptance from targeted reruns.
 
 1. **R128 — late physical effect repair.** Keep an exact model-repair obligation
    when a retired publication writes after newer accepted input. Repair from the

@@ -1,4 +1,4 @@
-# Independent review of R124â€“R127
+# Independent review of R124–R127
 
 Reviewed revision: **bff381dd572ac073b80572db958ebb3ee55c6a8f**, 2026-12-20.
 Comparison baseline: bf69aed. See the [ordered plan](viewer-r124-r127-plan.md)
@@ -15,14 +15,18 @@ these results do not claim ordinary user gestures routinely trigger such faults.
 ## Hosted follow-up
 
 [Run 50667328214](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50667328214)
-is the follow-up at the exact reviewed revision. Completed compatibility logs
-confirm 2,177 Python tests, 59 notebook/template source checks, 58 notebook
-executions and fresh editable/isolated-wheel package smoke per stack. The
-JavaScript job passed all 600 cases. The current-stack Chromium job also passed
-all 755 cases. At 19:40 UTC on 2026-12-20 the other three browser jobs remain in progress.
-No failed job has been reported, but complete hosted acceptance is still pending.
-The review documentation is committed locally; its push is deferred because a
-same-branch push would cancel this run. No automatic later push is scheduled.
+completed at the exact reviewed revision: six jobs passed and current-stack
+WebKit failed one of 755 cases (754 passed). Both compatibility jobs passed 2,177
+Python tests, 59 notebook/template source checks, 58 notebook executions and fresh
+editable/isolated-wheel package smoke per stack. Both Chromium jobs and minimum
+WebKit passed all 755 cases each; JavaScript passed all 600 cases.
+
+The current WebKit failure is the 2D Node color keyboard-entry focus-visible /
+computed-outline assertion, after the field was successfully reached and focused
+(test_controls.py:1099). The trace and screenshot were retained. This is separate
+from R128–R131's injected provider histories. Complete hosted acceptance remains
+open; neither a passing targeted rerun nor six successful jobs makes this full run
+green. The previously deferred review push can now proceed without canceling it.
 
 The workflow, pinned constraints and root dependency bounds are unchanged from
 bf69aed. Hosted compatibility success does not qualify every permitted dependency
@@ -31,7 +35,7 @@ release or representative latency/heap budgets.
 
 ## Findings
 
-### R128 â€” P2: retired publisher's late effect can outlive newer confirmed input
+### R128 — P2: retired publisher's late effect can outlive newer confirmed input
 
 Source: [retired-frame completion](../alg_graphs/alg_graphs/viewport.js#L207).
 
@@ -69,7 +73,7 @@ the current accepted/confirmed policy without confirming stale input or replacin
 newer pending intent. Cover equal-value newer input, before/after errors, shared
 roots and repeated retirement; prove successful repair drains the obligation.
 
-### R129 â€” P2: owned viewport update can mix payload and acceptance token
+### R129 — P2: owned viewport update can mix payload and acceptance token
 
 Source: [owned update](../alg_graphs/alg_graphs/viewport.js#L581), especially the
 [enqueue arguments](../alg_graphs/alg_graphs/viewport.js#L598).
@@ -105,7 +109,7 @@ input; stale outer work must not acquire a successor's token or replace its
 queue entry. Test logical phase boundaries rather than fixing a particular
 read count. Define the supported synchronous getter/provider reentry contract.
 
-### R130 â€” P2: parent retry can accept an incompletely disposed child as released
+### R130 — P2: parent retry can accept an incompletely disposed child as released
 
 Sources: [pane hook restoration](../alg_graphs/alg_graphs/camera_pane.py#L248),
 [pane close](../alg_graphs/alg_graphs/camera_pane.py#L271),
@@ -156,7 +160,7 @@ reopening the object or repeating successful releases. Test standalone renderer,
 standalone pane and GUI compositions, including partial hook restoration and
 caller-retained Figure weak references.
 
-### R131 â€” P3: extend the reference model beyond selected logical histories
+### R131 — P3: extend the reference model beyond selected logical histories
 
 Source: [EffectiveWriteOracle](../alg_graphs/tests/viewport.test.cjs#L1247).
 
@@ -257,7 +261,7 @@ incomplete. It is an engineering judgment, not certification.
 | Dependency compatibility | 4.5 | Both pinned endpoints pass compatibility jobs; broader versions/platforms unqualified |
 | Release confidence | 4.1 | Hosted follow-up and strong local checks; platform/AT/GPU/performance/license gates remain |
 
-First close R128â€“R130 with baseline-failing expected-state regressions, matched
+First close R128–R130 with baseline-failing expected-state regressions, matched
 native witnesses and documented provider contracts. Then implement R131's bounded
 phase model and consolidate duplicated native/owned transaction reasoning without
 relaxing failure visibility. These changes should improve correctness, recovery
