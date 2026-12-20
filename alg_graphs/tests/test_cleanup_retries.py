@@ -820,3 +820,64 @@ def test_r124_delivery_starts_only_after_registration_returns(monkeypatch,mode):
         ledger.change(pane,'value_throttled',lambda *e:events.append('after'));assert not events
         source.trigger('value_throttled',1,3)
     assert events==['after'];ledger.clear()
+
+
+@pytest.mark.parametrize('mounted',[False,True])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r125_close_discovery_failure_keeps_complete_retry_inventory(monkeypatch,mounted,after,error_type):
+    """Discovery failure must leave independent graph retirement complete and public retry resumable."""
+    gui=gui_fixture();layout=gui.view()
+    if mounted:layout.get_root(Document())
+    renderer=gui.vis;pane=gui._pane;controls=gui.controls;native=type(controls).select;primary=error_type('discovery')
+    def discover(component,*args,**kwargs):
+        if component is controls:
+            if after:native(component,*args,**kwargs)
+            raise primary
+        return native(component,*args,**kwargs)
+    def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+    with monkeypatch.context() as scoped:
+        scoped.setattr(type(controls),'select',discover)
+        with pytest.raises(BaseException) as caught:gui.close()
+    assert all(error is primary for error in leaves(caught.value))
+    assert gui.closed and renderer.closed and gui.vis is None
+    assert gui._cleanup_retries.pending_count>0
+    gui.close();gui.close()
+    assert not gui._cleanup_retries.pending_count and not pane._models and not layout._models
+    assert not controls._models
+
+
+@pytest.mark.parametrize('metadata',['constant','readonly'])
+@pytest.mark.parametrize('mounted',[False,True])
+def test_r125_locked_widget_does_not_block_model_disposal(metadata,mounted):
+    """Ordinary Param metadata must not strand the graph behind a terminal closed latch."""
+    gui=gui_fixture();layout=gui.view()
+    if mounted:layout.get_root(Document())
+    renderer=gui.vis;pane=gui._pane
+    widget=next(w for w in gui.controls.select(pn.widgets.Widget) if getattr(w,'label',None)=='Node size')
+    previous=getattr(widget.param.disabled,metadata);setattr(widget.param.disabled,metadata,True)
+    try:
+        with pytest.raises(TypeError):gui.close()
+        assert gui.closed and renderer.closed and not pane._models and not layout._models
+        assert gui._cleanup_retries.pending_count==1
+    finally:setattr(widget.param.disabled,metadata,previous)
+    gui.close();gui.close()
+    assert not gui._cleanup_retries.pending_count and widget.disabled
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_r125_close_retains_later_owned_provider_failure(monkeypatch,after):
+    """A completed GUI release must not drop a failed late owner before public retry."""
+    gui=gui_fixture();layout=gui.view();layout.get_root(Document());pane=gui._pane;renderer=gui.vis
+    native=pane.close;primary=RuntimeError('pane close');calls=[]
+    def close():
+        calls.append('failed')
+        if after:native()
+        raise primary
+    with monkeypatch.context() as scoped:
+        scoped.setattr(pane,'close',close)
+        with pytest.raises(RuntimeError) as caught:gui.close()
+    assert caught.value is primary and renderer.closed and gui.vis is None
+    gui.close();gui.close()
+    assert calls==['failed'] and pane._disposed and not pane._models and not layout._models
+    assert not gui._cleanup_retries.pending_count

@@ -15,7 +15,7 @@ try:
 except ImportError:  # pragma: no cover - absent required dependency
     go = None
 
-from .lifecycle import CleanupErrors, CleanupRetries, cleanup_components, detach_param_pane, parameter_watchers, unwatch_all
+from .lifecycle import CleanupErrors, CleanupRetries, _GUIControlCleanup, parameter_watchers, unwatch_all
 from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
@@ -2946,49 +2946,29 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._cleanup_retries.retry(errors)
                 errors.raise_if_any()
                 return
+            layout = self._view_layout
+            roots = {}
+            if layout is not None:
+                roots.update(layout._mounts.roots_for_cleanup(layout))
+                roots.update((life.root.id, life.root) for life in layout._tab_header_lifetimes.values())
+            controls = _GUIControlCleanup(
+                (self.controls, self._pane, self._prewarm_pane), roots.values(),
+                layout, self._settings_download_widget)
+            # Enrollment has no provider effects. Every later owner is retained
+            # before the terminal latch or first fallible release can interrupt.
+            self._cleanup_retries.add(_GUIControlCleanup.close_component, self._camera_slider_commits)
+            self._cleanup_retries.add(self._disconnect_watchers)
+            self._cleanup_retries.add(unwatch_all, self._dependency_watchers)
+            self._cleanup_retries.add(controls.close)
+            if self.vis is not None:
+                self._cleanup_retries.add(_GUIControlCleanup.close_component, self.vis)
             self._closed = True
             self._suppress_widget_callbacks = True
             self._gui_pending.clear()
             self._camera_interactions.clear()
             self._camera_slider_interactions.clear()
-            self._cleanup_retries.run(errors, self._camera_slider_commits.close)
             self._pending_render = False
-            self._cleanup_retries.run(errors, self._disconnect_watchers)
-            self._cleanup_retries.run(errors, unwatch_all, self._dependency_watchers)
-            layout = self._view_layout
-            components = {id(c): c for top in (self.controls, self._pane, self._prewarm_pane)
-                          if top is not None for c in top.select()}
-            roots = {}
-            if layout is not None:
-                roots.update(layout._mounts.roots_for_cleanup(layout))
-                roots.update((life.root.id, life.root) for life in layout._tab_header_lifetimes.values())
-            roots = list(roots.values())
-            for component in components.values():
-                if isinstance(component, pn.Param):
-                    self._cleanup_retries.run(errors, detach_param_pane, component)
-                if isinstance(component, pn.widgets.Widget):
-                    with param.parameterized.discard_events(component):
-                        component.disabled = True
-            with param.parameterized.discard_events(self._settings_download_widget):
-                self._settings_download_widget.callback = None
-            if layout is not None:
-                # Update live parents before model/comm teardown, removing plot views.
-                errors.run(setattr, layout, "objects", [])
-            if self._pane is not None:
-                errors.run(self._pane.close)
-            if self._prewarm_pane is not None:
-                errors.run(self._prewarm_pane.close)
-            errors.run(cleanup_components, components.values(), roots)
-            if layout is not None:
-                errors.run(layout._mounts.dispose, layout)
-                # A caller observer can close during model acquisition, before that
-                # root enters _mounts. Retire its already-published lifetime as well.
-                errors.run(layout._release_accessibility)
-            for component in components.values():
-                if isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
-                    errors.run(setattr, component, "objects", [])
-            if self.vis is not None:
-                errors.run(self.vis.close)
+            self._cleanup_retries.retry(errors)
             for name, value in list(vars(self).items()):
                 if isinstance(value, (pn.viewable.Viewable, BkModel)) or name.startswith("_cb_"):
                     setattr(self, name, None)

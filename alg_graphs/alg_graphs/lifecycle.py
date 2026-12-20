@@ -126,6 +126,80 @@ class CleanupRetries:
                 self._attempted = None
 
 
+class _GUIControlCleanup:
+    """Own discovery and every independent GUI teardown stage until completion."""
+
+    def __init__(self, tops, roots, layout, download):
+        self._roots = tuple(roots)
+        self._components = {}
+        self._discovery = CleanupRetries()
+        self._bindings = CleanupRetries()
+        self._before_models = CleanupRetries()
+        self._models = CleanupRetries()
+        self._after_models = CleanupRetries()
+        self._layouts = CleanupRetries()
+        self._add_component(layout)
+        for top in tops:
+            if top is not None:
+                self._add_component(top)
+                self._discovery.add(self._discover, top)
+        if download is not None:
+            self._before_models.add(self._clear_download, download)
+        if layout is not None:
+            self._before_models.add(setattr, layout, "objects", [])
+        for top in tops:
+            if isinstance(top, pn.pane.Plotly):
+                self._before_models.add(self.close_component, top)
+        if layout is not None:
+            self._after_models.add(layout._mounts.dispose, layout)
+            self._after_models.add(layout._release_accessibility)
+
+    @staticmethod
+    def close_component(component):
+        component.close()
+
+    @staticmethod
+    def _disable(widget):
+        with param.parameterized.discard_events(widget):
+            widget.disabled = True
+
+    @staticmethod
+    def _clear_download(widget):
+        with param.parameterized.discard_events(widget):
+            widget.callback = None
+
+    def _add_component(self, component):
+        if component is None or id(component) in self._components:
+            return
+        # Retain identities until the plan completes; a repaired discovery must
+        # not confuse a newly allocated component with a released object's id.
+        self._components[id(component)] = component
+        if isinstance(component, pn.Param):
+            self._bindings.add(detach_param_pane, component)
+        if isinstance(component, pn.widgets.Widget):
+            self._bindings.add(self._disable, component)
+        self._models.add(cleanup_components, (component,), self._roots)
+        if isinstance(component, (pn.Row, pn.Column, pn.Tabs)):
+            self._layouts.add(setattr, component, "objects", [])
+
+    def _discover(self, top):
+        # Snapshot before changing bindings or children. A failed discovery stays
+        # owned, while known independent panes/models can still be retired.
+        components = list(top.select())
+        for component in components:
+            self._add_component(component)
+
+    def close(self):
+        errors = CleanupErrors(catch=BaseException)
+        for journal in (self._discovery, self._bindings, self._before_models,
+                        self._models, self._after_models):
+            journal.retry(errors)
+        # Keep undiscovered controls structurally available for a repaired retry.
+        if not self._discovery.pending_count:
+            self._layouts.retry(errors)
+        errors.raise_if_any()
+
+
 class _Mounts:
     def __init__(self, owner=None):
         self.owner = ref(owner) if owner is not None else lambda: None

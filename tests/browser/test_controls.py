@@ -3803,3 +3803,18 @@ def test_retired_failed_registration_cannot_edit_before_retry(page,viewer_url,di
     assert json.loads(state.text_content())==dict(phase='recovered',retired=True,pending=0)
     wait_plot(page,"p=>p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.color==='rgb(52,86,120)'")
     _exercise_recovered_controls(page,dimension)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('phase,after,cancel',[('constant',False,False),('readonly',False,False)]+[('discovery',after,cancel) for after in [False,True] for cancel in [False,True]])
+def test_complete_gui_close_resumes_after_discovery_or_locked_widget(page,viewer_url,dimension,phase,after,cancel):
+    """R125: independent retirement completes before a repaired public close drains the remaining inventory."""
+    page.goto(viewer_url+f'?recovery_step=r125&dimension={dimension}&phase={phase}&after={int(after)}&cancel={int(cancel)}')
+    plot(page).wait_for();tab(page,'Nodes');number(page,'Node size',31)
+    wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===31:Array.from(s).every(x=>x===31);}")
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('closed')
+    assert json.loads(state.text_content())==dict(phase='closed',pending=0,renderer_closed=True,models=0)
+    expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after resumable close');caller.press('Tab')
+    expect(page.locator('[data-recovery-caller]')).to_have_text('caller after resumable close')

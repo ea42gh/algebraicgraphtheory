@@ -230,3 +230,14 @@ Clear retires the complete owned snapshot before invoking release providers.
 Acquisition rollback also retires before physical unwatch. A retired callback is
 inert even while its owner remains open and the exact physical release is pending.
 Provider repair alone does not reactivate it; a fresh successful registration does.
+
+
+### Complete GUI cleanup inventory
+
+GUI close retains its control-discovery, binding, pane/model, mount/accessibility
+and renderer releases before terminal commitment. Discovery or a constant/readonly
+widget disabled parameter may report an error while independent graph/model
+retirement completes. Repair that provider or metadata and call the same public
+close again. Only unfinished releases run. The plan may retain completed component
+identities until the entire inventory completes, preventing object-id reuse during
+repaired discovery; it does not repeat their physical releases.

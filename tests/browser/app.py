@@ -87,7 +87,7 @@ elif 'recovery_step' in pn.state.session_args:
     cancel=pn.state.session_args.get('cancel',[b'0'])[0]==b'1'
     owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=350)
     host=pn.Column()
-    initially_mounted=(step in ('r119','r124')
+    initially_mounted=(step in ('r119','r124','r125')
                        or step=='r121' and pn.state.session_args.get('phase',[b'mount'])[0]==b'close'
                        or step=='r123' and pn.state.session_args.get('phase',[b'watch'])[0]!=b'inflight')
     if initially_mounted:host.append(owner.view())
@@ -99,6 +99,38 @@ elif 'recovery_step' in pn.state.session_args:
     close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
     def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
     def recover(event):
+        if step=='r125':
+            phase=pn.state.session_args['phase'][0].decode()
+            renderer=owner.vis;pane=owner._pane;layout=owner._view_layout;controls=owner.controls
+            if phase in ('constant','readonly'):
+                widget=next(w for w in controls.select(pn.widgets.Widget) if getattr(w,'label',None)=='Node size')
+                previous=getattr(widget.param.disabled,phase);setattr(widget.param.disabled,phase,True)
+                restore=lambda:setattr(widget.param.disabled,phase,previous)
+                primary=None
+            else:
+                native=type(controls).select
+                primary=KeyboardInterrupt('expected discovery cancellation') if cancel else RuntimeError('expected discovery failure')
+                def discover(component,*args,**kwargs):
+                    if component is controls:
+                        if after:native(component,*args,**kwargs)
+                        raise primary
+                    return native(component,*args,**kwargs)
+                type(controls).select=discover
+                restore=lambda:setattr(type(controls),'select',native)
+            def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+            try:
+                try:owner.close()
+                except BaseException as error:
+                    faults=leaves(error)
+                    if primary:assert all(e is primary for e in faults)
+                    else:assert len(faults)==1 and isinstance(faults[0],TypeError)
+                else:raise AssertionError('Expected independent cleanup error')
+            finally:restore()
+            assert owner.closed and renderer.closed and owner.vis is None and owner._cleanup_retries.pending_count>0
+            owner.close();owner.close();host.clear()
+            assert not owner._cleanup_retries.pending_count and not pane._models and not layout._models and not controls._models
+            publish(dict(phase='closed',pending=0,renderer_closed=True,models=0));trigger.disabled=True
+            return
         if step=='r124':
             import param
             owner._disconnect_watchers();source=owner._color_text_widgets['node_color'];before=owner.vis.node_color;captured=[];foreign=[]
