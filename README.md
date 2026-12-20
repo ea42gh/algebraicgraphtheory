@@ -4,6 +4,8 @@ The [R124–R127 plan](docs/viewer-r124-r127-plan.md) and [results](docs/viewer-
 
 The [independent R120–R123 review](docs/viewer-r120-r123-review.md) records the R124–R127 findings addressed by the current plan.
 
+The [independent R124–R127 review](docs/viewer-r124-r127-review.md) records the follow-up CI outcome, remaining R128–R131 findings and a 4.3/5 assessment.
+
 Develop a reusable graph viewer and a Jupyter notebook course for graduate
 engineering students. Existing algebraic graph theory notebooks provide source
 material; the new series connects graph operators, spectral methods, filtering,
