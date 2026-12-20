@@ -2,8 +2,11 @@
 
 See the [ordered plan](viewer-r120-r123-plan.md). The follow-up hosted run is
 [50641085323](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50641085323)
-at d62294e. Its completed outcome will be recorded before the first push; pushes
-are held while it runs to preserve acceptance evidence.
+at d62294e completed successfully: all seven jobs passed. Both compatibility
+jobs pass 2,088 Python tests, 57 source checks, all 56 notebook executions and
+fresh package smoke; all four browser jobs pass 597 cases, and Node 22 passes
+495 JavaScript cases. This completed result was preserved before pushing the
+new implementation checkpoints.
 
 ## R120 — prepared registration ownership
 
@@ -51,3 +54,26 @@ Both stacks pass 82 cleanup tests and all 853 GUI tests. All three notebooks
 execute on both stacks. Each browser/stack passes 28 cases, including 16 new
 mount/close fault histories, staged mount and recursive retry controls. Strict
 frontend/backend shutdown guards pass. Dependency pins are unchanged.
+
+## R122 — effective viewport publication
+
+The native publisher now owns a detached frame until its model write takes
+effect. Effect inspection checks the sequence both before and after the getter;
+newer synchronous input wins. Setter and inspection failures are reported with
+original identities. A before-effect failure stays unpublished and owned; an
+after-effect failure commits the effective value. Reentrant close inspects the
+same frame and retains exact restoration for a late post-close effect. A temporary
+shared-model publication frame prevents other roots from reclassifying that stale
+echo as new input; distinct newer input is still accepted. Frames and setting
+leases are restored on exit. Projection writes do not acquire native commit status.
+
+Thirty-four new JavaScript histories use an independent physical-effect oracle:
+expected state comes from provider effect, later input and retirement ordering,
+not the implementation's flags. Ten baseline cases failed, with 24 controls
+passing. All 529 shipped JavaScript tests pass after the change, including the
+344 viewport tests. Native browser checks additionally use real Plotly and Bokeh
+setters: each stack passes 44 Chromium and 44 WebKit cases (32 new native write
+histories plus existing publisher/restoration controls). All three notebooks
+execute on each stack. Strict frontend/backend shutdown guards pass. The companion explicitly states
+that a kernel-only notebook cannot validate JavaScript; it checks backend
+viewport/style projection and displays the interactive surface instead.

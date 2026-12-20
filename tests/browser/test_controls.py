@@ -3691,3 +3691,77 @@ def test_complete_cleanup_inventory_recovers_or_retires_controls(page,viewer_url
         expect(plot(page)).to_have_count(0)
         caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after cancelled close');caller.press('Tab')
         expect(page.locator('[data-recovery-caller]')).to_have_text('caller after cancelled close')
+
+
+_PUBLICATION_PROBE = """async options=>{
+ const roots=publicationViews,a=roots[options.shared?1:0],model=a.model;
+ model.viewport_update_policy='continuous';await Plotly.relayout(a.container,{'xaxis.range':[1,3]});
+ for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
+ if(options.policy==='throttle'){
+  model.viewport_update_throttle=10000;model.viewport_update_policy='throttle';
+  await Plotly.relayout(a.container,{'xaxis.range':[2,4]});
+  for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
+ }
+ const before=structuredClone(model.viewport['xaxis.range']),own=Object.getOwnPropertyDescriptor(model,'viewport');let proto=model,descriptor;
+ while(proto&&!descriptor){descriptor=Object.getOwnPropertyDescriptor(proto,'viewport');proto=Object.getPrototypeOf(proto);}
+ const expected=Error('expected exact native publication');let armed=true,caught=false;
+ Object.defineProperty(model,'viewport',{configurable:true,get(){return descriptor.get.call(this);},set(next){
+  if(armed&&JSON.stringify(next['xaxis.range'])==='[7,9]'){
+   armed=false;if(options.effect!=='before')descriptor.set.call(this,next);
+   if(options.newer)this.viewport={'xaxis.range':[11,13]};
+   if(options.terminal){a._alg_graphs_native_lifecycle.terminate();if(options.effect==='before')descriptor.set.call(this,next);}
+   if(options.fail)throw expected;
+   return;
+  }return descriptor.set.call(this,next);
+ }});
+ const set=window.setTimeout,clear=window.clearTimeout;let timer;
+ if(options.policy==='throttle')window.setTimeout=function(fn,delay,...args){const id=set(fn,delay,...args);if(delay>=9000&&delay<=10000)timer={id,fn,args};return id;};
+ try{
+  try{
+   await Plotly.relayout(a.container,{'xaxis.range':[7,9]});
+   if(options.policy==='throttle'){if(!timer)throw Error('Missing deferred native publication');clear(timer.id);timer.fn(...timer.args);}
+  }catch(error){if(error!==expected)throw error;caught=true;}
+  const state=model._alg_graphs_viewport_state;
+  const intermediate={committed:structuredClone(state.committed['xaxis.range']),published:state.published};
+  window.setTimeout=set;armed=false;a._alg_graphs_native_lifecycle.terminate();a._alg_graphs_native_lifecycle.terminate();
+  const survivors=roots.filter(v=>v!==a);
+  for(let i=0;i<4;i++)await Promise.all(survivors.map(v=>v._plot_promise));
+  return {before,caught,intermediate,model:structuredClone(model.viewport['xaxis.range']),accepted:structuredClone(state.viewport['xaxis.range']),
+   committed:structuredClone(state.committed['xaxis.range']),published:state.published,restoration:a._alg_graphs_native_lifecycle.restorationPending,
+   frameReleased:model._alg_graphs_native_publication===undefined,setting:!!a._settingViewport,
+   displays:survivors.map(v=>structuredClone(v.container._fullLayout.xaxis.range))};
+ }finally{window.setTimeout=set;if(timer)clear(timer.id);if(own)Object.defineProperty(model,'viewport',own);else delete model.viewport;}
+}"""
+
+
+def _native_publication_case(page,viewer_url,options):
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2'+('' if options['shared'] else '&single=1'));plot(page).first.wait_for()
+    page.evaluate('()=>{window.publicationViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('n=>publicationViews.length===n&&publicationViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)',arg=3 if options['shared'] else 1)
+    result=page.evaluate(_PUBLICATION_PROBE,options)
+    before=[2,4] if options['policy']=='throttle' else [1,3]
+    effective=[11,13] if options['newer'] else before if options['effect']=='before' else [7,9]
+    published=options['terminal'] or options['newer'] or options['effect']!='before'
+    assert result==dict(before=before,caught=options['fail'],intermediate=dict(committed=effective,published=published),model=effective,accepted=effective,
+                        committed=effective,published=True,restoration=False,frameReleased=True,setting=False,displays=[effective,effective] if options['shared'] else [])
+    page.get_by_role('button',name='Close viewport graph',exact=True).click()
+    expect(page.locator('[data-viewport-state]')).to_have_text('closed');expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent viewport caller',exact=True);caller.fill('caller after native publication');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('caller after native publication')
+
+
+@pytest.mark.parametrize('policy',['continuous','throttle'])
+@pytest.mark.parametrize('effect',['none','before','after'])
+@pytest.mark.parametrize('shared',[False,True])
+@pytest.mark.parametrize('newer',[False,True])
+def test_native_publication_commits_only_effective_current_write(page,viewer_url,policy,effect,shared,newer):
+    """R122: actual Plotly publication distinguishes failed writes from effective writes and newer input."""
+    _native_publication_case(page,viewer_url,dict(policy=policy,effect=effect,shared=shared,newer=newer,terminal=False,fail=effect!='none'))
+
+
+@pytest.mark.parametrize('policy',['continuous','throttle'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('fail',[False,True])
+def test_native_publication_reentrant_retirement_reconciles_late_effect(page,viewer_url,policy,after,fail):
+    """R122: native shared-root late writes after close cannot masquerade as successor intent."""
+    _native_publication_case(page,viewer_url,dict(policy=policy,effect='after' if after else 'before',shared=True,newer=False,terminal=True,fail=fail))

@@ -92,14 +92,28 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.origin !== 'owned' && !viewportState.published);
   const staleRender = () => [...renders].some(render => render.sequence !== viewportState.sequence);
   let retainedRestore = null;
+  const commitPublication = frame => {
+    if (frame.projection || !currentViewport(frame.intent)) return;
+    // A setter can throw before or after its effect, and even a getter can
+    // synchronously submit newer intent. Commit only the effective exact frame.
+    const effective = equalViewport(target_view.model.viewport, frame.viewport);
+    if (effective && currentViewport(frame.intent)) {
+      viewportState.committed = structuredClone(frame.viewport);
+      viewportState.published = true; viewportState.owner = null;
+    }
+  };
   const retireIntent = () => {
+    // Close can reenter from inside the setter on either side of its effect.
+    if (publication) commitPublication(publication);
     if (viewportState.owner === nativeOwner && viewportState.origin === 'native' && !viewportState.published) {
       // Logical retirement precedes every provider call. The exact unfinished
       // model write remains owned independently of timer/listener cancellation.
+      const publishing = publication && !publication.projection && currentViewport(publication.intent) ? publication : null;
       viewportState.sequence++;
       viewportState.viewport = structuredClone(viewportState.committed);
       viewportState.origin = 'retained'; viewportState.owner = null; viewportState.published = false;
       retainedRestore = {sequence:viewportState.sequence, viewport:structuredClone(viewportState.viewport)};
+      if (publishing) publishing.retirement = retainedRestore;
     }
     const release = retainedRestore;
     if (!release) return;
@@ -160,24 +174,38 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   };
   const publishViewport = (viewport, intent, projection = false) => {
     if (dead() || !installed || (!projection && !currentViewport(intent)) || (target_view._settingViewport && !settingOwner)) return;
-    if (!projection) {
-      viewportState.published = true; viewportState.owner = null;
-      viewportState.committed = structuredClone(viewport);
-    }
-    const frame = {viewport:structuredClone(viewport), lease:claimSetting(undefined)};
+    const frame = {viewport:structuredClone(viewport), intent, projection, retirement:null, lease:claimSetting(undefined)};
     const previous = publication, previousProjection = target_view.model._alg_graphs_viewport_projection;
+    const previousNative = target_view.model._alg_graphs_native_publication;
     if (projection) target_view.model._alg_graphs_viewport_projection = frame;
+    else target_view.model._alg_graphs_native_publication = frame;
     publication = frame;
-    try {target_view.model.viewport = viewport;}
-    finally {
-      releaseSetting(frame.lease);
+    const errors = [];
+    try {
+      attemptNative(errors, () => {target_view.model.viewport = viewport;});
+      attemptNative(errors, () => {
+        if (frame.retirement && frame.retirement.sequence === viewportState.sequence && viewportState.origin === 'retained') {
+          // A provider may write after reentrant close already restored the old
+          // value. Reclaim only that retirement, never a successor's intent.
+          retainedRestore = frame.retirement;
+          retireIntent();
+        } else commitPublication(frame);
+      });
+    } finally {
+      attemptNative(errors, () => releaseSetting(frame.lease));
       if (publication === frame) publication = previous;
+      if (!projection && target_view.model._alg_graphs_native_publication === frame) {
+        if (previousNative === undefined) delete target_view.model._alg_graphs_native_publication;
+        else target_view.model._alg_graphs_native_publication = previousNative;
+      }
       if (projection && target_view.model._alg_graphs_viewport_projection === frame) {
         if (previousProjection === undefined) delete target_view.model._alg_graphs_viewport_projection;
         else target_view.model._alg_graphs_viewport_projection = previousProjection;
       }
     }
-    if (!projection && currentViewport(intent)) target_view._alg_graphs_dispose_viewport?.observe?.(viewport, intent);
+    if (!projection && currentViewport(intent) && viewportState.published)
+      attemptNative(errors, () => target_view._alg_graphs_dispose_viewport?.observe?.(frame.viewport, intent));
+    reportNative(errors, 'Viewport publication and reconciliation failed');
   };
   const configureViewport = function() {
     if (dead() || configuring) return;
@@ -532,6 +560,11 @@ if (target_view) {
       // Panel's synchronous self-observation must not replace queued intent.
       if (this.model.layout?.scene || !this.model.viewport) return Promise.resolve();
       if (equalViewport(this.model._alg_graphs_viewport_projection?.viewport, this.model.viewport)) return Promise.resolve();
+      // Other roots must not reinterpret a late write from a retired native
+      // publication as a new owned request. Distinct synchronous input survives.
+      const nativeFrame = this.model._alg_graphs_native_publication;
+      if (nativeFrame && equalViewport(nativeFrame.viewport, this.model.viewport) &&
+          !target_view._alg_graphs_native_lifecycle.currentViewport(nativeFrame.intent)) return Promise.resolve();
       if (this._settingViewport) {
         const viewport = this.model.viewport;
         // Native and adapter publications suppress only their exact detached

@@ -1168,3 +1168,77 @@ test('unfinished retained restoration keeps later native projections subordinate
  assert.deepEqual(Array.from(model._alg_graphs_viewport_state.viewport['xaxis.range']),[1,3]);
  for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[1,3]);
 });
+
+for(const policy of ['continuous','throttle']) for(const after of [false,true]) for(const shared of [false,true]) for(const successor of ['none','owned','native'])
+test(`R122 native publication commits physical effects (${policy},after=${after},shared=${shared},successor=${successor})`,async()=>{
+ const roots=shared?sharedIntentFixture():[viewportOrderFixture()],a=roots[0],model=a.target.model;
+ a.native([1,3]);await settleIntent(roots);
+ model.viewport_update_policy=policy;a.target._updateSetViewportFunction();
+ if(policy==='throttle'){a.native([2,4]);await settleIntent(roots);}
+ const before=Array.from(model.viewport['xaxis.range']),descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),error=Error('native publication');let armed=true;
+ Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){
+   if(armed&&JSON.stringify(next['xaxis.range'])==='[7,9]'){
+     armed=false;
+     if(after)descriptor.set(next);
+     if(successor==='owned')model.viewport={'xaxis.range':[11,13]};
+     if(successor==='native'){a.native([11,13]);a.flush();}
+     throw error;
+   }return descriptor.set(next);
+ }});
+ assert.throws(()=>{a.native([7,9]);if(policy==='throttle')a.flush();},e=>e===error);
+ const state=model._alg_graphs_viewport_state;
+ const effective=successor!=='none'?[11,13]:after?[7,9]:before;
+ // Independent effect oracle: only the provider effect (or later intent) can commit.
+ assert.deepEqual(Array.from(state.committed['xaxis.range']),effective);
+ assert.equal(state.published,successor!=='none'||after);
+ a.target._alg_graphs_native_lifecycle.terminate();a.target._alg_graphs_native_lifecycle.terminate();
+ await settleIntent(roots.slice(shared?1:0));
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),effective);
+ assert.deepEqual(Array.from(state.viewport['xaxis.range']),effective);
+ assert.deepEqual(Array.from(state.committed['xaxis.range']),effective);
+ assert.equal(state.published,true);
+ for(const f of roots.slice(1))assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),effective);
+});
+
+for(const policy of ['continuous','throttle']) for(const after of [false,true]) for(const fail of [false,true])
+test(`R122 native publication retirement observes physical write (${policy},after=${after},fail=${fail})`,async()=>{
+ const roots=sharedIntentFixture(),[a,b,c]=roots,model=a.target.model;
+ a.native([1,3]);await settleIntent(roots);model.viewport_update_policy=policy;a.target._updateSetViewportFunction();
+ if(policy==='throttle'){a.native([2,4]);await settleIntent(roots);}
+ const before=Array.from(model.viewport['xaxis.range']),descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),error=Error('retiring publication');let armed=true;
+ Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){
+  if(armed&&JSON.stringify(next['xaxis.range'])==='[7,9]'){
+   armed=false;if(after)descriptor.set(next);
+   a.target._alg_graphs_native_lifecycle.terminate();
+   if(!after)descriptor.set(next);
+   if(fail)throw error;
+   return;
+  }return descriptor.set(next);
+ }});
+ const publish=()=>{a.native([7,9]);if(policy==='throttle')a.flush();};
+ if(fail)assert.throws(publish,e=>e===error);else publish();
+ a.target._alg_graphs_native_lifecycle.terminate();await settleIntent([b,c]);
+ const expected=after?[7,9]:before,state=model._alg_graphs_viewport_state;
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),expected);
+ assert.deepEqual(Array.from(state.committed['xaxis.range']),expected);
+ assert.deepEqual(Array.from(state.viewport['xaxis.range']),expected);assert.equal(state.published,true);
+ for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),expected);
+});
+for(const getterFault of [false,true])test(`R122 publication reconciliation reports getter errors and preserves getter reentry (fault=${getterFault})`,async()=>{
+ const roots=sharedIntentFixture(),[a,b,c]=roots,model=a.target.model;
+ a.native([1,3]);await settleIntent(roots);model.viewport_update_policy='continuous';a.target._updateSetViewportFunction();
+ const descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),primary=Error('setter failure'),secondary=Error('effect inspection');let armed=false,writing=true;
+ Object.defineProperty(model,'viewport',{configurable:true,get(){
+   const value=descriptor.get();if(armed){armed=false;if(getterFault)throw secondary;model.viewport={'xaxis.range':[11,13]};}return value;
+ },set(next){
+   if(writing&&JSON.stringify(next['xaxis.range'])==='[7,9]'){writing=false;descriptor.set(next);armed=true;throw primary;}
+   return descriptor.set(next);
+ }});
+ if(getterFault)assert.throws(()=>a.native([7,9]),e=>e.name==='AggregateError'&&e.errors?.length===2&&e.errors[0]===primary&&e.errors[1]===secondary);
+ else assert.throws(()=>a.native([7,9]),e=>e===primary);
+ // A failed inspection cannot assert success. Explicit newer intent resolves it.
+ if(getterFault)model.viewport={'xaxis.range':[11,13]};
+ a.target._alg_graphs_native_lifecycle.terminate();await settleIntent([b,c]);
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),[11,13]);
+ assert.deepEqual(Array.from(model._alg_graphs_viewport_state.committed['xaxis.range']),[11,13]);
+});
