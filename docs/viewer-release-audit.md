@@ -1,6 +1,15 @@
 # Viewer maintainability and release audit
 
-The latest [R82-R85 fixes and validation](viewer-r82-r85-plan.md) cover complete acquisition rollback, partial pane ownership, multipage frontend errors and retirement of the superseded queue. Hosted and deployed-platform release gates remain open.
+Latest status (2026-12-20): the [R115–R119 results and 4.3/5 engineering assessment](viewer-r115-r119-results.md)
+record all five ordered fixes, cross-phase qualification and a complete green
+seven-job [GitHub run at 22f0ef0](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50631538336).
+Both pinned stacks pass all Python/notebook/package checks and Chromium/WebKit
+coverage. The original audit tables below are historical. Private adapter coupling,
+allowed-version/platform qualification, spoken assistive technology, physical GPU
+and representative latency/heap budgets and the author's license/release decisions
+remain open. GitLab remains canonical; GitHub supplies the qualified hosted CI.
+
+Earlier [R82-R85 fixes and validation](viewer-r82-r85-plan.md) cover complete acquisition rollback, partial pane ownership, multipage frontend errors and retirement of the superseded queue. Those results precede the hosted acceptance recorded above; deployed-platform qualification remains open.
 
 Earlier R33–R38 fixes and verification are recorded in the [interaction plan](viewer-interaction-plan.md); the [quality assessment](viewer-interaction-quality.md) records remaining priorities. Earlier R26–R32 results are recorded in the [boundary plan](viewer-boundary-plan.md). Earlier R18–R25 fixes are recorded in the [follow-up plan](viewer-followup-plan.md). Earlier review fixes are recorded in the [remediation plan](viewer-remediation-plan.md) and [results](viewer-remediation-results.md). The thirteen-step evidence below is its dated snapshot.
 

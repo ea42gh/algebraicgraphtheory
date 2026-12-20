@@ -71,3 +71,12 @@ projection pending predicate. After completing the five ordered checkpoints,
 include that state in the pending contract, retain actual newer-input controls,
 and rerun native restoration/notebook checks on both stacks before final hosted
 acceptance. This is a viewer-owned state transition, not an upstream rendering bug.
+
+
+## Completion
+
+All five ordered checkpoints and the cross-phase acceptance correction are
+implemented, individually committed and pushed. The final code at 22f0ef0 passes
+all seven jobs in [run 50631538336](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50631538336).
+See [the result tables, commit record and 4.3/5 assessment](viewer-r115-r119-results.md)
+for exact scope and the remaining improvement roadmap.

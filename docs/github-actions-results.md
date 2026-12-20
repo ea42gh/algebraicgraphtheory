@@ -104,3 +104,22 @@ A subsequent documentation-only commit records these source-qualified results.
 It does not change executable code, constraints, tests, notebooks or CI commands;
 its automatically triggered workflow is a separate run, not the evidence cited
 above.
+
+
+## Documentation follow-up and R115–R119 acceptance
+
+The documentation-only 52b7b51 follow-up
+[50582006364](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50582006364)
+passed six jobs but exposed two minimum-stack WebKit camera-retirement test races
+(539 passed, two failed). A one-shot injected detach fault allowed legitimate
+asynchronous cleanup retries to complete before the pending-ownership assertion.
+R115 keeps that exact scoped fault active until explicit repair and checks every
+expected negative error; production camera behavior and strict guards are preserved.
+
+The ordered R115–R119 corrections and cross-phase follow-through at 22f0ef0 pass
+all seven jobs in [50631538336](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50631538336):
+2,088 Python tests, 57 source checks, 56 notebook executions and fresh package
+smoke on each stack; 597 cases on each of four engine/stack browser jobs; all
+495 shipped JavaScript tests on Node 22. See [the full results and assessment](viewer-r115-r119-results.md).
+These counts replace the earlier baseline for current acceptance; the earlier
+source-specific failures and green run remain part of the verification history.

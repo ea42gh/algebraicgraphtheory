@@ -152,13 +152,85 @@ independent statistical performance samples. Original failed probes remain
 separate. Final hosted jobs rerun the full Python suite and all notebooks against
 the exact final source, including the last one-line asset predicate change.
 
-## Assessment pending hosted acceptance
+## Final hosted acceptance — 2026-12-20
 
-The engineering assessment is provisionally 4.2/5 after local corrections, versus
-4.0 in the independent review. Final hosted outcome and the seven-criterion
-assessment are recorded below after completion. Private Panel coupling, wider
-version/platform qualification, actual spoken assistive technology, physical GPU
-memory disposal and representative p95/retained-memory budgets remain limitations.
-No colormap cache/buffer design or normal update hot path was replaced by this
-work. Cleanup journals retain only unfinished releases; pass identities and staged
-acquisition entries are released after each attempt.
+[Run 50631538336](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50631538336)
+completed all seven jobs successfully at final code revision
+22f0ef08a46f1a726536ad9d7b78a015de26d6d1. This includes the minimum WebKit job
+that failed in the documentation-only follow-up. No test is skipped to conceal a
+failure; required commands and strict frontend/backend guards remain unchanged.
+Intermediate push-triggered runs may cancel under the existing concurrency policy;
+this final acceptance run completed uninterrupted.
+
+| Hosted check | Current | Minimum |
+| --- | --- | --- |
+| Full Python suites | 2,088 passed | 2,088 passed |
+| Notebook/template source checks | 57 passed | 57 passed |
+| Full notebook execution | 56 passed | 56 passed |
+| Chromium, including session shutdown | 597 passed | 597 passed |
+| WebKit, including session shutdown | 597 passed | 597 passed |
+| Editable / isolated-wheel imports, assets, 2D/3D models and cleanup | Passed | Passed |
+
+The Node 22 job passes all 495 shipped JavaScript tests. Existing dependency,
+kernel-transport and pytest-playwright warnings remain visible. Browser runtimes
+vary with hosted runners; these durations do not measure viewer update latency.
+Raw logs, JUnit, traces, executed copies and source/wheel fingerprints remain in
+ignored build directories or the run's retained artifacts. No generated notebook
+outputs are committed. Task-started local containers were restored to stopped
+state, preserving the existing course and build services.
+
+## Ordered commit record
+
+| Work | Commit |
+| --- | --- |
+| Recorded plan | 88ed321 |
+| R115 + follow-up CI fixture correction | 6272b18 |
+| R116 | 1bb600c |
+| R117 | e37efb2 |
+| R118 | e98f2cd |
+| R119 | 12c6092 |
+| Cross-phase retained projection correction | 22f0ef0 |
+
+Each implementation checkpoint was tested in notebooks and native browsers on
+both stacks before its individual GitLab push. The native GitHub mirror receives
+the canonical history. A later documentation-only commit records this completed
+run; its automatic workflow is separate from the accepted code revision above.
+
+## Engineering assessment: 4.3/5
+
+Self-assessment using the independent review's seven equally weighted criteria:
+29.8 / 7 = 4.26, rounded to **4.3/5**, versus the review's 4.0/5. This is an
+engineering rubric, not a release certification or an independent audit.
+
+| Criterion | Stars / 5 | Evidence and limits |
+| --- | --- | --- |
+| Correctness | 4.6 | Whole-axis resets, failed restoration and later projection/input histories now converge; all observed counterexamples have regressions. |
+| Ownership/recovery | 4.6 | Staged acquisition, late effects, exact public retry, recursive joins and terminal installation are covered on both stacks. |
+| Performance architecture | 4.0 | Bounded palette/buffer design is preserved; no new representative p95, retained-heap or physical GPU measurements were made. |
+| Maintainability | 3.7 | Explicit ownership and entry identities help; substantial private Panel coupling and protocol complexity remain. |
+| Test effectiveness | 4.7 | Baseline failures, a small independent logical oracle and strict dual-engine hosted coverage improve transition checks; the complete protocol is not exhaustively generated. |
+| Dependency compatibility | 4.4 | Both pinned endpoints, notebooks and fresh packages pass locally and hosted; the full allowed version/platform range is not qualified. |
+| Release confidence | 3.8 | Full hosted acceptance now exists; target-platform, spoken accessibility, physical GPU/performance and author license/release decisions remain open. |
+
+### Improving toward 4.5+
+
+1. Define supported publication, retirement and cancellation contracts with upstream
+   components; prove existing private overrides removable with the same tests.
+   Evaluate an owned frontend only against concrete transport, sharing,
+   accessibility and performance requirements.
+2. Extend the independent protocol model with deterministic generated histories
+   across producer/owner/effect/publication/retirement/retry transitions. Check
+   intermediate model, accepted intent, every surviving display, errors and resources.
+   Use that model to reduce redundant expensive browser histories while preserving
+   actual payload-boundary coverage and all error/shutdown guards.
+3. Qualify broader dependency versions or explicitly restrict release support to
+   tested combinations. Add target Windows/macOS browser and actual spoken
+   assistive-technology evidence.
+4. Establish matched representative 2D/3D p95 and retained browser-heap budgets,
+   including shared roots/prewarm, and measure physical GPU allocation/disposal.
+
+These fixes address viewer-owned state/ownership defects and a test-fixture race;
+they do not establish new Plotly or HoloViews bugs. Existing maintained Panel
+compatibility adapters remain. No colormap cache/buffer design or normal update
+hot path was replaced. Cleanup journals retain only unfinished releases; pass
+identities and staged acquisition entries are released after each attempt.
