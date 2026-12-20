@@ -81,3 +81,20 @@ The final browser checks exercise real camera sliders, node-size edits, repeated
 close and a still-live caller after ValueError/KeyboardInterrupt mount rollback.
 No native error is filtered or skipped. Failed test-probe logs remain separate
 from the accepted-source results.
+
+## R118 — Recursive retry entry identity
+
+R117 checkpoint: e37efb2. Retry snapshots now contain original entry identities,
+not function/argument pairs that can recreate completed actions. Nested retries
+share one attempted-entry journal until the outer pass finishes; a nested failure
+is reported once and remains pending for a later explicit attempt. Successful
+siblings run once. Pass identities remain strongly held until the pass ends,
+preventing object-id reuse, and are released in finally even on cancellation.
+
+The two recursive sibling histories fail on R117; the cancellation control passes.
+All 43 cleanup tests pass after correction on both stacks. The companion,
+lifecycle and signal notebooks execute on each. All 12 focused native cases pass
+on Chromium and WebKit on both stacks (recursive journal recovery plus staged
+slider remounts), including actual camera/node controls and caller-preserving
+close. The native control flow is shared through a fixture helper, not copied
+per remediation test. Strict frontend/backend error checks remain enabled.

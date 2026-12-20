@@ -95,6 +95,26 @@ elif 'recovery_step' in pn.state.session_args:
     close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
     def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
     def recover(event):
+        if step=='r118':
+            from alg_graphs.lifecycle import CleanupErrors,CleanupRetries
+            queue=CleanupRetries();initial=CleanupErrors();errors=CleanupErrors();events=[];armed=True;nested_fault=after
+            expected=RuntimeError('expected nested sibling release')
+            def first():
+                if armed:raise ValueError('initial first release')
+                queue.retry(errors);events.append('first')
+            def second():
+                if armed:raise ValueError('initial second release')
+                if nested_fault:events.append('second failed');raise expected
+                events.append('second')
+            queue.run(initial,first);queue.run(initial,second);armed=False;queue.retry(errors)
+            if after:
+                assert errors.errors==[expected] and queue.pending_count==1 and events==['second failed','first']
+                nested_fault=False;errors=CleanupErrors();queue.retry(errors)
+            else:assert not errors.errors and events==['second','first']
+            queue.retry(errors);errors.raise_if_any();assert queue.pending_count==0
+            host.append(owner.view());publish(dict(phase='recovered',events=events,pending=queue.pending_count))
+            trigger.disabled=True;close.disabled=False
+            return
         if step!='r117':raise ValueError('Unknown recovery step')
         service=owner._camera_slider_commits;captured=[];original=SliderCommitInitializer._get_model
         primary=KeyboardInterrupt('expected staged cancellation') if cancel else ValueError('expected staged model failure')

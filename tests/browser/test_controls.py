@@ -3606,6 +3606,11 @@ def test_staged_slider_failure_recovers_native_controls_and_close(page,viewer_ur
     state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered')
     packet=json.loads(state.text_content())
     assert packet==dict(phase='recovered',drained=True,models=1,error='KeyboardInterrupt' if cancel else 'ValueError')
+    _exercise_recovered_controls(page,dimension)
+
+
+def _exercise_recovered_controls(page,dimension):
+    state=page.locator('[data-recovery-state]')
     plot(page).wait_for()
     if dimension==3:
         tab(page,'Camera');radius=page.get_by_label('Camera r',exact=True)
@@ -3617,3 +3622,15 @@ def test_staged_slider_failure_recovers_native_controls_and_close(page,viewer_ur
     expect(state).to_contain_text('closed');expect(plot(page)).to_have_count(0)
     caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after remount');caller.press('Tab')
     expect(page.locator('[data-recovery-caller]')).to_have_text('caller after remount')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('nested_failure',[False,True])
+def test_recursive_cleanup_retry_keeps_native_controls_live(page,viewer_url,dimension,nested_failure):
+    """R118: nested retries complete each successful stage once and retain failed siblings until repair."""
+    page.goto(viewer_url+f'?recovery_step=r118&dimension={dimension}&after={int(nested_failure)}')
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered')
+    events=['second failed','first','second'] if nested_failure else ['second','first']
+    assert json.loads(state.text_content())==dict(phase='recovered',events=events,pending=0)
+    _exercise_recovered_controls(page,dimension)

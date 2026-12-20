@@ -328,3 +328,42 @@ def test_r117_pending_root_retry_handles_reentrant_close_of_sibling_roots(monkey
     gui.close()
     assert gui.closed and not service._models and not service._roots and not service._subscriptions
     assert not gui._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('nested_failure',[False,True])
+def test_r118_recursive_retry_joins_original_entries_once_per_pass(nested_failure):
+    """A recursive pass cannot recreate a completed sibling or retry a failed sibling twice."""
+    from alg_graphs.lifecycle import CleanupErrors,CleanupRetries
+    queue=CleanupRetries();initial=CleanupErrors();armed=True;events=[];failure=RuntimeError('nested sibling')
+    errors=CleanupErrors();nested_armed=nested_failure
+    def first():
+        if armed:raise ValueError('initial first')
+        queue.retry(errors);events.append('first')
+    def second():
+        if armed:raise ValueError('initial second')
+        if nested_armed:events.append('second failed');raise failure
+        events.append('second')
+    queue.run(initial,first);queue.run(initial,second)
+    assert queue.pending_count==2
+    armed=False;queue.retry(errors)
+    if nested_failure:
+        assert events==['second failed','first']
+        assert errors.errors==[failure] and queue.pending_count==1
+        nested_armed=False;errors=CleanupErrors();queue.retry(errors)
+        assert events==['second failed','first','second']
+    else:assert events==['second','first']
+    errors.raise_if_any();queue.retry(errors);assert queue.pending_count==0
+
+
+def test_r118_retry_cancellation_releases_pass_state_for_next_attempt():
+    """An uncaught cancellation leaves the exact entry pending and a later pass can repair it."""
+    from alg_graphs.lifecycle import CleanupErrors,CleanupRetries
+    queue=CleanupRetries();initial=CleanupErrors(catch=BaseException);armed=True;error=KeyboardInterrupt('release cancelled');events=[]
+    def release():
+        if armed:raise error
+        events.append('released')
+    queue.run(initial,release)
+    with pytest.raises(KeyboardInterrupt) as caught:queue.retry(CleanupErrors())
+    assert caught.value is error and queue.pending_count==1 and not queue._running
+    armed=False;errors=CleanupErrors();queue.retry(errors);errors.raise_if_any();queue.retry(errors)
+    assert events==['released'] and not queue.pending_count

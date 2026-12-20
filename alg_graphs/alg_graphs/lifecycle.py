@@ -73,6 +73,7 @@ class CleanupRetries:
     def __init__(self):
         self._pending = []
         self._running = set()
+        self._attempted = None
 
     @property
     def pending_count(self):
@@ -88,8 +89,18 @@ class CleanupRetries:
         if entry is None:
             entry = (function, args)
             self._pending.append(entry)
-        if id(entry) in self._running:
+        self._run_entry(errors, entry)
+
+    def _run_entry(self, errors, entry):
+        if not any(item is entry for item in self._pending) or id(entry) in self._running:
             return
+        if self._attempted is not None:
+            if id(entry) in self._attempted:
+                return
+            # Retain identities for this pass so temporary entries cannot reuse
+            # an earlier entry's id after nested completion.
+            self._attempted[id(entry)] = entry
+        function, args = entry
         self._running.add(id(entry))
         def release():
             function(*args)
@@ -100,8 +111,15 @@ class CleanupRetries:
             self._running.remove(id(entry))
 
     def retry(self, errors):
-        for function, args in list(self._pending):
-            self.run(errors, function, *args)
+        outer = self._attempted is None
+        if outer:
+            self._attempted = {}
+        try:
+            for entry in list(self._pending):
+                self._run_entry(errors, entry)
+        finally:
+            if outer:
+                self._attempted = None
 
 
 class _Mounts:
