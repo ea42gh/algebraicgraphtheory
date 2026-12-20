@@ -35,3 +35,25 @@ The hosted focus failure did not reproduce in this targeted run; that alone does
 not establish a cause or close the hosted gate. Both stacks also pass all 145 cleanup tests, 60 notebook/template source checks
 and three companion/lifecycle/signal notebook executions. Generated outputs stay
 ignored; all owned native servers acknowledge zero connections on shutdown.
+
+
+## R129 — coherent owned input capture
+
+Owned inspection now captures and detaches the payload once under a pre-read
+sequence boundary. Successor input during either model inspection or nested wire
+container copying invalidates stale outer work. Guards, acceptance and enqueue
+use the same snapshot; no reread can assign a successor token to an older payload.
+
+Sixteen JavaScript cases cover both inspection boundaries, owned/native successor,
+single/shared roots and continuous/throttled policy. Six fail and ten controls
+pass on R128; all 642 shipped JavaScript cases pass after the change. The browser
+matrix includes eight new real Bokeh/Plotly inspection histories and the retained
+late-effect and conservative-confirmation controls. Kernel cells exercise repeated
+backend viewport/style updates separately from native synchronous reentry.
+
+
+Both stacks pass 42 Chromium and 42 WebKit cases, all 145 cleanup regressions,
+60 source checks and three companion/lifecycle/signal notebook executions.
+All owned servers pass strict error checks and acknowledged zero-connection
+shutdown. R128's canonical push and GitHub mirror match at 09a1d2d before this
+next implementation checkpoint.

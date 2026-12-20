@@ -3968,3 +3968,36 @@ def test_retired_late_write_repairs_newer_confirmed_native_input(page,viewer_url
     expect(page.locator('[data-caller-changes]')).to_have_text('late repair barrier')
     assert page.evaluate('()=>publicationViews[0].model.viewport["xaxis.range"]')==[11,13]
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+
+
+@pytest.mark.parametrize('boundary',['model-read','snapshot-read'])
+@pytest.mark.parametrize('kind',['owned','native'])
+@pytest.mark.parametrize('shared',[False,True])
+def test_owned_viewport_capture_keeps_successor_payload_and_token_together(page,viewer_url,boundary,kind,shared):
+    """R129: reentry during model inspection or wire detachment cannot resume stale owned work."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2'+('' if shared else '&single=1'));plot(page).first.wait_for()
+    page.evaluate('()=>{window.publicationViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('n=>publicationViews.length===n&&publicationViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)',arg=3 if shared else 1)
+    result=page.evaluate(r"""async options => {
+      const roots=publicationViews,a=roots[0],model=a.model;model.viewport_update_policy='continuous';
+      await Plotly.relayout(a.container,{'xaxis.range':[1,3]});for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
+      const own=Object.getOwnPropertyDescriptor(model,'viewport');let proto=model,descriptor;
+      while(proto&&!descriptor){descriptor=Object.getOwnPropertyDescriptor(proto,'viewport');proto=Object.getPrototypeOf(proto);}
+      let armed=true,active=0,triggered=false;
+      const successor=()=>{armed=false;triggered=true;if(options.kind==='owned')model.viewport={'xaxis.range':[11,13]};else a._setViewport({'xaxis.range':[11,13]});};
+      const updates=roots.map(v=>v._updateViewportFromProperty);
+      roots.forEach((v,i)=>{v._updateViewportFromProperty=function(){active++;try{return updates[i].call(this);}finally{active--;}};});
+      const input={};Object.defineProperty(input,'xaxis.range',{enumerable:true,get(){if(options.boundary==='snapshot-read'&&armed&&active)successor();return [7,9];}});
+      Object.defineProperty(model,'viewport',{configurable:true,get(){const value=descriptor.get.call(this);if(options.boundary==='model-read'&&value===input&&armed&&active)successor();return value;},set(next){return descriptor.set.call(this,next);}});
+      try {
+        model.viewport=input;for(let i=0;i<8;i++)await Promise.all(roots.map(v=>v._plot_promise));
+        const s=model._alg_graphs_viewport_state;
+        return {triggered,model:model.viewport['xaxis.range'],accepted:s.viewport['xaxis.range'],committed:s.committed['xaxis.range'],published:s.published,
+          displays:roots.map(v=>v.container._fullLayout.xaxis.range),pending:s.pendingAxes,setting:!!a._settingViewport};
+      }finally{roots.forEach((v,i)=>{v._updateViewportFromProperty=updates[i];});if(own)Object.defineProperty(model,'viewport',own);else delete model.viewport;}
+    }""",dict(boundary=boundary,kind=kind))
+    assert result==dict(triggered=True,model=[11,13],accepted=[11,13],committed=[11,13],published=True,displays=[[11,13]]*(3 if shared else 1),pending=0,setting=False)
+    caller=page.get_by_label('Independent viewport caller',exact=True);caller.fill('owned capture barrier');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('owned capture barrier')
+    assert page.evaluate('()=>publicationViews[0].model.viewport["xaxis.range"]')==[11,13]
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)

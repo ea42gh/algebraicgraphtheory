@@ -286,3 +286,14 @@ Finite synchronous successor input during repair retargets that obligation befor
 completion. Transient projection markers and publication frames are restored in
 finally blocks. Arbitrarily nonterminating or malicious providers are outside the
 supported contract. Normal Bokeh/Plotly providers need no fault instrumentation.
+
+
+### Coherent owned inspection (R129)
+
+An owned model update captures one detached viewport under the sequence that
+preceded inspection. If the model getter or wire-container getters synchronously
+accept successor input, the stale outer update is discarded before acceptance or
+queue modification. The same captured payload is used for echo checks, acceptance
+and enqueue. Native acceptance retains its separate confirmation policy. Supported
+providers may perform finite synchronous reentry and report exact failures; the
+adapter does not promise termination for endlessly reentrant or hostile getters.

@@ -395,6 +395,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   };
   const helper = {
     bindings, claimSetting, releaseSetting, acceptViewport, currentViewport,
+    get viewportSequence() {return viewportState.sequence;},
     beginAxis() {pendingAxes++; if (axisContribution) viewportState.pendingAxes++;},
     endAxis() {pendingAxes--; if (axisContribution) viewportState.pendingAxes--;},
     get axesPending() {return pendingAxes > 0;},
@@ -595,29 +596,29 @@ if (target_view) {
       return job.result;
     };
     const update = function() {
-      // Panel's synchronous self-observation must not replace queued intent.
-      if (this.model.layout?.scene || !this.model.viewport) return Promise.resolve();
+      if (this.model.layout?.scene) return Promise.resolve();
+      const native = target_view._alg_graphs_native_lifecycle;
+      // Capture once, including wire-container detachment, under a pre-read
+      // ordering boundary. Either provider read may synchronously accept newer
+      // input; stale outer work must not borrow its token or replace its queue.
+      const before = native.viewportSequence;
+      const viewport = structuredClone(this.model.viewport);
+      if (!viewport || !native.currentViewport(before)) return Promise.resolve();
       const projection = this.model._alg_graphs_viewport_projection;
-      if (equalViewport(projection?.viewport, this.model.viewport)) {
-        // Repair is a physical projection of existing policy, never new input.
-        // A retained/confirmed value reaches live roots; pending intent keeps
-        // its own native geometry until its publisher actually commits.
+      if (equalViewport(projection?.viewport, viewport)) {
         return projection.repair && projection.project ? enqueue.call(this, projection.viewport, true, false, projection.intent) : Promise.resolve();
       }
-      // Other roots must not reinterpret a late write from a retired native
-      // publication as a new owned request. Distinct synchronous input survives.
       const nativeFrame = this.model._alg_graphs_native_publication;
-      if (nativeFrame && equalViewport(nativeFrame.viewport, this.model.viewport) &&
-          !target_view._alg_graphs_native_lifecycle.currentViewport(nativeFrame.intent)) return Promise.resolve();
+      if (nativeFrame && equalViewport(nativeFrame.viewport, viewport) && !native.currentViewport(nativeFrame.intent)) return Promise.resolve();
       if (this._settingViewport) {
-        const viewport = this.model.viewport;
-        // Native and adapter publications suppress only their exact detached
-        // echo; distinct synchronous observer intent belongs to a new request.
-        const snapshot = publishing ?? target_view._alg_graphs_native_lifecycle.publication;
-        const echo = equalViewport(snapshot, viewport);
-        if (echo || (!snapshot && !applying)) return Promise.resolve();
+        // Suppress only the exact detached native/adapter echo. Distinct input
+        // from synchronous observers still owns a separate request.
+        const snapshot = publishing ?? native.publication;
+        if (equalViewport(snapshot, viewport) || (!snapshot && !applying)) return Promise.resolve();
       }
-      return enqueue.call(this, this.model.viewport, true, false, target_view._alg_graphs_native_lifecycle.acceptViewport(this.model.viewport));
+      if (!native.currentViewport(before)) return Promise.resolve();
+      const intent = native.acceptViewport(viewport);
+      return enqueue.call(this, viewport, true, false, intent);
     };
     const submit = (payload, token) => {
       if (retired) return Promise.resolve();

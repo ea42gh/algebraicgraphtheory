@@ -1403,3 +1403,21 @@ test(`R128 late repair preserves newer unpublished native input (oldFailure=${ol
   await settleIntent(roots);assert.deepEqual(viewportRange(model.viewport),[11,13]);
   assert.equal(state.published,true);assert.equal(state.pendingAxes,0);
 });
+
+
+for(const boundary of ['model-read','snapshot-read'])for(const kind of ['owned','native'])for(const shared of [false,true])for(const policy of ['continuous','throttle'])
+test(`R129 owned capture rejects stale work after successor inspection (${boundary},${kind},shared=${shared},${policy})`,async()=>{
+  const roots=shared?sharedIntentFixture():[viewportOrderFixture('continuous')],a=roots[0],model=a.target.model;
+  a.native([1,3]);await settleIntent(roots);model.viewport_update_policy=policy;for(const f of roots)f.target._updateSetViewportFunction();
+  const descriptor=Object.getOwnPropertyDescriptor(model,'viewport');let armed=true,active=0,triggered=false;
+  const successor=()=>{armed=false;triggered=true;if(kind==='owned')model.viewport={'xaxis.range':[11,13]};else nativeRange(a,[11,13]);};
+  for(const f of roots){const update=f.target._updateViewportFromProperty;f.target._updateViewportFromProperty=function(){active++;try{return update.call(this);}finally{active--;}};}
+  const input={};Object.defineProperty(input,'xaxis.range',{enumerable:true,get(){if(boundary==='snapshot-read'&&armed&&active)successor();return [7,9];}});
+  Object.defineProperty(model,'viewport',{configurable:true,get(){const value=descriptor.get();if(boundary==='model-read'&&value===input&&armed&&active)successor();return value;},set:descriptor.set});
+  model.viewport=input;await settleIntent(roots);
+  assert.equal(triggered,true);const state=model._alg_graphs_viewport_state;
+  assert.deepEqual(viewportRange(model.viewport),[11,13]);assert.deepEqual(viewportRange(state.viewport),[11,13]);
+  assert.deepEqual(viewportRange(state.committed),[11,13]);assert.equal(state.published,true);
+  for(const f of roots)assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[11,13]);
+  assert.equal(state.pendingAxes,0);assert.ok(!a.target._settingViewport);
+});
