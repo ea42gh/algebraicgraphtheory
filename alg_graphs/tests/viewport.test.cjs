@@ -1104,3 +1104,53 @@ for(const event of [{width:600,height:300},{xaxis:{tickfont:{size:18}}}]) test(`
   f.input([7,9],event);f.release();await render;await settleIntent([f]);
   assert.equal(f.target.model._alg_graphs_viewport_state.sequence,sequence);assert.deepEqual(Array.from(f.target.model.viewport['xaxis.range']),[3,5]);assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[3,5]);
 });
+
+// The specification tracks committed input and logical ownership only; it has
+// no adapter, timer, model descriptor or asynchronous rendering implementation.
+const retainedOracle = events => {
+  let committed=null, accepted=null, owner=null;
+  for(const event of events) {
+    if(event.kind==='commit') {committed=event.range;accepted=event.range;owner=null;}
+    if(event.kind==='input') {accepted=event.range;owner=event.owner;}
+    if(event.kind==='retire' && owner===event.owner) {accepted=committed;owner=null;}
+  }
+  return accepted;
+};
+for(const after of [false,true]) for(const successor of ['none','retry','reentrant'])
+test(`retained restoration retries exact writes without superseding newer intent (after=${after},successor=${successor})`,async()=>{
+ const roots=sharedIntentFixture(),[a,b,c]=roots,events=[{kind:'commit',range:[1,3]},{kind:'input',owner:'a',range:[7,9]},{kind:'retire',owner:'a'}];
+ a.native([1,3]);await settleIntent(roots);a.native([7,9]);
+ const model=a.target.model,descriptor=Object.getOwnPropertyDescriptor(model,'viewport');
+ model._alg_graphs_viewport_projection={viewport:{'xaxis.range':[-5,-3]}};model.viewport={'xaxis.range':[-5,-3]};delete model._alg_graphs_viewport_projection;
+ const error=Error('exact retained restoration');let armed=true,writes=0;
+ const newer=()=>{events.push({kind:'commit',range:[11,13]});model.viewport={'xaxis.range':[11,13]};};
+ Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){
+   if(armed&&JSON.stringify(next['xaxis.range'])==='[1,3]') {
+     writes++;if(after)descriptor.set(next);if(successor==='reentrant')newer();throw error;
+   }return descriptor.set(next);
+ }});
+ assert.throws(()=>a.target._alg_graphs_native_lifecycle.terminate(),e=>e===error);
+ assert.equal(a.timers.size,0);
+ if(!after&&successor==='none')assert.equal(model._alg_graphs_viewport_state.published,false);
+ assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,true);
+ if(successor==='retry')newer();
+ armed=false;a.target._alg_graphs_native_lifecycle.terminate();a.target._alg_graphs_native_lifecycle.terminate();
+ await settleIntent([b,c]);
+ const expected=retainedOracle(events),state=model._alg_graphs_viewport_state;
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),expected);
+ assert.deepEqual(Array.from(state.viewport['xaxis.range']),expected);assert.equal(state.published,true);
+ assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,false);assert.equal(writes,1);
+ for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),expected);
+});
+
+test('retained restoration getter reentry cannot overwrite newer accepted intent',async()=>{
+ const roots=sharedIntentFixture(),[a,b,c]=roots;a.native([1,3]);await settleIntent(roots);a.native([7,9]);
+ const model=a.target.model,descriptor=Object.getOwnPropertyDescriptor(model,'viewport');
+ model._alg_graphs_viewport_projection={viewport:{'xaxis.range':[-5,-3]}};model.viewport={'xaxis.range':[-5,-3]};delete model._alg_graphs_viewport_projection;
+ let armed=true;
+ Object.defineProperty(model,'viewport',{configurable:true,get(){if(armed){armed=false;model.viewport={'xaxis.range':[11,13]};}return descriptor.get();},set:descriptor.set});
+ a.target._alg_graphs_native_lifecycle.terminate();await settleIntent([b,c]);
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),[11,13]);assert.equal(model._alg_graphs_viewport_state.published,true);
+ assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,false);
+ for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[11,13]);
+});

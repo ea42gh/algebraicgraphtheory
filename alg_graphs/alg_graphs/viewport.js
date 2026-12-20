@@ -91,15 +91,27 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   const currentViewport = intent => intent === viewportState.sequence;
   const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.origin === 'native' && !viewportState.published);
   const staleRender = () => [...renders].some(render => render.sequence !== viewportState.sequence);
+  let retainedRestore = null;
   const retireIntent = () => {
-    if (viewportState.owner !== nativeOwner || viewportState.origin !== 'native' || viewportState.published) return;
-    // Cancel only this view's uncommitted input. Opaque tokens cannot retain a
-    // removed view; the shared snapshot outlives individual native publishers.
-    viewportState.sequence++;
-    viewportState.viewport = structuredClone(viewportState.committed);
-    viewportState.origin = 'retained'; viewportState.owner = null; viewportState.published = true;
-    if (!equalViewport(target_view.model.viewport, viewportState.viewport))
-      target_view.model.viewport = structuredClone(viewportState.viewport);
+    if (viewportState.owner === nativeOwner && viewportState.origin === 'native' && !viewportState.published) {
+      // Logical retirement precedes every provider call. The exact unfinished
+      // model write remains owned independently of timer/listener cancellation.
+      viewportState.sequence++;
+      viewportState.viewport = structuredClone(viewportState.committed);
+      viewportState.origin = 'retained'; viewportState.owner = null; viewportState.published = false;
+      retainedRestore = {sequence:viewportState.sequence, viewport:structuredClone(viewportState.viewport)};
+    }
+    const release = retainedRestore;
+    if (!release) return;
+    const current = () => release.sequence === viewportState.sequence && viewportState.origin === 'retained';
+    if (!current()) {retainedRestore = null; return;}
+    const changed = !equalViewport(target_view.model.viewport, release.viewport);
+    // Even a provider getter may reenter with a successor intent.
+    if (changed && current()) target_view.model.viewport = structuredClone(release.viewport);
+    const restored = current() && equalViewport(target_view.model.viewport, release.viewport);
+    if (current() && restored) viewportState.published = true;
+    // A throwing setter retains this release for before/after-effect retry.
+    if (!current() || viewportState.published) retainedRestore = null;
   };
   const releaseAxes = () => {
     if (axisContribution) {viewportState.pendingAxes -= pendingAxes; axisContribution = false;}
@@ -321,6 +333,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     endAxis() {pendingAxes--; if (axisContribution) viewportState.pendingAxes--;},
     get axesPending() {return pendingAxes > 0;},
     get rendersPending() {return renders.size;},
+    get restorationPending() {return retainedRestore !== null;},
     reconcileViewport() {
       if (!dead() && installed && viewportState.origin !== 'owned' && viewportState.published && viewportState.viewport)
         target_view._alg_graphs_dispose_viewport?.observe?.(viewportState.viewport, viewportState.sequence);

@@ -29,3 +29,26 @@ All browser runs include strict server shutdown and frontend guards. The camera
 matrix includes 2D/3D, wheel/relayout and before/after-effect detach failures.
 Notebook sources are cleared. Linux containers retain the qualified dependency
 pins, including minimum Matplotlib 3.8 / IPython 9.15.
+
+## R116 — Sequence-safe retained restoration
+
+R115 checkpoint: 6272b18. Logical retirement now precedes cancellation, while an
+exact sequence/snapshot release retains ownership of an unfinished model write.
+Before-effect failures no longer claim successful publication. After-effect
+failures reconcile without repeating an already effective write. Newer intent,
+including synchronous setter/getter reentry, invalidates the stale release.
+
+Six added fault histories fail on R115 and pass after correction. Seven new JS
+cases use an independent logical committed-input/owner oracle and inspect model,
+accepted state, both survivors, timer drainage and the restoration release. All
+309 viewport tests pass. The native setter fault remains scoped and its original
+exception is checked synchronously, so unexpected frontend errors still fail.
+
+| Check | Current | Minimum |
+| --- | --- | --- |
+| Companion, lifecycle, signal notebooks | 3 executed | 3 executed |
+| Chromium restoration + retirement/cancellation matrix | 36 passed | 36 passed |
+| WebKit same matrix | 36 passed | 36 passed |
+
+The oracle is intentionally small: it adds cross-phase ownership checks but is
+not an exhaustive generated model of every private Panel/native render transition.

@@ -3553,3 +3553,44 @@ def test_subscription_cleanup_retry_preserves_caller(page,viewer_url,dimension,l
     caller.fill('after retry');caller.press('Tab')
     expect(page.locator('[data-caller-changes]')).to_have_text('after retry')
     expect(page.get_by_role('button',name='Refresh viewport graph',exact=True)).to_be_disabled()
+
+
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('newer',[False,True])
+def test_retained_viewport_restoration_retries_without_overwriting_successor(page,viewer_url,after,newer):
+    """R116: native setter failures retain exact restoration ownership until repair or newer intent."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.restoreViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>restoreViews.length===3&&restoreViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    result=page.evaluate("""async options=>{
+      const [b,a,c]=restoreViews,model=a.model;
+      model.viewport_update_policy='throttle';model.viewport_update_throttle=10000;
+      await Plotly.relayout(a.container,{'xaxis.range':[1,3]});
+      for(let i=0;i<4;i++)await Promise.all(restoreViews.map(v=>v._plot_promise));
+      await Plotly.relayout(a.container,{'xaxis.range':[7,9]});
+      if(model._alg_graphs_viewport_state.published)throw Error('Missing throttled input');
+      const projection={...structuredClone(model.viewport),'xaxis.range':[-5,-3]};
+      model._alg_graphs_viewport_projection={viewport:projection};model.viewport=projection;delete model._alg_graphs_viewport_projection;
+      const own=Object.getOwnPropertyDescriptor(model,'viewport');let proto=model,descriptor;
+      while(proto&&!descriptor){descriptor=Object.getOwnPropertyDescriptor(proto,'viewport');proto=Object.getPrototypeOf(proto);}
+      const expected=Error('expected exact retained restoration');let armed=true,caught=false,writes=0;
+      Object.defineProperty(model,'viewport',{configurable:true,get(){return descriptor.get.call(this);},set(next){
+        if(armed&&JSON.stringify(next['xaxis.range'])==='[1,3]'){
+          writes++;if(options.after)descriptor.set.call(this,next);throw expected;
+        }return descriptor.set.call(this,next);
+      }});
+      try{
+        try{a._alg_graphs_native_lifecycle.terminate();}catch(error){if(error!==expected)throw error;caught=true;}
+        if(options.newer)model.viewport={'xaxis.range':[11,13]};
+        armed=false;a._alg_graphs_native_lifecycle.terminate();a._alg_graphs_native_lifecycle.terminate();
+        for(let i=0;i<4;i++)await Promise.all([b,c].map(v=>v._plot_promise));
+        return {caught,writes,model:model.viewport['xaxis.range'],accepted:model._alg_graphs_viewport_state.viewport['xaxis.range'],
+          published:model._alg_graphs_viewport_state.published,pending:a._alg_graphs_native_lifecycle.restorationPending,
+          displays:[b,c].map(v=>v.container._fullLayout.xaxis.range)};
+      }finally{if(own)Object.defineProperty(model,'viewport',own);else delete model.viewport;}
+    }""",dict(after=after,newer=newer))
+    expected=[11,13] if newer else [1,3]
+    assert result==dict(caught=True,writes=1,model=expected,accepted=expected,published=True,pending=False,displays=[expected,expected])
+    page.get_by_role('button',name='Close viewport graph',exact=True).click()
+    expect(plot(page)).to_have_count(0)
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after restoration retry')
