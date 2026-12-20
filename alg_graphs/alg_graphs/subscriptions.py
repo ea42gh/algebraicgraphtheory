@@ -82,6 +82,7 @@ class _Subscriptions:
     def __init__(self, owner=None):
         self._disconnectors = []
         self._clearing = False
+        self._release_generation = 0
         self._callbacks = []
         self._owner = ref(owner) if owner is not None else None
 
@@ -101,12 +102,16 @@ class _Subscriptions:
         return guarded
 
     def _require_owner_open(self):
+        if self._clearing:
+            raise RuntimeError("Subscriptions are releasing")
         if self._owner is not None:
             owner = self._owner()
             if owner is None or owner.closed:
                 raise RuntimeError("Subscription owner is closed")
 
     def _acquire(self, callback, acquire, release):
+        self._require_owner_open()
+        generation = self._release_generation
         # The release and callback keeper exist before a provider can have any
         # effect. Native callbacks retain only the weak guard, not this keeper.
         keeper = (callback,)
@@ -123,6 +128,8 @@ class _Subscriptions:
         try:
             result = acquire()
             self._require_owner_open()
+            if generation != self._release_generation:
+                raise RuntimeError("Subscription acquisition was released during registration")
             return result
         except BaseException as primary:
             # Reentrant close may have released the stage before the provider
@@ -172,6 +179,8 @@ class _Subscriptions:
         if self._clearing:
             return
         self._clearing = True
+        # Invalidate providers already in flight, including a late returned handle.
+        self._release_generation += 1
         errors = CleanupErrors()
         try:
             for disconnect in reversed(list(self._disconnectors)):

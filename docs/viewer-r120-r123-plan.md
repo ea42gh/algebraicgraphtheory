@@ -42,3 +42,14 @@ Assess the same seven equally weighted review criteria. The reviewed baseline is
 4.2/5. Improve correctness/recovery with demonstrated invariants, not counts alone.
 Private Panel coupling, broad version/platform qualification, spoken AT, physical
 GPU disposal and representative p95/heap budgets remain release limitations.
+
+## Checkpoint outcome
+
+All four implementation steps completed in order with added regressions and
+notebook plus Chromium/WebKit verification on both pinned stacks. See the
+[results and rating](viewer-r120-r123-results.md) for baseline counterexamples,
+per-step acceptance, full local checks and remaining release gates. The original
+follow-up hosted run completed all seven jobs before implementation pushes began.
+Each implementation has a separate commit and canonical push; the GitHub mirror
+retains that ordered history. Post-push hosted status is reported separately from
+completed local and baseline-hosted acceptance.

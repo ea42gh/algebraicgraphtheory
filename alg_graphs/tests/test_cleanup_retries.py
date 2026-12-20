@@ -618,3 +618,92 @@ def test_r121_cleanup_inventory_is_enrolled_without_effect_and_deduplicates():
     assert queue.add(resource.release) is first and not events and queue.pending_count==1
     errors=CleanupErrors();queue.retry(errors);queue.retry(errors);errors.raise_if_any()
     assert events==['released'] and not queue.pending_count
+
+
+@pytest.mark.parametrize('ledger_name',['_subscriptions','_pane_subscriptions'])
+@pytest.mark.parametrize('mode',['watch','click','change'])
+@pytest.mark.parametrize('after',[False,True])
+def test_r123_release_rejects_new_registration_before_native_effect(monkeypatch,ledger_name,mode,after):
+    """A release provider cannot add a different owned route behind the clear snapshot."""
+    gui=gui_fixture();gui._disconnect_watchers();ledger=getattr(gui,ledger_name)
+    source=pn.widgets.TextInput();foreign=[];source.param.watch(lambda e:foreign.append(e.new),'value')
+    button=gui._force3d_button;pane=gui._height_pane;model=pane.object
+    before_watchers=list(parameter_watchers(source));before_clicks=list(parameter_watchers(button));before_changes=list(model._callbacks.get('value_throttled',[]))
+    target=ledger.watch(source,lambda event:None,'value');unwatch=param.parameterized.Parameters.unwatch;rejected=[]
+    def release(parameters,watcher):
+        if watcher is target:
+            if after:unwatch(parameters,watcher)
+            try:
+                if mode=='watch':ledger.watch(source,lambda event:None,'value')
+                elif mode=='click':ledger.click(button,lambda event:None)
+                else:ledger.change(pane,'value_throttled',lambda *args:None)
+            except RuntimeError as error:
+                assert 'releasing' in str(error);rejected.append(error)
+            else:raise AssertionError('Release accepted a new owned registration')
+            gui.close()
+            if not after:return unwatch(parameters,watcher)
+            return
+        return unwatch(parameters,watcher)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(param.parameterized.Parameters,'unwatch',release)
+        with pytest.raises(RuntimeError,match='closed'):gui._install_watchers()
+    gui.close();gui.close()
+    assert len(rejected)==1 and gui.closed and not gui._watchers_installed
+    assert not ledger._disconnectors and not ledger._callbacks and not gui._cleanup_retries.pending_count
+    assert parameter_watchers(source)==before_watchers
+    assert parameter_watchers(button)==before_clicks
+    assert model._callbacks.get('value_throttled',[])==before_changes
+    source.value='caller after close';assert foreign==['caller after close']
+
+
+@pytest.mark.parametrize('close',[False,True])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[None,ValueError,KeyboardInterrupt])
+def test_r123_inflight_registration_crossing_clear_is_rolled_back(monkeypatch,close,after,error_type):
+    """Even without terminal close, clear invalidates an acquisition still inside its provider."""
+    gui=gui_fixture();gui._disconnect_watchers();ledger=gui._subscriptions;source=pn.widgets.TextInput()
+    watch=param.parameterized.Parameters.watch;captured=[];baseline=list(parameter_watchers(source))
+    primary=error_type('late acquisition') if error_type else None
+    def acquire(parameters,*args,**kwargs):
+        if parameters.self is source:
+            if after:captured.append(watch(parameters,*args,**kwargs))
+            if close:gui.close()
+            else:ledger.clear()
+            if not after:captured.append(watch(parameters,*args,**kwargs))
+            if primary:raise primary
+            return captured[-1]
+        return watch(parameters,*args,**kwargs)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(param.parameterized.Parameters,'watch',acquire)
+        with pytest.raises(error_type or RuntimeError) as caught:
+            ledger.watch(source,lambda event:None,'value')
+        if primary:assert caught.value is primary
+        else:assert ('closed' if close else 'released during registration') in str(caught.value)
+    assert not ledger._disconnectors and not ledger._callbacks and parameter_watchers(source)==baseline
+    gui.close();gui.close();assert not gui._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('ledger_name',['_subscriptions','_pane_subscriptions'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[ValueError,KeyboardInterrupt])
+def test_r123_terminal_join_retains_outer_release_failure(monkeypatch,ledger_name,after,error_type):
+    """A close joined inside clear must not forget a later failure in that still-running clear."""
+    gui=gui_fixture();gui._disconnect_watchers();ledger=getattr(gui,ledger_name)
+    source=pn.widgets.TextInput();foreign=[];source.param.watch(lambda e:foreign.append(e.new),'value')
+    target=ledger.watch(source,lambda event:None,'value')
+    unwatch=param.parameterized.Parameters.unwatch;primary=error_type('outer exact release')
+    def release(parameters,watcher):
+        if watcher is target:
+            if after:unwatch(parameters,watcher)
+            gui.close()
+            raise primary
+        return unwatch(parameters,watcher)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(param.parameterized.Parameters,'unwatch',release)
+        with pytest.raises(error_type) as caught:gui._install_watchers()
+    assert caught.value is primary and gui.closed and ledger._disconnectors
+    assert gui._cleanup_retries.pending_count==1
+    gui.close();gui.close()
+    assert not ledger._disconnectors and not ledger._callbacks and not gui._cleanup_retries.pending_count
+    assert not any(w is target for w in parameter_watchers(source))
+    source.value='caller after joined failure';assert foreign==['caller after joined failure']

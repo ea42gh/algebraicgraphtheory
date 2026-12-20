@@ -1,6 +1,6 @@
 # Graph viewer and graph signal processing course
 
-The [R115–R119 plan](docs/viewer-r115-r119-plan.md) and [results](docs/viewer-r115-r119-results.md) track the latest ordered corrections and verification. Earlier corrective work and remaining release gates are tracked in the [quality follow-through plan](docs/viewer-quality-execution.md) and [independent review with ordered fixes](docs/viewer-quality-followthrough-review.md).
+The [R120–R123 plan](docs/viewer-r120-r123-plan.md) and [results](docs/viewer-r120-r123-results.md) track the latest ordered corrections and verification. Earlier corrective work and remaining release gates are tracked in the [quality follow-through plan](docs/viewer-quality-execution.md) and [independent review with ordered fixes](docs/viewer-quality-followthrough-review.md).
 
 Develop a reusable graph viewer and a Jupyter notebook course for graduate
 engineering students. Existing algebraic graph theory notebooks provide source

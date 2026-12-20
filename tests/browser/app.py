@@ -87,7 +87,10 @@ elif 'recovery_step' in pn.state.session_args:
     cancel=pn.state.session_args.get('cancel',[b'0'])[0]==b'1'
     owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=350)
     host=pn.Column()
-    if step=='r119' or step=='r121' and pn.state.session_args.get('phase',[b'mount'])[0]==b'close':host.append(owner.view())
+    initially_mounted=(step=='r119'
+                       or step=='r121' and pn.state.session_args.get('phase',[b'mount'])[0]==b'close'
+                       or step=='r123' and pn.state.session_args.get('phase',[b'watch'])[0]!=b'inflight')
+    if initially_mounted:host.append(owner.view())
     caller=pn.widgets.TextInput(label='Independent recovery caller',value='caller')
     echo=pn.pane.HTML('<pre data-recovery-caller>caller</pre>')
     caller.param.watch(lambda event:setattr(echo,'object','<pre data-recovery-caller>'+escape(event.new)+'</pre>'),'value')
@@ -96,6 +99,62 @@ elif 'recovery_step' in pn.state.session_args:
     close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
     def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
     def recover(event):
+        if step=='r123':
+            import param
+            phase=pn.state.session_args['phase'][0].decode()
+            ledger=owner._subscriptions if pn.state.session_args.get('ledger',[b'gui'])[0]==b'gui' else owner._pane_subscriptions
+            owner._disconnect_watchers();original=param.parameterized.Parameters.watch if phase=='inflight' else param.parameterized.Parameters.unwatch
+            rejected=[];primary=KeyboardInterrupt('expected outer release cancellation') if cancel else None
+            if phase=='inflight':
+                def provider(parameters,*args,**kwargs):
+                    if parameters.self is caller:
+                        if after:result=original(parameters,*args,**kwargs)
+                        ledger.clear()
+                        if not after:result=original(parameters,*args,**kwargs)
+                        return result
+                    return original(parameters,*args,**kwargs)
+                attribute='watch'
+            else:
+                target=ledger.watch(caller,lambda event:None,'value');button=owner._force3d_button;pane=owner._height_pane
+                def provider(parameters,watcher):
+                    if watcher is target:
+                        if after:original(parameters,watcher)
+                        try:
+                            if phase=='watch':ledger.watch(caller,lambda event:None,'value')
+                            elif phase=='click':ledger.click(button,lambda event:None)
+                            else:ledger.change(pane,'value_throttled',lambda *args:None)
+                        except RuntimeError as error:
+                            assert 'releasing' in str(error);rejected.append(error)
+                        else:raise AssertionError('Release accepted a new owned route')
+                        owner.close()
+                        if primary:raise primary
+                        if not after:return original(parameters,watcher)
+                        return
+                    return original(parameters,watcher)
+                attribute='unwatch'
+            setattr(param.parameterized.Parameters,attribute,provider)
+            try:
+                try:
+                    if phase=='inflight':ledger.watch(caller,lambda event:None,'value')
+                    else:owner._install_watchers()
+                except BaseException as error:
+                    if primary:assert error is primary
+                    else:assert isinstance(error,RuntimeError) and ('released during registration' if phase=='inflight' else 'closed') in str(error)
+                else:raise AssertionError('Invalidated operation did not stop')
+            finally:setattr(param.parameterized.Parameters,attribute,original)
+            if phase=='inflight':
+                assert not ledger._disconnectors and not ledger._callbacks
+                owner._install_watchers();host.append(owner.view())
+                publish(dict(phase='recovered',drained=True));close.disabled=False
+            else:
+                assert len(rejected)==1
+                if primary:assert owner._cleanup_retries.pending_count==1
+                owner.close();owner.close();host.clear()
+                assert not owner._subscriptions._disconnectors and not owner._pane_subscriptions._disconnectors
+                assert not owner._cleanup_retries.pending_count and not any(w is target for w in parameter_watchers(caller))
+                publish(dict(phase='closed',pending=0,rejected=1,drained=True,error='KeyboardInterrupt' if primary else 'RuntimeError'))
+            trigger.disabled=True
+            return
         if step=='r121':
             import param
             phase=pn.state.session_args['phase'][0].decode()

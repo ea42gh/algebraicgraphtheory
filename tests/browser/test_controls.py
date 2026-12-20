@@ -3765,3 +3765,29 @@ def test_native_publication_commits_only_effective_current_write(page,viewer_url
 def test_native_publication_reentrant_retirement_reconciles_late_effect(page,viewer_url,policy,after,fail):
     """R122: native shared-root late writes after close cannot masquerade as successor intent."""
     _native_publication_case(page,viewer_url,dict(policy=policy,effect='after' if after else 'before',shared=True,newer=False,terminal=True,fail=fail))
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('ledger,phase,after,cancel',[(ledger,phase,after,False) for ledger in ['gui','pane'] for phase in ['watch','click','change'] for after in [False,True]]+[(ledger,'watch',after,True) for ledger in ['gui','pane'] for after in [False,True]])
+def test_release_rejects_late_registration_and_preserves_native_caller(page,viewer_url,dimension,ledger,phase,after,cancel):
+    """R123: release cannot create a route behind its snapshot; throwing outer release remains retryable."""
+    page.goto(viewer_url+f'?recovery_step=r123&dimension={dimension}&ledger={ledger}&phase={phase}&after={int(after)}&cancel={int(cancel)}')
+    plot(page).wait_for();tab(page,'Nodes');number(page,'Node size',31)
+    wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===31:Array.from(s).every(x=>x===31);}")
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('closed')
+    assert json.loads(state.text_content())==dict(phase='closed',pending=0,rejected=1,drained=True,error='KeyboardInterrupt' if cancel else 'RuntimeError')
+    expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after bounded release');caller.press('Tab')
+    expect(page.locator('[data-recovery-caller]')).to_have_text('caller after bounded release')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('after',[False,True])
+def test_inflight_registration_crossing_clear_recovers_native_controls(page,viewer_url,dimension,after):
+    """R123: clear invalidates a provider still in flight even while the owner remains open."""
+    page.goto(viewer_url+f'?recovery_step=r123&phase=inflight&dimension={dimension}&after={int(after)}')
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered')
+    assert json.loads(state.text_content())==dict(phase='recovered',drained=True)
+    _exercise_recovered_controls(page,dimension)
