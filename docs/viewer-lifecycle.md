@@ -268,3 +268,21 @@ For example, baseline [1,3] followed by unconfirmed [7,9] retires to [1,3]; inde
 confirmation of [7,9] retains [7,9]; a newer confirmed [11,13] retains [11,13].
 Transient publication frames/setting leases are released even when inspection
 fails. There is no unbounded confirmation queue or implicit success after repair.
+
+
+### Late retired writes and physical repair (R128)
+
+A retired publisher cannot confirm input, but its in-flight setter can still take
+effect after newer input was accepted. That physical effect retains a repair
+obligation independently of the old retirement token. Repair uses the current
+confirmed policy: published current input, or confirmed history beneath newer
+unpublished input. It never accepts the retired range or confirms pending input.
+
+Exact repair echoes are projections, not requests. Confirmed/retained repairs
+reach surviving roots without a new acceptance token; unpublished input keeps
+its native geometry and publication schedule. A setter/getter failure keeps the
+repair obligation for explicit native termination retry and reports exact errors.
+Finite synchronous successor input during repair retargets that obligation before
+completion. Transient projection markers and publication frames are restored in
+finally blocks. Arbitrarily nonterminating or malicious providers are outside the
+supported contract. Normal Bokeh/Plotly providers need no fault instrumentation.

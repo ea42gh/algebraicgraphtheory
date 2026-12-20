@@ -134,17 +134,33 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
       retainedRestore = {sequence:viewportState.sequence, viewport:structuredClone(viewportState.viewport)};
       if (publishing) publishing.retirement = retainedRestore;
     }
-    const release = retainedRestore;
-    if (!release) return;
-    const current = () => release.sequence === viewportState.sequence && viewportState.origin === 'retained';
-    if (!current()) {retainedRestore = null; return;}
-    const changed = !equalViewport(target_view.model.viewport, release.viewport);
-    // Even a provider getter may reenter with a successor intent.
-    if (changed && current()) target_view.model.viewport = structuredClone(release.viewport);
-    const restored = current() && equalViewport(target_view.model.viewport, release.viewport);
-    if (current() && restored) viewportState.published = true;
-    // A throwing setter retains this release for before/after-effect retry.
-    if (!current() || viewportState.published) retainedRestore = null;
+    while (retainedRestore) {
+      // This is physical repair ownership, not a right to accept/confirm input.
+      // A successor can arrive inside either provider read or write. Retarget
+      // unfinished repair to its confirmed policy, keeping pending intent intact.
+      const sequence = viewportState.sequence;
+      const viewport = structuredClone(viewportState.published ? viewportState.viewport : viewportState.committed);
+      retainedRestore = {sequence, viewport};
+      const changed = !equalViewport(target_view.model.viewport, viewport);
+      if (!currentViewport(sequence)) continue;
+      if (changed) {
+        const previousProjection = target_view.model._alg_graphs_viewport_projection;
+        const repair = {viewport, intent:sequence, repair:true, project:viewportState.published || viewportState.origin === 'retained'};
+        target_view.model._alg_graphs_viewport_projection = repair;
+        try {target_view.model.viewport = structuredClone(viewport);}
+        finally {
+          if (target_view.model._alg_graphs_viewport_projection === repair) {
+            if (previousProjection === undefined) delete target_view.model._alg_graphs_viewport_projection;
+            else target_view.model._alg_graphs_viewport_projection = previousProjection;
+          }
+        }
+      }
+      const restored = equalViewport(target_view.model.viewport, viewport);
+      if (!currentViewport(sequence)) continue;
+      if (!restored) return;
+      if (viewportState.origin === 'retained') viewportState.published = true;
+      retainedRestore = null;
+    }
   };
   const releaseAxes = () => {
     if (axisContribution) {viewportState.pendingAxes -= pendingAxes; axisContribution = false;}
@@ -204,9 +220,9 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     try {
       attemptNative(errors, () => {target_view.model.viewport = viewport;});
       attemptNative(errors, () => {
-        if (frame.retirement && frame.retirement.sequence === viewportState.sequence && viewportState.origin === 'retained') {
-          // A provider may write after reentrant close already restored the old
-          // value. Reclaim only that retirement, never a successor's intent.
+        if (frame.retirement) {
+          // Retired setters can take effect after newer input has superseded the
+          // original retirement. Their physical effect still needs an owner.
           retainedRestore = frame.retirement;
           retireIntent();
         } else commitPublication(frame);
@@ -581,7 +597,13 @@ if (target_view) {
     const update = function() {
       // Panel's synchronous self-observation must not replace queued intent.
       if (this.model.layout?.scene || !this.model.viewport) return Promise.resolve();
-      if (equalViewport(this.model._alg_graphs_viewport_projection?.viewport, this.model.viewport)) return Promise.resolve();
+      const projection = this.model._alg_graphs_viewport_projection;
+      if (equalViewport(projection?.viewport, this.model.viewport)) {
+        // Repair is a physical projection of existing policy, never new input.
+        // A retained/confirmed value reaches live roots; pending intent keeps
+        // its own native geometry until its publisher actually commits.
+        return projection.repair && projection.project ? enqueue.call(this, projection.viewport, true, false, projection.intent) : Promise.resolve();
+      }
       // Other roots must not reinterpret a late write from a retired native
       // publication as a new owned request. Distinct synchronous input survives.
       const nativeFrame = this.model._alg_graphs_native_publication;

@@ -1346,3 +1346,60 @@ test('R127 failed confirmation is not retried by reentrant lease retirement',()=
  assert.deepEqual(Array.from(model.viewport['xaxis.range']),[1,3]);
  assert.equal(model._alg_graphs_native_publication,undefined);
 });
+
+
+const viewportRange = value => Array.from(value['xaxis.range']);
+const nativeRange = (root, range) => {
+  root.target.container._fullLayout.xaxis.range=range;
+  root.target._setViewport({'xaxis.range':range});
+};
+const errorLeaves = error => error.errors ? Array.from(error.errors).flatMap(errorLeaves) : [error];
+for(const kind of ['native','owned'])for(const equivalent of [false,true])for(const oldFailure of [false,true])for(const repairFailure of ['none','before','after'])
+test(`R128 retired late effect repairs current confirmed input (${kind},equivalent=${equivalent},oldFailure=${oldFailure},repair=${repairFailure})`,async()=>{
+  const roots=sharedIntentFixture(),[a,b,c]=roots,model=a.target.model;
+  model.viewport_update_policy='continuous';for(const f of roots)f.target._updateSetViewportFunction();
+  a.native(equivalent?[11,13]:[1,3]);await settleIntent(roots);c.target._alg_graphs_native_lifecycle.terminate();
+  const descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),oldError=Error('old write'),repairError=Error('repair write');
+  let armed=true,repairArmed=false;
+  Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){
+    if(armed&&next['xaxis.range'][0]===7){
+      armed=false;a.target._alg_graphs_native_lifecycle.terminate();
+      if(kind==='native')nativeRange(b,[11,13]);else model.viewport={'xaxis.range':[11,13]};
+      descriptor.set(next);repairArmed=true;if(oldFailure)throw oldError;return;
+    }
+    if(repairArmed&&repairFailure!=='none'&&next['xaxis.range'][0]===11){
+      if(repairFailure==='after')descriptor.set(next);throw repairError;
+    }
+    descriptor.set(next);
+  }});
+  const expected=[...(oldFailure?[oldError]:[]),...(repairFailure!=='none'?[repairError]:[])];
+  if(expected.length)assert.throws(()=>a.native([7,9]),error=>{
+    const leaves=errorLeaves(error);return expected.every(e=>leaves.includes(e))&&leaves.every(e=>expected.includes(e));
+  });else a.native([7,9]);
+  assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,repairFailure!=='none');
+  repairArmed=false;a.target._alg_graphs_native_lifecycle.terminate();a.target._alg_graphs_native_lifecycle.terminate();await settleIntent(roots);
+  const state=model._alg_graphs_viewport_state;
+  assert.deepEqual(viewportRange(model.viewport),[11,13]);assert.deepEqual(viewportRange(state.viewport),[11,13]);
+  assert.deepEqual(viewportRange(state.committed),[11,13]);assert.equal(state.published,true);
+  assert.deepEqual(Array.from(b.target.container._fullLayout.xaxis.range),[11,13]);
+  assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,false);
+  assert.equal(model._alg_graphs_native_publication,undefined);assert.equal(model._alg_graphs_viewport_projection,undefined);assert.ok(!a.target._settingViewport);
+});
+for(const oldFailure of [false,true])
+test(`R128 late repair preserves newer unpublished native input (oldFailure=${oldFailure})`,async()=>{
+  const roots=sharedIntentFixture(),[a,b,c]=roots,model=a.target.model;
+  model.viewport_update_policy='continuous';for(const f of roots)f.target._updateSetViewportFunction();a.native([1,3]);await settleIntent(roots);
+  c.target._alg_graphs_native_lifecycle.terminate();model.viewport_update_policy='throttle';b.target._updateSetViewportFunction();
+  const descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),error=Error('late old write');let armed=true;
+  Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){
+    if(armed&&next['xaxis.range'][0]===7){armed=false;a.target._alg_graphs_native_lifecycle.terminate();nativeRange(b,[2,4]);nativeRange(b,[11,13]);descriptor.set(next);if(oldFailure)throw error;return;}
+    descriptor.set(next);
+  }});
+  if(oldFailure)assert.throws(()=>a.native([7,9]),e=>e===error);else a.native([7,9]);
+  const state=model._alg_graphs_viewport_state;
+  assert.deepEqual(viewportRange(model.viewport),[2,4]);assert.deepEqual(viewportRange(state.committed),[2,4]);
+  assert.deepEqual(viewportRange(state.viewport),[11,13]);assert.equal(state.published,false);
+  for(const [id,callback] of [...b.timers]){b.timers.delete(id);callback();}
+  await settleIntent(roots);assert.deepEqual(viewportRange(model.viewport),[11,13]);
+  assert.equal(state.published,true);assert.equal(state.pendingAxes,0);
+});

@@ -1,6 +1,6 @@
 # Graph viewer and graph signal processing course
 
-The [R128–R131 plan](docs/viewer-r128-r131-plan.md) tracks the current ordered corrections. The [R124–R127 plan](docs/viewer-r124-r127-plan.md) and [results](docs/viewer-r124-r127-results.md) record the preceding verification. Earlier corrective work and remaining release gates are tracked in the [quality follow-through plan](docs/viewer-quality-execution.md) and [independent review with ordered fixes](docs/viewer-quality-followthrough-review.md).
+The [R128–R131 plan](docs/viewer-r128-r131-plan.md) and [results](docs/viewer-r128-r131-results.md) track the current ordered corrections. The [R124–R127 plan](docs/viewer-r124-r127-plan.md) and [results](docs/viewer-r124-r127-results.md) record the preceding verification. Earlier corrective work and remaining release gates are tracked in the [quality follow-through plan](docs/viewer-quality-execution.md) and [independent review with ordered fixes](docs/viewer-quality-followthrough-review.md).
 
 The [independent R120–R123 review](docs/viewer-r120-r123-review.md) records the R124–R127 findings addressed by the current plan.
 

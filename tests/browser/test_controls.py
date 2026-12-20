@@ -3911,3 +3911,60 @@ def test_unconfirmed_native_input_has_explicit_retirement_policy(page,viewer_url
                         restoration=False,frames=True,setting=False,displays=[expected,expected] if shared else [])
     page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after confirmation policy')
+
+
+_VIEWPORT_LATE_REPAIR_PROBE = r"""async options => {
+ const roots=publicationViews,[b,a,c]=roots,model=a.model;
+ model.viewport_update_policy='continuous';
+ await Plotly.relayout(b.container,{'xaxis.range':[11,13]});
+ for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
+ c._alg_graphs_native_lifecycle.terminate();
+ const own=Object.getOwnPropertyDescriptor(model,'viewport');let proto=model,descriptor;
+ while(proto&&!descriptor){descriptor=Object.getOwnPropertyDescriptor(proto,'viewport');proto=Object.getPrototypeOf(proto);}
+ const oldError=Error('expected old write'),repairError=Error('expected repair write');
+ let armed=true,repairArmed=false,caught=[];
+ const leaves=error=>error.errors?Array.from(error.errors).flatMap(leaves):[error];
+ Object.defineProperty(model,'viewport',{configurable:true,get(){return descriptor.get.call(this);},set(next){
+  if(armed&&next['xaxis.range'][0]===7){
+   armed=false;a._alg_graphs_native_lifecycle.terminate();
+   if(options.kind==='native')b._setViewport({'xaxis.range':structuredClone(b.container._fullLayout.xaxis.range)});
+   else this.viewport={'xaxis.range':[11,13]};
+   descriptor.set.call(this,next);repairArmed=true;if(options.fail)throw oldError;return;
+  }
+  if(repairArmed&&options.repair!=='none'&&next['xaxis.range'][0]===11){
+   if(options.repair==='after')descriptor.set.call(this,next);throw repairError;
+  }
+  descriptor.set.call(this,next);
+ }});
+ try {
+  // Call the real native publisher synchronously: repair the provider before
+  // independent queued projections run, so their errors are not injected too.
+  try{a._setViewport({'xaxis.range':[7,9]});}catch(error){caught=leaves(error);}
+  const expected=[...(options.fail?[oldError]:[]),...(options.repair!=='none'?[repairError]:[])];
+  if(caught.length!==expected.length||!expected.every(e=>caught.includes(e)))throw Error('Wrong publication/repair error identity');
+  const pendingBefore=a._alg_graphs_native_lifecycle.restorationPending;
+  repairArmed=false;a._alg_graphs_native_lifecycle.terminate();a._alg_graphs_native_lifecycle.terminate();
+  for(let i=0;i<8;i++)await Promise.all(roots.map(v=>v._plot_promise));
+  const s=model._alg_graphs_viewport_state;
+  return {pendingBefore,model:model.viewport['xaxis.range'],accepted:s.viewport['xaxis.range'],committed:s.committed['xaxis.range'],
+   published:s.published,display:b.container._fullLayout.xaxis.range,pending:a._alg_graphs_native_lifecycle.restorationPending,
+   frameReleased:model._alg_graphs_native_publication===undefined,projectionReleased:model._alg_graphs_viewport_projection===undefined,setting:!!a._settingViewport};
+ }finally{if(own)Object.defineProperty(model,'viewport',own);else delete model.viewport;}
+}"""
+
+
+@pytest.mark.parametrize('kind',['native','owned'])
+@pytest.mark.parametrize('fail',[False,True])
+@pytest.mark.parametrize('repair',['none','before','after'])
+def test_retired_late_write_repairs_newer_confirmed_native_input(page,viewer_url,kind,fail,repair):
+    """R128: retired setters retain exact repair through supersession and before/after-effect errors."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.publicationViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>publicationViews.length===3&&publicationViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    result=page.evaluate(_VIEWPORT_LATE_REPAIR_PROBE,dict(kind=kind,fail=fail,repair=repair))
+    assert result==dict(pendingBefore=repair!='none',model=[11,13],accepted=[11,13],committed=[11,13],published=True,
+                        display=[11,13],pending=False,frameReleased=True,projectionReleased=True,setting=False)
+    caller=page.get_by_label('Independent viewport caller',exact=True);caller.fill('late repair barrier');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('late repair barrier')
+    assert page.evaluate('()=>publicationViews[0].model.viewport["xaxis.range"]')==[11,13]
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
