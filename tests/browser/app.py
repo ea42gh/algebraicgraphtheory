@@ -429,6 +429,8 @@ elif 'remediation' in pn.state.session_args:
             phase=pn.state.session_args.get('phase',[b'preprocess'])[0].decode()
             original=KeyboardInterrupt('outer cancelled') if kind=='cancel' else ValueError('outer failed')
             doc=pn.state.curdoc;before_callbacks=set(doc.session_destroyed_callbacks)
+            prewarm=victim._prewarm_pane if gui_probe else None
+            owned_components=tuple(component for component in (surface,pane,prewarm) if component is not None)
             preprocess=surface._preprocess;register=doc.on_session_destroyed;inner=[];fired=False
             def nested():
                 nonlocal fired
@@ -446,10 +448,11 @@ elif 'remediation' in pn.state.session_args:
                 try:surface.get_root(doc)
                 except BaseException as error:
                     expected=set() if kind=='close' else {inner[0].id}
-                    owned={entry[2] for component in (surface,pane) for entry in component._mounts.roots.values()}
+                    owned={entry[2] for component in owned_components for entry in component._mounts.roots.values()}
                     payload=dict(error_type=type(error).__name__,error_preserved=kind=='close' or error is original,
                                  exact_roots=set(surface._models)==set(pane._models)==set(surface._mounts.roots)==expected,
                                  callbacks_exact=set(doc.session_destroyed_callbacks)==before_callbacks|owned,
+                                 prewarm_roots_exact=prewarm is None or set(prewarm._models)==set(prewarm._mounts.roots)==expected,
                                  public_drained=not surface._root_acquisitions,pending_drained=not surface._mounts.pending and not pane._mounts.pending)
             finally:surface._preprocess=preprocess;doc.on_session_destroyed=register
             caller_input.value='caller after indirect rollback';nested_caller.value='caller after indirect rollback'
@@ -832,7 +835,8 @@ else:
                        show_signal=gui.vis.show_signal, show_arrows=gui.vis.show_arrows,
                        dense_graph_mode=gui.vis.dense_graph_mode, dense_graph_node_size=gui.vis.dense_graph_node_size,
                        dense_graph_edge_stride=gui.vis.dense_graph_edge_stride)
-        state.object = '<details><summary>Test diagnostics</summary><pre data-viewer-state>' + escape(json.dumps(payload)) + '</pre></details>'
+        from alg_graphs.viewer_settings import _json_value
+        state.object = '<details><summary>Test diagnostics</summary><pre data-viewer-state>' + escape(json.dumps(_json_value(payload))) + '</pre></details>'
     report()
     watcher = gui._pane.param.watch(report, "object")
     gui._pane.param.watch(lambda event: report(), "relayout_data")
@@ -864,13 +868,20 @@ else:
             gui._notify_help(str(error), error=True, field='signal_values')
     reject_wide.on_click(reject_wide_signal)
     font_actions = []
+    font_result = pn.pane.HTML('<details><summary>Font validation diagnostics</summary><pre data-font-validation>ready</pre></details>')
     for field, value in [('color','bad-color'), ('size',-3), ('family',{})]:
         action = pn.widgets.Button(name='Batch invalid font ' + field)
         def invalid_font(event, field=field, value=value):
-            with gui.transaction():
+            from alg_graphs.graphvisualization_helpers import _FontValidationError
+            try:
                 with gui.transaction():
-                    gui.vis.node_textfont = {field:value}
-                    gui.update(nodes=True, edges=False, arrows=False, signal=False)
+                    with gui.transaction():
+                        gui.vis.node_textfont = {field:value}
+                        gui.update(nodes=True, edges=False, arrows=False, signal=False)
+            except _FontValidationError as error:
+                if error.field != 'node_textfont.'+field:raise
+                font_result.object = '<details><summary>Font validation diagnostics</summary><pre data-font-validation>'+escape(json.dumps(dict(error_type=type(error).__name__,field=error.field)))+'</pre></details>'
+            else:raise AssertionError('Invalid font did not report its validation failure')
         action.on_click(invalid_font)
         font_actions.append(action)
     legend = pn.pane.Markdown('Application legend')
@@ -1065,5 +1076,5 @@ else:
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, *extra_tab_checks, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *palette_actions, palette_result, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, *extra_tab_checks, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, font_result, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *palette_actions, palette_result, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")

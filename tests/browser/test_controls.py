@@ -105,7 +105,7 @@ def wait_plot(page, predicate, arg=None):
 
 
 def wait_state(page, key, value):
-    page.wait_for_function("([key, value]) => { const walk = root => {const e=root.querySelector('[data-viewer-state]'); if(e) return JSON.parse(e.textContent)[key]===value; return [...root.querySelectorAll('*')].some(n=>n.shadowRoot && walk(n.shadowRoot));}; return walk(document);}", arg=[key, value])
+    page.wait_for_function("([key, value]) => { const walk = root => {const e=root.querySelector('[data-viewer-state]'); if(e) return JSON.stringify(JSON.parse(e.textContent)[key])===JSON.stringify(value); return [...root.querySelectorAll('*')].some(n=>n.shadowRoot && walk(n.shadowRoot));}; return walk(document);}", arg=[key, value])
 
 
 def tab(page, name):
@@ -580,6 +580,9 @@ def test_real_deferred_font_error_targets_owned_control_and_recovers(viewer, fie
     tab(viewer, 'Nodes')
     before = diagnostics(viewer)['publications']
     viewer.get_by_role('button', name='Batch invalid font ' + field, exact=True).press('Enter')
+    expect(viewer.locator('[data-font-validation]')).to_contain_text('node_textfont.' + field)
+    reported=json.loads(viewer.locator('[data-font-validation]').text_content())
+    assert reported == {'error_type':'_FontValidationError','field':'node_textfont.'+field}
     alert = viewer.locator('[data-gv-error]')
     expect(alert).to_have_attribute('data-gv-field', 'node_textfont.' + field)
     control = viewer.get_by_label(label, exact=True).first
@@ -978,11 +981,14 @@ def test_settings_mixed_controls_project_canonically_and_remain_editable(viewer)
     viewer.get_by_label('Load settings',exact=True).set_input_files(
         {'name':'quality.json','mimeType':'application/json','buffer':json.dumps(payload).encode()})
     wait_plot(viewer,"p=>JSON.stringify(Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size))==='[12,16,20]'")
+    wait_state(viewer,'edge_width',[1.,3.,5.])
     tab(viewer,'Nodes')
     expect(viewer.get_by_label('Node size',exact=True)).to_have_value('')
     expect(viewer.get_by_label('Node color',exact=True)).to_be_disabled()
     number(viewer,'Node size',22)
     wait_plot(viewer,"p=>Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===22)")
+    wait_state(viewer,'node_size',22)
+    assert diagnostics(viewer)['edge_width']==[1.,3.,5.]
     tab(viewer,'Edges');expect(viewer.get_by_label('Edge width',exact=True)).to_have_value('')
     number(viewer,'Edge width',7)
     wait_plot(viewer,"p=>p.data.filter(t=>t.meta?.alg_graphs?.layer==='edges'&&t.mode==='lines').every(t=>t.line.width===7)")
@@ -2254,7 +2260,7 @@ def test_primary_acquisition_preserves_indirect_parent_controls(viewer,viewer_ur
     result=viewer.locator('[data-remediation-state]');expect(result).to_contain_text('caller_live')
     state=json.loads(result.inner_text())
     assert state['error_type']=={'error':'ValueError','cancel':'KeyboardInterrupt','close':'RuntimeError'}[action]
-    assert all(state[field] for field in ['error_preserved','exact_roots','callbacks_exact','public_drained','pending_drained','caller_live'])
+    assert all(state[field] for field in ['error_preserved','exact_roots','callbacks_exact','prewarm_roots_exact','public_drained','pending_drained','caller_live']), state
     expect(viewer.get_by_label('Nested parent caller',exact=True)).to_have_value('caller after indirect rollback')
     viewer.get_by_label('Nested parent caller',exact=True).fill('caller still editable')
     child=viewer.locator('.r79-inner')

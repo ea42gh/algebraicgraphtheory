@@ -211,3 +211,28 @@ publisher and transactional installation/disposal changes on both pinned endpoin
 Fresh source/wheel byte comparisons enumerate every active Python/JS file, including
 all six bundled JavaScript assets; they supplement the smoke report's explicit asset
 list and import-time loads. The dependency floor remains Python 3.12 / Panel 1.11.
+
+
+### Hosted notebook integration: Matplotlib 3.8 and IPython
+
+The first GitHub-hosted run exposed an unsupported minimum-stack transitive
+combination during full notebook execution. Matplotlib 3.8.0's notebook display
+hook imports IPython.core.pylabtools.backend2gui; IPython removed that alias in
+9.16. Package installation and pip check succeed because this optional integration
+is not expressed as a distribution dependency. Plain Python figure tests do not
+exercise the IPython hook.
+
+The minimum Linux snapshot therefore pins IPython 9.15.0, retaining the declared
+Matplotlib 3.8.0 floor. The current snapshot keeps IPython 9.19.1 with Matplotlib
+3.11.2. These are qualified combinations; the snapshots are not a claim that every
+combination inside the root dependency ranges is compatible. No private IPython or
+Matplotlib patch is installed, and no notebook is skipped.
+
+A regression in tests/test_course_setup.py starts the real notebook kernel,
+creates/draws a figure, verifies PNG output, closes it and checks that the kernel
+uses the test environment's interpreter. It fails with the original minimum pin
+and passes with the corrected pair. Full notebook execution remains a separate
+required CI gate. See [hosted verification results](github-actions-results.md).
+
+Sources: [IPython's removal note in pylabtools](https://github.com/ipython/ipython/blob/9.16.0/IPython/core/pylabtools.py)
+and [Matplotlib backend integration](https://github.com/matplotlib/matplotlib/blob/v3.8.0/lib/matplotlib/pyplot.py).

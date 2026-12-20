@@ -170,3 +170,39 @@ def test_github_mirror_ci_retains_gitlab_gates_and_pinned_environments():
             assert upload["if"] == "always()"
             assert 1 <= upload["with"]["retention-days"] <= 7
             assert all(path in upload["with"]["path"].splitlines() for path in canonical[name]["artifacts"]["paths"])
+
+
+def test_notebook_kernel_can_render_matplotlib_under_its_ipython_version(tmp_path):
+    """Minimum Matplotlib must create and draw a figure inside the real notebook kernel."""
+    import json
+    import os
+    import sys
+    from pathlib import Path
+    import nbformat
+    from nbclient import NotebookClient
+    notebook = nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(
+        "import io, json, sys\n"
+        "import matplotlib\n"
+        "matplotlib.use('Agg')\n"
+        "import matplotlib.pyplot as plt\n"
+        "figure, axes = plt.subplots()\n"
+        "axes.plot([0, 1], [1, 0])\n"
+        "figure.canvas.draw()\n"
+        "image = io.BytesIO()\n"
+        "figure.savefig(image, format='png')\n"
+        "assert image.getvalue().startswith(b'\\x89PNG\\r\\n\\x1a\\n')\n"
+        "plt.close(figure)\n"
+        "print(json.dumps({'python': sys.executable, 'png_bytes': len(image.getvalue())}))\n"
+    )])
+    environment = os.environ.copy()
+    for variable, directory in [("IPYTHONDIR", "ipython"), ("MPLCONFIGDIR", "matplotlib"),
+                                ("JUPYTER_RUNTIME_DIR", "jupyter-runtime")]:
+        location = tmp_path / directory
+        location.mkdir()
+        environment[variable] = str(location)
+    result = NotebookClient(notebook, timeout=60, kernel_name="python3",
+                            resources={"metadata": {"path": str(tmp_path)}}).execute(env=environment)
+    output = next(item["text"] for item in result.cells[0].outputs if item["output_type"] == "stream")
+    record = json.loads(output)
+    assert Path(record["python"]).resolve() == Path(sys.executable).resolve()
+    assert record["png_bytes"] > 0

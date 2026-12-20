@@ -1,4 +1,4 @@
-# Resolved Linux CI minimum environment, 2026-12-19 (R94 Bokeh grid lifecycle floor).
+# Resolved Linux CI minimum environment, 2026-12-20 (hosted notebook compatibility).
 # Install the root project with -c this file; see docs/viewer-compatibility.md.
 Jinja2==3.1.6
 Markdown==3.11.4
@@ -37,7 +37,8 @@ httpx2==2.18.1
 idna==3.22
 iniconfig==2.3.1
 ipykernel==7.4.0
-ipython==9.19.1
+# Matplotlib 3.8 imports backend2gui, removed in IPython 9.16.
+ipython==9.15.0
 ipython_pygments_lexers==1.2.0
 ipywidgets==8.1.9
 isoduration==20.11.0
