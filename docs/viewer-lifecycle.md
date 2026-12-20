@@ -318,3 +318,31 @@ GUI close resume a linked standalone renderer pane without direct child cleanup
 assistance. Buffered graph state and locked renderer parameter resets remain
 independently retryable. These journals address local ownership contracts; they
 are not evidence of an upstream Plotly/HoloViews defect or a global monkeypatch.
+
+
+### Reference-model scope (R131)
+
+Native owner retirement marks every in-flight frame, including frames already
+superseded before close. Effective-write inspection runs before retirement and
+its errors remain visible; marking occurs even when that inspection fails.
+Completion of a retired frame owns its late physical repair independently of
+which input currently owns accepted intent. The bounded references separately
+model physical effects, logical confirmation, rendered roots and resource release
+acknowledgement; their coverage boundaries are recorded in the R128–R131 results.
+
+
+A backend child also exposes explicit internal cleanup acknowledgement. A parent
+may skip replaying a child close only when that acknowledgement is true, never
+because a terminal flag alone is set. If an observer raises after complete child
+close, its first error still propagates; the next parent retry observes completion
+without replaying the observer. If any owned hook, model, source, mount or parameter
+release remains unfinished, the child is not acknowledged and public retry resumes
+it. Frontend/device GPU byte qualification remains a separate release gate.
+
+
+If a child is already closing when it calls its parent, its reentrant return is
+deferred completion. The parent retains that exact stage until acknowledgement;
+deferred work propagates through journal-owning cleanup groups without changing
+the public close return value or inventing an error. Each pass attempts an exact
+stage once. The pane owns its native source releases, and generic GUI cleanup uses
+that resource protocol during reentry. Independent completed work stays released.

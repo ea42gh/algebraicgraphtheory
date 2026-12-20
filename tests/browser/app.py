@@ -104,42 +104,61 @@ elif 'recovery_step' in pn.state.session_args:
     def recover(event):
         if step=='r130':
             boundary=pn.state.session_args.get('boundary',[b'native-hook'])[0].decode()
-            renderer=owner.vis;figure=renderer.fig
+            child=owner._pane if boundary=='reentrant-owned' else linked
+            renderer=owner.vis;figure=renderer.fig;calls=[];reentered=False
+            def reenter_parent():
+                nonlocal reentered
+                if boundary.startswith('reentrant-') and not reentered:
+                    reentered=True;owner.close()
             primary=KeyboardInterrupt('expected nested release cancellation') if cancel else RuntimeError('expected nested release failure')
-            if boundary=='native-hook':
-                target,name,original,installed=linked._figure_links[0]
-                native=type(figure).__setattr__
-                def release(instance,key,value):
-                    if instance is target and key==name and value is original:
-                        if after:native(instance,key,value)
-                        raise primary
-                    return native(instance,key,value)
-                target_type=type(figure)
+            if boundary=='completed-observer':
+                native_close=child.close
+                def close():
+                    calls.append('observer');native_close();raise primary
+                child.close=close
+                restore=lambda:setattr(child,'close',native_close)
             else:
-                model=next(iter(linked._plot_models.values()))[0]
-                source=next(item for item in model.data_sources if item.data)
-                native=type(source).__setattr__
-                def release(instance,key,value):
-                    if instance is source and key=='data' and not value:
-                        if after:native(instance,key,value)
-                        raise primary
-                    return native(instance,key,value)
-                target_type=type(source)
-            target_type.__setattr__=release
+                if boundary in ('native-hook','reentrant-native'):
+                    target,name,original,installed=child._figure_links[0]
+                    native=type(figure).__setattr__
+                    def release(instance,key,value):
+                        if instance is target and key==name and value is original:
+                            if after:native(instance,key,value)
+                            reenter_parent()
+                            raise primary
+                        return native(instance,key,value)
+                    target_type=type(figure)
+                else:
+                    model=next(iter(child._plot_models.values()))[0]
+                    source=next(item for item in model.data_sources if item.data)
+                    native=type(source).__setattr__
+                    def release(instance,key,value):
+                        if instance is source and key=='data' and not value:
+                            if after:native(instance,key,value)
+                            reenter_parent()
+                            raise primary
+                        return native(instance,key,value)
+                    target_type=type(source)
+                target_type.__setattr__=release
+                restore=lambda:setattr(target_type,'__setattr__',native)
             try:
-                try:owner.close()
+                try:
+                    if boundary.startswith('reentrant-'):child.close()
+                    else:owner.close()
                 except BaseException as error:
                     def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
                     assert all(e is primary for e in leaves(error))
                 else:raise AssertionError('Expected nested release failure')
-            finally:target_type.__setattr__=native
-            pending=owner._cleanup_retries.pending_count
-            owner.close();owner.close()
-            assert not linked._figure_links and linked._figure is None and not linked._models and not linked._resource_retries
-            assert not linked._mounts._dispose_retries.pending_count and not linked._cleanup_retries.pending_count
-            if boundary=='source':assert not source.data and not model.data_sources
+                pending=owner._cleanup_retries.pending_count
+                if boundary!='completed-observer':restore()
+                owner.close();owner.close()
+                if boundary=='completed-observer':assert calls==['observer']
+            finally:restore()
+            assert not child._figure_links and child._figure is None and not child._models and not child._resource_retries
+            assert not child._mounts._dispose_retries.pending_count and not child._cleanup_retries.pending_count
+            if boundary in ('source','reentrant-owned'):assert not source.data and not model.data_sources
             publish(dict(phase='closed',pending=owner._cleanup_retries.pending_count,first_pending=pending,
-                         hooks=0,models=0,renderer_closed=renderer.closed,disposed=linked._disposed,visible=linked.visible))
+                         hooks=0,models=0,renderer_closed=renderer.closed,disposed=child._disposed,visible=child.visible))
             trigger.disabled=True
             return
         if step=='r125':

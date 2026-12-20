@@ -123,7 +123,15 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   };
   const retireIntent = () => {
     // Close can reenter from inside the setter on either side of its effect.
-    for (let frame = publication; frame; frame = frame.previous) commitPublication(frame);
+    try {
+      for (let frame = publication; frame; frame = frame.previous) commitPublication(frame);
+    } finally {
+      // Retirement belongs to every in-flight frame of this owner, even if a
+      // successor was accepted before close (or confirmation itself failed).
+      // Its later physical effect still needs repair after the frame returns.
+      for (let frame = publication; frame; frame = frame.previous)
+        frame.retirement ??= {sequence:viewportState.sequence};
+    }
     if (viewportState.owner === nativeOwner && viewportState.origin === 'native' && !viewportState.published) {
       // Logical retirement precedes every provider call. The exact unfinished
       // model write remains owned independently of timer/listener cancellation.

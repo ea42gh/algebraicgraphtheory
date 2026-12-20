@@ -1003,3 +1003,140 @@ def test_r130_repaired_close_collects_pane_while_caller_keeps_figure(monkeypatch
         return weakref.ref(pane),figure
     reference,figure=release_owner();gc.collect()
     assert reference() is None and len(figure.data)>0
+
+
+
+class _PhysicalReleaseReference:
+    """Track terminal state, physical effects and acknowledgement independently."""
+    def __init__(self,resource,after):
+        self.resource,self.after=resource,after
+        self.terminal=False;self.released=dict(hooks=False,buffers=False,models=False)
+        self.acknowledged=False
+
+    def close(self,broken):
+        self.terminal=True
+        for name in self.released:
+            if name!=self.resource:self.released[name]=True
+        if self.released[self.resource] or not broken:
+            self.released[self.resource]=True;self.acknowledged=True
+            return False
+        if self.after:self.released[self.resource]=True
+        return True
+
+
+def _bounded_release_programs(broken=True,attempts=0,completed_calls=0,prefix=()):
+    if len(prefix)>5:raise AssertionError('Release protocol bound exceeded')
+    if broken:
+        if attempts<2:yield from _bounded_release_programs(True,attempts+1,0,(*prefix,'close'))
+        if attempts:yield from _bounded_release_programs(False,attempts,0,(*prefix,'repair'))
+    else:
+        if completed_calls:yield prefix
+        if completed_calls<2:yield from _bounded_release_programs(False,attempts,completed_calls+1,(*prefix,'close'))
+
+
+_RELEASE_PROGRAMS=list(_bounded_release_programs())
+
+
+def test_r131_release_grammar_has_four_unique_bounded_programs():
+    """Generate legal fault/retry/repair histories rather than arbitrary invalid operation products."""
+    assert len(_RELEASE_PROGRAMS)==len(set(_RELEASE_PROGRAMS))==4
+    assert all(len(program)<=5 and program[0]=='close' and program[-1]=='close' for program in _RELEASE_PROGRAMS)
+
+
+@pytest.mark.parametrize('mode',['pane','renderer','gui'])
+@pytest.mark.parametrize('resource',['hooks','buffers'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+@pytest.mark.parametrize('program',_RELEASE_PROGRAMS,ids=lambda program:'/'.join(program))
+def test_r131_physical_release_reference_matches_bounded_public_histories(monkeypatch,mode,resource,after,error_type,program):
+    """Compare each public close boundary with physical resources, not only terminal flags or a drained parent journal."""
+    closer,renderer,pane=_r130_resources(mode);figure=renderer.fig;entries=list(pane._figure_links)
+    model=next(iter(pane._plot_models.values()))[0];sources=list(model.data_sources)
+    target,name,original,installed=entries[0]
+    source=next(item for item in sources if item.data)
+    primary=error_type('bounded release');broken=True
+    oracle=_PhysicalReleaseReference(resource,after)
+    watched=figure if resource=='hooks' else source
+    native=type(watched).__setattr__
+    def release(instance,key,value):
+        owned=(instance is target and key==name and value is original) if resource=='hooks' else (instance is source and key=='data' and not value)
+        if owned and broken:
+            if after:native(instance,key,value)
+            raise primary
+        return native(instance,key,value)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(type(watched),'__setattr__',release)
+        for action in program:
+            if action=='repair':broken=False;continue
+            failed=oracle.close(broken)
+            if failed:
+                with pytest.raises(BaseException) as caught:closer.close()
+                assert all(e is primary for e in _cleanup_error_leaves(caught.value))
+            else:closer.close()
+            actual=dict(hooks=all(getattr(f,n) is not installed for f,n,original,installed in entries),
+                        buffers=not any(item.data for item in sources),models=not pane._models)
+            assert pane._disposed==oracle.terminal and actual==oracle.released,(program,action,actual)
+            if hasattr(closer,'_cleanup_retries'):
+                assert bool(closer._cleanup_retries.pending_count)==(not oracle.acknowledged)
+    assert oracle.acknowledged and all(oracle.released.values())
+    assert not pane._figure_links and not pane._models
+    renderer.close()
+
+
+
+@pytest.mark.parametrize('mode',['renderer','gui'])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r131_completed_child_acknowledgement_preserves_idempotent_parent_retry(monkeypatch,mode,error_type):
+    """A failing observer after complete child close is reported once, while acknowledged physical release is not repeated."""
+    closer,renderer,pane=_r130_resources(mode);native=pane.close;primary=error_type('after completed child');calls=[]
+    def close():
+        calls.append('observer');native();raise primary
+    monkeypatch.setattr(pane,'close',close)
+    with pytest.raises(error_type) as caught:closer.close()
+    assert caught.value is primary
+    assert renderer.closed and renderer.fig is None and not pane._models and not pane._figure_links
+    subsequent_error=None
+    try:closer.close();closer.close()
+    except BaseException as error:subsequent_error=error
+    assert subsequent_error is None, f'Replayed completed child: {subsequent_error!r}'
+    assert calls==['observer'] and renderer._cleanup_complete and not closer._cleanup_retries.pending_count
+
+
+
+
+@pytest.mark.parametrize('topology',['renderer','gui-linked','gui-owned'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r131_reentrant_parent_close_retains_child_until_acknowledged(monkeypatch,topology,after,error_type):
+    """An in-flight child's no-op reentrant return cannot acknowledge unfinished release to its parent or GUI inventory."""
+    closer,renderer,linked=_r130_resources('renderer' if topology=='renderer' else 'gui')
+    pane=closer._pane if topology=='gui-owned' else linked
+    figure=renderer.fig;primary=error_type('outer child release');armed=True;source_calls=[]
+    if topology=='gui-owned':
+        model=next(iter(pane._plot_models.values()))[0];source=next(item for item in model.data_sources if item.data)
+        target=source;name='data';original=None;native=type(source).__setattr__
+    else:
+        target,name,original,installed=pane._figure_links[0];native=type(figure).__setattr__
+    def release(instance,key,value):
+        nonlocal armed
+        owned=instance is target and key==name and (not value if topology=='gui-owned' else value is original)
+        if owned and topology=='gui-owned':source_calls.append('source')
+        if armed and owned:
+            armed=False
+            if after:native(instance,key,value)
+            closer.close()
+            raise primary
+        return native(instance,key,value)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(type(target),'__setattr__',release)
+        with pytest.raises(error_type) as caught:pane.close()
+        assert caught.value is primary
+        if topology=='gui-owned':
+            assert source_calls==['source']
+            assert bool(source.data)==(not after)
+    assert renderer.closed and pane._disposed
+    closer.close();closer.close()
+    assert not pane._figure_links and not pane._models
+    if topology=='gui-owned':assert not source.data
+    assert pane._cleanup_complete and renderer._cleanup_complete
+    assert not closer._cleanup_retries.pending_count

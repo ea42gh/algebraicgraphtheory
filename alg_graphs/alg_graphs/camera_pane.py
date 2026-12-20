@@ -257,6 +257,9 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
                         registry.pop(key, None)
                 self._resource_retries.pop(key)
         errors.raise_if_any()
+        unfinished = bool(self._resource_retries) if root is None else root.id in self._resource_retries
+        if unfinished:
+            return CleanupRetries._DEFERRED
 
     def _rollback_construction(self, root, *, children):
         errors = CleanupErrors(catch=BaseException)
@@ -271,6 +274,9 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
         errors.run(super()._cleanup, root)
         errors.run(self._mounts.release, root, self)
         errors.raise_if_any()
+        unfinished = bool(self._resource_retries) if root is None else root.id in self._resource_retries
+        if unfinished:
+            return CleanupRetries._DEFERRED
 
     def _restore_figure_links(self):
         errors = CleanupErrors(catch=BaseException)
@@ -300,6 +306,15 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
         self._figure_links = [(figure, name, original, getattr(figure, name))
                               for name, original in before.items()
                               if getattr(figure, name) is not original]
+
+    @property
+    def _cleanup_complete(self):
+        return (self._disposed and not self._cleanup_retries.pending_count
+                and not self._resource_retries and not self._figure_links
+                and not self._models and not self._plot_models
+                and not self._camera_wrappers and not self._camera_initializers
+                and not self._mounts.roots and not self._mounts.pending
+                and not self._mounts._dispose_retries.pending_count)
 
     def close(self):
         """Close permanently; repeat to resume unfinished physical releases."""

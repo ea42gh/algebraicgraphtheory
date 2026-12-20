@@ -52,3 +52,26 @@ force browser controls, change dependency bounds or touch unrelated main-checkou
 work. Generated output stays ignored. Assess the same seven equally weighted
 criteria against the independent 4.3/5 baseline. Target platform/AT/GPU,
 representative latency/heap budgets and author license choice remain release gates.
+
+
+## Additional compatibility acceptance
+
+The bounded histories must include successor-before-retirement as well as
+retirement-before-successor. The full-suite completed-child observer contract
+also remains mandatory: propagate the first observer failure, then acknowledge
+already-completed child release without replaying that observer. An unfinished
+terminal child must still retry. These constraints were verified rather than
+relaxing the existing R45 assertion or allowing the hosted focus failure.
+
+
+## Completion
+
+R128, R129, R130 and R131 were implemented in order with separate verified
+checkpoints and canonical pushes. The bounded histories additionally exposed
+successor-before-retirement and reentrant parent/child acknowledgement gaps;
+completed-child observer compatibility remained mandatory. Full final local
+Python suites, all notebooks, native witnesses on both stacks/engines and fresh
+package smoke pass. The final results and 4.4/5 assessment are recorded in
+[results](viewer-r128-r131-results.md). Hosted qualification is reported separately
+from local acceptance; native platform/AT/GPU, representative performance budgets
+and the author's license decision remain release gates.

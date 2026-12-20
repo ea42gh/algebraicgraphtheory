@@ -1421,3 +1421,135 @@ test(`R129 owned capture rejects stale work after successor inspection (${bounda
   for(const f of roots)assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[11,13]);
   assert.equal(state.pendingAxes,0);assert.ok(!a.target._settingViewport);
 });
+
+
+// Independent protocol reference: physical writes occur even after cancellation.
+// Logical confirmation and per-root rendering are distinct observations.
+class PhysicalViewportReference {
+  constructor(live) {
+    this.requests=[];this.confirmed={value:1,owner:null,written:true,order:0,retired:false};
+    this.accepted=this.confirmed;this.physical=1;this.repairPending=false;
+    this.rendered=new Map(live.map(root=>[root,1]));
+  }
+  request(value,owner,written=false) {
+    if(owner==='owned'&&value===this.physical)return null; // No model-change signal.
+    const entry={value,owner,written:false,order:this.requests.length+1,retired:false};
+    this.requests.push(entry);this.accepted=entry;
+    if(owner==='b')this.rendered.set('b',value);
+    if(written)this.effect(entry);
+    return entry;
+  }
+  effect(entry) {
+    this.physical=entry.value;
+    if(!entry.retired&&entry.order>=this.confirmed.order){entry.written=true;this.confirmed=entry;}
+  }
+  retire(owner) {
+    for(const request of this.requests)if(request.owner===owner)request.retired=true;
+    if(this.accepted.owner===owner&&!this.accepted.written){this.accepted=this.confirmed;this.physical=this.confirmed.value;}
+  }
+  repair(failure='none') {
+    const changed=this.physical!==this.confirmed.value;
+    this.repairPending=changed&&failure!=='none';
+    if(!changed||failure!=='before')this.physical=this.confirmed.value;
+  }
+  capture(value, inspect) {
+    const boundary=this.requests.length;
+    inspect();
+    if(this.requests.length!==boundary)return false;
+    this.request(value,'captured-owned',true);
+    return true;
+  }
+  render() {if(this.accepted.written)for(const root of this.rendered.keys())this.rendered.set(root,this.accepted.value);}
+}
+function* boundedRetirementPrograms(state={retired:false,successor:null,effect:false},prefix=[]) {
+  if(prefix.length>3)throw Error('Protocol bound exceeded');
+  if(state.effect){yield [...prefix,'finish','retry',...(state.successor==='pending'?['flush']:[]),'settle'];return;}
+  if(!state.retired)yield* boundedRetirementPrograms({...state,retired:true},[...prefix,'retire']);
+  if(!state.successor)for(const kind of ['owned','native','pending'])yield* boundedRetirementPrograms({...state,successor:kind},[...prefix,'accept:'+kind]);
+  if(state.retired)yield* boundedRetirementPrograms({...state,effect:true},[...prefix,'effect']);
+}
+const retirementPrograms=[...boundedRetirementPrograms()];
+test('R131 bounded physical grammar has seven unique legal programs',()=>{
+  assert.equal(retirementPrograms.length,7);assert.equal(new Set(retirementPrograms.map(JSON.stringify)).size,7);
+  for(const program of retirementPrograms){assert.ok(program.length<=7);assert.ok(program.indexOf('retire')<program.indexOf('effect'));assert.equal(program.at(-1),'settle');}
+});
+for(const program of retirementPrograms)for(const value of [1,11])for(const extraRoot of [false,true])for(const failure of ['none','before','after'])for(const oldFailure of [false,true])
+test(`R131 physical protocol ${program.join('/')} (value=${value},extraRoot=${extraRoot},repair=${failure},oldFailure=${oldFailure})`,async()=>{
+  const roots=sharedIntentFixture(),[a,b,c]=roots,model=a.target.model;
+  model.viewport_update_policy='continuous';for(const root of roots)root.target._updateSetViewportFunction();a.native([1,3]);await settleIntent(roots);
+  if(!extraRoot)c.target._alg_graphs_native_lifecycle.terminate();
+  const oracle=new PhysicalViewportReference(extraRoot?['b','c']:['b']);
+  const descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),oldError=Error('late effect'),repairError=Error('physical repair');
+  let armed=true,repairArmed=false;
+  const check=phase=>{
+    const state=model._alg_graphs_viewport_state;
+    assert.equal(descriptor.get()['xaxis.range'][0],oracle.physical,phase+': physical');
+    assert.equal(state.viewport['xaxis.range'][0],oracle.accepted.value,phase+': accepted');
+    assert.equal(state.committed['xaxis.range'][0],oracle.confirmed.value,phase+': confirmed');
+    assert.equal(state.published,oracle.accepted.written,phase+': published');
+  };
+  const old=oracle.request(7,'a');
+  Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){
+    if(armed&&next['xaxis.range'][0]===7){
+      armed=false;
+      for(const action of program.slice(0,program.indexOf('finish'))){
+        if(action==='retire'){oracle.retire('a');a.target._alg_graphs_native_lifecycle.terminate();}
+        else if(action==='effect'){oracle.effect(old);descriptor.set(next);}
+        else if(action==='accept:owned'){oracle.request(value,'owned',true);model.viewport={'xaxis.range':[value,value+2]};}
+        else if(action==='accept:native'){oracle.request(value,'b',true);nativeRange(b,[value,value+2]);}
+        else if(action==='accept:pending'){
+          model.viewport_update_policy='throttle';b.target._updateSetViewportFunction();
+          oracle.request(2,'b',true);nativeRange(b,[2,4]);oracle.request(value,'b');nativeRange(b,[value,value+2]);
+        }
+        check(action);
+      }
+      repairArmed=true;if(oldFailure)throw oldError;return;
+    }
+    if(repairArmed&&failure!=='none'&&next['xaxis.range'][0]===oracle.confirmed.value){
+      if(failure==='after')descriptor.set(next);throw repairError;
+    }
+    descriptor.set(next);
+  }});
+  try {
+    const expected=[...(oldFailure?[oldError]:[]),...(failure!=='none'?[repairError]:[])];
+    if(expected.length)assert.throws(()=>a.native([7,9]),error=>{
+      const found=errorLeaves(error);return expected.every(e=>found.includes(e))&&found.every(e=>expected.includes(e));
+    });else a.native([7,9]);
+    oracle.repair(failure);check('finish');assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,oracle.repairPending);
+    repairArmed=false;oracle.repair();a.target._alg_graphs_native_lifecycle.terminate();check('retry');
+    assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,false);
+    if(program.includes('flush')){
+      oracle.effect(oracle.accepted);for(const [id,callback] of [...b.timers]){b.timers.delete(id);callback();}check('flush');
+    }
+    await settleIntent(roots);oracle.render();check('settle');
+    for(const [name,expected] of oracle.rendered)assert.equal((name==='b'?b:c).target.container._fullLayout.xaxis.range[0],expected,'rendered '+name);
+    assert.equal(model._alg_graphs_native_publication,undefined);assert.equal(model._alg_graphs_viewport_projection,undefined);
+    assert.equal(model._alg_graphs_viewport_state.pendingAxes,0);
+  }finally{Object.defineProperty(model,'viewport',descriptor);}
+});
+
+
+for(const boundary of ['none','model-read','snapshot-read'])for(const kind of ['owned','native'])for(const shared of [false,true])for(const subsequent of [false,true])
+test(`R131 owned read program ${boundary}/${kind}/settle${subsequent?'/owned/settle':''} (shared=${shared})`,async()=>{
+  const roots=shared?sharedIntentFixture():[viewportOrderFixture('continuous')],a=roots[0],model=a.target.model;
+  a.native([1,3]);await settleIntent(roots);model.viewport_update_policy='continuous';for(const f of roots)f.target._updateSetViewportFunction();
+  const oracle=new PhysicalViewportReference(roots.map((_,i)=>String(i)));oracle.physical=7;
+  const captured=oracle.capture(7,()=>{if(boundary!=='none')oracle.request(11,kind,true);});
+  assert.equal(captured,boundary==='none');
+  const descriptor=Object.getOwnPropertyDescriptor(model,'viewport');let armed=true,active=0;
+  const successor=()=>{armed=false;if(kind==='owned')model.viewport={'xaxis.range':[11,13]};else nativeRange(a,[11,13]);};
+  for(const f of roots){const update=f.target._updateViewportFromProperty;f.target._updateViewportFromProperty=function(){active++;try{return update.call(this);}finally{active--;}};}
+  const input={};Object.defineProperty(input,'xaxis.range',{enumerable:true,get(){if(boundary==='snapshot-read'&&armed&&active)successor();return [7,9];}});
+  Object.defineProperty(model,'viewport',{configurable:true,get(){const value=descriptor.get();if(boundary==='model-read'&&value===input&&armed&&active)successor();return value;},set:descriptor.set});
+  const check=()=>{
+    oracle.render();const state=model._alg_graphs_viewport_state;
+    assert.equal(model.viewport['xaxis.range'][0],oracle.physical);
+    assert.equal(state.viewport['xaxis.range'][0],oracle.accepted.value);assert.equal(state.committed['xaxis.range'][0],oracle.confirmed.value);
+    for(const [root,value] of oracle.rendered)assert.equal(roots[Number(root)].target.container._fullLayout.xaxis.range[0],value);
+    assert.equal(state.pendingAxes,0);
+  };
+  try{
+    model.viewport=input;await settleIntent(roots);check();
+    if(subsequent){oracle.request(17,'owned',true);model.viewport={'xaxis.range':[17,19]};await settleIntent(roots);check();}
+  }finally{Object.defineProperty(model,'viewport',descriptor);}
+});

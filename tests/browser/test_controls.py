@@ -1096,6 +1096,11 @@ def test_keyboard_color_entry_is_the_complete_accessible_edit_route(viewer,tab_n
         if entry.evaluate("e=>e.getRootNode().activeElement===e"):
             break
     expect(entry).to_be_focused()
+    # Shadow-root styles and keyboard focus presentation can settle after the
+    # input itself appears. Await the same required state, then assert it intact.
+    expect(entry.and_(viewer.locator(':focus-visible'))).to_be_visible()
+    expect(entry).to_have_css('outline-style','solid')
+    expect(entry).to_have_css('outline-width',re.compile(r'^(?:[2-9](?:\.\d+)?|[1-9]\d+(?:\.\d+)?)px$'))
     assert entry.evaluate("e=>{const s=getComputedStyle(e);return e.matches(':focus-visible')&&s.outlineStyle==='solid'&&parseFloat(s.outlineWidth)>=2}")
     before=diagnostics(viewer)['publications']
     entry.fill('#ff0000');entry.press('Tab')
@@ -1382,7 +1387,10 @@ def test_tab_order_enters_active_panel_and_exits_without_header_cycle(viewer,vie
     for name in TABS:
         header=viewer.get_by_role('tab',name=name,exact=True);header.click()
         panel=viewer.get_by_role('tabpanel',name=name,exact=True);expect(panel).to_be_visible()
-        fields=panel.locator(selector);assert fields.count()>0,name
+        fields=panel.locator(selector)
+        # A dynamic panel can become visible before its native children mount.
+        expect(fields.first).to_be_visible()
+        assert fields.count()>0,name
         header.focus();viewer.keyboard.press('Tab')
         if panel_focused(panel):viewer.keyboard.press('Tab')
         expect(fields.first).to_be_focused()
@@ -3926,9 +3934,11 @@ _VIEWPORT_LATE_REPAIR_PROBE = r"""async options => {
  const leaves=error=>error.errors?Array.from(error.errors).flatMap(leaves):[error];
  Object.defineProperty(model,'viewport',{configurable:true,get(){return descriptor.get.call(this);},set(next){
   if(armed&&next['xaxis.range'][0]===7){
-   armed=false;a._alg_graphs_native_lifecycle.terminate();
-   if(options.kind==='native')b._setViewport({'xaxis.range':structuredClone(b.container._fullLayout.xaxis.range)});
-   else this.viewport={'xaxis.range':[11,13]};
+   armed=false;
+   const successor=()=>{if(options.kind==='native')b._setViewport({'xaxis.range':structuredClone(b.container._fullLayout.xaxis.range)});else this.viewport={'xaxis.range':[11,13]};};
+   if(options.before)successor();
+   a._alg_graphs_native_lifecycle.terminate();
+   if(!options.before)successor();
    descriptor.set.call(this,next);repairArmed=true;if(options.fail)throw oldError;return;
   }
   if(repairArmed&&options.repair!=='none'&&next['xaxis.range'][0]===11){
@@ -4019,3 +4029,84 @@ def test_nested_public_close_resumes_hooks_and_native_buffers(page,viewer_url,di
     expect(plot(page)).to_have_count(0)
     caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after nested cleanup');caller.press('Tab')
     expect(page.locator('[data-recovery-caller]')).to_have_text('caller after nested cleanup')
+
+
+@pytest.mark.parametrize('fail,repair',[(False,'none'),(True,'none'),(False,'before'),(True,'after')])
+def test_bounded_protocol_successor_before_retirement_repairs_late_effect(page,viewer_url,fail,repair):
+    """R131: the generated earlier-successor order must retain the retiring owner's physical repair."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.publicationViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>publicationViews.length===3&&publicationViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    result=page.evaluate(_VIEWPORT_LATE_REPAIR_PROBE,dict(kind='native',fail=fail,repair=repair,before=True))
+    assert result==dict(pendingBefore=repair!='none',model=[11,13],accepted=[11,13],committed=[11,13],published=True,
+                        display=[11,13],pending=False,frameReleased=True,projectionReleased=True,setting=False)
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+
+
+@pytest.mark.parametrize('before',[False,True])
+@pytest.mark.parametrize('fail',[False,True])
+def test_bounded_protocol_repair_preserves_unpublished_successor(page,viewer_url,before,fail):
+    """R131: physical model repair cannot confirm or discard a successor waiting in the real native throttle timer."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2');plot(page).first.wait_for()
+    page.evaluate('()=>{window.publicationViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>publicationViews.length===3&&publicationViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    result=page.evaluate(r"""async options => {
+      const roots=publicationViews,[b,a,c]=roots,model=a.model;model.viewport_update_policy='continuous';
+      await Plotly.relayout(b.container,{'xaxis.range':[1,3]});for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
+      c._alg_graphs_native_lifecycle.terminate();
+      const own=Object.getOwnPropertyDescriptor(model,'viewport');let proto=model,descriptor;
+      while(proto&&!descriptor){descriptor=Object.getOwnPropertyDescriptor(proto,'viewport');proto=Object.getPrototypeOf(proto);}
+      const set=window.setTimeout,clear=window.clearTimeout,error=Error('expected old effect');let timer,armed=true,caught=false;
+      window.setTimeout=function(fn,delay,...args){const id=set(fn,delay,...args);if(delay>=9000&&delay<=10000)timer={id,fn,args};return id;};
+      Object.defineProperty(model,'viewport',{configurable:true,get(){return descriptor.get.call(this);},set(next){
+        if(armed&&next['xaxis.range'][0]===7){
+          armed=false;
+          const successor=()=>{model.viewport_update_throttle=10000;model.viewport_update_policy='throttle';b._updateSetViewportFunction();b._setViewport({'xaxis.range':[2,4]});b._setViewport({'xaxis.range':[11,13]});};
+          if(options.before)successor();a._alg_graphs_native_lifecycle.terminate();if(!options.before)successor();
+          descriptor.set.call(this,next);if(options.fail)throw error;return;
+        }return descriptor.set.call(this,next);
+      }});
+      try{
+        try{a._setViewport({'xaxis.range':[7,9]});}catch(e){if(e!==error)throw e;caught=true;}
+        if(!timer)throw Error('Missing real pending native timer');
+        const s=model._alg_graphs_viewport_state;
+        const intermediate={model:model.viewport['xaxis.range'],accepted:s.viewport['xaxis.range'],committed:s.committed['xaxis.range'],published:s.published,display:b.container._fullLayout.xaxis.range};
+        window.setTimeout=set;clear(timer.id);timer.fn(...timer.args);timer=null;
+        for(let i=0;i<8;i++)await Promise.all(roots.map(v=>v._plot_promise));
+        return {caught,intermediate,model:model.viewport['xaxis.range'],accepted:s.viewport['xaxis.range'],committed:s.committed['xaxis.range'],published:s.published,display:b.container._fullLayout.xaxis.range,pending:s.pendingAxes,repair:a._alg_graphs_native_lifecycle.restorationPending};
+      }finally{window.setTimeout=set;if(timer)clear(timer.id);if(own)Object.defineProperty(model,'viewport',own);else delete model.viewport;}
+    }""",dict(before=before,fail=fail))
+    assert result==dict(caught=fail,intermediate=dict(model=[2,4],accepted=[11,13],committed=[2,4],published=False,display=[1,3]),
+                        model=[11,13],accepted=[11,13],committed=[11,13],published=True,display=[11,13],pending=0,repair=False)
+    caller=page.get_by_label('Independent viewport caller',exact=True);caller.fill('bounded protocol caller');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('bounded protocol caller')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('cancel',[False,True])
+def test_bounded_protocol_complete_child_observer_is_not_replayed(page,viewer_url,dimension,cancel):
+    """R131: a native child acknowledges full physical release before its observer raises; parent retry must preserve idempotence."""
+    page.goto(viewer_url+f'?recovery_step=r130&dimension={dimension}&boundary=completed-observer&cancel={int(cancel)}')
+    expect(plot(page)).to_have_count(2)
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('closed')
+    assert json.loads(state.text_content())==dict(phase='closed',pending=0,first_pending=1,hooks=0,models=0,renderer_closed=True,disposed=True,visible=False)
+    expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after acknowledged cleanup');caller.press('Tab')
+    expect(page.locator('[data-recovery-caller]')).to_have_text('caller after acknowledged cleanup')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('cancel',[False,True])
+@pytest.mark.parametrize('boundary',['reentrant-native','reentrant-owned'])
+def test_bounded_protocol_reentrant_parent_retains_unfinished_child(page,viewer_url,dimension,cancel,boundary):
+    """R131: reentry through either renderer or GUI inventory preserves a child still releasing native resources."""
+    page.goto(viewer_url+f'?recovery_step=r130&dimension={dimension}&boundary={boundary}&cancel={int(cancel)}')
+    expect(plot(page)).to_have_count(2)
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('closed')
+    assert json.loads(state.text_content())==dict(phase='closed',pending=0,first_pending=1,hooks=0,models=0,renderer_closed=True,disposed=True,visible=False)
+    expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after reentrant cleanup');caller.press('Tab')
+    expect(page.locator('[data-recovery-caller]')).to_have_text('caller after reentrant cleanup')

@@ -1936,6 +1936,10 @@ class GraphVisualization(pn.viewable.Viewer):
         if self.closed:
             raise RuntimeError("GraphVisualization is closed")
 
+    @property
+    def _cleanup_complete(self):
+        return self.closed and not self._cleanup_retries.pending_count
+
     def close(self):
         """Dispose permanently; repeat to resume unfinished owned releases."""
         if self._closing:
@@ -1947,7 +1951,7 @@ class GraphVisualization(pn.viewable.Viewer):
                 journal = self._cleanup_retries
                 pane = getattr(self, "_plotly_pane", None)
                 if pane is not None:
-                    journal.add_method(pane, "close")
+                    journal.add_close(pane)
                 for name in ("_pending_update", "_plotly_pane", "fig", "_builder", "_data_cache", "_cache_state", "_G", "pos", "signal_values"):
                     journal.add(journal.set_attribute, self, name, None)
                 if self._builder is not None:

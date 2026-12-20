@@ -70,6 +70,8 @@ def unwatch_all(watchers):
 class CleanupRetries:
     """Retain only unfinished release actions, joining recursive attempts."""
 
+    _DEFERRED = object()
+
     def __init__(self):
         self._pending = []
         self._running = set()
@@ -100,6 +102,21 @@ class CleanupRetries:
         return self.add(self.call_method, owner, name, *args)
 
     @staticmethod
+    def close_component(component):
+        # An after-close observer can fail after the child acknowledged complete
+        # physical disposal. Preserve its first error, but do not call it again.
+        # Terminal flags alone are not acknowledgement of physical completion.
+        if getattr(component, "_cleanup_complete", None) is True:
+            return
+        component.close()
+        if getattr(component, "_cleanup_complete", None) is False:
+            return CleanupRetries._DEFERRED
+
+    def add_close(self, component):
+        return self.add(self.close_component, component)
+
+
+    @staticmethod
     def set_attribute(owner, name, value):
         if getattr(owner, name, object()) is not value:
             setattr(owner, name, value)
@@ -124,8 +141,9 @@ class CleanupRetries:
         function, args = entry
         self._running.add(id(entry))
         def release():
-            function(*args)
-            self._pending[:] = [item for item in self._pending if item is not entry]
+            result = function(*args)
+            if result is not self._DEFERRED:
+                self._pending[:] = [item for item in self._pending if item is not entry]
         try:
             errors.run(release)
         finally:
@@ -173,7 +191,7 @@ class _GUIControlCleanup:
 
     @staticmethod
     def close_component(component):
-        component.close()
+        return CleanupRetries.close_component(component)
 
     @staticmethod
     def _disable(widget):
@@ -215,6 +233,9 @@ class _GUIControlCleanup:
         if not self._discovery.pending_count:
             self._layouts.retry(errors)
         errors.raise_if_any()
+        if any(journal.pending_count for journal in (self._discovery, self._bindings, self._before_models,
+                                                     self._models, self._after_models, self._layouts)):
+            return CleanupRetries._DEFERRED
 
 
 class _Mounts:
@@ -306,6 +327,8 @@ class _Mounts:
         if not self._dispose_retries.pending_count:
             self._dispose_roots.clear()
         errors.raise_if_any()
+        if self._dispose_retries.pending_count:
+            return CleanupRetries._DEFERRED
 
 
 @dataclass
@@ -506,17 +529,23 @@ def detach_param_pane(pane):
 
 def cleanup_components(components, roots):
     errors = CleanupErrors()
+    deferred = False
     for component in components:
-        if isinstance(component, pn.pane.Plotly):
+        # Pane-owned resource journals retain their exact sources through reentry.
+        # Plain Panel Plotly panes use the generic buffer-release fallback.
+        if isinstance(component, pn.pane.Plotly) and not callable(getattr(component, "_cleanup_resources", None)):
             for model, _ in getattr(component, "_plot_models", component._models).values():
                 for source in model.data_sources:
                     errors.run(setattr, source, "data", {})
                 errors.run(model.update, data_sources=[], data=[], layout={})
         for root in roots:
-            errors.run(component._cleanup, root)
+            result = errors.run(component._cleanup, root)
+            deferred |= result is CleanupRetries._DEFERRED
         if hasattr(component, "_callback_context"):
             component._callback_context = None
     errors.raise_if_any()
+    if deferred:
+        return CleanupRetries._DEFERRED
 
 
 
