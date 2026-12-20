@@ -85,3 +85,9 @@ checks do not establish target Windows/macOS, spoken assistive technology,
 physical-GPU disposal or representative p95/retained-memory budgets. Existing
 R115-R119 review findings remain tracked separately in
 [the review](viewer-r111-r114-review.md).
+
+
+The first hosted run exposed minimum notebook compatibility and browser fixture
+failures. They are corrected and the complete seven-job rerun is green at
+864983f; see [source-qualified hosted results](github-actions-results.md) for
+both dependency stacks, counts, root causes and remaining platform limitations.

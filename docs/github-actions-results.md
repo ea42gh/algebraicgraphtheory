@@ -1,4 +1,4 @@
-# GitHub Actions verification and minimum notebook compatibility
+# GitHub Actions verification and fixture corrections
 
 Baseline: 103fe29, the GitLab-canonical mirror/Actions setup. Initial hosted run:
 [50574879495](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50574879495).
@@ -74,3 +74,33 @@ Focused browser verification covers all 20 affected cases per engine and stack:
 indirect-parent rollback/cancellation/close variant. Chromium and WebKit
 pass all 20 on both stacks (80 executions), with the strict server-error guard
 passing. The complete hosted rerun is recorded below after completion.
+
+## Corrected hosted verification
+
+Correction commit: 864983f172112c7a6ff03edfd0fd376acdc16667.
+[Hosted rerun 50578604164](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50578604164)
+uses the unchanged seven-job workflow. The GitLab native mirror finished without
+errors and both remotes advertise that exact revision. Node 22 passes all 466
+JavaScript tests. Both hosted compatibility jobs pass all 2,057 Python tests,
+56 source checks, 55 notebook executions and editable/isolated-wheel smoke checks.
+
+| Hosted job | Result |
+| --- | --- |
+| Compatibility, minimum | Passed |
+| Compatibility, current | Passed |
+| Camera JavaScript, Node 22 | 466 passed |
+| Browser, current Chromium | 541 passed |
+| Browser, current WebKit | 541 passed |
+| Browser, minimum WebKit | 541 passed |
+| Browser, minimum Chromium | 541 passed |
+
+All seven hosted jobs completed successfully. All four browser jobs include the unchanged strict frontend and backend error
+guards through session shutdown. Existing dependency/deprecation warnings remain
+visible. These Linux hosted checks do not establish physical-GPU disposal, spoken
+screen-reader behavior or Windows/macOS deployment performance. Previously tracked
+R115-R119 findings remain separate from these CI corrections.
+
+A subsequent documentation-only commit records these source-qualified results.
+It does not change executable code, constraints, tests, notebooks or CI commands;
+its automatically triggered workflow is a separate run, not the evidence cited
+above.
