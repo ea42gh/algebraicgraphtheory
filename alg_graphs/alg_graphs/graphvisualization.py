@@ -27,7 +27,7 @@ from .arrow_settings import resolve_arrow_spec, validate_arrow_sizing
 from .graph_positions import prepare_positions, validate_geometry, geometry_norm, geometry_midpoint
 from .render_commit import atomic_render, FigureEdits
 from .signal_domains import reject_masked_samples
-from .lifecycle import CleanupErrors, _Mounts
+from .lifecycle import CleanupErrors, CleanupRetries, _Mounts
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
@@ -217,6 +217,8 @@ class GraphVisualization(pn.viewable.Viewer):
             **params: Additional visualization parameters.
         """
         self._closed = False
+        self._closing = False
+        self._cleanup_retries = CleanupRetries()
         super().__init__(**params)
         with param.parameterized.discard_events(self):
             self.fig_size=fig_size
@@ -1935,30 +1937,34 @@ class GraphVisualization(pn.viewable.Viewer):
             raise RuntimeError("GraphVisualization is closed")
 
     def close(self):
-        """Dispose owned panes/buffers without mutating caller data. Idempotent."""
-        if self.closed:
+        """Dispose permanently; repeat to resume unfinished owned releases."""
+        if self._closing:
             return
-        self._closed = True
-        errors = CleanupErrors()
-        self._pending_update = None
-        pane = getattr(self, "_plotly_pane", None)
-        if pane is not None:
-            errors.run(pane.close)
-        self._plotly_pane = None
-        self.fig = None
-        if self._builder is not None:
-            self._builder.viz = None
-        for name in ("_builder", "_data_cache", "_cache_state", "_G", "pos", "signal_values"):
-            setattr(self, name, None)
-        for name in ("_presentation_overrides", "_color_inputs", "_color_channels", "_color_scales", "_category_indices",
-                     "_trace_registry", "node_index", "edge_index", "graph_bbox"):
-            setattr(self, name, {})
-        self.node_list, self.edge_list = [], []
-        for name, value in list(vars(self).items()):
-            if isinstance(value, np.ndarray) or name.endswith(("_cache", "_cache_key", "_array")):
-                setattr(self, name, None)
-        with param.parameterized.discard_events(self):
-            for name in ("node_color", "edge_color", "node_size", "edge_width", "node_text",
-                         "node_textfont", "signal_node_color", "signal_edge_color", "arrow_params", "plotly_config"):
-                setattr(self, name, deepcopy(type(self).param[name].default))
-        errors.raise_if_any()
+        self._closing = True
+        errors = CleanupErrors(catch=BaseException)
+        try:
+            if not self.closed:
+                journal = self._cleanup_retries
+                pane = getattr(self, "_plotly_pane", None)
+                if pane is not None:
+                    journal.add_method(pane, "close")
+                for name in ("_pending_update", "_plotly_pane", "fig", "_builder", "_data_cache", "_cache_state", "_G", "pos", "signal_values"):
+                    journal.add(journal.set_attribute, self, name, None)
+                if self._builder is not None:
+                    journal.add(journal.set_attribute, self._builder, "viz", None)
+                for name in ("_presentation_overrides", "_color_inputs", "_color_channels", "_color_scales", "_category_indices",
+                             "_trace_registry", "node_index", "edge_index", "graph_bbox"):
+                    journal.add(journal.set_attribute, self, name, {})
+                for name in ("node_list", "edge_list"):
+                    journal.add(journal.set_attribute, self, name, [])
+                for name, value in list(vars(self).items()):
+                    if isinstance(value, np.ndarray) or name.endswith(("_cache", "_cache_key", "_array")):
+                        journal.add(journal.set_attribute, self, name, None)
+                for name in ("node_color", "edge_color", "node_size", "edge_width", "node_text", "node_textfont",
+                             "signal_node_color", "signal_edge_color", "arrow_params", "plotly_config"):
+                    journal.add(journal.set_parameter, self, name, deepcopy(type(self).param[name].default))
+                self._closed = True
+            self._cleanup_retries.retry(errors)
+            errors.raise_if_any()
+        finally:
+            self._closing = False

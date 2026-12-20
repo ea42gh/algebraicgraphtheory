@@ -87,10 +87,13 @@ elif 'recovery_step' in pn.state.session_args:
     cancel=pn.state.session_args.get('cancel',[b'0'])[0]==b'1'
     owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=350)
     host=pn.Column()
-    initially_mounted=(step in ('r119','r124','r125')
+    initially_mounted=(step in ('r119','r124','r125','r130')
                        or step=='r121' and pn.state.session_args.get('phase',[b'mount'])[0]==b'close'
                        or step=='r123' and pn.state.session_args.get('phase',[b'watch'])[0]!=b'inflight')
     if initially_mounted:host.append(owner.view())
+    if step=='r130':
+        linked=owner.vis.view()
+        host.append(linked)
     caller=pn.widgets.TextInput(label='Independent recovery caller',value='caller')
     echo=pn.pane.HTML('<pre data-recovery-caller>caller</pre>')
     caller.param.watch(lambda event:setattr(echo,'object','<pre data-recovery-caller>'+escape(event.new)+'</pre>'),'value')
@@ -99,6 +102,46 @@ elif 'recovery_step' in pn.state.session_args:
     close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
     def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
     def recover(event):
+        if step=='r130':
+            boundary=pn.state.session_args.get('boundary',[b'native-hook'])[0].decode()
+            renderer=owner.vis;figure=renderer.fig
+            primary=KeyboardInterrupt('expected nested release cancellation') if cancel else RuntimeError('expected nested release failure')
+            if boundary=='native-hook':
+                target,name,original,installed=linked._figure_links[0]
+                native=type(figure).__setattr__
+                def release(instance,key,value):
+                    if instance is target and key==name and value is original:
+                        if after:native(instance,key,value)
+                        raise primary
+                    return native(instance,key,value)
+                target_type=type(figure)
+            else:
+                model=next(iter(linked._plot_models.values()))[0]
+                source=next(item for item in model.data_sources if item.data)
+                native=type(source).__setattr__
+                def release(instance,key,value):
+                    if instance is source and key=='data' and not value:
+                        if after:native(instance,key,value)
+                        raise primary
+                    return native(instance,key,value)
+                target_type=type(source)
+            target_type.__setattr__=release
+            try:
+                try:owner.close()
+                except BaseException as error:
+                    def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+                    assert all(e is primary for e in leaves(error))
+                else:raise AssertionError('Expected nested release failure')
+            finally:target_type.__setattr__=native
+            pending=owner._cleanup_retries.pending_count
+            owner.close();owner.close()
+            assert not linked._figure_links and linked._figure is None and not linked._models and not linked._resource_retries
+            assert not linked._mounts._dispose_retries.pending_count and not linked._cleanup_retries.pending_count
+            if boundary=='source':assert not source.data and not model.data_sources
+            publish(dict(phase='closed',pending=owner._cleanup_retries.pending_count,first_pending=pending,
+                         hooks=0,models=0,renderer_closed=renderer.closed,disposed=linked._disposed,visible=linked.visible))
+            trigger.disabled=True
+            return
         if step=='r125':
             phase=pn.state.session_args['phase'][0].decode()
             renderer=owner.vis;pane=owner._pane;layout=owner._view_layout;controls=owner.controls

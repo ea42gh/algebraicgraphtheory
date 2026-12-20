@@ -10,7 +10,7 @@ import panel as pn
 import param
 
 
-from .lifecycle import CleanupErrors, _Mounts, _dispose_initializer, _reactive_data, _RootAcquisitionMixin
+from .lifecycle import CleanupErrors, CleanupRetries, _Mounts, _dispose_initializer, _reactive_data, _RootAcquisitionMixin
 
 
 _VIEWPORT_LAYOUT = files(__package__).joinpath("viewport.js").read_text(encoding="utf-8")
@@ -99,6 +99,9 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
         self._camera_wrappers = {}
         self._plot_models = {}
         self._disposed = False
+        self._closing = False
+        self._cleanup_retries = CleanupRetries()
+        self._resource_retries = {}
         self._relayout_sequence = 0
         self._figure_links = []
         self._mounts = _Mounts()
@@ -189,46 +192,70 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
             elif attempt is not None:
                 attempt["relayout_request"] = request
 
-    def _cleanup_resources(self, root, *, catch=Exception):
+    @staticmethod
+    def _clear_source(source):
+        if source.data:
+            source.data = {}
+
+    @staticmethod
+    def _clear_plot_model(model):
+        if model.data_sources or model.data or model.layout:
+            model.update(data_sources=[], data=[], layout={})
+
+    @staticmethod
+    def _retire_initializer(initializer):
+        _dispose_initializer(initializer)
+
+    def _cleanup_resources(self, root, *, catch=BaseException):
         errors = CleanupErrors(catch=catch)
-        keys = set(self._models) | set(self._camera_initializers) | set(self._camera_wrappers) | set(self._plot_models)
+        registries = (self._plot_models, self._camera_wrappers, self._camera_initializers)
+        keys = set(self._models) | set(self._resource_retries)
+        keys.update(key for registry in registries for key in registry)
         keys.update(item["root"].id for item in self._mounts.pending.values())
         if root is not None:
             keys = {root.id}
         for key in keys:
-            pending = [item for item in self._mounts.pending.values() if item["root"].id == key]
-            model = self._plot_models.pop(key, (None,))[0]
-            wrapper = self._camera_wrappers.pop(key, None)
-            initializer = self._camera_initializers.pop(key, None)
-            cached = self._models.get(key, (None,))[0]
-            models = [model, *[item["plot_model"] for item in pending]]
-            # A superclass can publish its exact-root cache before returning.
-            if cached is not None and hasattr(cached, 'data_sources'):
-                models.append(cached)
-            for model in {id(item):item for item in models if item is not None}.values():
-                for source in model.data_sources:
-                    errors.run(setattr, source, "data", {})
-                errors.run(model.update, data_sources=[], data=[], layout={})
-                model._callbacks.clear()
-                model._event_callbacks.clear()
-            wrappers = [wrapper, *[item["model"] for item in pending]]
-            for wrapper in {id(item):item for item in wrappers if item is not None}.values():
-                for child in wrapper.children[1:]:
-                    data = _reactive_data(child)
-                    if data is not None:
-                        errors.run(setattr, data, "target", None)
-                errors.run(setattr, wrapper, "children", [])
-            initializers = [initializer, *[item["initializer"] for item in pending]]
-            for initializer in {id(item):item for item in initializers if item is not None}.values():
-                for bootstrap, _ in list(initializer._models.values()):
-                    data = _reactive_data(bootstrap)
-                    if data is not None:
-                        errors.run(setattr, data, "target", None)
-                errors.run(_dispose_initializer, initializer)
-                errors.run(initializer._cleanup, root)
-                with param.parameterized.discard_events(initializer):
-                    errors.run(setattr, initializer, "target", None)
-                    errors.run(setattr, initializer, "relayout_request", None)
+            if key not in self._resource_retries:
+                journal = CleanupRetries()
+                entries = tuple(registry.get(key) for registry in registries)
+                model = entries[0][0] if entries[0] is not None else None
+                wrapper, initializer = entries[1:]
+                pending = [item for item in self._mounts.pending.values() if item["root"].id == key]
+                cached = self._models.get(key, (None,))[0]
+                models = [model, *[item["plot_model"] for item in pending]]
+                if cached is not None and hasattr(cached, "data_sources"):
+                    models.append(cached)
+                for model in {id(item):item for item in models if item is not None}.values():
+                    for source in list(model.data_sources):
+                        journal.add(self._clear_source, source)
+                    journal.add(self._clear_plot_model, model)
+                    journal.add_method(model._callbacks, "clear")
+                    journal.add_method(model._event_callbacks, "clear")
+                wrappers = [wrapper, *[item["model"] for item in pending]]
+                for wrapper in {id(item):item for item in wrappers if item is not None}.values():
+                    for child in list(wrapper.children[1:]):
+                        data = _reactive_data(child)
+                        if data is not None:
+                            journal.add(journal.set_attribute, data, "target", None)
+                    journal.add(journal.set_attribute, wrapper, "children", [])
+                initializers = [initializer, *[item["initializer"] for item in pending]]
+                for initializer in {id(item):item for item in initializers if item is not None}.values():
+                    for bootstrap, _ in list(initializer._models.values()):
+                        data = _reactive_data(bootstrap)
+                        if data is not None:
+                            journal.add(journal.set_attribute, data, "target", None)
+                    journal.add(self._retire_initializer, initializer)
+                    journal.add_method(initializer, "_cleanup", root)
+                    journal.add(journal.set_parameter, initializer, "target", None)
+                    journal.add(journal.set_parameter, initializer, "relayout_request", None)
+                self._resource_retries[key] = (journal, entries)
+            journal, entries = self._resource_retries[key]
+            journal.retry(errors)
+            if not journal.pending_count:
+                for registry, entry in zip(registries, entries):
+                    if registry.get(key) is entry:
+                        registry.pop(key, None)
+                self._resource_retries.pop(key)
         errors.raise_if_any()
 
     def _rollback_construction(self, root, *, children):
@@ -239,18 +266,24 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
         errors.raise_if_any()
 
     def _cleanup(self, root=None):
-        errors = CleanupErrors()
+        errors = CleanupErrors(catch=BaseException)
         errors.run(self._cleanup_resources, root)
         errors.run(super()._cleanup, root)
         errors.run(self._mounts.release, root, self)
         errors.raise_if_any()
 
     def _restore_figure_links(self):
-        for figure, name, original, installed in self._figure_links:
-            if getattr(figure, name) is installed:
-                setattr(figure, name, original)
-        self._figure_links.clear()
-        self._figure = None
+        errors = CleanupErrors(catch=BaseException)
+        for entry in list(self._figure_links):
+            def release(entry=entry):
+                figure, name, original, installed = entry
+                if getattr(figure, name) is installed:
+                    setattr(figure, name, original)
+                self._figure_links[:] = [item for item in self._figure_links if item is not entry]
+            errors.run(release)
+        if not self._figure_links:
+            self._figure = None
+        errors.raise_if_any()
 
     @param.depends("object", "link_figure", watch=True)
     def _update_figure(self):
@@ -269,16 +302,24 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
                               if getattr(figure, name) is not original]
 
     def close(self):
-        """Release all owned models and figure hooks; safe to call repeatedly."""
-        if self._disposed:
+        """Close permanently; repeat to resume unfinished physical releases."""
+        if self._closing:
             return
-        self._disposed = True
-        errors = CleanupErrors()
-        errors.run(self._restore_figure_links)
-        for initializer in list(self._camera_initializers.values()):
-            errors.run(_dispose_initializer, initializer)
-        with param.parameterized.discard_events(self):
-            self.object = None
-            self.visible = False
-        errors.run(self._mounts.dispose, self)
-        errors.raise_if_any()
+        self._closing = True
+        errors = CleanupErrors(catch=BaseException)
+        try:
+            if not self._disposed:
+                journal = self._cleanup_retries
+                journal.add_method(self, "_restore_figure_links")
+                for initializer in list(self._camera_initializers.values()):
+                    journal.add(self._retire_initializer, initializer)
+                journal.add(journal.set_parameter, self, "object", None)
+                journal.add(journal.set_parameter, self, "visible", False)
+                if self._resource_retries:
+                    journal.add_method(self, "_cleanup_resources", None)
+                journal.add_method(self._mounts, "dispose", self)
+                self._disposed = True
+            self._cleanup_retries.retry(errors)
+            errors.raise_if_any()
+        finally:
+            self._closing = False

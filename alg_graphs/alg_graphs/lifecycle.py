@@ -92,6 +92,23 @@ class CleanupRetries:
             self._pending.append(entry)
         return entry
 
+    @staticmethod
+    def call_method(owner, name, *args):
+        return getattr(owner, name)(*args)
+
+    def add_method(self, owner, name, *args):
+        return self.add(self.call_method, owner, name, *args)
+
+    @staticmethod
+    def set_attribute(owner, name, value):
+        if getattr(owner, name, object()) is not value:
+            setattr(owner, name, value)
+
+    @staticmethod
+    def set_parameter(owner, name, value):
+        with param.parameterized.discard_events(owner):
+            CleanupRetries.set_attribute(owner, name, value)
+
     def run(self, errors, function, *args):
         self._run_entry(errors, self.add(function, *args))
 
@@ -206,6 +223,8 @@ class _Mounts:
         self.roots = {}
         self.pending = {}
         self.disposing = False
+        self._dispose_retries = CleanupRetries()
+        self._dispose_roots = {}
 
     def add(self, root, doc, component):
         key = root.ref["id"]
@@ -264,17 +283,28 @@ class _Mounts:
         roots.update(self.pending_roots(component))
         return roots
 
+    @staticmethod
+    def _discard_owned_view(component, key):
+        view = pn.state._views.get(key)
+        if view is not None and view[0] is component:
+            pn.state._views.pop(key, None)
+
     def dispose(self, component):
         self.disposing = True
-        errors = CleanupErrors()
+        # Releasing a mount can remove it before another stage reports failure.
+        # Keep the exact component/root work independent of that discovery map.
         for key, root in self.roots_for_cleanup(component).items():
-            errors.run(component._cleanup, root)
-            errors.run(self.release, root, component)
-            view = pn.state._views.get(key)
-            # Never remove a caller's enclosing/shared view or its comm.
-            if view is not None and view[0] is component:
-                pn.state._views.pop(key, None)
+            if key in self._dispose_roots:
+                continue
+            self._dispose_roots[key] = root
+            self._dispose_retries.add_method(component, "_cleanup", root)
+            self._dispose_retries.add_method(self, "release", root, component)
+            self._dispose_retries.add(self._discard_owned_view, component, key)
+        errors = CleanupErrors(catch=BaseException)
+        self._dispose_retries.retry(errors)
         self.owner = lambda: None
+        if not self._dispose_retries.pending_count:
+            self._dispose_roots.clear()
         errors.raise_if_any()
 
 

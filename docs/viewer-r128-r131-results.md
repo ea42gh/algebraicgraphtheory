@@ -57,3 +57,32 @@ Both stacks pass 42 Chromium and 42 WebKit cases, all 145 cleanup regressions,
 All owned servers pass strict error checks and acknowledged zero-connection
 shutdown. R128's canonical push and GitHub mirror match at 09a1d2d before this
 next implementation checkpoint.
+
+
+## R130 — resumable nested physical disposal
+
+Pane and renderer close now retain unfinished work behind their terminal latches.
+Figure hooks release individually with exact identity checks; renderer buffers
+and parameter resets are independent stages. Mount disposal keeps root actions
+after live-map removal, and pane resource journals keep exact native sources,
+models, wrappers and initializers until release succeeds. Repaired methods resolve
+at retry time. Cancellation joins ordinary errors in independent cleanup; terminal
+flags are never reset. Successful physical effects are observed before retrying
+an after-effect fault. Caller replacements and retained Figure contents survive.
+
+Fifty-eight new Python cases cover standalone pane/renderer and GUI composition,
+whole/native partial hook failures, before/after effects, RuntimeError and
+KeyboardInterrupt, mount/source failures, locked renderer settings and weak
+collection with caller-retained Figures. Forty-six fail and twelve controls pass
+on the preceding source; all 203 cleanup tests pass with the changes. Public-parent
+retry assertions precede any explicit child cleanup. New native browser cases
+exercise linked views, native Figure/source releases, 2D/3D, ordinary/cancellation
+failures, repaired public GUI close and surviving independent caller input.
+
+
+Both stacks pass all 203 cleanup tests, 34 Chromium and 34 WebKit cases, 60 source
+checks and three companion/lifecycle/signal notebook executions. All 642 shipped
+JavaScript cases still pass. Strict frontend/backend/zero-connection shutdown
+checks remain unchanged. The R129 canonical and mirror refs match at 90854ce.
+This checkpoint expands cleanup ownership rather than using flag resets or
+manual child cleanup to make the parent retry appear successful.

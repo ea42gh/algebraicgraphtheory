@@ -881,3 +881,125 @@ def test_r125_close_retains_later_owned_provider_failure(monkeypatch,after):
     gui.close();gui.close()
     assert calls==['failed'] and pane._disposed and not pane._models and not layout._models
     assert not gui._cleanup_retries.pending_count
+
+
+
+def _r130_resources(mode):
+    from alg_graphs import GraphVisualization
+    gui=gui_fixture() if mode=='gui' else None
+    renderer=gui.vis if gui is not None else GraphVisualization(nx.path_graph(3),pos={i:(float(i),0.,.2*i) for i in range(3)})
+    pane=renderer.view();pane.get_root(Document())
+    if gui is not None:gui.view().get_root(Document())
+    return (gui if gui is not None else renderer if mode=='renderer' else pane),renderer,pane
+
+
+def _cleanup_error_leaves(error):
+    return [leaf for child in error.exceptions for leaf in _cleanup_error_leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+
+
+@pytest.mark.parametrize('mode',['pane','renderer','gui'])
+@pytest.mark.parametrize('boundary',['method','native-hook'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r130_nested_close_resumes_exact_figure_hook_release(monkeypatch,mode,boundary,after,error_type):
+    """A terminal child retains unfinished figure hooks; repaired public close resumes exact ownership."""
+    closer,renderer,pane=_r130_resources(mode);figure=renderer.fig;entries=list(pane._figure_links);assert len(entries)==7
+    primary=error_type('figure release');calls=[]
+    with monkeypatch.context() as scoped:
+        if boundary=='method':
+            native=pane._restore_figure_links
+            def release():
+                calls.append('effect')
+                if after:native()
+                raise primary
+            scoped.setattr(pane,'_restore_figure_links',release)
+        else:
+            target,name,original,installed=entries[0];native=type(figure).__setattr__
+            def release(instance,key,value):
+                if instance is target and key==name and value is original:
+                    calls.append('effect')
+                    if after:native(instance,key,value)
+                    raise primary
+                return native(instance,key,value)
+            scoped.setattr(type(figure),'__setattr__',release)
+        with pytest.raises(BaseException) as caught:closer.close()
+        assert all(e is primary for e in _cleanup_error_leaves(caught.value))
+    assert pane._disposed and not pane.visible and pane.object is None and not pane._models
+    if mode!='pane':assert renderer.closed and renderer.fig is None and renderer._builder is None
+    # Preserve a caller replacement of an exact installed method after failure.
+    caller=lambda *args,**kwargs:None
+    setattr(figure,entries[-1][1],caller)
+    closer.close();closer.close()
+    assert not getattr(getattr(closer,"_cleanup_retries",None),"pending_count",0) and not getattr(getattr(pane,"_cleanup_retries",None),"pending_count",0)
+    assert not pane._figure_links and pane._figure is None and not pane._models
+    assert all(getattr(f,n) is not installed for f,n,original,installed in entries)
+    assert getattr(figure,entries[-1][1]) is caller
+    assert calls==['effect']
+    renderer.close()
+
+
+@pytest.mark.parametrize('mode',['pane','renderer','gui'])
+@pytest.mark.parametrize('boundary',['mount','source'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r130_nested_close_retries_native_model_and_buffer_release(monkeypatch,mode,boundary,after,error_type):
+    """Model-root ownership and source buffers survive provider failure even after independent release removes the mount."""
+    closer,renderer,pane=_r130_resources(mode);model=next(iter(pane._plot_models.values()))[0]
+    source=next(s for s in model.data_sources if s.data);primary=error_type('native model release')
+    with monkeypatch.context() as scoped:
+        if boundary=='mount':
+            native=pane._mounts.dispose
+            def release(component):
+                if after:native(component)
+                raise primary
+            scoped.setattr(pane._mounts,'dispose',release)
+        else:
+            native=type(source).__setattr__
+            def release(instance,name,value):
+                if instance is source and name=='data' and not value:
+                    if after:native(instance,name,value)
+                    raise primary
+                return native(instance,name,value)
+            scoped.setattr(type(source),'__setattr__',release)
+        with pytest.raises(BaseException) as caught:closer.close()
+        assert all(e is primary for e in _cleanup_error_leaves(caught.value))
+    assert pane._disposed and not pane.visible
+    closer.close();closer.close()
+    assert not pane._models and not pane._plot_models and not pane._camera_wrappers and not pane._camera_initializers
+    assert not source.data and not model.data_sources and not model.data and not model.layout
+    assert not getattr(getattr(closer,"_cleanup_retries",None),"pending_count",0) and not getattr(getattr(pane,"_cleanup_retries",None),"pending_count",0)
+    renderer.close()
+
+
+@pytest.mark.parametrize('mode',['renderer','gui'])
+@pytest.mark.parametrize('metadata',['constant','readonly'])
+def test_r130_renderer_parameter_reset_failure_retains_only_unfinished_state(mode,metadata):
+    """A locked terminal renderer parameter cannot skip independent graph/model/buffer disposal."""
+    closer,renderer,pane=_r130_resources(mode);renderer.node_color='#123456';parameter=renderer.param.node_color
+    previous=getattr(parameter,metadata);setattr(parameter,metadata,True)
+    try:
+        with pytest.raises(TypeError):closer.close()
+        assert renderer.closed and renderer.fig is None and renderer._builder is None and not pane._models
+    finally:setattr(parameter,metadata,previous)
+    closer.close();closer.close();assert renderer.node_color==type(renderer).param.node_color.default
+    assert not getattr(getattr(closer,"_cleanup_retries",None),"pending_count",0)
+
+
+@pytest.mark.parametrize('mode',['pane','renderer','gui'])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r130_repaired_close_collects_pane_while_caller_keeps_figure(monkeypatch,mode,error_type):
+    """Released figure hooks no longer retain a disposed pane through a caller-owned Figure."""
+    import gc,weakref
+    def release_owner():
+        closer,renderer,pane=_r130_resources(mode);figure=renderer.fig;target,name,original,installed=pane._figure_links[0]
+        primary=error_type('native figure release');native=type(figure).__setattr__
+        def release(instance,key,value):
+            if instance is target and key==name and value is original:raise primary
+            return native(instance,key,value)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(type(figure),'__setattr__',release)
+            with pytest.raises(BaseException):closer.close()
+        closer.close();closer.close();renderer.close();primary.__traceback__=None
+        return weakref.ref(pane),figure
+    reference,figure=release_owner();gc.collect()
+    assert reference() is None and len(figure.data)>0

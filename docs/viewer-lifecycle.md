@@ -297,3 +297,24 @@ queue modification. The same captured payload is used for echo checks, acceptanc
 and enqueue. Native acceptance retains its separate confirmation policy. Supported
 providers may perform finite synchronous reentry and report exact failures; the
 adapter does not promise termination for endlessly reentrant or hostile getters.
+
+
+### Nested physical disposal (R130)
+
+Pane and renderer close APIs now latch logical terminal state separately from
+physical completion. Their retained release journals are enrolled before effects;
+repeated public close resolves current repaired methods and resumes only unfinished
+actions. Ordinary errors and cancellation cannot skip independent hook, parameter,
+model or buffer retirement. Reentrant close is inert while the current pass owns
+those actions; it never resets the terminal flag to reopen the object.
+
+Figure restoration removes each exact entry only after success or observation
+that the installed hook is already gone. After-effect failures do not reinstall
+or overwrite caller replacements. Per-root resource journals retain exact source,
+plot model, wrapper and initializer references until each release completes,
+even if Panel has removed its model cache. Mount disposal likewise retains exact
+root actions independently of the live mount map. This lets a repaired parent
+GUI close resume a linked standalone renderer pane without direct child cleanup
+assistance. Buffered graph state and locked renderer parameter resets remain
+independently retryable. These journals address local ownership contracts; they
+are not evidence of an upstream Plotly/HoloViews defect or a global monkeypatch.
