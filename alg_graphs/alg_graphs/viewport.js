@@ -271,8 +271,11 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
       if (axisRangePath.test(key)) return true;
       // Plotly accepts both complete axis objects and flattened attribute paths.
       // Normalize provenance only; the effective range still comes from Plotly.
-      return /^[xy]axis\d*$/.test(key) && value && typeof value === 'object' &&
-        Object.keys(value).some(part => axisRangePath.test(`${key}.${part}`));
+      if (!/^[xy]axis\d*$/.test(key)) return false;
+      // Null and empty whole-axis replacements reset its effective range. A
+      // nonempty styling patch still belongs to projection, not user intent.
+      return value === null || (value && typeof value === 'object' &&
+        (Object.keys(value).length === 0 || Object.keys(value).some(part => axisRangePath.test(`${key}.${part}`))));
     });
     const settled = event => observe(event, !changesAxisRange(event));
     const moving = event => {if (target_view.model.viewport_update_policy !== 'mouseup') observe(event, false);};

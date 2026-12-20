@@ -2703,12 +2703,12 @@ def test_camera_retirement_retries_detach_and_old_callbacks_stay_inert(browser,v
           const v=cameraTarget,el=v.container,name=options.event==='wheel'?'removeEventListener':'removeListener',remove=el[name];let armed=true;
           window.oldCameraRetire=v._alg_graphs_dispose;window.cameraPublications=0;
           v.model.properties.relayout_data.change.connect(()=>cameraPublications++);
-          el[name]=function(event,...args){if(armed&&event===options.event){armed=false;window.oldCameraCallback=args[0];if(options.after_effect)remove.call(this,event,...args);throw Error('expected camera retirement failure');}return remove.call(this,event,...args);};
-          window.restoreCameraRemover=()=>{el[name]=remove;};
+          el[name]=function(event,...args){if(armed&&event===options.event){window.oldCameraCallback=args[0];if(options.after_effect)remove.call(this,event,...args);throw Error('expected camera retirement failure');}return remove.call(this,event,...args);};
+          window.restoreCameraRemover=()=>{armed=false;el[name]=remove;};
           cameraInitializers[0].model.data.disposed=true;
         }""",dict(event=event,after_effect=after_effect))
         try:
-            page.wait_for_function('()=>cameraRetirementErrors.length===1')
+            page.wait_for_function('()=>cameraRetirementErrors.length>=1')
             assert page.evaluate('()=>cameraTarget._alg_graphs_dispose===oldCameraRetire')
             result=page.evaluate("""()=>{let count=0,tracking=false;const raf=requestAnimationFrame;
               window.requestAnimationFrame=function(...args){if(tracking)count++;return raf.apply(this,args);};
@@ -2733,8 +2733,8 @@ def test_camera_retirement_retries_detach_and_old_callbacks_stay_inert(browser,v
         expect(plot(page)).to_have_count(0);page.get_by_label('Independent viewport caller',exact=True).fill('caller after camera recovery')
     report=tmp_path/'camera-retirement.json'
     with pytest.raises(AssertionError,match='expected camera retirement failure'):recorder.finish(report)
-    packet=json.loads(report.read_text(encoding='utf-8'));assert packet['closed'] and len(packet['errors'])==1
-    assert packet['errors'][0]['event']=='pageerror'
+    packet=json.loads(report.read_text(encoding='utf-8'));assert packet['closed'] and packet['errors']
+    assert all(error['event']=='pageerror' and 'expected camera retirement failure' in error['message'] for error in packet['errors'])
 
 
 @pytest.mark.parametrize('already_applied',[False,True])
@@ -3496,7 +3496,7 @@ def test_native_render_intent_rejection_is_exact_and_recovers(page,viewer_url):
 
 @pytest.mark.parametrize('policy',['continuous','throttle'])
 @pytest.mark.parametrize('phase',['owned','native_render'])
-@pytest.mark.parametrize('form',['flat','indexed','nested','flat-auto','nested-auto'])
+@pytest.mark.parametrize('form',['flat','indexed','nested','flat-auto','nested-auto','null-axis','empty-axis','flat-reset'])
 def test_axis_input_provenance_equivalent_updates_survive_overlap(page,viewer_url,policy,phase,form):
     """R113: actual equivalent axis patches supersede old owned/render work and retain effective Plotly ranges."""
     page.goto(viewer_url+'?ownership_probe=r111&dimension=2'+('&single=1' if phase=='native_render' else ''));plot(page).first.wait_for()
@@ -3520,12 +3520,12 @@ def test_axis_input_provenance_equivalent_updates_survive_overlap(page,viewer_ur
         page.wait_for_function('()=>typeof releaseAxisInput==="function"')
         result=page.evaluate("""async options=>{const v=axisA;
           if(options.phase==='native_render')await publishAxisInput({'xaxis.range':[3,5]});
-          const patches={flat:{'xaxis.range':[7,9]},indexed:{'xaxis.range[0]':7,'xaxis.range[1]':9},nested:{xaxis:{range:[7,9]}},'flat-auto':{'xaxis.autorange':true},'nested-auto':{xaxis:{autorange:true}}};
+          const patches={flat:{'xaxis.range':[7,9]},indexed:{'xaxis.range[0]':7,'xaxis.range[1]':9},nested:{xaxis:{range:[7,9]}},'flat-auto':{'xaxis.autorange':true},'nested-auto':{xaxis:{autorange:true}},'null-axis':{xaxis:null},'empty-axis':{xaxis:{}},'flat-reset':{'xaxis.range':null}};
           await publishAxisInput(patches[options.form]);const expected=structuredClone(v.container._fullLayout.xaxis.range),accepted=structuredClone(v.model._alg_graphs_viewport_state.viewport['xaxis.range']);
           releaseAxisInput();for(let i=0;i<4;i++)await Promise.all(axisViews.map(v=>v._plot_promise));
           return {expected,accepted,model:v.model.viewport['xaxis.range'],displays:axisViews.map(v=>v.container._fullLayout.xaxis.range)};
         }""",dict(phase=phase,form=form))
-        if 'auto' not in form:assert result['expected']==[7,9]
+        if form in ('flat','indexed','nested'):assert result['expected']==[7,9]
         assert result['accepted']==result['expected']==result['model']
         assert all(r==result['expected'] for r in result['displays'])
     finally:page.evaluate('()=>{Plotly.relayout=axisRelayout;Plotly.react=axisReact;releaseAxisInput();}')

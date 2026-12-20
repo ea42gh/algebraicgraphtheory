@@ -1081,6 +1081,9 @@ const axisPatchForms = range => [
   ['nested',{xaxis:{range}}],
   ['flat-auto',{'xaxis.autorange':true}],
   ['nested-auto',{xaxis:{autorange:true}}],
+  ['null-axis',{xaxis:null}],
+  ['empty-axis',{xaxis:{}}],
+  ['flat-reset',{'xaxis.range':null}],
 ];
 for(const policy of ['continuous','mouseup','throttle']) for(const replacement of [false,true])
 for(const [form,event] of axisPatchForms([7,9])) test(`axis input provenance preserves equivalent owned overlap (${policy},${form},replacement=${replacement})`,async()=>{
