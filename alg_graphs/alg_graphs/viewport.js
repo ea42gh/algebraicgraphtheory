@@ -73,7 +73,8 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   // This state survives replacement of the axis adapter and publisher factory.
   const viewportState = target_view.model._alg_graphs_viewport_state ??=
     {sequence:0, viewport:null, pendingAxes:0, published:false, origin:'owned', owner:null,
-      committed:structuredClone(target_view.model.viewport)};
+      committed:structuredClone(target_view.model.viewport), committedSequence:0};
+  viewportState.committedSequence ??= viewportState.sequence;
   const nativeOwner = Symbol('native viewport owner');
   let pendingAxes = 0, axisContribution = true, inputBinding = null;
   const pendingInput = [];
@@ -85,7 +86,10 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
       viewportState.owner = native ? nativeOwner : null;
     }
     viewportState.published = !native || equalViewport(target_view.model.viewport, viewport);
-    if (viewportState.published) viewportState.committed = structuredClone(viewport);
+    if (viewportState.published) {
+      viewportState.committed = structuredClone(viewport);
+      viewportState.committedSequence = viewportState.sequence;
+    }
     return viewportState.sequence;
   };
   const currentViewport = intent => intent === viewportState.sequence;
@@ -93,18 +97,20 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   const staleRender = () => [...renders].some(render => render.sequence !== viewportState.sequence);
   let retainedRestore = null;
   const commitPublication = frame => {
-    if (frame.projection || !currentViewport(frame.intent)) return;
-    // A setter can throw before or after its effect, and even a getter can
-    // synchronously submit newer intent. Commit only the effective exact frame.
+    if (frame.projection || frame.retirement || frame.intent < viewportState.committedSequence) return;
+    // Accepted intent and confirmed-write order are independent. A stale frame
+    // may confirm an effective write beneath newer pending input, but must not
+    // replace a later confirmation or revive an explicitly retired frame.
     const effective = equalViewport(target_view.model.viewport, frame.viewport);
-    if (effective && currentViewport(frame.intent)) {
+    if (effective && !frame.retirement && frame.intent >= viewportState.committedSequence) {
       viewportState.committed = structuredClone(frame.viewport);
-      viewportState.published = true; viewportState.owner = null;
+      viewportState.committedSequence = frame.intent;
+      if (currentViewport(frame.intent)) {viewportState.published = true; viewportState.owner = null;}
     }
   };
   const retireIntent = () => {
     // Close can reenter from inside the setter on either side of its effect.
-    if (publication) commitPublication(publication);
+    for (let frame = publication; frame; frame = frame.previous) commitPublication(frame);
     if (viewportState.owner === nativeOwner && viewportState.origin === 'native' && !viewportState.published) {
       // Logical retirement precedes every provider call. The exact unfinished
       // model write remains owned independently of timer/listener cancellation.
@@ -174,8 +180,9 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
   };
   const publishViewport = (viewport, intent, projection = false) => {
     if (dead() || !installed || (!projection && !currentViewport(intent)) || (target_view._settingViewport && !settingOwner)) return;
-    const frame = {viewport:structuredClone(viewport), intent, projection, retirement:null, lease:claimSetting(undefined)};
-    const previous = publication, previousProjection = target_view.model._alg_graphs_viewport_projection;
+    const previous = publication;
+    const frame = {viewport:structuredClone(viewport), intent, projection, retirement:null, previous, lease:claimSetting(undefined)};
+    const previousProjection = target_view.model._alg_graphs_viewport_projection;
     const previousNative = target_view.model._alg_graphs_native_publication;
     if (projection) target_view.model._alg_graphs_viewport_projection = frame;
     else target_view.model._alg_graphs_native_publication = frame;

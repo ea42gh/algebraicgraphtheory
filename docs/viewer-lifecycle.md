@@ -241,3 +241,13 @@ retirement completes. Repair that provider or metadata and call the same public
 close again. Only unfinished releases run. The plan may retain completed component
 identities until the entire inventory completes, preventing object-id reuse during
 repaired discovery; it does not repeat their physical releases.
+
+
+### Accepted viewport and confirmed history
+
+Latest accepted input and latest confirmed model write have independent sequence
+orders. A newer failed/unpublished request cannot erase an earlier effective
+confirmed write. Confirming that earlier frame updates history without promoting
+it to latest accepted input. A later confirmed write wins over older frames.
+Native retirement chooses the confirmed snapshot after checking active nested
+frames; explicit retirement prevents a frame from being revived by a late effect.

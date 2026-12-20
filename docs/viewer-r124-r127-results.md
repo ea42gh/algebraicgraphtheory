@@ -41,3 +41,22 @@ all 145 cleanup tests, three notebooks and 12 native browser cases per engine on
 each stack; the broader 40-case matrix per engine also passes. All contexts and
 owned servers pass strict frontend/backend shutdown checks. Repeated public close
 drains the retained plan after provider/metadata repair; caller widgets survive.
+
+## R126 — confirmed-write history independent of accepted intent
+
+The model now records confirmed-write sequence separately from latest accepted
+input. A stale outer frame can confirm an effective write beneath newer pending
+input; it cannot replace a later confirmation or reactivate an explicitly retired
+frame. Getter reentry is checked against confirmed order after inspection. Nested
+retirement examines the active frame chain before choosing a retained snapshot.
+Transient chains are removed by the existing exact frame/lease cleanup.
+
+An independent request/effect/cancellation oracle adds 48 histories across
+continuous/throttled policy, one/shared roots, before/after/healthy newer writes,
+caught/propagated errors and retirement inside/outside the nested setter. Eight
+checks fail on the baseline and forty controls pass. All 577 shipped JavaScript
+cases pass after the change. Both stacks execute all three notebooks and pass 26
+Chromium and 26 WebKit cases, including 12 new real native publication histories
+plus retained restoration/late-effect controls. Native probes use real Plotly and
+Bokeh with controlled synchronous publisher/retirement boundaries; they do not
+claim ordinary pointer gestures alone reproduce injected provider errors.

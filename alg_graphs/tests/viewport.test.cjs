@@ -1242,3 +1242,44 @@ for(const getterFault of [false,true])test(`R122 publication reconciliation repo
  assert.deepEqual(Array.from(model.viewport['xaxis.range']),[11,13]);
  assert.deepEqual(Array.from(model._alg_graphs_viewport_state.committed['xaxis.range']),[11,13]);
 });
+
+
+class EffectiveWriteOracle {
+  constructor(initial) {this.requests=[{range:initial,written:true,cancelled:false}];this.accepted=this.requests[0];}
+  request(range) {const entry={range,written:false,cancelled:false};this.requests.push(entry);this.accepted=entry;return entry;}
+  effect(entry) {if(!entry.cancelled)entry.written=true;}
+  get confirmed() {return this.requests.findLast(entry=>entry.written&&!entry.cancelled).range;}
+  retire() {if(!this.accepted.written)this.accepted.cancelled=true;this.accepted=this.requests.findLast(entry=>entry.written&&!entry.cancelled);}
+}
+for(const policy of ['continuous','throttle'])for(const shared of [false,true])for(const effect of ['before','after','none'])for(const caught of [false,true])for(const during of [false,true])
+test(`R126 effective history survives newer failure (${policy},shared=${shared},${effect},caught=${caught},during=${during})`,async()=>{
+ const roots=shared?sharedIntentFixture():[viewportOrderFixture()],a=roots[0],model=a.target.model;
+ a.native([1,3]);await settleIntent(roots);model.viewport_update_policy=policy;a.target._updateSetViewportFunction();
+ const oracle=new EffectiveWriteOracle([1,3]),outer=oracle.request([7,9]),descriptor=Object.getOwnPropertyDescriptor(model,'viewport'),error=Error('nested write');
+ let first=true,second=true,newer;
+ Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){
+  const range=JSON.stringify(next['xaxis.range']);
+  if(first&&range==='[7,9]'){
+   first=false;oracle.effect(outer);descriptor.set(next);newer=oracle.request([11,13]);
+   const publish=()=>{a.native(newer.range);a.flush();};
+   if(caught){try{publish();}catch(e){if(e!==error)throw e;}}else publish();
+   return;
+  }
+  if(second&&range==='[11,13]'){
+   second=false;if(effect!=='before'){oracle.effect(newer);descriptor.set(next);}
+   if(during){oracle.retire();a.target._alg_graphs_native_lifecycle.terminate();}
+   if(effect!=='none')throw error;
+   return;
+  }return descriptor.set(next);
+ }});
+ const publish=()=>{a.native(outer.range);a.flush();};
+ if(!caught&&effect!=='none')assert.throws(publish,e=>e===error);else publish();
+ const state=model._alg_graphs_viewport_state;
+ assert.deepEqual(Array.from(state.committed['xaxis.range']),oracle.confirmed);
+ assert.deepEqual(Array.from(state.viewport['xaxis.range']),oracle.accepted.range);
+ assert.equal(state.published,oracle.accepted.written);
+ oracle.retire();a.target._alg_graphs_native_lifecycle.terminate();a.target._alg_graphs_native_lifecycle.terminate();await settleIntent(roots.slice(1));
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),oracle.confirmed);
+ assert.deepEqual(Array.from(state.committed['xaxis.range']),oracle.confirmed);
+ for(const f of roots.slice(1))assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),oracle.confirmed);
+});

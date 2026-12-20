@@ -3818,3 +3818,46 @@ def test_complete_gui_close_resumes_after_discovery_or_locked_widget(page,viewer
     expect(plot(page)).to_have_count(0)
     caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after resumable close');caller.press('Tab')
     expect(page.locator('[data-recovery-caller]')).to_have_text('caller after resumable close')
+
+
+@pytest.mark.parametrize('shared',[False,True])
+@pytest.mark.parametrize('effect',['before','after','none'])
+@pytest.mark.parametrize('during',[False,True])
+def test_confirmed_write_history_survives_nested_native_failure(page,viewer_url,shared,effect,during):
+    """R126: earlier effective writes remain confirmed beneath newer unpublished input and nested retirement."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2'+('' if shared else '&single=1'));plot(page).first.wait_for()
+    page.evaluate('()=>{window.historyViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('n=>historyViews.length===n&&historyViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)',arg=3 if shared else 1)
+    result=page.evaluate("""async options=>{
+      const roots=historyViews,a=roots[options.shared?1:0],model=a.model;
+      model.viewport_update_policy='continuous';await Plotly.relayout(a.container,{'xaxis.range':[1,3]});
+      for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
+      const own=Object.getOwnPropertyDescriptor(model,'viewport');let proto=model,descriptor;
+      while(proto&&!descriptor){descriptor=Object.getOwnPropertyDescriptor(proto,'viewport');proto=Object.getPrototypeOf(proto);}
+      const expected=Error('expected nested publication');let outer=true,nested=true,caught=false;
+      Object.defineProperty(model,'viewport',{configurable:true,get(){return descriptor.get.call(this);},set(next){
+        const range=JSON.stringify(next['xaxis.range']);
+        if(outer&&range==='[7,9]'){outer=false;descriptor.set.call(this,next);a._setViewport({'xaxis.range':[11,13]});return;}
+        if(nested&&range==='[11,13]'){
+          nested=false;if(options.effect!=='before')descriptor.set.call(this,next);
+          if(options.during)a._alg_graphs_native_lifecycle.terminate();
+          if(options.effect!=='none')throw expected;
+          return;
+        }return descriptor.set.call(this,next);
+      }});
+      try{
+        try{await Plotly.relayout(a.container,{'xaxis.range':[7,9]});}catch(error){if(error!==expected)throw error;caught=true;}
+        const state=model._alg_graphs_viewport_state;
+        const intermediate={accepted:structuredClone(state.viewport['xaxis.range']),committed:structuredClone(state.committed['xaxis.range']),published:state.published};
+        a._alg_graphs_native_lifecycle.terminate();a._alg_graphs_native_lifecycle.terminate();
+        for(let i=0;i<4;i++)await Promise.all(roots.filter(v=>v!==a).map(v=>v._plot_promise));
+        return {caught,intermediate,model:model.viewport['xaxis.range'],accepted:state.viewport['xaxis.range'],committed:state.committed['xaxis.range'],published:state.published,
+          frames:model._alg_graphs_native_publication===undefined,setting:!!a._settingViewport,displays:roots.filter(v=>v!==a).map(v=>v.container._fullLayout.xaxis.range)};
+      }finally{if(own)Object.defineProperty(model,'viewport',own);else delete model.viewport;}
+    }""",dict(shared=shared,effect=effect,during=during))
+    confirmed=[7,9] if effect=='before' else [11,13]
+    accepted=confirmed if during else [11,13]
+    assert result==dict(caught=effect!='none',intermediate=dict(accepted=accepted,committed=confirmed,published=during or effect!='before'),model=confirmed,accepted=confirmed,
+                        committed=confirmed,published=True,frames=True,setting=False,displays=[confirmed,confirmed] if shared else [])
+    page.get_by_role('button',name='Close viewport graph',exact=True).click();expect(plot(page)).to_have_count(0)
+    page.get_by_label('Independent viewport caller',exact=True).fill('caller after confirmed write history')
