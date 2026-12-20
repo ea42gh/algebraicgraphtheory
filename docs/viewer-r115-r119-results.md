@@ -119,3 +119,46 @@ All 494 shipped JS cases pass on this checkpoint. Full Python/package acceptance
 is running separately. Cross-phase qualification found one additional retained
 restoration/projection interaction, documented in the plan; its correction and
 final hosted results follow below rather than being treated as a passing control.
+
+## Cross-phase R116 follow-through and local acceptance
+
+R119 checkpoint: 12c6092. A further failing JS history showed that the pending
+predicate covered unpublished native input but omitted unpublished retained state.
+A surviving native projection could therefore supersede a failed restoration.
+Include both non-owned unpublished states. Intentional newer input still advances
+its sequence and invalidates the old release; style/resize projections do not.
+
+The additional test is red before the predicate correction and all 310 viewport
+cases pass after it (495 shipped JS cases total). Native cases use an explicitly
+marked Plotly property projection followed by a real tick-style relayout while
+restoration is unfinished. Assert unchanged accepted sequence, repaired model and
+both surviving displays, with and without genuine newer input. This is scoped
+viewer protocol verification, not a claim of an ordinary failing mouse operation.
+
+| Local acceptance | Current | Minimum |
+| --- | --- | --- |
+| Full Python suite at R119 checkpoint | 2,088 passed | 2,088 passed |
+| Notebook/template source checks | 57 passed | 57 passed |
+| Final companion/lifecycle/signal notebooks | 3 executed | 3 executed |
+| Final restoration + camera Chromium matrix | 14 passed | 14 passed |
+| Final restoration + camera WebKit matrix | 14 passed | 14 passed |
+| Fresh editable/isolated-wheel smoke after final asset change | Passed | Passed |
+| All shipped Python/JS files match fresh wheel bytes | 34 | 34 |
+
+Accepted per-step JUnit reports total 296 native test executions per stack; all
+12 owned servers per stack acknowledge shutdown with zero connections and pass
+the strict backend guard. These are overlapping regression histories, not 592
+independent statistical performance samples. Original failed probes remain
+separate. Final hosted jobs rerun the full Python suite and all notebooks against
+the exact final source, including the last one-line asset predicate change.
+
+## Assessment pending hosted acceptance
+
+The engineering assessment is provisionally 4.2/5 after local corrections, versus
+4.0 in the independent review. Final hosted outcome and the seven-criterion
+assessment are recorded below after completion. Private Panel coupling, wider
+version/platform qualification, actual spoken assistive technology, physical GPU
+memory disposal and representative p95/retained-memory budgets remain limitations.
+No colormap cache/buffer design or normal update hot path was replaced by this
+work. Cleanup journals retain only unfinished releases; pass identities and staged
+acquisition entries are released after each attempt.

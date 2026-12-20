@@ -3555,9 +3555,8 @@ def test_subscription_cleanup_retry_preserves_caller(page,viewer_url,dimension,l
     expect(page.get_by_role('button',name='Refresh viewport graph',exact=True)).to_be_disabled()
 
 
-@pytest.mark.parametrize('after',[False,True])
-@pytest.mark.parametrize('newer',[False,True])
-def test_retained_viewport_restoration_retries_without_overwriting_successor(page,viewer_url,after,newer):
+@pytest.mark.parametrize('after,newer,projection',[(after,newer,False) for after in [False,True] for newer in [False,True]]+[(False,newer,True) for newer in [False,True]])
+def test_retained_viewport_restoration_retries_without_overwriting_successor(page,viewer_url,after,newer,projection):
     """R116: native setter failures retain exact restoration ownership until repair or newer intent."""
     page.goto(viewer_url+'?ownership_probe=r111&dimension=2');plot(page).first.wait_for()
     page.evaluate('()=>{window.restoreViews=('+_RENDERER_VIEWS+')();}')
@@ -3581,16 +3580,22 @@ def test_retained_viewport_restoration_retries_without_overwriting_successor(pag
       }});
       try{
         try{a._alg_graphs_native_lifecycle.terminate();}catch(error){if(error!==expected)throw error;caught=true;}
+        const retiredSequence=model._alg_graphs_viewport_state.sequence;
+        if(options.projection){
+          await Plotly.relayout(b.container,{'xaxis.range':[-9,-7],_update_from_property:true});
+          await Plotly.relayout(b.container,{xaxis:{tickfont:{size:19}}});
+        }
+        const projection_preserved=model._alg_graphs_viewport_state.sequence===retiredSequence;
         if(options.newer)model.viewport={'xaxis.range':[11,13]};
         armed=false;a._alg_graphs_native_lifecycle.terminate();a._alg_graphs_native_lifecycle.terminate();
         for(let i=0;i<4;i++)await Promise.all([b,c].map(v=>v._plot_promise));
-        return {caught,writes,model:model.viewport['xaxis.range'],accepted:model._alg_graphs_viewport_state.viewport['xaxis.range'],
+        return {caught,writes,projection_preserved,model:model.viewport['xaxis.range'],accepted:model._alg_graphs_viewport_state.viewport['xaxis.range'],
           published:model._alg_graphs_viewport_state.published,pending:a._alg_graphs_native_lifecycle.restorationPending,
           displays:[b,c].map(v=>v.container._fullLayout.xaxis.range)};
       }finally{if(own)Object.defineProperty(model,'viewport',own);else delete model.viewport;}
-    }""",dict(after=after,newer=newer))
+    }""",dict(after=after,newer=newer,projection=projection))
     expected=[11,13] if newer else [1,3]
-    assert result==dict(caught=True,writes=1,model=expected,accepted=expected,published=True,pending=False,displays=[expected,expected])
+    assert result==dict(caught=True,writes=1,projection_preserved=True,model=expected,accepted=expected,published=True,pending=False,displays=[expected,expected])
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after restoration retry')

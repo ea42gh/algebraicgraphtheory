@@ -1154,3 +1154,17 @@ test('retained restoration getter reentry cannot overwrite newer accepted intent
  assert.equal(a.target._alg_graphs_native_lifecycle.restorationPending,false);
  for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[11,13]);
 });
+
+test('unfinished retained restoration keeps later native projections subordinate',async()=>{
+ const roots=sharedIntentFixture(),[a,b,c]=roots;a.native([1,3]);await settleIntent(roots);a.native([7,9]);
+ const model=a.target.model,descriptor=Object.getOwnPropertyDescriptor(model,'viewport');
+ model._alg_graphs_viewport_projection={viewport:{'xaxis.range':[-5,-3]}};model.viewport={'xaxis.range':[-5,-3]};delete model._alg_graphs_viewport_projection;
+ const error=Error('retained before-effect fault');let armed=true;
+ Object.defineProperty(model,'viewport',{configurable:true,get:descriptor.get,set(next){if(armed&&JSON.stringify(next['xaxis.range'])==='[1,3]')throw error;return descriptor.set(next);}});
+ assert.throws(()=>a.target._alg_graphs_native_lifecycle.terminate(),e=>e===error);
+ b.target.container._fullLayout.xaxis.range=[-9,-7];b.target._reacting=true;b.target._setViewport({'xaxis.range':[-9,-7]});b.target._reacting=false;
+ armed=false;a.target._alg_graphs_native_lifecycle.terminate();await settleIntent([b,c]);
+ assert.deepEqual(Array.from(model.viewport['xaxis.range']),[1,3]);
+ assert.deepEqual(Array.from(model._alg_graphs_viewport_state.viewport['xaxis.range']),[1,3]);
+ for(const f of [b,c])assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[1,3]);
+});

@@ -89,7 +89,7 @@ if (target_view && !target_view._alg_graphs_native_lifecycle &&
     return viewportState.sequence;
   };
   const currentViewport = intent => intent === viewportState.sequence;
-  const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.origin === 'native' && !viewportState.published);
+  const pendingViewport = () => viewportState.pendingAxes > 0 || (viewportState.origin !== 'owned' && !viewportState.published);
   const staleRender = () => [...renders].some(render => render.sequence !== viewportState.sequence);
   let retainedRestore = null;
   const retireIntent = () => {

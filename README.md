@@ -1,6 +1,6 @@
 # Graph viewer and graph signal processing course
 
-Current corrective work and remaining release gates are tracked in the [quality follow-through plan](docs/viewer-quality-execution.md) and [independent review with ordered fixes](docs/viewer-quality-followthrough-review.md).
+The [R115–R119 plan](docs/viewer-r115-r119-plan.md) and [results](docs/viewer-r115-r119-results.md) track the latest ordered corrections and verification. Earlier corrective work and remaining release gates are tracked in the [quality follow-through plan](docs/viewer-quality-execution.md) and [independent review with ordered fixes](docs/viewer-quality-followthrough-review.md).
 
 Develop a reusable graph viewer and a Jupyter notebook course for graduate
 engineering students. Existing algebraic graph theory notebooks provide source
@@ -76,9 +76,9 @@ python scripts/check_notebooks.py --execute
 python -m pytest alg_graphs/tests
 ```
 
-GitLab CI requires both pinned compatibility stacks, the complete Python suite,
+GitLab and GitHub CI require both pinned compatibility stacks, the complete Python suite,
 notebook execution, packaging/import checks and actual browser workflows. Local
-results and the hosted quota blocker are recorded in the release audit. No project license has been selected yet.
+results and remaining platform gates are recorded in the release audit; [GitHub Actions results](docs/github-actions-results.md) distinguish hosted execution from the GitLab quota blocker. No project license has been selected yet.
 See [setup validation](docs/setup-status.md) for the local results and limitations.
 
 Configuration references: [Python packaging guide](https://packaging.python.org/en/latest/guides/writing-pyproject-toml/)
