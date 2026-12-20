@@ -3594,3 +3594,26 @@ def test_retained_viewport_restoration_retries_without_overwriting_successor(pag
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
     page.get_by_label('Independent viewport caller',exact=True).fill('caller after restoration retry')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('cancel',[False,True])
+def test_staged_slider_failure_recovers_native_controls_and_close(page,viewer_url,dimension,after,cancel):
+    """R117: failed public mount drains staged models and commit handles before a real interactive remount."""
+    page.goto(viewer_url+f'?recovery_step=r117&dimension={dimension}&after={int(after)}&cancel={int(cancel)}')
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered')
+    packet=json.loads(state.text_content())
+    assert packet==dict(phase='recovered',drained=True,models=1,error='KeyboardInterrupt' if cancel else 'ValueError')
+    plot(page).wait_for()
+    if dimension==3:
+        tab(page,'Camera');radius=page.get_by_label('Camera r',exact=True)
+        before=float(radius.get_attribute('aria-valuenow'));radius.press('ArrowRight')
+        wait_plot(page,"(p,r)=>p._fullLayout?.scene?._scene&&Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))>r",before)
+    tab(page,'Nodes');number(page,'Node size',33)
+    wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===33:Array.from(s).every(x=>x===33);}")
+    page.get_by_role('button',name='Close recovered viewer',exact=True).click()
+    expect(state).to_contain_text('closed');expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after remount');caller.press('Tab')
+    expect(page.locator('[data-recovery-caller]')).to_have_text('caller after remount')

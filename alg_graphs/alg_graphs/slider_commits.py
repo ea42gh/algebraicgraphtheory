@@ -38,24 +38,60 @@ class _CameraSliderCommits(pn.pane.base.Pane):
         self._revision=0
         self._disposed=False
         self._cleanup_attempts={}
+        self._acquiring=set()
         self._closing=False
         super().__init__(height=0,width=0,margin=0)
 
     def _get_model(self,doc,root=None,parent=None,comm=None):
         if self._disposed:raise RuntimeError('Camera slider service is closed')
         owner=self._owner()
+        if owner is None or owner.closed:raise RuntimeError('Camera slider owner is closed')
+        # Repair only unfinished roots, preserving independently committed mounts.
+        for key in list(self._cleanup_attempts):
+            mounted=self._roots.get(key)
+            if mounted is not None:self._cleanup(mounted)
+        if self._disposed or owner.closed:raise RuntimeError('Camera slider service is closed')
         wrapper=Column(height=0,width=0,margin=0,spacing=0)
         root=root or wrapper
-        targets={widget._models[root.id][0].id:axis for axis,widget in owner._camera_widgets().items()}
+        key=root.id
+        if key in self._acquiring:raise RuntimeError('Camera slider root is already being acquired')
+        targets={widget._models[key][0].id:axis for axis,widget in owner._camera_widgets().items()}
         initializer=SliderCommitInitializer(targets=targets,revision=self._revision,height=0,width=0,margin=0)
         subscriptions=_Subscriptions(owner)
-        subscriptions.watch(initializer,owner._on_camera_slider_commit,'commit')
-        wrapper.children=[initializer._get_model(doc,root,wrapper,comm)]
-        self._models[root.id]=(wrapper,parent)
-        self._roots[root.id]=root
-        self._initializers[root.id]=initializer
-        self._subscriptions[root.id]=subscriptions
-        return wrapper
+        def claim():
+            self._models[key]=(wrapper,parent)
+            self._roots[key]=root
+            self._initializers[key]=initializer
+            self._subscriptions[key]=subscriptions
+        def require_live():
+            if self._disposed or owner.closed:
+                raise RuntimeError('Camera slider service is closed')
+            if self._initializers.get(key) is not initializer:
+                raise RuntimeError('Camera slider acquisition was released during construction')
+        self._acquiring.add(key)
+        claim()
+        try:
+            subscriptions.watch(initializer,owner._on_camera_slider_commit,'commit')
+            require_live()
+            model=initializer._get_model(doc,root,wrapper,comm)
+            require_live()
+            wrapper.children=[model]
+            require_live()
+            return wrapper
+        except BaseException as primary:
+            # A reentrant close may have drained the published stage before its
+            # provider returned a late effect. Reclaim those exact local owners.
+            claim()
+            errors=CleanupErrors(catch=BaseException)
+            if owner.closed:
+                owner._cleanup_retries.run(errors,self.close)
+            else:
+                owner._cleanup_retries.run(errors,self._cleanup,root)
+            if errors.errors:
+                raise BaseExceptionGroup('Slider acquisition and rollback failed',[primary,*errors.errors]) from None
+            raise
+        finally:
+            self._acquiring.discard(key)
 
     def set_revision(self,revision):
         self._revision=revision

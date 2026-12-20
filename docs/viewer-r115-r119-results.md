@@ -52,3 +52,32 @@ exception is checked synchronously, so unexpected frontend errors still fail.
 
 The oracle is intentionally small: it adds cross-phase ownership checks but is
 not an exhaustive generated model of every private Panel/native render transition.
+
+## R117 — Staged slider construction and rollback ownership
+
+R116 checkpoint: 1bb600c. Register exact root/initializer/subscription/model owners
+before the first provider can have effects. Liveness checks prevent late commits.
+If a provider returns after reentrant close, reclaim its exact staged resources;
+rollback failures stay in the GUI's public cleanup journal even after fields clear.
+Repair unfinished roots without touching committed siblings. A reentrant sibling
+cleanup may remove a retry snapshot entry; absent roots are skipped safely.
+
+The initial 12-case addition produces ten baseline failures (two reentry controls
+already pass). Additional late-effect cleanup-fault tests verify public retry on
+an already closed GUI. A new two-root retry counterexample fails with KeyError
+before the final sibling-presence correction, then passes on both stacks.
+
+| Check | Current | Minimum |
+| --- | --- | --- |
+| Complete cleanup unit file, final source | 40 passed | 40 passed |
+| Companion, lifecycle, signal notebooks, final source | 3 executed | 3 executed |
+| Final staged-mount Chromium cases | 8 passed | 8 passed |
+| Final staged-mount WebKit cases | 8 passed | 8 passed |
+| Earlier mount + exact-release Chromium/WebKit qualification | 20 each | 20 each |
+
+The first browser probe incorrectly queried outside Panel shadow roots and timed
+out in four 3D cases; it was corrected to use the existing shadow-aware plot helper.
+The final browser checks exercise real camera sliders, node-size edits, repeated
+close and a still-live caller after ValueError/KeyboardInterrupt mount rollback.
+No native error is filtered or skipped. Failed test-probe logs remain separate
+from the accepted-source results.

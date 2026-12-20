@@ -73,6 +73,55 @@ elif 'shared_tabs' in pn.state.session_args:
     remove_host.on_click(remove_caller_host)
     surface.append(remove_host)
     surface.servable()
+elif 'recovery_step' in pn.state.session_args:
+    import json,networkx as nx
+    from html import escape
+    from bokeh.document import Document
+    from alg_graphs import GraphVisualizationGUI
+    from alg_graphs.slider_commits import SliderCommitInitializer
+    from alg_graphs.lifecycle import parameter_watchers
+    pn.extension('plotly')
+    step=pn.state.session_args['recovery_step'][0].decode()
+    dimension=int(pn.state.session_args.get('dimension',[b'3'])[0])
+    after=pn.state.session_args.get('after',[b'0'])[0]==b'1'
+    cancel=pn.state.session_args.get('cancel',[b'0'])[0]==b'1'
+    owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=350)
+    host=pn.Column()
+    caller=pn.widgets.TextInput(label='Independent recovery caller',value='caller')
+    echo=pn.pane.HTML('<pre data-recovery-caller>caller</pre>')
+    caller.param.watch(lambda event:setattr(echo,'object','<pre data-recovery-caller>'+escape(event.new)+'</pre>'),'value')
+    state=pn.pane.HTML('<pre data-recovery-state>ready</pre>')
+    trigger=pn.widgets.Button(label='Run recovery case')
+    close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
+    def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
+    def recover(event):
+        if step!='r117':raise ValueError('Unknown recovery step')
+        service=owner._camera_slider_commits;captured=[];original=SliderCommitInitializer._get_model
+        primary=KeyboardInterrupt('expected staged cancellation') if cancel else ValueError('expected staged model failure')
+        def fail(initializer,*args,**kwargs):
+            captured.append(initializer)
+            if after:original(initializer,*args,**kwargs)
+            raise primary
+        SliderCommitInitializer._get_model=fail
+        try:
+            try:owner.view().get_root(Document())
+            except BaseException as error:
+                if error is not primary:raise
+            else:raise AssertionError('Staged failure was not reported')
+        finally:SliderCommitInitializer._get_model=original
+        assert captured and all(i.disposed and not i._models for i in captured)
+        assert all(not any(w.parameter_names==('commit',) for w in parameter_watchers(i)) for i in captured)
+        assert not service._models and not service._roots and not service._subscriptions
+        host.append(owner.view())
+        publish(dict(phase='recovered',drained=True,models=len(service._models),error=type(primary).__name__))
+        trigger.disabled=True;close.disabled=False
+    def dispose(event):
+        owner.close();owner.close();host.clear()
+        assert not owner._cleanup_retries.pending_count
+        publish(dict(phase='closed',pending=0));close.disabled=True
+    trigger.on_click(recover);close.on_click(dispose)
+    pn.state.curdoc.on_session_destroyed(lambda context,owner=owner:owner.close())
+    pn.Column(caller,echo,trigger,close,state,host).servable()
 elif 'ownership_probe' in pn.state.session_args:
     import json,networkx as nx
     from html import escape

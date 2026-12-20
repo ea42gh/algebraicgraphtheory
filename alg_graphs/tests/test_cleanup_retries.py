@@ -193,3 +193,138 @@ def test_r114_gui_recursive_close_joins_active_attempt():
     gui._subscriptions._disconnectors.append(lambda:(events.append('joined'),gui.close()))
     gui.close();gui.close()
     assert events==['joined'] and not gui._closing and not gui._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('phase',['model','subscription'])
+@pytest.mark.parametrize('error_type',[ValueError,KeyboardInterrupt])
+def test_r117_staged_slider_acquisition_rolls_back_and_remounts(monkeypatch,after,phase,error_type):
+    """Staged native models and commit handles remain owned before construction can fail."""
+    from alg_graphs.slider_commits import SliderCommitInitializer
+    gui=gui_fixture();service=gui._camera_slider_commits;surface=gui.view()
+    surface.get_root(Document());healthy=list(service._initializers.values())
+    build=SliderCommitInitializer._get_model;watch=_Subscriptions.watch
+    captured=[];primary=error_type('staged slider acquisition');fired=False
+    def fail_model(initializer,*args,**kwargs):
+        nonlocal fired
+        if fired:return build(initializer,*args,**kwargs)
+        fired=True;captured.append(initializer)
+        if after:build(initializer,*args,**kwargs)
+        raise primary
+    def fail_watch(ledger,source,*args,**kwargs):
+        nonlocal fired
+        if not isinstance(source,SliderCommitInitializer) or fired:return watch(ledger,source,*args,**kwargs)
+        fired=True;captured.append(source)
+        if after:watch(ledger,source,*args,**kwargs)
+        raise primary
+    with monkeypatch.context() as scoped:
+        scoped.setattr(SliderCommitInitializer,'_get_model',fail_model) if phase=='model' else scoped.setattr(_Subscriptions,'watch',fail_watch)
+        with pytest.raises(error_type) as caught:surface.get_root(Document())
+    assert caught.value is primary and len(captured)==1
+    orphan=captured[0]
+    assert orphan.disposed and not orphan._models
+    assert not any(w.parameter_names==('commit',) for w in parameter_watchers(orphan))
+    assert len(service._models)==len(service._roots)==1
+    assert all(not item.disposed and item._models for item in healthy)
+    surface.get_root(Document())
+    assert len(service._models)==2
+    gui.close();gui.close()
+    assert not service._models and not service._roots and not service._subscriptions
+    assert not gui._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_r117_slider_construction_reentrant_close_drains_late_effects(monkeypatch,after):
+    """A provider returning after terminal close cannot publish or orphan its staged model."""
+    from alg_graphs.slider_commits import SliderCommitInitializer
+    gui=gui_fixture();service=gui._camera_slider_commits;original=SliderCommitInitializer._get_model;captured=[]
+    def build(initializer,*args,**kwargs):
+        captured.append(initializer)
+        if not after:gui.close()
+        model=original(initializer,*args,**kwargs)
+        if after:gui.close()
+        return model
+    with monkeypatch.context() as scoped:
+        scoped.setattr(SliderCommitInitializer,'_get_model',build)
+        with pytest.raises(RuntimeError,match='closed|released'):gui.view().get_root(Document())
+    assert gui.closed and captured
+    assert all(i.disposed and not i._models for i in captured)
+    assert not service._models and not service._roots and not service._subscriptions
+    gui.close();assert not gui._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_r117_slider_acquisition_retains_cleanup_fault_for_public_retry(monkeypatch,after):
+    """Primary acquisition and exact cleanup errors survive independently, including after effects."""
+    from alg_graphs.slider_commits import SliderCommitInitializer
+    gui=gui_fixture();service=gui._camera_slider_commits
+    original=SliderCommitInitializer._get_model;unwatch=param.parameterized.Parameters.unwatch
+    primary=ValueError('initializer acquisition');cleanup=RuntimeError('initializer rollback');target=None;captured=[]
+    def build(initializer,*args,**kwargs):
+        nonlocal target
+        original(initializer,*args,**kwargs);captured.append(initializer)
+        target=next(w for w in parameter_watchers(initializer) if w.parameter_names==('commit',))
+        raise primary
+    def fail(instance,watcher):
+        if watcher is target:
+            if after:unwatch(instance,watcher)
+            raise cleanup
+        return unwatch(instance,watcher)
+    def leaves(error):
+        return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+    with monkeypatch.context() as scoped:
+        scoped.setattr(SliderCommitInitializer,'_get_model',build)
+        scoped.setattr(param.parameterized.Parameters,'unwatch',fail)
+        with pytest.raises(BaseExceptionGroup) as caught:gui.view().get_root(Document())
+    errors=leaves(caught.value)
+    assert primary in errors and cleanup in errors and all(e is primary or e is cleanup for e in errors)
+    gui.close();gui.close()
+    assert all(i.disposed and not i._models for i in captured)
+    assert not service._models and not service._roots and not service._subscriptions
+    assert not gui._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_r117_late_model_rollback_failure_remains_owned_after_reentrant_close(monkeypatch,after):
+    """Terminal close before a provider's late effect still owns failed rollback for public retry."""
+    from alg_graphs.slider_commits import SliderCommitInitializer
+    gui=gui_fixture();service=gui._camera_slider_commits;build=SliderCommitInitializer._get_model
+    cleanup=SliderCommitInitializer._cleanup;failure=RuntimeError('late initializer rollback');captured=[];armed=True
+    def construct(initializer,*args,**kwargs):
+        captured.append(initializer);gui.close()
+        return build(initializer,*args,**kwargs)
+    def fail(initializer,*args,**kwargs):
+        if armed and initializer in captured and initializer._models:
+            if after:cleanup(initializer,*args,**kwargs)
+            raise failure
+        return cleanup(initializer,*args,**kwargs)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(SliderCommitInitializer,'_get_model',construct)
+        scoped.setattr(SliderCommitInitializer,'_cleanup',fail)
+        with pytest.raises(BaseExceptionGroup):gui.view().get_root(Document())
+    assert gui.closed and gui._cleanup_retries.pending_count
+    armed=False
+    gui.close();gui.close()
+    assert all(i.disposed and not i._models for i in captured)
+    assert not service._models and not service._roots and not service._subscriptions
+    assert not gui._cleanup_retries.pending_count
+
+
+
+def test_r117_pending_root_retry_handles_reentrant_close_of_sibling_roots(monkeypatch):
+    """Retry snapshots may contain siblings already released by a reentrant terminal close."""
+    from alg_graphs.slider_commits import SliderCommitInitializer
+    gui=gui_fixture();surface=gui.view();surface.get_root(Document());surface.get_root(Document())
+    service=gui._camera_slider_commits;original=SliderCommitInitializer._cleanup;armed=True
+    def cleanup(initializer,*args,**kwargs):
+        if armed:raise ValueError('deferred model cleanup')
+        gui.close()
+        return original(initializer,*args,**kwargs)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(SliderCommitInitializer,'_cleanup',cleanup)
+        with pytest.raises(ExceptionGroup):service._cleanup()
+        armed=False
+        with pytest.raises(RuntimeError,match='closed|released'):surface.get_root(Document())
+    gui.close()
+    assert gui.closed and not service._models and not service._roots and not service._subscriptions
+    assert not gui._cleanup_retries.pending_count
