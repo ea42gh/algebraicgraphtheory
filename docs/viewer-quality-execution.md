@@ -509,3 +509,16 @@ Pushed R114 production ffcc3ae has quota-blocked
 [pipeline 3223430154](https://gitlab.com/ea42gh/algebraicgraphtheory/-/pipelines/3223430154):
 all seven jobs failed before runner start. This follow-up records hosted status;
 production source and its completed local acceptance remain unchanged.
+
+
+The [R111-R114 follow-up review](viewer-r111-r114-review.md) rates the result 4.0/5.
+Original corrections pass fresh dual-stack verification, but R115 misses valid
+whole-axis resets, R116 cannot retry a failed retained-model restoration, R117
+leaves slider acquisition outside rollback ownership, and R118/R119 expose narrower
+recursive-journal/reconnect liveness gaps. The review distinguishes normal input
+loss, conditional fault histories and helper-only impact. Fresh evidence includes
+466 frontend tests, 2,055 Python tests per stack, three notebooks per stack,
+43 cases per browser engine/stack, 56 source checks and all 34 installed/wheel
+source/assets matching; 32 separate native diagnostic histories give 20
+counterexamples and 12 controls. A GitHub Actions mirror/pilot could unblock hosted
+public-repository CI; migration and other external release gates remain unexecuted.
