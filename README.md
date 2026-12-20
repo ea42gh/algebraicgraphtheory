@@ -10,6 +10,10 @@ sampling, and engineering applications.
 The experimental viewer lives in `alg_graphs/alg_graphs/` and uses NetworkX,
 Plotly, Panel, and Param. See the [viewer release audit](docs/viewer-release-audit.md) for verified scope, API/migration references and remaining release gates.
 
+The public [GitHub mirror](https://github.com/ea42gh/algebraicgraphtheory) provides
+[hosted Actions checks](https://github.com/ea42gh/algebraicgraphtheory/actions).
+GitLab remains canonical; see [mirror operation and CI](docs/github-mirror.md).
+
 ## Environment
 
 Use Python 3.12 or newer. CI tests pinned minimum and current environments

@@ -1,0 +1,144 @@
+# GitLab remains canonical. Keep commands and pinned endpoints aligned with .gitlab-ci.yml.
+# Actions are pinned to the verified v6 commit revisions.
+name: Viewer compatibility and browser checks
+'on':
+  push: null
+  pull_request: null
+  workflow_dispatch: null
+permissions:
+  contents: read
+concurrency:
+  group: viewer-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  PYTHONUNBUFFERED: '1'
+  MPLBACKEND: Agg
+jobs:
+  compatibility:
+    name: compatibility (${{ matrix.COMPATIBILITY }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - COMPATIBILITY: minimum
+          PYTHON_IMAGE: python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+        - COMPATIBILITY: current
+          PYTHON_IMAGE: python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
+    container:
+      image: ${{ matrix.PYTHON_IMAGE }}
+    env:
+      COMPATIBILITY: ${{ matrix.COMPATIBILITY }}
+    steps:
+    - name: Prepare checkout tools
+      run: |-
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates
+    - name: Check out mirrored source
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - name: Run required checks
+      run: |-
+        mkdir -p build/compatibility
+        python -m pip install -c "ci/constraints-${COMPATIBILITY}.txt" setuptools wheel
+        python -m pip install --no-build-isolation -c "ci/constraints-${COMPATIBILITY}.txt" -e ".[dev,notebooks]"
+        python -m pip check
+        python -m pip freeze --all > build/compatibility/installed.txt
+        python -m pytest tests alg_graphs/tests --junitxml=build/compatibility/pytest.xml
+        python scripts/check_notebooks.py
+        python scripts/check_notebooks.py --execute
+        python -m build --no-isolation
+        python scripts/check_package.py --constraints "ci/constraints-${COMPATIBILITY}.txt"
+    - name: Retain verification and failure evidence
+      if: always()
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      with:
+        name: compatibility-${{ matrix.COMPATIBILITY }}
+        path: |-
+          build/compatibility/
+          dist/
+          build/executed/
+        retention-days: 7
+        if-no-files-found: warn
+  browser-interactions:
+    name: browser-interactions (${{ matrix.COMPATIBILITY }}, ${{ matrix.BROWSER }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - COMPATIBILITY: minimum
+          PYTHON_IMAGE: python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+          BROWSER: chromium
+        - COMPATIBILITY: minimum
+          PYTHON_IMAGE: python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+          BROWSER: webkit
+        - COMPATIBILITY: current
+          PYTHON_IMAGE: python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
+          BROWSER: chromium
+        - COMPATIBILITY: current
+          PYTHON_IMAGE: python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
+          BROWSER: webkit
+    container:
+      image: ${{ matrix.PYTHON_IMAGE }}
+    env:
+      COMPATIBILITY: ${{ matrix.COMPATIBILITY }}
+      BROWSER: ${{ matrix.BROWSER }}
+    steps:
+    - name: Prepare checkout tools
+      run: |-
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates libatomic1
+    - name: Check out mirrored source
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - name: Run required checks
+      run: |-
+        python -m pip install -c "ci/constraints-${COMPATIBILITY}.txt" setuptools wheel
+        python -m pip install --no-build-isolation -c "ci/constraints-${COMPATIBILITY}.txt" -c ci/constraints-browser.txt -e ".[dev,notebooks,browser]"
+        python -m pip check
+        python -m playwright install --with-deps chromium --only-shell
+        if [ "$BROWSER" = webkit ]; then python -m playwright install --with-deps webkit; fi
+        mkdir -p build/browser
+        python -m pip freeze --all > build/browser/installed.txt
+        python -m pytest tests/browser --ui --browser "$BROWSER" --tracing retain-on-failure --screenshot only-on-failure --output build/browser --junitxml=build/browser.xml
+    - name: Retain verification and failure evidence
+      if: always()
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      with:
+        name: browser-interactions-${{ matrix.COMPATIBILITY }}-${{ matrix.BROWSER }}
+        path: |-
+          build/browser/
+          build/browser-accessibility/
+          build/browser-proof/
+          build/browser-server.log
+          build/browser-server-logs/
+          build/browser.xml
+        retention-days: 7
+        if-no-files-found: warn
+  camera-javascript:
+    name: camera-javascript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: node:22
+    steps:
+    - name: Prepare checkout tools
+      run: |-
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates
+    - name: Check out mirrored source
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - name: Run required checks
+      run: node --test alg_graphs/tests/camera_pane.test.cjs alg_graphs/tests/benchmark_browser.test.cjs alg_graphs/tests/accessibility.test.cjs
+        alg_graphs/tests/slider_commits.test.cjs alg_graphs/tests/viewport.test.cjs

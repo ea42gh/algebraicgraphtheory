@@ -1,5 +1,9 @@
 # Viewer compatibility CI
 
+The public [GitHub mirror](github-mirror.md) runs the same seven required jobs
+on GitHub-hosted runners. Keep its workflow/image matrices aligned with the
+canonical GitLab pipeline; parity is checked by tests/test_course_setup.py.
+
 The GitLab `compatibility` matrix runs two required jobs. Each uses an official
 Python image pinned by version and multi-platform manifest digest, and a complete
 Linux dependency snapshot under `ci/`. These are reviewed test environments, not

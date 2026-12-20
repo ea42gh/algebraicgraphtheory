@@ -133,3 +133,40 @@ def test_public_viewer_methods_and_properties_have_release_api_inventory():
         for item in definition.body:
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith('_'):
                 assert f'{cls.__name__}.{item.name}' in text
+
+
+def test_github_mirror_ci_retains_gitlab_gates_and_pinned_environments():
+    """The mirror must run all seven canonical jobs without dropping validation or failure evidence."""
+    import re
+    from pathlib import Path
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    canonical = yaml.safe_load((root / ".gitlab-ci.yml").read_text(encoding="utf-8"))
+    mirror = yaml.safe_load((root / ".github/workflows/viewer-ci.yml").read_text(encoding="utf-8"))
+    assert set(mirror["on"]) == {"push", "pull_request", "workflow_dispatch"}
+    assert mirror["permissions"] == {"contents": "read"}
+    assert set(mirror["jobs"]) == {"compatibility", "browser-interactions", "camera-javascript"}
+    expected_browser = [
+        {"COMPATIBILITY": row["COMPATIBILITY"], "PYTHON_IMAGE": row["PYTHON_IMAGE"], "BROWSER": engine}
+        for row in canonical["browser-interactions"]["parallel"]["matrix"] for engine in row["BROWSER"]
+    ]
+    assert mirror["jobs"]["compatibility"]["strategy"]["matrix"]["include"] == canonical["compatibility"]["parallel"]["matrix"]
+    assert mirror["jobs"]["browser-interactions"]["strategy"]["matrix"]["include"] == expected_browser
+    for name, job in mirror["jobs"].items():
+        assert not job.get("continue-on-error", False)
+        if "strategy" in job:
+            assert job["strategy"]["fail-fast"] is False
+        scripts = "\n".join(step.get("run", "") for step in job["steps"])
+        for command in canonical[name]["script"]:
+            if command.startswith("apt-get "):
+                continue
+            assert command in scripts, (name, command)
+        actions = [step for step in job["steps"] if "uses" in step]
+        assert all(re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40}", step["uses"]) for step in actions)
+        checkout = next(step for step in actions if step["uses"].startswith("actions/checkout@"))
+        assert checkout["with"]["persist-credentials"] is False
+        if "artifacts" in canonical[name]:
+            upload = next(step for step in actions if step["uses"].startswith("actions/upload-artifact@"))
+            assert upload["if"] == "always()"
+            assert 1 <= upload["with"]["retention-days"] <= 7
+            assert all(path in upload["with"]["path"].splitlines() for path in canonical[name]["artifacts"]["paths"])
