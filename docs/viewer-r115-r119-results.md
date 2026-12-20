@@ -98,3 +98,24 @@ on Chromium and WebKit on both stacks (recursive journal recovery plus staged
 slider remounts), including actual camera/node controls and caller-preserving
 close. The native control flow is shared through a fixture helper, not copied
 per remediation test. Strict frontend/backend error checks remain enabled.
+
+## R119 — Terminal watcher-installation boundaries
+
+R118 checkpoint: e98f2cd. Recheck open state after retry/release, on entry to owned
+installation, after every watch/click/change acquisition and before commit. Record
+returned handles before post-acquisition liveness validation so rollback can
+release a handle returned across reentrant close. Construction and cleanup errors
+remain visible; closed owners cannot be marked installed again.
+
+All 13 new cases fail on R118. All 56 cleanup tests pass on current and minimum
+stacks after correction. Three notebooks execute on each stack. All 38 focused
+Chromium cases and 38 WebKit cases pass on each stack: 26 mounted terminal-install
+histories plus the 12 staged-remount/recursive-retry controls. Mounted 2D/3D node
+controls work before retirement; caller controls still work after it. Both ledgers,
+returned Param/click/Bokeh handles, pending retries and the final commit boundary
+are covered with before/after-effect variants.
+
+All 494 shipped JS cases pass on this checkpoint. Full Python/package acceptance
+is running separately. Cross-phase qualification found one additional retained
+restoration/projection interaction, documented in the plan; its correction and
+final hosted results follow below rather than being treated as a passing control.

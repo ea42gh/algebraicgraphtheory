@@ -99,23 +99,35 @@ class _Subscriptions:
                 return function(*args)
         return guarded
 
+    def _require_owner_open(self):
+        if self._owner is not None:
+            owner = self._owner()
+            if owner is None or owner.closed:
+                raise RuntimeError("Subscription owner is closed")
+
     def watch(self, source, callback, parameters, *, onlychanged=True):
+        self._require_owner_open()
         watcher = source.param.watch(self._guard(callback, source), parameters, onlychanged=onlychanged)
         handles = [watcher]
         self._disconnectors.append(lambda: unwatch_all(handles))
+        self._require_owner_open()
         return watcher
 
     def click(self, button, callback):
+        self._require_owner_open()
         watcher = button.on_click(self._guard(callback, button))
         handles = [watcher]
         self._disconnectors.append(lambda: unwatch_all(handles))
+        self._require_owner_open()
         return watcher
 
     def change(self, pane, attribute, callback):
+        self._require_owner_open()
         guarded = self._guard(callback, pane.object)
         def changed(attr, old, new):
             return guarded(attr, old, new)
         self._disconnectors.append(pane.watch_change(attribute, changed))
+        self._require_owner_open()
 
     def clear(self):
         # Remove only callbacks registered here, preserving external subscriptions.

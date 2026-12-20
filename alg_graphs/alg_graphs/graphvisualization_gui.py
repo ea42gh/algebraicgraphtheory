@@ -775,11 +775,14 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         errors = CleanupErrors(catch=BaseException)
         self._cleanup_retries.retry(errors)
         errors.raise_if_any()
+        self._require_open()
         if self._subscriptions._disconnectors or self._pane_subscriptions._disconnectors:
             self._cleanup_retries.run(errors, self._disconnect_watchers)
             errors.raise_if_any()
+        self._require_open()
         try:
             self._install_owned_watchers()
+            self._require_open()
         except BaseException as error:
             self._cleanup_retries.run(errors, self._disconnect_watchers)
             if errors.errors:
@@ -794,6 +797,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         callback(None)
 
     def _install_owned_watchers(self):
+        self._require_open()
         for field, callback in {'node_color':self._on_node_color_change,
                                 'edge_color':self._on_edge_color_change,
                                 'node_textfont.color':self._on_node_textfont_color_change}.items():

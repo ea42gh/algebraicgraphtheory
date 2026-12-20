@@ -193,3 +193,30 @@ method wrappers survive composed camera/viewport retirement; independent cleanup
 failures remain observable after owned stages and native removal are attempted.
 The [R89-R92 results](viewer-r89-r92-plan.md) record these contracts, the shared
 incremental-camera delivery boundary and matched-stack native verification.
+
+
+## Staged ownership, retry joins and terminal installation (R115–R119)
+
+Slider services publish staged ownership before commit subscriptions and model
+construction. A failure or reentrant close drains exact staged resources, including
+late provider effects; rollback errors remain reachable through repeat public
+close even after the GUI clears its fields. Other committed roots remain live.
+
+Cleanup retries join original entry identities. A release attempted by a nested
+pass is not executed again by its outer snapshot; unfinished releases wait for a
+later explicit attempt. Successful stages are not recreated. A process interruption
+still cannot guarantee recovery, but scoped construction cancellation runs rollback
+and preserves its original error alongside independent cleanup failures.
+
+Watcher installation checks terminal state after old-handle cleanup, during
+subscription acquisition and before commit. A handle returned across reentrant
+close is recorded before liveness validation so rollback can release it. Closed
+owners cannot resume watcher installation or become installed again. Caller-owned
+subscriptions remain outside the viewer's release ledger.
+
+Whole-axis null/empty resets are intentional input; styling/resize projections
+remain subordinate. Failed restoration of the last committed viewport snapshot
+retains an exact sequence-qualified release; repeat termination repairs it only
+when newer intent has not superseded it. See the [ordered plan](viewer-r115-r119-plan.md),
+[results and limits](viewer-r115-r119-results.md) and
+[companion notebook](../notebooks/viewer_r115_r119_remediation.ipynb).

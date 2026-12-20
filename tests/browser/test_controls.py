@@ -3634,3 +3634,19 @@ def test_recursive_cleanup_retry_keeps_native_controls_live(page,viewer_url,dime
     events=['second failed','first','second'] if nested_failure else ['second','first']
     assert json.loads(state.text_content())==dict(phase='recovered',events=events,pending=0)
     _exercise_recovered_controls(page,dimension)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('phase,after',[(phase,after) for phase in ['release-gui','release-pane','watch','click','change','commit'] for after in [False,True]]+[('retry',True)])
+def test_terminal_reconnect_stops_and_preserves_native_caller(page,viewer_url,dimension,phase,after):
+    """R119: mounted native controls retire cleanly when any installation boundary closes the owner."""
+    page.goto(viewer_url+f'?recovery_step=r119&dimension={dimension}&phase={phase}&after={int(after)}')
+    plot(page).wait_for()
+    tab(page,'Nodes');number(page,'Node size',31)
+    wait_plot(page,"p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===31:Array.from(s).every(x=>x===31);}")
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('closed')
+    assert json.loads(state.text_content())==dict(phase='closed',installed=False,pending=0,native_drained=True)
+    expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after terminal install');caller.press('Tab')
+    expect(page.locator('[data-recovery-caller]')).to_have_text('caller after terminal install')

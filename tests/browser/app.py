@@ -87,6 +87,7 @@ elif 'recovery_step' in pn.state.session_args:
     cancel=pn.state.session_args.get('cancel',[b'0'])[0]==b'1'
     owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=350)
     host=pn.Column()
+    if step=='r119':host.append(owner.view())
     caller=pn.widgets.TextInput(label='Independent recovery caller',value='caller')
     echo=pn.pane.HTML('<pre data-recovery-caller>caller</pre>')
     caller.param.watch(lambda event:setattr(echo,'object','<pre data-recovery-caller>'+escape(event.new)+'</pre>'),'value')
@@ -95,6 +96,74 @@ elif 'recovery_step' in pn.state.session_args:
     close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
     def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
     def recover(event):
+        if step=='r119':
+            import param
+            from alg_graphs.lifecycle import CleanupErrors
+            phase=pn.state.session_args['phase'][0].decode()
+            pane=owner._pane;service=owner._camera_slider_commits
+            owner._disconnect_watchers();restores=[]
+            if phase.startswith('release-'):
+                ledger=owner._subscriptions if phase=='release-gui' else owner._pane_subscriptions
+                target=ledger.watch(caller,lambda event:None,'value');original=param.parameterized.Parameters.unwatch
+                def provider(parameters,watcher):
+                    if watcher is target:
+                        if not after:owner.close()
+                        result=original(parameters,watcher)
+                        if after:owner.close()
+                        return result
+                    return original(parameters,watcher)
+                param.parameterized.Parameters.unwatch=provider
+                restores.append(lambda:setattr(param.parameterized.Parameters,'unwatch',original))
+            elif phase=='watch':
+                source=next(iter(owner._color_text_widgets.values()));original=param.parameterized.Parameters.watch
+                def provider(parameters,*args,**kwargs):
+                    if parameters.self is source:
+                        if not after:owner.close()
+                        result=original(parameters,*args,**kwargs)
+                        if after:owner.close()
+                        return result
+                    return original(parameters,*args,**kwargs)
+                param.parameterized.Parameters.watch=provider
+                restores.append(lambda:setattr(param.parameterized.Parameters,'watch',original))
+            elif phase in ('click','change'):
+                source=owner._force3d_button if phase=='click' else owner._height_pane
+                attribute='on_click' if phase=='click' else 'watch_change';original=getattr(source,attribute)
+                def provider(*args,**kwargs):
+                    if not after:owner.close()
+                    result=original(*args,**kwargs)
+                    if after:owner.close()
+                    return result
+                setattr(source,attribute,provider)
+                restores.append(lambda:setattr(source,attribute,original))
+            elif phase=='retry':
+                armed=True
+                def release():
+                    if armed:raise ValueError('pending reconnect release')
+                    owner.close()
+                owner._cleanup_retries.run(CleanupErrors(),release);armed=False
+            elif phase=='commit':
+                original=owner._install_owned_watchers
+                def provider():
+                    if not after:owner.close()
+                    original()
+                    if after:owner.close()
+                owner._install_owned_watchers=provider
+                restores.append(lambda:setattr(owner,'_install_owned_watchers',original))
+            else:raise ValueError('Unknown terminal phase')
+            try:
+                try:owner._install_watchers()
+                except RuntimeError as error:
+                    if 'closed' not in str(error):raise
+                else:raise AssertionError('Terminal install did not stop')
+            finally:
+                for restore in reversed(restores):restore()
+            owner.close();owner.close();host.clear()
+            assert owner.closed and not owner._watchers_installed
+            assert not owner._subscriptions._disconnectors and not owner._pane_subscriptions._disconnectors
+            assert not owner._cleanup_retries.pending_count and not pane._models and not service._models
+            publish(dict(phase='closed',installed=False,pending=0,native_drained=True))
+            trigger.disabled=True
+            return
         if step=='r118':
             from alg_graphs.lifecycle import CleanupErrors,CleanupRetries
             queue=CleanupRetries();initial=CleanupErrors();errors=CleanupErrors();events=[];armed=True;nested_fault=after

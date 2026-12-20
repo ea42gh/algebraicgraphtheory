@@ -367,3 +367,91 @@ def test_r118_retry_cancellation_releases_pass_state_for_next_attempt():
     assert caught.value is error and queue.pending_count==1 and not queue._running
     armed=False;errors=CleanupErrors();queue.retry(errors);errors.raise_if_any();queue.retry(errors)
     assert events==['released'] and not queue.pending_count
+
+
+@pytest.mark.parametrize('ledger_name',['_subscriptions','_pane_subscriptions'])
+@pytest.mark.parametrize('after',[False,True])
+def test_r119_reconnect_stops_after_release_reentrantly_closes_owner(monkeypatch,ledger_name,after):
+    """Releasing an old exact handle may close the owner; installation must stop at that boundary."""
+    gui=gui_fixture();gui._disconnect_watchers();source=pn.widgets.TextInput();external=[]
+    source.param.watch(lambda e:external.append(e.new),'value')
+    target=getattr(gui,ledger_name).watch(source,lambda e:None,'value')
+    original=param.parameterized.Parameters.unwatch
+    def unwatch(instance,watcher):
+        if watcher is target:
+            if not after:gui.close()
+            result=original(instance,watcher)
+            if after:gui.close()
+            return result
+        return original(instance,watcher)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(param.parameterized.Parameters,'unwatch',unwatch)
+        with pytest.raises(RuntimeError,match='closed'):gui._install_watchers()
+    assert gui.closed and not gui._watchers_installed
+    assert not gui._subscriptions._disconnectors and not gui._pane_subscriptions._disconnectors
+    gui.close();assert not gui._cleanup_retries.pending_count
+    source.value='caller';assert external==['caller']
+
+
+@pytest.mark.parametrize('phase',['watch','click','change','commit'])
+@pytest.mark.parametrize('after',[False,True])
+def test_r119_install_rolls_back_handles_acquired_across_terminal_close(monkeypatch,phase,after):
+    """A returned provider handle is owned before the terminal liveness check and rollback."""
+    gui=gui_fixture();gui._disconnect_watchers();external=[]
+    if phase=='watch':
+        source=next(iter(gui._color_text_widgets.values()))
+        source.param.watch(lambda e:external.append(e.new),'value')
+        original=param.parameterized.Parameters.watch
+        def acquire(parameters,*args,**kwargs):
+            if parameters.self is source:
+                if not after:gui.close()
+                result=original(parameters,*args,**kwargs)
+                if after:gui.close()
+                return result
+            return original(parameters,*args,**kwargs)
+        target=param.parameterized.Parameters;attribute='watch'
+    elif phase=='click':
+        source=gui._force3d_button;source.on_click(lambda e:external.append('clicked'));original=source.on_click
+        def acquire(*args,**kwargs):
+            if not after:gui.close()
+            result=original(*args,**kwargs)
+            if after:gui.close()
+            return result
+        target=source;attribute='on_click'
+    elif phase=='change':
+        pane=gui._height_pane;source=pane.object;source.on_change('value',lambda attr,old,new:external.append(new));original=pane.watch_change
+        def acquire(*args,**kwargs):
+            if not after:gui.close()
+            result=original(*args,**kwargs)
+            if after:gui.close()
+            return result
+        target=pane;attribute='watch_change'
+    else:
+        original=gui._install_owned_watchers
+        def acquire():
+            if not after:gui.close()
+            original()
+            if after:gui.close()
+        target=gui;attribute='_install_owned_watchers'
+    with monkeypatch.context() as scoped:
+        scoped.setattr(target,attribute,acquire)
+        with pytest.raises(RuntimeError,match='closed'):gui._install_watchers()
+    assert gui.closed and not gui._watchers_installed
+    assert not gui._subscriptions._disconnectors and not gui._pane_subscriptions._disconnectors
+    gui.close();assert not gui._cleanup_retries.pending_count
+    if phase=='watch':source.value='caller';assert external==['caller']
+    elif phase=='click':source.clicks+=1;assert external==['clicked']
+    elif phase=='change':source.value+=1;assert len(external)==1
+
+
+def test_r119_reconnect_rechecks_liveness_after_pending_retry():
+    """A pending release that closes the GUI must not resume the installation transaction."""
+    from alg_graphs.lifecycle import CleanupErrors
+    gui=gui_fixture();gui._disconnect_watchers();armed=True
+    def release():
+        if armed:raise ValueError('pending release')
+        gui.close()
+    gui._cleanup_retries.run(CleanupErrors(),release);armed=False
+    with pytest.raises(RuntimeError,match='closed'):gui._install_watchers()
+    assert gui.closed and not gui._watchers_installed
+    gui.close();assert not gui._cleanup_retries.pending_count

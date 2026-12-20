@@ -61,3 +61,13 @@ recovery; hosted CI now exists but its follow-up flakiness remains evidence to
 address. Keep private Panel adapters, broader dependency/platform qualification,
 spoken assistive technology, physical GPU disposal and representative p95/heap
 budgets as explicit limitations. Do not award five stars from test counts alone.
+
+
+## Cross-phase acceptance follow-through
+
+During R119 qualification, a source-failing JS history exposed an additional R116
+interaction: retained-but-unpublished restoration was omitted from the native
+projection pending predicate. After completing the five ordered checkpoints,
+include that state in the pending contract, retain actual newer-input controls,
+and rerun native restoration/notebook checks on both stacks before final hosted
+acceptance. This is a viewer-owned state transition, not an upstream rendering bug.
