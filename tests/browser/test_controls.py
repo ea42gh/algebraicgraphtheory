@@ -3655,3 +3655,16 @@ def test_terminal_reconnect_stops_and_preserves_native_caller(page,viewer_url,di
     expect(plot(page)).to_have_count(0)
     caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after terminal install');caller.press('Tab')
     expect(page.locator('[data-recovery-caller]')).to_have_text('caller after terminal install')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('phase',['watch','click','change'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('cancel',[False,True])
+def test_native_registration_failure_recovers_controls(page,viewer_url,dimension,phase,after,cancel):
+    """R120: a native provider never returns its handle; failed routes are inert before remount."""
+    page.goto(viewer_url+f'?recovery_step=r120&dimension={dimension}&phase={phase}&after={int(after)}&cancel={int(cancel)}')
+    page.get_by_role('button',name='Run recovery case',exact=True).click()
+    state=page.locator('[data-recovery-state]');expect(state).to_contain_text('recovered')
+    assert json.loads(state.text_content())==dict(phase='recovered',drained=True,error='KeyboardInterrupt' if cancel else 'ValueError')
+    _exercise_recovered_controls(page,dimension)

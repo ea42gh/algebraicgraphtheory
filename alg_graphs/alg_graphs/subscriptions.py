@@ -4,7 +4,7 @@ from functools import wraps
 from types import FunctionType
 from weakref import WeakMethod, WeakSet, ref
 import panel as pn
-from .lifecycle import CleanupErrors, unwatch_all
+from .lifecycle import CleanupErrors, parameter_watchers, unwatch_all
 
 
 class _OwnedBokeh(pn.pane.Bokeh):
@@ -67,13 +67,15 @@ class _OwnedBokeh(pn.pane.Bokeh):
                     callback, doc, comm, model._callbacks.setdefault(attribute, []))
         model.on_change(attribute, registered)
 
-        def disconnect():
-            # Panel can wrap an existing handler again when mounting a new root.
-            for current in list(model._callbacks.get(attribute, [])):
-                original = self._unwrap_dispatch(current)
-                if original is callback:
-                    model.remove_on_change(attribute, current)
-        return disconnect
+        return lambda: self._disconnect_change(model, attribute, callback)
+
+    @classmethod
+    def _disconnect_change(cls, model, attribute, callback):
+        # Panel may wrap an existing callback again when another root mounts.
+        # Only our traceable dispatch wrappers may be unwrapped for ownership.
+        for current in list(model._callbacks.get(attribute, [])):
+            if cls._unwrap_dispatch(current) is callback:
+                model.remove_on_change(attribute, current)
 
 
 class _Subscriptions:
@@ -84,7 +86,6 @@ class _Subscriptions:
         self._owner = ref(owner) if owner is not None else None
 
     def _guard(self, callback, source=None):
-        self._callbacks.append(callback)
         weak_callback = WeakMethod(callback) if getattr(callback, "__self__", None) is not None else ref(callback)
         weak_owner = self._owner
         source_id = id(source) if source is not None else None
@@ -105,29 +106,66 @@ class _Subscriptions:
             if owner is None or owner.closed:
                 raise RuntimeError("Subscription owner is closed")
 
+    def _acquire(self, callback, acquire, release):
+        # The release and callback keeper exist before a provider can have any
+        # effect. Native callbacks retain only the weak guard, not this keeper.
+        keeper = (callback,)
+        def disconnect():
+            release()
+            self._disconnectors[:] = [item for item in self._disconnectors if item is not disconnect]
+            self._callbacks[:] = [item for item in self._callbacks if item is not keeper]
+        def claim():
+            if not any(item is disconnect for item in self._disconnectors):
+                self._disconnectors.append(disconnect)
+            if not any(item is keeper for item in self._callbacks):
+                self._callbacks.append(keeper)
+        claim()
+        try:
+            result = acquire()
+            self._require_owner_open()
+            return result
+        except BaseException as primary:
+            # Reentrant close may have released the stage before the provider
+            # returned a late effect. Reclaim it for exact rollback and retry.
+            claim()
+            errors = CleanupErrors(catch=BaseException)
+            errors.run(disconnect)
+            if errors.errors:
+                raise BaseExceptionGroup("Subscription acquisition and rollback failed", [primary, *errors.errors]) from None
+            raise
+
+    def _watch(self, source, callback, acquire):
+        self._require_owner_open()
+        guarded = self._guard(callback, source)
+        handles = []
+        def register():
+            watcher = acquire(guarded)
+            handles.append(watcher)
+            return watcher
+        def release():
+            # A throwing provider may never return its handle. The prepared
+            # guard is unique, so foreign reentrant registrations stay untouched.
+            targets = {id(w): w for w in handles}
+            targets.update((id(w), w) for w in parameter_watchers(source) if w.fn is guarded)
+            unwatch_all(list(targets.values()))
+        return self._acquire(callback, register, release)
+
     def watch(self, source, callback, parameters, *, onlychanged=True):
-        self._require_owner_open()
-        watcher = source.param.watch(self._guard(callback, source), parameters, onlychanged=onlychanged)
-        handles = [watcher]
-        self._disconnectors.append(lambda: unwatch_all(handles))
-        self._require_owner_open()
-        return watcher
+        return self._watch(source, callback, lambda guarded:
+                           source.param.watch(guarded, parameters, onlychanged=onlychanged))
 
     def click(self, button, callback):
         self._require_owner_open()
-        watcher = button.on_click(self._guard(callback, button))
-        handles = [watcher]
-        self._disconnectors.append(lambda: unwatch_all(handles))
-        self._require_owner_open()
-        return watcher
+        return self._watch(button, callback, button.on_click)
 
     def change(self, pane, attribute, callback):
         self._require_owner_open()
-        guarded = self._guard(callback, pane.object)
+        model = pane.object
+        guarded = self._guard(callback, model)
         def changed(attr, old, new):
             return guarded(attr, old, new)
-        self._disconnectors.append(pane.watch_change(attribute, changed))
-        self._require_owner_open()
+        self._acquire(callback, lambda: pane.watch_change(attribute, changed),
+                      lambda: pane._disconnect_change(model, attribute, changed))
 
     def clear(self):
         # Remove only callbacks registered here, preserving external subscriptions.

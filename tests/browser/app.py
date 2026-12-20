@@ -96,6 +96,47 @@ elif 'recovery_step' in pn.state.session_args:
     close=pn.widgets.Button(label='Close recovered viewer',disabled=True)
     def publish(payload):state.object='<pre data-recovery-state>'+escape(json.dumps(payload))+'</pre>'
     def recover(event):
+        if step=='r120':
+            import param
+            mode=pn.state.session_args['phase'][0].decode()
+            owner._disconnect_watchers();captured=[];foreign=[]
+            primary=KeyboardInterrupt('expected native registration') if cancel else ValueError('expected native registration')
+            if mode in ('watch','click'):
+                source=owner._color_text_widgets['node_color'] if mode=='watch' else owner._force3d_button
+                source.param.watch(lambda e:foreign.append(e.new),'value' if mode=='watch' else 'clicks')
+                target=param.parameterized.Parameters;attribute='watch';original=target.watch
+                def provider(parameters,*args,**kwargs):
+                    if parameters.self is source:
+                        if after:captured.append(original(parameters,*args,**kwargs))
+                        raise primary
+                    return original(parameters,*args,**kwargs)
+            else:
+                source=owner._height_pane.object;source.on_change('value_throttled',lambda a,o,n:foreign.append(n))
+                target=type(source);attribute='on_change';original=target.on_change
+                def provider(model,name,*callbacks):
+                    if model is source and name=='value_throttled':
+                        if after:original(model,name,*callbacks);captured.extend(callbacks)
+                        raise primary
+                    return original(model,name,*callbacks)
+            setattr(target,attribute,provider)
+            try:
+                try:owner._install_watchers()
+                except BaseException as error:
+                    if error is not primary:raise
+                else:raise AssertionError('Native registration did not fail')
+            finally:setattr(target,attribute,original)
+            assert not owner._subscriptions._disconnectors and not owner._subscriptions._callbacks
+            if mode=='watch':
+                before=owner.vis.node_color;source.value='#123456';assert owner.vis.node_color==before
+            elif mode=='click':
+                before=owner.force_3d;source.clicks+=1;assert owner.force_3d==before
+            else:
+                before=owner.height;source.trigger('value_throttled',source.value,source.value+10);assert owner.height==before
+            assert len(foreign)==1
+            owner._install_watchers();host.append(owner.view())
+            publish(dict(phase='recovered',drained=True,error=type(primary).__name__))
+            trigger.disabled=True;close.disabled=False
+            return
         if step=='r119':
             import param
             from alg_graphs.lifecycle import CleanupErrors

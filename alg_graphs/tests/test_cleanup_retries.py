@@ -455,3 +455,94 @@ def test_r119_reconnect_rechecks_liveness_after_pending_retry():
     with pytest.raises(RuntimeError,match='closed'):gui._install_watchers()
     assert gui.closed and not gui._watchers_installed
     gui.close();assert not gui._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('mode',['watch','click','change'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[ValueError,KeyboardInterrupt])
+def test_r120_native_registration_failure_drains_only_prepared_callback(monkeypatch,mode,after,error_type):
+    """Native registration may throw after effect; failed installation must leave no active owned route."""
+    gui=gui_fixture();gui.view().get_root(Document());gui._disconnect_watchers();captured=[]
+    primary=error_type('native registration');foreign=[]
+    if mode in ('watch','click'):
+        source=gui._color_text_widgets['node_color'] if mode=='watch' else gui._force3d_button
+        parameter='value' if mode=='watch' else 'clicks'
+        source.param.watch(lambda e:foreign.append(e.new),parameter)
+        original=param.parameterized.Parameters.watch
+        def acquire(parameters,*args,**kwargs):
+            if parameters.self is source:
+                if after:captured.append(original(parameters,*args,**kwargs))
+                raise primary
+            return original(parameters,*args,**kwargs)
+        target=param.parameterized.Parameters;attribute='watch'
+    else:
+        source=gui._height_pane.object;source.on_change('value_throttled',lambda a,o,n:foreign.append(n));original=type(source).on_change
+        def acquire(model,attribute,*callbacks):
+            if model is source and attribute=='value_throttled':
+                if after:original(model,attribute,*callbacks);captured.extend(callbacks)
+                raise primary
+            return original(model,attribute,*callbacks)
+        target=type(source);attribute='on_change'
+    with monkeypatch.context() as scoped:
+        scoped.setattr(target,attribute,acquire)
+        with pytest.raises(error_type) as caught:gui._install_watchers()
+    assert caught.value is primary and not gui._watchers_installed
+    assert not gui._subscriptions._disconnectors and not gui._subscriptions._callbacks
+    if mode=='watch':
+        before=gui.vis.node_color;source.value='#123456';assert gui.vis.node_color==before
+    elif mode=='click':
+        before=gui.force_3d;source.clicks+=1;assert gui.force_3d==before
+    else:
+        before=gui.height;source.trigger('value_throttled',source.value,source.value+10);assert gui.height==before
+    assert len(foreign)==1
+    gui._install_watchers();gui.close();gui.close()
+    if mode!='change':assert all(not any(w is c for w in parameter_watchers(source)) for c in captured)
+    else:assert all(not any(w is c for w in source._callbacks.get('value_throttled',[])) for c in captured)
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_r120_public_slider_native_watch_failure_releases_orphan(monkeypatch,after):
+    """Staged slider rollback must release a watcher whose native provider never returns its handle."""
+    from alg_graphs.slider_commits import SliderCommitInitializer
+    gui=gui_fixture();service=gui._camera_slider_commits;captured=[];original=param.parameterized.Parameters.watch
+    primary=ValueError('native commit watch')
+    def acquire(parameters,*args,**kwargs):
+        if isinstance(parameters.self,SliderCommitInitializer) and args[1]=='commit':
+            captured.append(parameters.self)
+            if after:original(parameters,*args,**kwargs)
+            raise primary
+        return original(parameters,*args,**kwargs)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(param.parameterized.Parameters,'watch',acquire)
+        with pytest.raises(ValueError) as caught:gui.view().get_root(Document())
+    assert caught.value is primary and captured
+    assert all(i.disposed and not i._models and not any(w.parameter_names==('commit',) for w in parameter_watchers(i)) for i in captured)
+    gui.view().get_root(Document());gui.close();gui.close()
+    assert not service._models and not service._subscriptions
+
+
+def test_r120_registration_rollback_preserves_foreign_reentry_and_cleanup_errors(monkeypatch):
+    """Prepared callback identity must preserve foreign additions and retain a failed exact rollback."""
+    gui=gui_fixture();gui._disconnect_watchers();source=gui._color_text_widgets['node_color'];foreign=[];owned=None
+    watch=param.parameterized.Parameters.watch;unwatch=param.parameterized.Parameters.unwatch
+    primary=ValueError('acquire');cleanup=RuntimeError('rollback');armed=True
+    def acquire(parameters,*args,**kwargs):
+        nonlocal owned
+        if parameters.self is source:
+            owned=watch(parameters,*args,**kwargs)
+            watch(parameters,lambda e:foreign.append(e.new),'value')
+            raise primary
+        return watch(parameters,*args,**kwargs)
+    def release(parameters,watcher):
+        if watcher is owned and armed:raise cleanup
+        return unwatch(parameters,watcher)
+    def leaves(error):
+        return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+    with monkeypatch.context() as scoped:
+        scoped.setattr(param.parameterized.Parameters,'watch',acquire);scoped.setattr(param.parameterized.Parameters,'unwatch',release)
+        with pytest.raises(BaseExceptionGroup) as caught:gui._install_watchers()
+    faults=leaves(caught.value);assert primary in faults and cleanup in faults
+    assert all(e is primary or e is cleanup for e in faults)
+    armed=False;gui.close();gui.close()
+    assert not any(w is owned for w in parameter_watchers(source))
+    source.value='#234567';assert foreign==['#234567']
