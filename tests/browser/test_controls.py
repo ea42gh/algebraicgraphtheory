@@ -4203,7 +4203,7 @@ _CAMERA_RECEIPT_PROBE = r"""async options=>{
 @pytest.mark.parametrize('field',['_plot_promise','_plot_scheduled','payload'])
 @pytest.mark.parametrize('overlap',[False,True])
 @pytest.mark.parametrize('reenter',[False,True])
-def test_r136_camera_fields_keep_receipt_order_through_inspection(page,viewer_url,queued,field,overlap,reenter):
+def test_r136_camera_fields_keep_receipt_order_through_inspection(page,viewer_url,queued,field,overlap,reenter,camera_snapshot_assertion):
     """Native 3D camera uses the newest overlapping field while retaining disjoint pending fields."""
     page.goto(viewer_url+'?ownership_probe=r111&dimension=3&single=1')
     expect(plot(page)).to_have_count(1)
@@ -4218,7 +4218,7 @@ def test_r136_camera_fields_keep_receipt_order_through_inspection(page,viewer_ur
     caller.fill('camera receipt barrier');caller.press('Tab')
     expect(page.locator('[data-caller-changes]')).to_have_text('camera receipt barrier')
     stable=page.evaluate('()=>cameraViews[0].container._fullLayout.scene._scene.getCamera()')
-    _assert_native_camera_snapshot({'native':stable,'revision':None}, {'native':state['native'],'revision':None})
+    camera_snapshot_assertion({'native':stable,'revision':None}, {'native':state['native'],'revision':None})
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
 
@@ -4240,14 +4240,6 @@ def test_r137_callback_release_is_one_physical_attempt_per_close(page,viewer_url
     caller.fill('caller after one attempt');caller.press('Tab')
     expect(page.locator('[data-review-caller]')).to_have_text('caller after one attempt')
 
-
-
-def _assert_native_camera_snapshot(actual, expected):
-    """Compare all native camera components, projection and scene revision across a server round trip."""
-    for component in ('eye', 'center', 'up'):
-        assert actual['native'][component] == pytest.approx(expected['native'][component], rel=0, abs=1e-6)
-    assert actual['native']['projection'] == expected['native']['projection']
-    assert actual['revision'] == expected['revision']
 
 
 _MULTIFIELD_CAMERA_RECEIPT_PROBE = r"""async field=>{
@@ -4274,7 +4266,7 @@ _MULTIFIELD_CAMERA_RECEIPT_PROBE = r"""async field=>{
 
 
 @pytest.mark.parametrize('field',['payload','_plot_promise','_plot_scheduled'])
-def test_r139_multifield_camera_survives_independent_server_round_trip(page,viewer_url,field):
+def test_r139_multifield_camera_survives_independent_server_round_trip(page,viewer_url,field,camera_snapshot_assertion):
     """Newest overlapping camera fields and older disjoint fields remain stable in native geometry after an independent caller event."""
     page.goto(viewer_url+'?ownership_probe=r111&dimension=3&single=1')
     expect(plot(page)).to_have_count(1)
@@ -4295,7 +4287,7 @@ def test_r139_multifield_camera_survives_independent_server_round_trip(page,view
     caller.fill('multifield camera barrier');caller.press('Tab')
     expect(page.locator('[data-caller-changes]')).to_have_text('multifield camera barrier')
     stable=page.evaluate('()=>({native:cameraViews[0].container._fullLayout.scene._scene.getCamera(),revision:cameraViews[0].container._fullLayout.scene.uirevision})')
-    _assert_native_camera_snapshot(stable,state)
+    camera_snapshot_assertion(stable,state)
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
 

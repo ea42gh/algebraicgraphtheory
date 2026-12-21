@@ -1,15 +1,15 @@
 # Current viewer status
 
 This is the shared contributor entry point from README and AGENTS. For the latest
-corrective work, use the [implementation plan](viewer-r139-r140-plan.md) and
-[validation results](viewer-r139-r140-results.md). The results own exact source
+corrective work, use the [implementation plan](viewer-r141-r142-plan.md) and
+[validation results](viewer-r141-r142-results.md). The results own exact source
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
 The latest [independent review](viewer-r139-r140-review.md) assesses R139–R140
-and identifies R141–R142, including failing core compatibility jobs. The linked
-implementation plan/results preserve the preceding corrective work and its
-local qualification; the review records the subsequent hosted findings. Earlier review
+and identifies R141–R142. The linked implementation plan/results record the
+subsequent core-isolation and native-field corrections, their qualification and
+the exact-source hosted handoff. Earlier review
 reports and remediation results in docs are dated evidence, not an active queue.
 [Historical handoffs](archive/viewer-handoffs.md) preserve the old contributor
 notes and README index explicitly as history.

@@ -646,10 +646,10 @@ def test_frontend_page_error_retains_typed_stack_diagnostics(tmp_path):
 
 
 @pytest.mark.parametrize('drift',[None,'eye','center-x','center-z','up','projection','revision'])
-def test_r139_camera_stability_assertion_rejects_non_eye_drift(drift):
+def test_r139_camera_stability_assertion_rejects_non_eye_drift(drift, camera_snapshot_assertion):
     """A center, up, projection or revision reset must fail even when the eye survives the independent caller event."""
     from copy import deepcopy
-    check=runpy.run_path(str(Path(__file__).parent/'browser'/'test_controls.py'))['_assert_native_camera_snapshot']
+    check=camera_snapshot_assertion
     expected=dict(native=dict(eye=dict(x=11.,y=1.,z=1.),center=dict(x=.5,y=0.,z=1.3),
                               up=dict(x=0.,y=0.,z=1.),projection=dict(type='perspective')),revision='r4')
     actual=deepcopy(expected)
@@ -662,3 +662,27 @@ def test_r139_camera_stability_assertion_rejects_non_eye_drift(drift):
         component,axis=({'center-x':('center','x'),'center-z':('center','z')}.get(drift,(drift,'x')))
         actual['native'][component][axis]+=1
     with pytest.raises(AssertionError):check(actual,expected)
+
+
+
+def test_r141_camera_sensitivity_runs_without_optional_browser_imports():
+    """Core camera assertions must work even when browser packages are installed locally but explicitly unavailable to the test process."""
+    import os
+    import subprocess
+    import sys
+    script = r"""
+import importlib.abc
+import sys
+class BrowserImportGuard(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in {'axe_playwright_python', 'playwright', 'pytest_playwright'}:
+            raise ModuleNotFoundError(f'Optional browser dependency imported: {fullname}')
+sys.meta_path.insert(0, BrowserImportGuard())
+import pytest
+raise SystemExit(pytest.main(['tests/test_browser_configuration.py', '-k', 'r139_camera', '-q', '-p', 'pytest_asyncio.plugin']))
+"""
+    environment={**os.environ,'PYTEST_DISABLE_PLUGIN_AUTOLOAD':'1'}
+    result=subprocess.run([sys.executable,'-c',script],cwd=Path(__file__).resolve().parents[1],
+                          env=environment,text=True,capture_output=True,timeout=60)
+    assert result.returncode==0,result.stdout+result.stderr
+    assert '7 passed' in result.stdout
