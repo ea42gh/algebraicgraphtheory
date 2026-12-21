@@ -186,8 +186,8 @@ class _GUIControlCleanup:
             if isinstance(top, pn.pane.Plotly):
                 self._before_models.add(self.close_component, top)
         if layout is not None:
-            self._after_models.add(layout._mounts.dispose, layout)
-            self._after_models.add(layout._release_accessibility)
+            self._after_models.add_method(layout._mounts, "dispose", layout)
+            self._after_models.add_method(layout, "_release_accessibility")
 
     @staticmethod
     def close_component(component):

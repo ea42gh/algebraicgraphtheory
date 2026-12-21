@@ -61,3 +61,28 @@ zero-connection shutdown gates remain unchanged.
 Evidence: `build/quality/r133*`, `build/executed/r133*`. These controlled scheduler
 accessors exercise the supported finite provider contract; they are not a claim
 of an ordinary pointer-only bug or an upstream Plotly/HoloViews defect.
+
+
+## R134 — current GUI providers on retry
+
+The two GUI after-model stages now use `CleanupRetries.add_method`, matching the
+pane/renderer method-resolution policy. Public retry resolves a repaired mount or
+accessibility provider and never requires private journal edits. Completed work
+and terminal state are preserved.
+
+The complete expected-state baseline matrix, using the exact pre-R134 constructor
+in an isolated diagnostic process, produced 16 replacement failures and 16
+same-callable repair controls. The regression harness catches unexpected recovery
+cancellation before asserting, so a broken case cannot abort pytest prematurely.
+Both endpoints pass all 372 cleanup cases, including all 32 new provider cases,
+and all 61 source checks. Companion/lifecycle/signal notebooks execute on both.
+Forty native cases per engine/stack pass (160 executions): 16 provider cases,
+eight callback cases and 16 existing nested-close cases. All keep strict frontend,
+backend and acknowledged zero-connection shutdown checks, with caller UI intact.
+The provider matrix covers 2D/3D, both methods, before/after effects and ordinary
+errors/cancellation; the kernel matrix also covers unmounted layouts and
+same-callable repair.
+
+Evidence: `build/quality/r134*`, `build/executed/r134`. Temporary provider overrides
+are test-only. The shipped runtime change is method resolution for two journal
+stages, without a new public API, global override or dependency change.

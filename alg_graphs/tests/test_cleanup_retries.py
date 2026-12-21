@@ -1198,3 +1198,34 @@ def test_r132_registration_rollback_retains_exact_callback_until_repair(monkeypa
     mounts.dispose(component);mounts.dispose(component)
     assert foreign in doc.session_destroyed_callbacks and owned[0] not in doc.session_destroyed_callbacks
     assert not mounts.roots and not mounts._callback_retries.pending_count and not mounts._dispose_retries.pending_count
+
+
+@pytest.mark.parametrize('boundary',['layout-mount','accessibility'])
+@pytest.mark.parametrize('mounted',[False,True])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+@pytest.mark.parametrize('repair',['replacement','state'])
+def test_r134_gui_close_resolves_repaired_owned_layout_methods(monkeypatch,boundary,mounted,after,error_type,repair):
+    """Public GUI retry uses repaired current providers and drains completed ownership without journal edits."""
+    owner=gui_fixture();layout=owner.view()
+    if mounted:layout.get_root(Document())
+    target,name=(layout._mounts,'dispose') if boundary=='layout-mount' else (layout,'_release_accessibility')
+    native=getattr(target,name);primary=error_type('temporary layout provider');broken=True;failures=[]
+    def release(*args,**kwargs):
+        if broken:
+            failures.append('error')
+            if after:native(*args,**kwargs)
+            raise primary
+        return native(*args,**kwargs)
+    monkeypatch.setattr(target,name,release)
+    with pytest.raises(BaseException) as caught:owner.close()
+    assert all(e is primary for e in _cleanup_error_leaves(caught.value))
+    first=len(failures);assert first and owner.closed and owner._cleanup_retries.pending_count
+    if repair=='replacement':monkeypatch.setattr(target,name,native)
+    else:broken=False
+    recovery_error=None
+    try:owner.close();owner.close()
+    except BaseException as error:recovery_error=error
+    assert recovery_error is None, f'Replayed failed provider: {recovery_error!r}'
+    assert len(failures)==first and not owner._cleanup_retries.pending_count
+    assert not layout._models and not layout._mounts.roots and not layout._accessibility_initializers and not layout._accessibility_watchers

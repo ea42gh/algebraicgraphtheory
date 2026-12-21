@@ -369,3 +369,13 @@ the stale outer request does not touch that segment or its promise. A same-inten
 segment change is recaptured before commitment. Existing native promise ordering,
 axis ownership and scalar camera merging remain intact. Actual rendered ranges
 must agree with accepted/confirmed model state after the queue settles.
+
+
+### GUI provider repair (R134)
+
+GUI after-model mount disposal and accessibility retirement resolve current owned
+methods through the shared method journal. A temporary failing wrapper is not
+retained as the permanent provider. Public retry after method replacement or
+same-callable state repair drains remaining stages without editing journal
+entries. The first error remains visible, independently completed work remains
+released, and terminal GUI state never reopens.

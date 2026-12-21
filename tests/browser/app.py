@@ -38,6 +38,23 @@ if 'retirement_probe' in pn.state.session_args:
       packet=dict(case='callback',after=after,cancel=cancel,owned=owned in doc.session_destroyed_callbacks,foreign=foreign in doc.session_destroyed_callbacks,
                   first=first,pending=owner._cleanup_retries.pending_count,complete=linked._cleanup_complete,models=len(linked._models))
       assert owned not in doc.session_destroyed_callbacks and foreign in doc.session_destroyed_callbacks
+     else:
+      target,name=(layout._mounts,'dispose') if boundary=='layout-mount' else (layout,'_release_accessibility')
+      native=getattr(target,name);calls=[]
+      def release(*args,**kwargs):
+       calls.append('failed')
+       if after:native(*args,**kwargs)
+       raise primary
+      with pytest.MonkeyPatch.context() as patch:
+       patch.setattr(target,name,release)
+       try:owner.close()
+       except BaseException as error:assert all(e is primary for e in leaves(error))
+       else:raise AssertionError('Expected layout provider failure')
+      first=owner._cleanup_retries.pending_count;failures=len(calls)
+      owner.close();owner.close()
+      assert len(calls)==failures and not owner._cleanup_retries.pending_count
+      packet=dict(case='provider',boundary=boundary,after=after,cancel=cancel,first=first,pending=owner._cleanup_retries.pending_count,models=len(layout._models),
+                  mounts=len(layout._mounts.roots),accessibility=len(layout._accessibility_initializers),watchers=len(layout._accessibility_watchers))
      publish(packet);run.disabled=True
     run.on_click(action)
     pn.Column(caller,echo,run,state,host).servable()

@@ -4164,3 +4164,21 @@ def test_r133_queue_commit_preserves_newest_owned_input(page,viewer_url,field,sh
     assert all(value==expected for value in stable)
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('cancel',[False,True])
+@pytest.mark.parametrize('boundary',['layout-mount','accessibility'])
+def test_r134_gui_close_uses_repaired_layout_provider(page,viewer_url,dimension,after,cancel,boundary):
+    """Native public close drains layout cleanup after replacing a failed provider, with surviving caller UI."""
+    page.goto(viewer_url+f'?retirement_probe=1&probe=provider&dimension={dimension}&after={int(after)}&cancel={int(cancel)}&boundary={boundary}')
+    expect(plot(page)).to_have_count(2)
+    page.get_by_role('button',name='Run review case',exact=True).click()
+    state=page.locator('[data-review-state]');expect(state).not_to_have_text('ready')
+    packet=json.loads(state.inner_text())
+    assert packet['first'] and all(packet[name]==0 for name in ['pending','models','mounts','accessibility','watchers'])
+    expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent review caller',exact=True)
+    caller.fill('caller after provider repair');caller.press('Tab')
+    expect(page.locator('[data-review-caller]')).to_have_text('caller after provider repair')
