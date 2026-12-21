@@ -6,11 +6,10 @@ corrective work, use the [implementation plan](viewer-r141-r142-plan.md) and
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r139-r140-review.md) assesses R139–R140
-and identifies R141–R142. The linked implementation plan/results record the
-subsequent core-isolation and native-field corrections, their qualification and
-the exact-source hosted handoff. Earlier review
-reports and remediation results in docs are dated evidence, not an active queue.
+The latest [independent review](viewer-r141-r142-review.md) assesses R141–R142
+against the linked plan and results. It records the supported scope, observed
+hosted state and remaining release qualification. Earlier review reports and
+remediation results in docs are dated evidence, not an active queue.
 [Historical handoffs](archive/viewer-handoffs.md) preserve the old contributor
 notes and README index explicitly as history.
 
