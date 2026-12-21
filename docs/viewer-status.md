@@ -6,8 +6,10 @@ corrective work, use the [implementation plan](viewer-r139-r140-plan.md) and
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r136-r138-review.md) identified R139–R140.
-The linked plan/results record their subsequent resolution. Earlier review
+The latest [independent review](viewer-r139-r140-review.md) assesses R139–R140
+and identifies R141–R142, including failing core compatibility jobs. The linked
+implementation plan/results preserve the preceding corrective work and its
+local qualification; the review records the subsequent hosted findings. Earlier review
 reports and remediation results in docs are dated evidence, not an active queue.
 [Historical handoffs](archive/viewer-handoffs.md) preserve the old contributor
 notes and README index explicitly as history.
