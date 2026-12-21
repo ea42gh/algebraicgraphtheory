@@ -1,5 +1,47 @@
 import panel as pn
-if 'disconnect_probe' in pn.state.session_args:
+if 'retirement_probe' in pn.state.session_args:
+    import json
+    from html import escape
+    import networkx as nx
+    import panel as pn
+    import pytest
+    from alg_graphs import GraphVisualizationGUI
+    pn.extension('plotly')
+    args=pn.state.session_args
+    def arg(name,default):return args.get(name,[default.encode()])[0].decode()
+    probe=arg('probe','callback');dimension=int(arg('dimension','3'));after=arg('after','0')=='1';cancel=arg('cancel','0')=='1';boundary=arg('boundary','layout-mount')
+    owner=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=350)
+    renderer=owner.vis;linked=renderer.view();layout=owner.view();host=pn.Column(layout,linked)
+    caller=pn.widgets.TextInput(label='Independent review caller',value='caller');echo=pn.pane.HTML('<pre data-review-caller>caller</pre>')
+    caller.param.watch(lambda e:setattr(echo,'object','<pre data-review-caller>'+escape(e.new)+'</pre>'),'value')
+    state=pn.pane.HTML('<pre data-review-state>ready</pre>');run=pn.widgets.Button(label='Run review case')
+    foreign=lambda context:None
+    pn.state.curdoc.on_session_destroyed(foreign)
+    pn.state.curdoc.on_session_destroyed(lambda context, owned=owner:owned.close())
+    def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
+    def publish(packet):state.object='<pre data-review-state>'+escape(json.dumps(packet))+'</pre>'
+    def action(event):
+     primary=KeyboardInterrupt('expected review cancellation') if cancel else RuntimeError('expected review release')
+     if probe=='callback':
+      root,doc,owned=next(iter(linked._mounts.roots.values()));native=type(doc).__setattr__
+      def release(instance,name,value):
+       if instance is doc and name=='session_destroyed_callbacks' and owned not in value:
+        if after:native(instance,name,value)
+        raise primary
+       return native(instance,name,value)
+      with pytest.MonkeyPatch.context() as patch:
+       patch.setattr(type(doc),'__setattr__',release)
+       try:owner.close()
+       except BaseException as error:assert all(e is primary for e in leaves(error))
+       else:raise AssertionError('Expected callback release failure')
+      first=owner._cleanup_retries.pending_count;owner.close();owner.close()
+      packet=dict(case='callback',after=after,cancel=cancel,owned=owned in doc.session_destroyed_callbacks,foreign=foreign in doc.session_destroyed_callbacks,
+                  first=first,pending=owner._cleanup_retries.pending_count,complete=linked._cleanup_complete,models=len(linked._models))
+      assert owned not in doc.session_destroyed_callbacks and foreign in doc.session_destroyed_callbacks
+     publish(packet);run.disabled=True
+    run.on_click(action)
+    pn.Column(caller,echo,run,state,host).servable()
+elif 'disconnect_probe' in pn.state.session_args:
     import json
     # Test-only barrier: close the real transport after callback entry, before publication.
     import time

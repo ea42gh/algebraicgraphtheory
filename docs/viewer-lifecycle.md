@@ -346,3 +346,15 @@ deferred work propagates through journal-owning cleanup groups without changing
 the public close return value or inventing an error. Each pass attempts an exact
 stage once. The pane owns its native source releases, and generic GUI cleanup uses
 that resource protocol during reentry. Independent completed work stays released.
+
+
+### Exact Document callback retirement (R132)
+
+An unregister obligation retains its exact Document/callback pair until removal
+succeeds or absence is observed. The live root entry is removed only after that
+acknowledgement. Registration rollback and a registration that finishes after
+reentrant disposal use the same retained release journal, even if no live root
+entry remains. Repeated public close drains these obligations without removing
+foreign callbacks. An after-effect error is still reported, but retry observes
+absence instead of replaying the failing setter. Cleanup completion includes the
+callback journal; an empty model registry alone is insufficient.

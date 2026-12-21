@@ -1140,3 +1140,61 @@ def test_r131_reentrant_parent_close_retains_child_until_acknowledged(monkeypatc
     if topology=='gui-owned':assert not source.data
     assert pane._cleanup_complete and renderer._cleanup_complete
     assert not closer._cleanup_retries.pending_count
+
+
+@pytest.mark.parametrize('mode',['pane','renderer','gui'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r132_public_close_retries_exact_session_callback_removal(monkeypatch,mode,after,error_type):
+    """Failed unregister keeps its exact callback owned until public retry observes removal."""
+    closer,renderer,pane=_r130_resources(mode)
+    root,doc,owned=next(iter(pane._mounts.roots.values()))
+    foreign=lambda context:None
+    doc.on_session_destroyed(foreign)
+    native=type(doc).__setattr__;primary=error_type('session callback release')
+    def release(instance,name,value):
+        if instance is doc and name=='session_destroyed_callbacks' and owned not in value:
+            if after:native(instance,name,value)
+            raise primary
+        return native(instance,name,value)
+    with monkeypatch.context() as patch:
+        patch.setattr(type(doc),'__setattr__',release)
+        with pytest.raises(BaseException) as caught:closer.close()
+        assert all(e is primary for e in _cleanup_error_leaves(caught.value))
+        assert owned in doc.session_destroyed_callbacks if not after else owned not in doc.session_destroyed_callbacks
+    closer.close();closer.close()
+    assert owned not in doc.session_destroyed_callbacks
+    assert foreign in doc.session_destroyed_callbacks
+    assert pane._cleanup_complete and not closer._cleanup_retries.pending_count
+    renderer.close()
+
+
+@pytest.mark.parametrize(('late','registration_error'),[(False,True),(True,False),(True,True)])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r132_registration_rollback_retains_exact_callback_until_repair(monkeypatch,late,registration_error,after,error_type):
+    """Late registration after reentrant disposal and failed acquisition rollback retain unregister work."""
+    from alg_graphs.lifecycle import _Mounts
+    component=pn.Row();doc=Document();root=component.get_root(doc);mounts=_Mounts()
+    foreign=lambda context:None;doc.on_session_destroyed(foreign)
+    native_register=doc.on_session_destroyed;native_set=type(doc).__setattr__
+    primary=error_type('registration');release_error=error_type('unregister');owned=[]
+    def register(callback):
+        owned.append(callback)
+        if late:mounts.dispose(component)
+        native_register(callback)
+        if registration_error:raise primary
+    def release(instance,name,value):
+        if instance is doc and name=='session_destroyed_callbacks' and owned and owned[0] not in value:
+            if after:native_set(instance,name,value)
+            raise release_error
+        return native_set(instance,name,value)
+    with monkeypatch.context() as patch:
+        patch.setattr(doc,'on_session_destroyed',register)
+        patch.setattr(type(doc),'__setattr__',release)
+        with pytest.raises(BaseException) as caught:mounts.add(root,doc,component)
+        errors=_cleanup_error_leaves(caught.value)
+        assert release_error in errors and (not registration_error or primary in errors)
+    mounts.dispose(component);mounts.dispose(component)
+    assert foreign in doc.session_destroyed_callbacks and owned[0] not in doc.session_destroyed_callbacks
+    assert not mounts.roots and not mounts._callback_retries.pending_count and not mounts._dispose_retries.pending_count

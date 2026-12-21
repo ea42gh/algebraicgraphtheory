@@ -246,6 +246,7 @@ class _Mounts:
         self.disposing = False
         self._dispose_retries = CleanupRetries()
         self._dispose_roots = {}
+        self._callback_retries = CleanupRetries()
 
     def add(self, root, doc, component):
         key = root.ref["id"]
@@ -261,29 +262,41 @@ class _Mounts:
         try:
             doc.on_session_destroyed(destroyed)
         except BaseException as error:
-            if self.roots.get(key) is entry:
-                self.roots.pop(key)
             errors = CleanupErrors(catch=BaseException)
-            errors.run(setattr, doc, "session_destroyed_callbacks", doc.session_destroyed_callbacks - {destroyed})
+            errors.run(self._unregister, doc, destroyed)
+            if not errors.errors and self.roots.get(key) is entry:
+                self.roots.pop(key)
             if errors.errors:
                 raise BaseExceptionGroup("Mount registration and rollback failed", [error, *errors.errors]) from None
             raise
         if self.roots.get(key) is not entry:
             # Reentrant close may finish before a caller's registration wrapper.
-            doc.session_destroyed_callbacks = doc.session_destroyed_callbacks - {destroyed}
+            self._unregister(doc, destroyed)
+
+    @staticmethod
+    def _remove_callback(doc, callback):
+        if callback in doc.session_destroyed_callbacks:
+            doc.session_destroyed_callbacks = doc.session_destroyed_callbacks - {callback}
+
+    def _unregister(self, doc, callback):
+        errors = CleanupErrors(catch=BaseException)
+        self._callback_retries.run(errors, self._remove_callback, doc, callback)
+        errors.raise_if_any()
 
     def discard(self, root, component):
         """Unregister an acquisition without treating rollback as final-view disposal."""
         if root is None:
             return False
-        entry = self.roots.pop(root.ref["id"], None)
+        entry = self.roots.get(root.ref["id"])
         view = pn.state._views.get(root.ref["id"])
         if view is not None and view[0] is component:
             pn.state._views.pop(root.ref["id"], None)
         if entry is None:
             return False
         _, doc, callback = entry
-        doc.session_destroyed_callbacks = doc.session_destroyed_callbacks - {callback}
+        self._unregister(doc, callback)
+        if self.roots.get(root.ref["id"]) is entry:
+            self.roots.pop(root.ref["id"])
         return True
 
     def release(self, root, component):
@@ -323,11 +336,12 @@ class _Mounts:
             self._dispose_retries.add(self._discard_owned_view, component, key)
         errors = CleanupErrors(catch=BaseException)
         self._dispose_retries.retry(errors)
+        self._callback_retries.retry(errors)
         self.owner = lambda: None
         if not self._dispose_retries.pending_count:
             self._dispose_roots.clear()
         errors.raise_if_any()
-        if self._dispose_retries.pending_count:
+        if self._dispose_retries.pending_count or self._callback_retries.pending_count:
             return CleanupRetries._DEFERRED
 
 

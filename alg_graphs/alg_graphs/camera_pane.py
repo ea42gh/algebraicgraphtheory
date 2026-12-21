@@ -314,7 +314,8 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
                 and not self._models and not self._plot_models
                 and not self._camera_wrappers and not self._camera_initializers
                 and not self._mounts.roots and not self._mounts.pending
-                and not self._mounts._dispose_retries.pending_count)
+                and not self._mounts._dispose_retries.pending_count
+                and not self._mounts._callback_retries.pending_count)
 
     def close(self):
         """Close permanently; repeat to resume unfinished physical releases."""

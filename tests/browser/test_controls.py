@@ -4110,3 +4110,20 @@ def test_bounded_protocol_reentrant_parent_retains_unfinished_child(page,viewer_
     expect(plot(page)).to_have_count(0)
     caller=page.get_by_label('Independent recovery caller',exact=True);caller.fill('caller after reentrant cleanup');caller.press('Tab')
     expect(page.locator('[data-recovery-caller]')).to_have_text('caller after reentrant cleanup')
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('cancel',[False,True])
+def test_r132_public_close_releases_exact_document_callback(page,viewer_url,dimension,after,cancel):
+    """Native mounted cleanup retires callbacks after provider repair without disturbing caller controls."""
+    page.goto(viewer_url+f'?retirement_probe=1&probe=callback&dimension={dimension}&after={int(after)}&cancel={int(cancel)}')
+    expect(plot(page)).to_have_count(2)
+    page.get_by_role('button',name='Run review case',exact=True).click()
+    state=page.locator('[data-review-state]');expect(state).not_to_have_text('ready')
+    packet=json.loads(state.inner_text())
+    assert not packet['owned'] and packet['foreign'] and packet['complete'] and packet['pending']==0 and packet['models']==0
+    expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent review caller',exact=True)
+    caller.fill('caller after repaired callback');caller.press('Tab')
+    expect(page.locator('[data-review-caller]')).to_have_text('caller after repaired callback')
