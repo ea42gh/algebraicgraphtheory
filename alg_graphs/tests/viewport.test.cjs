@@ -1639,3 +1639,19 @@ test(`R135 queue reference ${program.join('/')} (${field},shared=${shared})`,asy
     assert.equal(model._alg_graphs_viewport_state.pendingAxes,0);
   }
 });
+
+
+for(const field of ['_plot_promise','_plot_scheduled'])for(const overlap of [false,true])for(const reenter of [false,true])
+test(`R136 camera scheduler inspection (${field},overlap=${overlap},reenter=${reenter})`,async()=>{
+ const f=fixture(),gate=deferred();f.install();f.target._plot_promise=gate.promise;
+ const submit=(payload,sequence)=>f.target._alg_graphs_submit_relayout(payload,{source:'owner',sequence,coalesce_camera:true});
+ const work=[submit({'scene.camera.eye.x':5},1)];
+ const descriptor=Object.getOwnPropertyDescriptor(f.target,field);let pointer=f.target[field],armed=true;
+ Object.defineProperty(f.target,field,{configurable:true,get(){const snapshot=pointer;if(armed){armed=false;if(reenter)work.push(submit(overlap?{'scene.camera.eye.x':11}:{'scene.camera.center.z':11},3));}return snapshot;},set(value){pointer=value;}});
+ work.push(submit({'scene.camera.eye.x':7},2));
+ if(descriptor)Object.defineProperty(f.target,field,{...descriptor,value:pointer});else delete f.target[field];
+ gate.resolve();await Promise.all(work);
+ const payload=f.calls.at(-1)[1];
+ assert.equal(payload['scene.camera.eye.x'],reenter&&overlap?11:7);
+ if(reenter&&!overlap)assert.equal(payload['scene.camera.center.z'],11);
+});

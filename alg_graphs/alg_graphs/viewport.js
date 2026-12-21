@@ -531,8 +531,8 @@ if (target_view) {
     }, () => !target_view._alg_graphs_native_lifecycle.ready);
     const pending = new Set();
     const ownedPromises = new WeakSet();
-    let lastRelayout = null;
-    const enqueue = function(viewport, axis, camera = false, intent = null) {
+    let lastRelayout = null, receiptSequence = 0;
+    const enqueue = function(viewport, axis, camera = false, intent = null, receipt = 0) {
       if (retired) return Promise.resolve();
       const native = target_view._alg_graphs_native_lifecycle;
       const current = () => !retired && (!axis || native.currentViewport(intent));
@@ -545,17 +545,25 @@ if (target_view) {
       if (!current()) return Promise.resolve();
       // A provider read can enqueue newer input synchronously. Never overwrite
       // its segment with stale work; same-intent queue changes are recaptured.
-      if (queued !== segment) return enqueue.call(this, viewport, axis, camera, intent);
+      if (queued !== segment) return enqueue.call(this, viewport, axis, camera, intent, receipt);
       if ((axis || camera) && segment?.axis === axis && segment.camera === camera && !segment.started &&
           previous === segment.continuation && (!scheduled || segment.afterScheduled)) {
-        // Absolute scalar camera fields commute within one pending segment.
-        // Merge disjoint fields, overwrite newer values, and retain one promise.
-        segment.viewport = camera ? {...segment.viewport, ...viewport} : viewport;
+        // Receipt precedes inspection: a nested newer camera command can have
+        // already modified this same segment. Keep its overlapping fields while
+        // accepting older disjoint fields, without allocating another promise.
+        if (camera) {
+          for (const [key, value] of Object.entries(viewport)) {
+            if ((segment.cameraOrders.get(key) ?? -1) > receipt) continue;
+            segment.viewport[key] = value;
+            segment.cameraOrders.set(key, receipt);
+          }
+        } else segment.viewport = viewport;
         segment.intent = intent;
         return segment.result;
       }
       if (axis && segment?.axis && !segment.started) segment.viewport = null;
-      const job = {viewport, axis, camera, intent, started:false, afterScheduled:scheduled};
+      const job = {viewport, axis, camera, intent, started:false, afterScheduled:scheduled,
+        cameraOrders:camera ? new Map(Object.keys(viewport).map(key => [key, receipt])) : null};
       if (axis) target_view._alg_graphs_native_lifecycle.beginAxis();
       pending.add(job);
       const operation = Promise.resolve(previous).then(async () => {
@@ -574,6 +582,7 @@ if (target_view) {
         job.started = true;
         const request = job.viewport;
         job.viewport = null;
+        job.cameraOrders = null;
         if (retired || !target_view._alg_graphs_native_lifecycle.ready || (axis && (!target_view._alg_graphs_native_lifecycle.currentViewport(job.intent) || this.model.layout?.scene)) || !request || !window.Plotly || !this.container?._fullLayout) return;
         const current = this.container._fullLayout;
         const changed = !axis || Object.entries(request).some(([key, value]) => {
@@ -642,13 +651,14 @@ if (target_view) {
       if (retired) return Promise.resolve();
       if (token && lastRelayout?.source === token.source && lastRelayout.sequence >= token.sequence) return Promise.resolve();
       lastRelayout = token;
+      const receipt = ++receiptSequence;
       const entries = Object.entries(payload);
       const camera = token?.coalesce_camera === true && entries.length > 0 && entries.every(([key, value]) => {
         if (/^scene\.camera\.(eye|up|center)\.[xyz]$/.test(key)) return Number.isFinite(value);
         if (key === 'scene.camera.projection.type') return value === 'orthographic' || value === 'perspective';
         return key === 'scene.uirevision' && (typeof value === 'string' || Number.isFinite(value));
       });
-      return enqueue.call(target_view, payload, false, camera);
+      return enqueue.call(target_view, camera ? Object.fromEntries(entries) : payload, false, camera, null, receipt);
     };
     const attempt = (errors, stage) => {try {return stage();} catch (error) {errors.push(error);}};
     const dispose = () => lifetime.dispose();
@@ -682,7 +692,7 @@ if (target_view) {
       original_remove = target_view.remove;
       lifetime.check();
       lifetime.acquire(() => {}, () => {
-        for (const job of pending) job.viewport = null;
+        for (const job of pending) {job.viewport = null; job.cameraOrders = null;}
         pending.clear(); queued = null; lastRelayout = null; applying = false;
       });
       lifetime.acquire(() => {}, () => {

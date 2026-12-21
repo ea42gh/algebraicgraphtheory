@@ -397,3 +397,16 @@ independently; a drained axis counter alone is not success. Native witnesses
 include both coalescing and new-segment boundaries. These finite grammars do not
 claim exhaustive verification of arbitrary provider behavior or platform/device
 resource release.
+
+
+### Camera field receipt order (R136)
+
+Accepted relayout commands receive a local receipt order before payload and
+scheduler inspection. Scalar camera values are detached once for validation and
+publication. A pending camera segment keeps the newest receipt per overlapping
+field, while accepting older disjoint contributions. Metadata is bounded by the
+11 supported scalar/revision keys and released on start/disposal. Ordinary
+generic/render/axis barriers, per-source token rejection, one pending promise
+and error visibility remain intact. Finite camera-command reentry through
+payload/scheduler reads is supported; arbitrary hidden promise-graph mutation is
+not an unlimited compatibility guarantee.

@@ -1,5 +1,7 @@
 # Graph viewer and graph signal processing course
 
+The [R136–R138 plan](docs/viewer-r136-r138-plan.md) records the ordered camera-field, physical-retry and conformance improvements.
+
 The [R132–R135 plan](docs/viewer-r132-r135-plan.md) and [results](docs/viewer-r132-r135-results.md) record the current callback, queue and GUI recovery corrections, extended regression coverage, hosted follow-up diagnosis and 4.5/5 engineering assessment.
 
 The [R128–R131 plan](docs/viewer-r128-r131-plan.md) and [results](docs/viewer-r128-r131-results.md) record the completed ordered corrections, verification and 4.4/5 assessment. The [R124–R127 plan](docs/viewer-r124-r127-plan.md) and [results](docs/viewer-r124-r127-results.md) record the preceding verification. Earlier corrective work and remaining release gates are tracked in the [quality follow-through plan](docs/viewer-quality-execution.md) and [independent review with ordered fixes](docs/viewer-quality-followthrough-review.md).
