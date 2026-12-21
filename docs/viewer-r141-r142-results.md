@@ -113,7 +113,7 @@ explicit. Pip check succeeds for all four environments.
 | Non-default camera controls within that matrix | Three per engine/stack; 12 successful native geometry histories |
 | Field-loss sensitivity within that matrix | Six per engine/stack; all 24 injected projection/up losses detected |
 | Publication readiness within that matrix | Six per engine/stack; 24 ready/empty/complete controls pass |
-| Complete shipped browser inventory | 900 cases; final-source full hosted matrix is separate |
+| Complete shipped browser inventory | 900 cases per engine/stack; all four hosted jobs pass |
 | Fresh editable/isolated-wheel smoke | Both stacks pass imports, assets, 2D/3D models and cleanup |
 | Source/wheel integrity | All 34 Python/JavaScript files match per stack; manifests match across stacks |
 | README metadata | Exact 4,611-byte UTF-8 source matches both wheel descriptions |
@@ -167,18 +167,59 @@ three books per endpoint, including the strengthened new mathematical cells.
 | Checkpoint | Commit |
 | --- | --- |
 | R141, verified and canonically pushed with mirror parity | `5f5637e` |
-| R142, final qualification and this report | Final checkpoint accompanying this report |
+| R142, final qualification and original report | `c255a64` |
 
-The final push uses codex/viewer-r141-r142. Its
-[new hosted matrix](https://github.com/ea42gh/algebraicgraphtheory/actions?query=branch%3Acodex%2Fviewer-r141-r142)
-qualifies the final exact head independently. R141's successful core jobs and
-its minimum-WebKit publication-race failure are preserved as predecessor
-evidence. They are not an all-green claim for R142's full hosted source.
+R142 was committed/pushed as `c255a64` on codex/viewer-r141-r142. The
+predecessor R141 minimum-WebKit publication race remains recorded above; the
+completed final-source run below verifies its repair without weakening CI gates.
+
+## Completed remaining-job follow-up
+
+Run [50910130619](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50910130619)
+completed successfully on 2026-12-21 for exact source
+`c255a6440432d6144c301ef7ab7ed4f63ae170e3`. At entry, JavaScript and both
+compatibility jobs had passed; all four full browser jobs were still running.
+The branch was held unchanged until every job completed. All seven jobs pass;
+no additional code fix, test exclusion, timeout increase or dependency change
+was needed.
+
+| Hosted job | Final result |
+| --- | --- |
+| camera-javascript | 934 passed |
+| compatibility (minimum) | 2,530 Python tests; 63 executed notebooks; editable/isolated-wheel smoke passed |
+| compatibility (current) | 2,530 Python tests; 63 executed notebooks; editable/isolated-wheel smoke passed |
+| browser-interactions (minimum, chromium) | 900 passed |
+| browser-interactions (minimum, webkit) | 900 passed |
+| browser-interactions (current, chromium) | 900 passed |
+| browser-interactions (current, webkit) | 900 passed |
+
+Downloaded artifacts were inspected independently, beyond the job conclusions.
+Both core JUnit reports contain zero errors, failures or skips. Each contains
+63 executed notebook copies, source/isolated-wheel smoke records and installed
+inventories without axe, Playwright or pytest-playwright. All 34 runtime
+Python/JavaScript files in each wheel match the canonical tested commit byte
+for byte; README metadata also matches exactly and both integrity manifests
+agree. Dependency versions are the two endpoints listed above.
+
+All four browser JUnit reports contain exactly 900 tests with zero errors,
+failures or skips. All 3,600 frontend records report closed with no errors.
+The strict lifecycle-log validator passes all 12 retained server logs, including
+the acknowledged zero-connection shutdown. Existing warnings remain visible.
+These hosted Linux browser results qualify automated interactions and cleanup;
+they do not establish spoken assistive-technology or physical GPU acceptance.
+
+Downloaded logs, JUnit, frontend records, package artifacts, the final Actions
+JSON and independent integrity/browser summaries remain ignored under
+`build/quality/followup-r141-r142/`. No generated outputs are committed.
+This follow-up changes documentation only; the tested runtime, test, notebook,
+dependency and workflow sources remain identical to c255a64. Its documentation
+push starts a separate hosted run, whose conclusion must be reported separately.
 
 ## Engineering assessment: 4.6/5
 
-The same seven equally weighted criteria total **32.2 / 7 = 4.60**, recovering
-from the independent **4.4/5** assessment. Core test ownership is corrected and
+The same seven equally weighted criteria now total **32.5 / 7 = 4.64**,
+remaining **4.6/5** when rounded to one decimal, versus the independent **4.4/5**
+assessment before remediation. Core test ownership is corrected and
 verified in the declared default environments, non-default field application
 is observable, and the related JSON publication race is covered. This is an
 engineering assessment, not certification or unconditional release approval.
@@ -190,12 +231,12 @@ engineering assessment, not certification or unconditional release approval.
 | Performance architecture | 4.0 | No runtime overhead added; representative p95/heap/GPU budgets remain unqualified. |
 | Maintainability | 4.3 | One pure shared comparator replaces whole-UI-module loading; shared packet readiness has one clear owner. Private framework adapters remain debt. |
 | Test effectiveness | 4.9 | Core import guard, independent non-default geometry, detected field losses and transient publication controls are source-qualified. Finite histories remain. |
-| Dependency compatibility | 4.7 | Both clean pinned stacks pass; R141's two hosted core jobs independently confirm the fixed declared dependency split. Broader combinations remain unqualified. |
-| Release confidence | 4.5 | Final local acceptance passes; the new full hosted matrix and external release gates still need completion. |
+| Dependency compatibility | 4.8 | Both pinned endpoints pass full hosted core, notebook, package and both-engine browser qualification; broader combinations remain unqualified. |
+| Release confidence | 4.7 | Exact-source seven-job hosted matrix and independent artifact audits pass; hardware, platform and author release gates remain. |
 
-To improve further, finish the exact final-source hosted matrix, establish
-matched representative 2D/3D p50/p95 and retained-memory/GPU budgets, and reduce
-private integration through supported upstream hooks with removal criteria.
+The completed matrix improves compatibility/release confidence without a new
+rounded star increase. To improve further, establish matched representative
+2D/3D p50/p95 and retained-memory/GPU budgets, and reduce private integration through supported upstream hooks with removal criteria.
 Qualify intended dependency combinations or narrow support, then complete native
 Windows/macOS focus, spoken screen-reader and physical GPU lifecycle checks.
 The author retains license/release decisions. These changes add no private

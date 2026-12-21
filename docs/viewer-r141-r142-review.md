@@ -219,3 +219,18 @@ Prioritize release evidence and measurable targets:
 No further speculative queue/cleanup rewrite is justified by this review.
 Progress toward 4.8–5.0 requires those concrete performance, portability,
 compatibility and release outcomes.
+
+## Subsequent hosted closeout
+
+After the review's timestamped in-progress check above, run
+[50910130619](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50910130619)
+completed successfully for exact source c255a64. All seven jobs pass, including
+900 cases in each of four browser jobs. Independent artifact audits confirm
+zero core/browser failures or skips, clean frontend/acknowledged server cleanup,
+all notebook executions, and exact wheel/source integrity on both stacks.
+No code correction was required. The [updated results](viewer-r141-r142-results.md)
+own the full counts and subsequent reassessment: compatibility 4.8 and release
+confidence 4.7 bring the same equally weighted total to 32.5/7 = 4.64, still
+4.6/5 rounded. This closes priority 1 above; performance/private integration,
+broader compatibility, platform/AT/GPU and author release gates remain open.
+The earlier review and its pending-state rating are retained as dated evidence.

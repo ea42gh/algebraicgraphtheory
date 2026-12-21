@@ -65,4 +65,7 @@ related publication-race repair. Final local acceptance passes full clean-core
 Python, source checks, affected core-kernel notebooks, native controls, package
 smoke and integrity checks on both stacks. [Results](viewer-r141-r142-results.md)
 record exact counts, predecessor CI outcomes, resumed environment rebuild and
-4.6/5 assessment. The final-source full hosted matrix remains separate acceptance.
+4.6/5 assessment. Final-source hosted acceptance is now complete: all seven jobs
+in run 50910130619 pass for c255a64, including both full 900-case browser engines
+on each dependency stack. Independent artifact audits and the updated rating
+are recorded in the results. No further source correction was needed.
