@@ -4127,3 +4127,40 @@ def test_r132_public_close_releases_exact_document_callback(page,viewer_url,dime
     caller=page.get_by_label('Independent review caller',exact=True)
     caller.fill('caller after repaired callback');caller.press('Tab')
     expect(page.locator('[data-review-caller]')).to_have_text('caller after repaired callback')
+
+
+_QUEUE_COMMIT_PROBE = r"""async options=>{
+     const roots=queueViews,a=roots[0],model=a.model;model.viewport_update_policy='continuous';
+     await Plotly.relayout(a.container,{'xaxis.range':[1,3]});for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
+     let release;const gate=new Promise(resolve=>{release=resolve;});a._plot_promise=gate;
+     model.viewport={'xaxis.range':[5,6]};
+     const descriptor=Object.getOwnPropertyDescriptor(a,options.field);let pointer=a[options.field],armed=true,triggered=false;
+     Object.defineProperty(a,options.field,{configurable:true,get(){const snapshot=pointer;if(armed){armed=false;if(options.reenter){triggered=true;model.viewport={'xaxis.range':[11,13]};}}return snapshot;},set(next){pointer=next;}});
+     try{model.viewport={'xaxis.range':[7,9]};}
+     finally{if(descriptor)Object.defineProperty(a,options.field,{...descriptor,value:pointer});else delete a[options.field];release();}
+     for(let i=0;i<8;i++)await Promise.all(roots.map(v=>v._plot_promise));
+     const s=model._alg_graphs_viewport_state;
+     return {triggered,model:model.viewport['xaxis.range'],accepted:s.viewport['xaxis.range'],committed:s.committed['xaxis.range'],published:s.published,displays:roots.map(v=>v.container._fullLayout.xaxis.range),axes:s.pendingAxes};
+    }"""
+
+
+@pytest.mark.parametrize('field',['_plot_promise','_plot_scheduled'])
+@pytest.mark.parametrize('shared',[False,True])
+@pytest.mark.parametrize('reenter',[False,True])
+def test_r133_queue_commit_preserves_newest_owned_input(page,viewer_url,field,shared,reenter):
+    """Scheduler getters cannot replace newer owned input with a stale coalesced segment."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=2'+('' if shared else '&single=1'))
+    plot(page).first.wait_for()
+    page.evaluate('()=>{window.queueViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('n=>queueViews.length===n&&queueViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)',arg=3 if shared else 1)
+    packet=page.evaluate(_QUEUE_COMMIT_PROBE,dict(field=field,reenter=reenter))
+    expected=[11,13] if reenter else [7,9]
+    assert packet['triggered']==reenter and packet['model']==packet['accepted']==packet['committed']==expected
+    assert packet['published'] and packet['axes']==0 and all(value==expected for value in packet['displays'])
+    caller=page.get_by_label('Independent viewport caller',exact=True)
+    caller.fill('queue commit barrier');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('queue commit barrier')
+    stable=page.evaluate('async()=>{for(let i=0;i<8;i++)await Promise.all(queueViews.map(v=>v._plot_promise));return queueViews.map(v=>v.container._fullLayout.xaxis.range);}')
+    assert all(value==expected for value in stable)
+    page.get_by_role('button',name='Close viewport graph',exact=True).click()
+    expect(plot(page)).to_have_count(0)

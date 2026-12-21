@@ -534,20 +534,30 @@ if (target_view) {
     let lastRelayout = null;
     const enqueue = function(viewport, axis, camera = false, intent = null) {
       if (retired) return Promise.resolve();
+      const native = target_view._alg_graphs_native_lifecycle;
+      const current = () => !retired && (!axis || native.currentViewport(intent));
       viewport = structuredClone(viewport);
-      if ((axis || camera) && queued?.axis === axis && queued.camera === camera && !queued.started &&
-          this._plot_promise === queued.continuation && (!this._plot_scheduled || queued.afterScheduled)) {
+      if (!current()) return Promise.resolve();
+      const segment = queued;
+      const scheduled = !!this._plot_scheduled;
+      if (!current()) return Promise.resolve();
+      const previous = this._plot_promise;
+      if (!current()) return Promise.resolve();
+      // A provider read can enqueue newer input synchronously. Never overwrite
+      // its segment with stale work; same-intent queue changes are recaptured.
+      if (queued !== segment) return enqueue.call(this, viewport, axis, camera, intent);
+      if ((axis || camera) && segment?.axis === axis && segment.camera === camera && !segment.started &&
+          previous === segment.continuation && (!scheduled || segment.afterScheduled)) {
         // Absolute scalar camera fields commute within one pending segment.
         // Merge disjoint fields, overwrite newer values, and retain one promise.
-        queued.viewport = camera ? {...queued.viewport, ...viewport} : viewport;
-        queued.intent = intent;
-        return queued.result;
+        segment.viewport = camera ? {...segment.viewport, ...viewport} : viewport;
+        segment.intent = intent;
+        return segment.result;
       }
-      if (axis && queued?.axis && !queued.started) queued.viewport = null;
-      const job = {viewport, axis, camera, intent, started:false, afterScheduled:!!this._plot_scheduled};
+      if (axis && segment?.axis && !segment.started) segment.viewport = null;
+      const job = {viewport, axis, camera, intent, started:false, afterScheduled:scheduled};
       if (axis) target_view._alg_graphs_native_lifecycle.beginAxis();
       pending.add(job);
-      const previous = this._plot_promise;
       const operation = Promise.resolve(previous).then(async () => {
         // Retirement ends this generation's dependency ownership. A successor
         // can already depend on us: never inspect its live promise pointer.

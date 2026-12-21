@@ -35,3 +35,29 @@ The source notebooks are cleared. Raw logs/JUnit/executed copies remain ignored
 under `build/quality/r132*` and `build/executed/r132-final`. Browser fault
 instrumentation is test-only; no global production monkeypatch or dependency
 bounds change was introduced.
+
+
+## R133 — owned queue commit
+
+Owned axis requests now recheck current intent after detached payload capture and
+each scheduler read. Coalescing/replacement use one exact segment snapshot; a
+same-intent segment change is recaptured. Scheduling inspection precedes capture
+of its native promise so a newly published native barrier is respected. No extra
+acceptance token is introduced. Existing camera merge and native promise chains
+remain intact.
+
+On the preceding runtime, eight expected-state Node cases produced four failures
+and four controls; the same new Chromium matrix also produced four failures and
+four controls. Nine new JavaScript regressions cover successor/control reads,
+single/shared roots and publication of a native barrier during scheduler
+inspection. All 844 shipped JavaScript cases pass. Both stacks pass the 340
+cleanup cases and 61 notebook/template source checks and execute all three
+affected notebooks. The broader native matrix (new queue, owned capture and late
+repair) passes 28 cases per engine/stack, 112 executions. The final scheduler
+snapshot order is additionally verified with all eight new native cases per
+engine/stack and fresh notebook execution. Strict error and acknowledged
+zero-connection shutdown gates remain unchanged.
+
+Evidence: `build/quality/r133*`, `build/executed/r133*`. These controlled scheduler
+accessors exercise the supported finite provider contract; they are not a claim
+of an ordinary pointer-only bug or an upstream Plotly/HoloViews defect.

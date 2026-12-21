@@ -1553,3 +1553,40 @@ test(`R131 owned read program ${boundary}/${kind}/settle${subsequent?'/owned/set
     if(subsequent){oracle.request(17,'owned',true);model.viewport={'xaxis.range':[17,19]};await settleIntent(roots);check();}
   }finally{Object.defineProperty(model,'viewport',descriptor);}
 });
+
+
+for(const field of ['_plot_promise','_plot_scheduled'])for(const shared of [false,true])for(const reenter of [false,true])
+test(`R133 coalescing inspection cannot erase newer input (${field},shared=${shared},reenter=${reenter})`,async()=>{
+ const roots=shared?sharedIntentFixture():[viewportOrderFixture('continuous')],a=roots[0],model=a.target.model;
+ a.native([1,3]);await settleIntent(roots);
+ model.viewport_update_policy='continuous';for(const f of roots)f.target._updateSetViewportFunction();
+ const gate=deferred();a.target._plot_promise=gate.promise;
+ model.viewport={'xaxis.range':[5,6]};
+ const descriptor=Object.getOwnPropertyDescriptor(a.target,field);let pointer=a.target[field],armed=true,triggered=false;
+ Object.defineProperty(a.target,field,{configurable:true,get(){const snapshot=pointer;if(armed){armed=false;if(reenter){triggered=true;model.viewport={'xaxis.range':[11,13]};}}return snapshot;},set(value){pointer=value;}});
+ model.viewport={'xaxis.range':[7,9]};
+ if(descriptor)Object.defineProperty(a.target,field,{...descriptor,value:pointer});else delete a.target[field];
+ gate.resolve();await settleIntent(roots);
+ const state=model._alg_graphs_viewport_state;
+ const expected=reenter?[11,13]:[7,9];
+ assert.equal(triggered,reenter);
+ assert.deepEqual(viewportRange(model.viewport),expected);assert.deepEqual(viewportRange(state.viewport),expected);
+ for(const f of roots)assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),expected);
+});
+
+
+test('R133 scheduled inspection captures a newly published native barrier before owned work',async()=>{
+  const f=viewportOrderFixture('continuous');f.native([1,3]);await settleIntent([f]);
+  const gate=deferred();let armed=true;
+  Object.defineProperty(f.target,'_plot_scheduled',{configurable:true,get(){
+    if(armed){armed=false;f.target._plot_promise=gate.promise;}
+    return false;
+  }});
+  try {
+    f.target.model.viewport={'xaxis.range':[7,9]};
+    for(let i=0;i<8;i++)await Promise.resolve();
+    assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[1,3]);
+  } finally {gate.resolve();delete f.target._plot_scheduled;}
+  await settleIntent([f]);
+  assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[7,9]);
+});

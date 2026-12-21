@@ -358,3 +358,14 @@ entry remains. Repeated public close drains these obligations without removing
 foreign callbacks. An after-effect error is still reported, but retry observes
 absence instead of replaying the failing setter. Cleanup completion includes the
 callback journal; an empty model registry alone is insufficient.
+
+
+### Owned queue commit boundary (R133)
+
+Owned axis requests recheck their intent after payload detachment and each native
+promise/scheduling inspection. Queue coalescing and replacement use one captured
+segment and provider snapshot. If finite inspection reentry accepts newer input,
+the stale outer request does not touch that segment or its promise. A same-intent
+segment change is recaptured before commitment. Existing native promise ordering,
+axis ownership and scalar camera merging remain intact. Actual rendered ranges
+must agree with accepted/confirmed model state after the queue settles.
