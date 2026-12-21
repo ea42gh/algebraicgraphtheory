@@ -1,6 +1,6 @@
 # Graph viewer and graph signal processing course
 
-The [R136–R138 plan](docs/viewer-r136-r138-plan.md) records the ordered camera-field, physical-retry and conformance improvements.
+The [R136–R138 plan](docs/viewer-r136-r138-plan.md) and [results](docs/viewer-r136-r138-results.md) record camera-field receipt order, physical callback retry scopes, conformance coverage and the current engineering assessment.
 
 The [R132–R135 plan](docs/viewer-r132-r135-plan.md) and [results](docs/viewer-r132-r135-results.md) record the current callback, queue and GUI recovery corrections, extended regression coverage, hosted follow-up diagnosis and 4.5/5 engineering assessment.
 
@@ -12,7 +12,7 @@ The [independent R124–R127 review](docs/viewer-r124-r127-review.md) records th
 
 The [independent R128–R131 review](docs/viewer-r128-r131-review.md) records the 4.4/5 baseline and R132–R135 findings addressed by the current plan.
 
-The [independent R132–R135 review](docs/viewer-r132-r135-review.md) records the 4.5/5 assessment and remaining R136–R138 findings.
+The [independent R132–R135 review](docs/viewer-r132-r135-review.md) records the 4.5/5 baseline and R136–R138 findings addressed by the current plan.
 
 Develop a reusable graph viewer and a Jupyter notebook course for graduate
 engineering students. Existing algebraic graph theory notebooks provide source

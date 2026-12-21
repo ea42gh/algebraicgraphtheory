@@ -1655,3 +1655,61 @@ test(`R136 camera scheduler inspection (${field},overlap=${overlap},reenter=${re
  assert.equal(payload['scene.camera.eye.x'],reenter&&overlap?11:7);
  if(reenter&&!overlap)assert.equal(payload['scene.camera.center.z'],11);
 });
+
+
+class CameraReceiptReference {
+  constructor(initial) {this.accepted={...initial};this.rendered={...initial};this.sequence=0;}
+  accept(payload,sequence) {
+    if(sequence<=this.sequence)return false;
+    this.sequence=sequence;Object.assign(this.accepted,payload);return true;
+  }
+  barrier(sequence) {assert.ok(sequence>this.sequence);this.sequence=sequence;}
+  settle() {this.rendered={...this.accepted};}
+}
+function* boundedCameraPrograms() {
+  for(const seeded of [false,true])for(const nested of [false,true])for(const barrier of [false,true])
+    yield ['hold',...(seeded?['seed:1']:[]),'outer:2',...(nested?['inspect:3']:[]),...(barrier?['generic:4','camera:5']:[]),'release','settle','stale:2','fresh:6','settle'];
+}
+const cameraPrograms=[...boundedCameraPrograms()];
+test('R138 camera grammar has eight bounded legal receipt/barrier histories',()=>{
+ assert.equal(cameraPrograms.length,8);assert.equal(new Set(cameraPrograms.map(JSON.stringify)).size,8);
+ for(const program of cameraPrograms){assert.ok(program.length<=12);assert.equal(program[0],'hold');assert.ok(program.indexOf('outer:2')<program.indexOf('release'));assert.equal(program.at(-1),'settle');}
+});
+for(const program of cameraPrograms)for(const boundary of ['_plot_promise','_plot_scheduled','payload'])for(const overlap of [false,true])
+test(`R138 camera reference ${program.join('/')} (${boundary},overlap=${overlap})`,async()=>{
+ const f=fixture(),gate=deferred();f.install();f.target._plot_promise=gate.promise;
+ const camera={'scene.camera.eye.x':1,'scene.camera.center.z':0},reference=new CameraReceiptReference(camera),events=[],work=[];
+ f.context.window.Plotly.relayout=async(el,payload)=>{
+  if('annotations[0]' in payload)events.push('generic');
+  else {Object.assign(camera,payload);events.push({...camera});}
+ };
+ const send=(payload,sequence)=>f.target._alg_graphs_submit_relayout(payload,{source:'owner',sequence,coalesce_camera:true});
+ if(program.includes('seed:1')){reference.accept({'scene.camera.eye.x':5},1);work.push(send({'scene.camera.eye.x':5},1));}
+ let armed=true;const inspect=()=>{if(!armed)return;armed=false;if(program.includes('inspect:3')){
+  const payload=overlap?{'scene.camera.eye.x':11}:{'scene.camera.center.z':11};reference.accept(payload,3);work.push(send(payload,3));
+ }};
+ const descriptor=Object.getOwnPropertyDescriptor(f.target,boundary);let pointer=f.target[boundary];
+ if(boundary!=='payload')Object.defineProperty(f.target,boundary,{configurable:true,get(){const snapshot=pointer;inspect();return snapshot;},set(value){pointer=value;}});
+ const input={};Object.defineProperty(input,'scene.camera.eye.x',{enumerable:true,get(){if(boundary==='payload')inspect();return 7;}});
+ let expectedFrames;
+ try {
+  reference.accept({'scene.camera.eye.x':7},2);work.push(send(input,2));
+  assert.deepEqual(camera,reference.rendered);assert.equal(events.length,0);
+  expectedFrames=[{...reference.accepted}];
+ } finally {
+  if(boundary!=='payload'){if(descriptor)Object.defineProperty(f.target,boundary,{...descriptor,value:pointer});else delete f.target[boundary];}
+ }
+ if(program.includes('generic:4')){
+  reference.barrier(4);work.push(f.target._alg_graphs_submit_relayout({'annotations[0]':{text:'keep'}},{source:'owner',sequence:4}));
+  reference.accept({'scene.camera.eye.x':17},5);work.push(send({'scene.camera.eye.x':17},5));
+  expectedFrames.push('generic',{...reference.accepted});
+ }
+ assert.equal(new Set(work).size,program.includes('generic:4')?3:1);
+ gate.resolve();await Promise.all(work);reference.settle();
+ assert.deepEqual(events,expectedFrames);assert.deepEqual(camera,reference.rendered);
+ assert.equal(reference.accept({'scene.camera.eye.x':999},2),false);
+ await send({'scene.camera.eye.x':999},2);await f.target._plot_promise;
+ assert.deepEqual(camera,reference.rendered);assert.equal(events.length,expectedFrames.length);
+ reference.accept({'scene.camera.eye.x':19},6);await send({'scene.camera.eye.x':19},6);reference.settle();
+ assert.deepEqual(camera,reference.rendered);assert.deepEqual(events.at(-1),reference.rendered);
+});

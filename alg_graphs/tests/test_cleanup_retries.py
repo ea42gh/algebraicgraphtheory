@@ -1012,8 +1012,11 @@ class _PhysicalReleaseReference:
         self.resource,self.after=resource,after
         self.terminal=False;self.released=dict(hooks=False,buffers=False,models=False,callbacks=False)
         self.acknowledged=False
+        self.callback_attempts=0
 
     def close(self,broken):
+        if self.resource=='callbacks' and not self.released['callbacks']:
+            self.callback_attempts+=1
         self.terminal=True
         for name in self.released:
             if name!=self.resource:self.released[name]=True
@@ -1043,20 +1046,22 @@ def test_r131_release_grammar_has_four_unique_bounded_programs():
     assert all(len(program)<=5 and program[0]=='close' and program[-1]=='close' for program in _RELEASE_PROGRAMS)
 
 
-@pytest.mark.parametrize('mode',['pane','renderer','gui'])
-@pytest.mark.parametrize('resource',['hooks','buffers','callbacks'])
+@pytest.mark.parametrize(('mode','resource'),
+    [(mode,resource) for mode in ['pane','renderer','gui'] for resource in ['hooks','buffers','callbacks']]
+    + [('gui-layout','callbacks')])
 @pytest.mark.parametrize('after',[False,True])
 @pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
 @pytest.mark.parametrize('program',_RELEASE_PROGRAMS,ids=lambda program:'/'.join(program))
 def test_r131_physical_release_reference_matches_bounded_public_histories(monkeypatch,mode,resource,after,error_type,program):
     """Compare each public close boundary with physical resources, not only terminal flags or a drained parent journal."""
-    closer,renderer,pane=_r130_resources(mode);figure=renderer.fig;entries=list(pane._figure_links)
+    closer,renderer,pane=_r130_resources('gui' if mode=='gui-layout' else mode);figure=renderer.fig;entries=list(pane._figure_links)
     model=next(iter(pane._plot_models.values()))[0];sources=list(model.data_sources)
     target,name,original,installed=entries[0]
     source=next(item for item in sources if item.data)
-    root,doc,callback=next(iter(pane._mounts.roots.values()))
+    surface=closer.view() if mode=='gui-layout' else pane
+    root,doc,callback=next(iter(surface._mounts.roots.values()))
     foreign=lambda context:None;doc.on_session_destroyed(foreign)
-    primary=error_type('bounded release');broken=True
+    primary=error_type('bounded release');broken=True;callback_attempts=[]
     oracle=_PhysicalReleaseReference(resource,after)
     watched=figure if resource=='hooks' else doc if resource=='callbacks' else source
     native=type(watched).__setattr__
@@ -1067,6 +1072,7 @@ def test_r131_physical_release_reference_matches_bounded_public_histories(monkey
             owned=instance is doc and key=='session_destroyed_callbacks' and callback in doc.session_destroyed_callbacks and callback not in value
         else:
             owned=instance is source and key=='data' and not value
+        if resource=='callbacks' and owned:callback_attempts.append(callback)
         if owned and broken:
             if after:native(instance,key,value)
             raise primary
@@ -1083,6 +1089,7 @@ def test_r131_physical_release_reference_matches_bounded_public_histories(monkey
             actual=dict(hooks=all(getattr(f,n) is not installed for f,n,original,installed in entries),
                         buffers=not any(item.data for item in sources),models=not pane._models,callbacks=callback not in doc.session_destroyed_callbacks)
             assert pane._disposed==oracle.terminal and actual==oracle.released,(program,action,actual)
+            if resource=='callbacks':assert len(callback_attempts)==oracle.callback_attempts,(program,action,callback_attempts)
             if hasattr(closer,'_cleanup_retries'):
                 assert bool(closer._cleanup_retries.pending_count)==(not oracle.acknowledged)
     assert oracle.acknowledged and all(oracle.released.values())

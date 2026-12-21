@@ -42,3 +42,14 @@ The new camera guarantee concerns accepted scalar-camera commands reentering
 payload/scheduler inspection. Ordinary noncommuting generic/render/axis barriers
 retain existing behavior; arbitrary provider mutation of hidden promise graphs
 is not an unlimited compatibility promise.
+
+
+## Completion
+
+R136, R137 and R138 are implemented in order, with separate verified checkpoints
+and canonical pushes. The original follow-up completed all seven jobs successfully.
+The new source passes both full Python suites, all JavaScript and notebooks,
+fresh source/wheel checks and the final native matrix on both stacks/engines.
+[Results](viewer-r136-r138-results.md) record counts, baseline failures, qualified
+provider boundaries, 4.6/5 engineering assessment and remaining release gates.
+Final-source hosted acceptance is reported separately from completed local checks.

@@ -4188,26 +4188,28 @@ def test_r134_gui_close_uses_repaired_layout_provider(page,viewer_url,dimension,
 _CAMERA_RECEIPT_PROBE = r"""async options=>{
      const a=cameraViews[0];let release;const gate=new Promise(resolve=>{release=resolve;});a._plot_promise=gate;
      const work=[],submit=(payload,sequence)=>a._alg_graphs_submit_relayout(payload,{source:'review-camera',sequence,coalesce_camera:true});
-     work.push(submit({'scene.camera.eye.x':5},1));
+     if(options.queued)work.push(submit({'scene.camera.eye.x':5},1));
      const descriptor=Object.getOwnPropertyDescriptor(a,options.field);let pointer=a[options.field],armed=true;
-     Object.defineProperty(a,options.field,{configurable:true,get(){const snapshot=pointer;if(armed){armed=false;if(options.reenter)work.push(submit(options.overlap?{'scene.camera.eye.x':11}:{'scene.camera.center.z':11},3));}return snapshot;},set(value){pointer=value;}});
-     try{work.push(submit({'scene.camera.eye.x':7},2));}
-     finally{if(descriptor)Object.defineProperty(a,options.field,{...descriptor,value:pointer});else delete a[options.field];release();}
+     if(options.field!=='payload')Object.defineProperty(a,options.field,{configurable:true,get(){const snapshot=pointer;if(armed){armed=false;if(options.reenter)work.push(submit(options.overlap?{'scene.camera.eye.x':11}:{'scene.camera.center.z':11},3));}return snapshot;},set(value){pointer=value;}});
+     const payload={};Object.defineProperty(payload,'scene.camera.eye.x',{enumerable:true,get(){if(options.field==='payload'&&armed){armed=false;if(options.reenter)work.push(submit(options.overlap?{'scene.camera.eye.x':11}:{'scene.camera.center.z':11},3));}return 7;}});
+     try{work.push(submit(payload,2));}
+     finally{if(options.field!=='payload'){if(descriptor)Object.defineProperty(a,options.field,{...descriptor,value:pointer});else delete a[options.field];}release();}
      await Promise.all(work);for(let i=0;i<8;i++)await a._plot_promise;
      return {layout:a.container._fullLayout.scene.camera,native:a.container._fullLayout.scene._scene.getCamera()};
     }"""
 
 
-@pytest.mark.parametrize('field',['_plot_promise','_plot_scheduled'])
+@pytest.mark.parametrize('queued',[False,True])
+@pytest.mark.parametrize('field',['_plot_promise','_plot_scheduled','payload'])
 @pytest.mark.parametrize('overlap',[False,True])
 @pytest.mark.parametrize('reenter',[False,True])
-def test_r136_camera_fields_keep_receipt_order_through_inspection(page,viewer_url,field,overlap,reenter):
+def test_r136_camera_fields_keep_receipt_order_through_inspection(page,viewer_url,queued,field,overlap,reenter):
     """Native 3D camera uses the newest overlapping field while retaining disjoint pending fields."""
     page.goto(viewer_url+'?ownership_probe=r111&dimension=3&single=1')
     expect(plot(page)).to_have_count(1)
     page.evaluate('()=>{window.cameraViews=('+_RENDERER_VIEWS+')();}')
     page.wait_for_function('()=>cameraViews.length===1&&cameraViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
-    state=page.evaluate(_CAMERA_RECEIPT_PROBE,dict(field=field,overlap=overlap,reenter=reenter))
+    state=page.evaluate(_CAMERA_RECEIPT_PROBE,dict(field=field,overlap=overlap,reenter=reenter,queued=queued))
     expected=11 if overlap and reenter else 7
     assert state['layout']['eye']['x']==expected
     assert state['native']['eye']['x']==pytest.approx(expected,abs=1e-6)

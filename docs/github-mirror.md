@@ -7,7 +7,7 @@ Hosted runs: <https://github.com/ea42gh/algebraicgraphtheory/actions>.
 The author approved public GitHub visibility during setup. GitLab remains the
 canonical origin. GitLab native push mirror 4196443 sends all branches and tags
 to GitHub; updates normally arrive within five minutes of a GitLab push. Both
-default branches are main. Current viewer development and its CI configuration
+default branches are main. The original rewrite and its CI configuration
 live on [codex/viewer-colormap-pipeline](https://github.com/ea42gh/algebraicgraphtheory/tree/codex/viewer-colormap-pipeline).
 
 Push development changes to GitLab. GitHub receives the same commit objects and
@@ -20,6 +20,11 @@ R132–R135 remediation continues on
 [codex/viewer-r132-r135](https://github.com/ea42gh/algebraicgraphtheory/tree/codex/viewer-r132-r135).
 This separate branch preserved the older rewrite branch's active follow-up run;
 canonical pushes and native mirror operation are unchanged.
+
+R136–R138 remediation continues on
+[codex/viewer-r136-r138](https://github.com/ea42gh/algebraicgraphtheory/tree/codex/viewer-r136-r138).
+The reviewed R132–R135 source completed all seven hosted jobs successfully;
+new remediation source is qualified separately at its exact head revision.
 
 ## Authentication and operation
 

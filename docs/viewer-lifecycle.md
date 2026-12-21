@@ -424,3 +424,22 @@ the setter. The pass uses a context-local, short-lived record, not a global view
 registry: references are cleared on every exit, including cancellation. An async
 context inherited during close sees an inactive empty record afterward and starts
 a fresh pass. Public close return values and terminal state are unchanged.
+
+
+### Camera and physical-attempt conformance inventory (R138)
+
+Eight bounded camera programs cover optional prior segments, finite nested scalar
+commands and ordinary generic barriers, followed by stale and fresh input. The
+reference records accepted scalar values and full render traces independently
+of queue metadata, across payload/promise/scheduling inspection and overlapping/
+disjoint fields. It asserts one pending promise per coalescing segment and keeps
+noncommuting barriers distinct. Consecutive same-source stale tokens are rejected;
+this does not invent a global sequence comparison across unrelated sources.
+
+Four callback programs compare physical callback presence, completion and exact
+setter attempts at each public close boundary, including GUI-layout ownership.
+A failed before-effect removal costs one attempt per enclosing pass; absence
+costs none, and repaired remaining removal costs one. Error identity, independent
+failures and delayed inherited-context scope reset remain separate acceptance
+checks. These finite programs do not claim exhaustive private-provider behavior,
+platform assistive technology or physical GPU allocation qualification.
