@@ -10,6 +10,8 @@ The [independent R124–R127 review](docs/viewer-r124-r127-review.md) records th
 
 The [independent R128–R131 review](docs/viewer-r128-r131-review.md) records the 4.4/5 baseline and R132–R135 findings addressed by the current plan.
 
+The [independent R132–R135 review](docs/viewer-r132-r135-review.md) records the 4.5/5 assessment and remaining R136–R138 findings.
+
 Develop a reusable graph viewer and a Jupyter notebook course for graduate
 engineering students. Existing algebraic graph theory notebooks provide source
 material; the new series connects graph operators, spectral methods, filtering,
