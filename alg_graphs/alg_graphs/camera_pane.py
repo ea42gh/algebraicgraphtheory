@@ -10,7 +10,7 @@ import panel as pn
 import param
 
 
-from .lifecycle import CleanupErrors, CleanupRetries, _Mounts, _dispose_initializer, _reactive_data, _RootAcquisitionMixin
+from .lifecycle import CleanupErrors, CleanupRetries, _Mounts, _dispose_initializer, _reactive_data, _RootAcquisitionMixin, cleanup_pass
 
 
 _VIEWPORT_LAYOUT = files(__package__).joinpath("viewport.js").read_text(encoding="utf-8")
@@ -272,10 +272,10 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
         errors = CleanupErrors(catch=BaseException)
         errors.run(self._cleanup_resources, root)
         errors.run(super()._cleanup, root)
-        errors.run(self._mounts.release, root, self)
+        mount_result = errors.run(self._mounts.release, root, self)
         errors.raise_if_any()
         unfinished = bool(self._resource_retries) if root is None else root.id in self._resource_retries
-        if unfinished:
+        if unfinished or mount_result is CleanupRetries._DEFERRED:
             return CleanupRetries._DEFERRED
 
     def _restore_figure_links(self):
@@ -317,6 +317,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
                 and not self._mounts._dispose_retries.pending_count
                 and not self._mounts._callback_retries.pending_count)
 
+    @cleanup_pass()
     def close(self):
         """Close permanently; repeat to resume unfinished physical releases."""
         if self._closing:

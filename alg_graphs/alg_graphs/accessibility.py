@@ -5,7 +5,7 @@ import panel as pn
 import param
 from bokeh.models import ColumnDataSource
 from .tab_headers import TAB_HEADER_SCRIPT, TabHeaderLifetime
-from .lifecycle import CleanupErrors, _LifecycleRow, _dispose_initializer, _cleanup_detached_widget_models
+from .lifecycle import CleanupErrors, CleanupRetries, _LifecycleRow, _dispose_initializer, _cleanup_detached_widget_models
 from .widget_compat import SemanticLiteralInput, displayed_param_widgets, get_widget_label, literal_input_semantics
 
 # Ship action contrast with each owned Button's initial model, before layout.
@@ -242,7 +242,9 @@ class _AccessibleViewerRow(_LifecycleRow):
     def _cleanup(self, root=None):
         errors = CleanupErrors()
         errors.run(self._release_accessibility, root)
-        errors.run(super()._cleanup, root)
+        result = errors.run(super()._cleanup, root)
         if self._accessibility_initializers:
             errors.run(self._refresh_accessibility)
         errors.raise_if_any()
+        if result is CleanupRetries._DEFERRED:
+            return result

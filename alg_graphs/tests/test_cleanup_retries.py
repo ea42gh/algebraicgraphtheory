@@ -1292,3 +1292,89 @@ def test_r135_provider_reference_matches_public_retry_histories(monkeypatch,afte
         assert bool(owner._cleanup_retries.pending_count)==(not reference.acknowledged)
     assert reference.acknowledged and reference.physical
     assert not layout._models and not layout._mounts.roots
+
+
+@pytest.mark.parametrize('mode',['pane','renderer','gui','gui-layout'])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r137_callback_removal_has_one_physical_attempt_per_public_close(monkeypatch,mode,after,error_type):
+    """Nested cleanup stages share one callback attempt, retain one error and resume only unfinished removal."""
+    if mode=='gui-layout':
+        closer=gui_fixture();renderer=closer.vis;surface=closer.view();surface.get_root(Document())
+    else:
+        closer,renderer,surface=_r130_resources(mode)
+    root,doc,callback=next(iter(surface._mounts.roots.values()))
+    foreign=lambda context:None;doc.on_session_destroyed(foreign)
+    native=type(doc).__setattr__;primary=error_type('one physical release');calls=[]
+    def release(instance,name,value):
+        if instance is doc and name=='session_destroyed_callbacks' and callback in doc.session_destroyed_callbacks and callback not in value:
+            calls.append(callback)
+            if after:native(instance,name,value)
+            raise primary
+        return native(instance,name,value)
+    with monkeypatch.context() as patch:
+        patch.setattr(type(doc),'__setattr__',release)
+        with pytest.raises(BaseException) as caught:closer.close()
+        leaves=_cleanup_error_leaves(caught.value)
+        assert all(e is primary for e in leaves)
+    first_calls=len(calls)
+    closer.close();closer.close()
+    assert callback not in doc.session_destroyed_callbacks and foreign in doc.session_destroyed_callbacks
+    assert not surface._models and not surface._mounts.roots and not closer._cleanup_retries.pending_count
+    renderer.close()
+    assert first_calls==1 and len(leaves)==1,(mode,after,first_calls,len(leaves))
+
+
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r137_independent_callbacks_are_each_attempted_once_and_errors_preserved(monkeypatch,error_type):
+    """A shared physical pass does not suppress independent callback errors or foreign callbacks."""
+    owner=gui_fixture();renderer=owner.vis;layout=owner.view();doc=Document();layout.get_root(doc)
+    callbacks=[next(iter(component._mounts.roots.values()))[2] for component in [layout,owner._pane]]
+    assert len(set(callbacks))==2
+    errors={callback:error_type(f'callback {i}') for i,callback in enumerate(callbacks)}
+    calls={callback:0 for callback in callbacks};native=type(doc).__setattr__
+    foreign=lambda context:None;doc.on_session_destroyed(foreign)
+    def release(instance,name,value):
+        if instance is doc and name=='session_destroyed_callbacks':
+            for callback in callbacks:
+                if callback in doc.session_destroyed_callbacks and callback not in value:
+                    calls[callback]+=1
+                    raise errors[callback]
+        return native(instance,name,value)
+    with monkeypatch.context() as patch:
+        patch.setattr(type(doc),'__setattr__',release)
+        with pytest.raises(BaseException) as caught:owner.close()
+        leaves=_cleanup_error_leaves(caught.value)
+    owner.close();owner.close()
+    assert set(leaves)==set(errors.values()) and len(leaves)==2
+    assert all(count==1 for count in calls.values())
+    assert all(callback not in doc.session_destroyed_callbacks for callback in callbacks)
+    assert foreign in doc.session_destroyed_callbacks and not owner._cleanup_retries.pending_count
+    assert renderer.closed
+
+
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+def test_r137_cleanup_pass_clears_attempts_and_restarts_in_inherited_context(error_type):
+    """Cancellation clears physical-pass references; a delayed inherited context starts a fresh pass."""
+    from contextvars import copy_context
+    from alg_graphs.lifecycle import CleanupErrors, CleanupRetries, cleanup_pass, _active_cleanup_pass
+    journal=CleanupRetries(once_per_cleanup=True);primary=error_type('release');calls=[]
+    def release():calls.append('attempt');raise primary
+    with pytest.raises(error_type):
+        with cleanup_pass() as first:
+            inherited=copy_context()
+            with cleanup_pass() as nested:assert nested is first
+            errors=CleanupErrors(catch=BaseException)
+            assert journal.run(errors,release) is CleanupRetries._DEFERRED
+            assert journal.run(errors,release) is CleanupRetries._DEFERRED
+            errors.raise_if_any()
+    assert calls==['attempt'] and not first.active and not first.attempted
+    assert _active_cleanup_pass.get() is None
+    def delayed():
+        with cleanup_pass() as second:
+            assert second is not first and second.active
+            errors=CleanupErrors(catch=BaseException);journal.run(errors,release)
+            assert errors.errors==[primary]
+        assert not second.active and not second.attempted
+    inherited.run(delayed)
+    assert calls==['attempt','attempt'] and _active_cleanup_pass.get() is None

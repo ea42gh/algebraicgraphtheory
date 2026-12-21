@@ -27,7 +27,7 @@ from .arrow_settings import resolve_arrow_spec, validate_arrow_sizing
 from .graph_positions import prepare_positions, validate_geometry, geometry_norm, geometry_midpoint
 from .render_commit import atomic_render, FigureEdits
 from .signal_domains import reject_masked_samples
-from .lifecycle import CleanupErrors, CleanupRetries, _Mounts
+from .lifecycle import CleanupErrors, CleanupRetries, _Mounts, cleanup_pass
 from .camera_pane import CameraPreservingPlotly
 from .color_conversions import convert_to_rgb_batch
 from .assign_colors_and_sizes import assign_colors
@@ -1940,6 +1940,7 @@ class GraphVisualization(pn.viewable.Viewer):
     def _cleanup_complete(self):
         return self.closed and not self._cleanup_retries.pending_count
 
+    @cleanup_pass()
     def close(self):
         """Dispose permanently; repeat to resume unfinished owned releases."""
         if self._closing:

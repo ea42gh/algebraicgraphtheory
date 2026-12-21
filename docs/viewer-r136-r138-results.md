@@ -38,3 +38,28 @@ Panel owns publication and the owned initializer request is absent; its assertio
 failed and was corrected before acceptance. This changes the experiment, not
 production routing. Raw baseline/validation evidence stays ignored under
 `build/quality/r136*` and `build/executed/r136-final`.
+
+
+## R137 — one physical callback attempt per close pass
+
+Nested public GUI/renderer/pane close and mount disposal join a short-lived
+context-local pass. Only callback journals opt into its physical-attempt guard;
+other journals keep their established per-journal semantics. Pending releases
+return deferred completion through mount/pane/accessibility layers, preserving
+root/callback handles and avoiding false acknowledgement. Scope references are
+cleared on normal exit and cancellation; delayed inherited contexts start fresh.
+This is a context-local operation record, not a persistent viewer/graph registry.
+
+The baseline regression matrix produced eight before-effect failures and eight
+after-effect controls. Twenty new Python checks cover four ownership modes,
+ordinary/cancellation errors, independent callback failures, and scope reset in
+inherited contexts. Both stacks pass all 472 cleanup tests and 62 source checks,
+and execute companion/lifecycle/signal notebooks. Twenty-eight native cases per
+engine/endpoint pass (112 executions), including the new attempt/error counts,
+original callback ownership, reentrant parents and completed-child observers.
+All strict error and acknowledged zero-connection gates remain intact. Repaired
+public retry removes unfinished callbacks without repeating successful setters.
+
+Evidence remains ignored under `build/quality/r137*` and `build/executed/r137`.
+Public close still returns None and remains terminal; no dependency/workflow or
+production global method override is introduced.

@@ -1,6 +1,8 @@
 """Per-view lifecycle bookkeeping; no global viewer or graph registry."""
 
 from dataclasses import dataclass
+from contextlib import contextmanager
+from contextvars import ContextVar
 from weakref import ref
 from bokeh.model import Model
 from bokeh.core.property.descriptors import UnsetValueError
@@ -67,12 +69,39 @@ def unwatch_all(watchers):
     errors.raise_if_any()
 
 
+class _CleanupPass:
+    def __init__(self):
+        self.active = True
+        self.attempted = {}
+
+
+_active_cleanup_pass = ContextVar("alg_graphs_cleanup_pass", default=None)
+
+
+@contextmanager
+def cleanup_pass():
+    """Join nested synchronous close calls without retaining resources afterward."""
+    current = _active_cleanup_pass.get()
+    if current is not None and current.active:
+        yield current
+        return
+    current = _CleanupPass()
+    token = _active_cleanup_pass.set(current)
+    try:
+        yield current
+    finally:
+        current.active = False
+        current.attempted.clear()
+        _active_cleanup_pass.reset(token)
+
+
 class CleanupRetries:
     """Retain only unfinished release actions, joining recursive attempts."""
 
     _DEFERRED = object()
 
-    def __init__(self):
+    def __init__(self, *, once_per_cleanup=False):
+        self._once_per_cleanup = once_per_cleanup
         self._pending = []
         self._running = set()
         self._attempted = None
@@ -127,7 +156,10 @@ class CleanupRetries:
             CleanupRetries.set_attribute(owner, name, value)
 
     def run(self, errors, function, *args):
-        self._run_entry(errors, self.add(function, *args))
+        entry = self.add(function, *args)
+        self._run_entry(errors, entry)
+        if any(item is entry for item in self._pending):
+            return self._DEFERRED
 
     def _run_entry(self, errors, entry):
         if not any(item is entry for item in self._pending) or id(entry) in self._running:
@@ -138,6 +170,11 @@ class CleanupRetries:
             # Retain identities for this pass so temporary entries cannot reuse
             # an earlier entry's id after nested completion.
             self._attempted[id(entry)] = entry
+        current = _active_cleanup_pass.get()
+        if self._once_per_cleanup and current is not None and current.active:
+            if id(entry) in current.attempted:
+                return
+            current.attempted[id(entry)] = entry
         function, args = entry
         self._running.add(id(entry))
         def release():
@@ -246,7 +283,7 @@ class _Mounts:
         self.disposing = False
         self._dispose_retries = CleanupRetries()
         self._dispose_roots = {}
-        self._callback_retries = CleanupRetries()
+        self._callback_retries = CleanupRetries(once_per_cleanup=True)
 
     def add(self, root, doc, component):
         key = root.ref["id"]
@@ -263,8 +300,8 @@ class _Mounts:
             doc.on_session_destroyed(destroyed)
         except BaseException as error:
             errors = CleanupErrors(catch=BaseException)
-            errors.run(self._unregister, doc, destroyed)
-            if not errors.errors and self.roots.get(key) is entry:
+            retirement = errors.run(self._unregister, doc, destroyed)
+            if not errors.errors and retirement is not CleanupRetries._DEFERRED and self.roots.get(key) is entry:
                 self.roots.pop(key)
             if errors.errors:
                 raise BaseExceptionGroup("Mount registration and rollback failed", [error, *errors.errors]) from None
@@ -280,8 +317,9 @@ class _Mounts:
 
     def _unregister(self, doc, callback):
         errors = CleanupErrors(catch=BaseException)
-        self._callback_retries.run(errors, self._remove_callback, doc, callback)
+        result = self._callback_retries.run(errors, self._remove_callback, doc, callback)
         errors.raise_if_any()
+        return result
 
     def discard(self, root, component):
         """Unregister an acquisition without treating rollback as final-view disposal."""
@@ -294,13 +332,17 @@ class _Mounts:
         if entry is None:
             return False
         _, doc, callback = entry
-        self._unregister(doc, callback)
+        if self._unregister(doc, callback) is CleanupRetries._DEFERRED:
+            return CleanupRetries._DEFERRED
         if self.roots.get(root.ref["id"]) is entry:
             self.roots.pop(root.ref["id"])
         return True
 
     def release(self, root, component):
-        if not self.discard(root, component):
+        result = self.discard(root, component)
+        if result is CleanupRetries._DEFERRED:
+            return result
+        if not result:
             return
         owner = self.owner()
         if not self.roots and not self.disposing and owner is not None:
@@ -323,6 +365,7 @@ class _Mounts:
         if view is not None and view[0] is component:
             pn.state._views.pop(key, None)
 
+    @cleanup_pass()
     def dispose(self, component):
         self.disposing = True
         # Releasing a mount can remove it before another stage reports failure.
@@ -528,7 +571,7 @@ class _LifecycleRow(_RootAcquisitionMixin, pn.Row):
 
     def _cleanup(self, root=None):
         super()._cleanup(root)
-        self._mounts.release(root, self)
+        return self._mounts.release(root, self)
 
 
 def detach_param_pane(pane):

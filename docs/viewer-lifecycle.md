@@ -410,3 +410,17 @@ generic/render/axis barriers, per-source token rejection, one pending promise
 and error visibility remain intact. Finite camera-command reentry through
 payload/scheduler reads is supported; arbitrary hidden promise-graph mutation is
 not an unlimited compatibility guarantee.
+
+
+### One physical callback attempt per close pass (R137)
+
+Public GUI/renderer/pane close and mount disposal join a synchronous cleanup pass.
+Callback journals opt into one physical attempt per exact retained entry across
+that pass; other journals keep their established per-journal behavior. Deferred
+results propagate without deleting root/callback ownership. A failed removal
+reports one original error, independent callbacks still run, and the next public
+close resumes unfinished work. After-effect removal is observed without replaying
+the setter. The pass uses a context-local, short-lived record, not a global viewer
+registry: references are cleared on every exit, including cancellation. An async
+context inherited during close sees an inactive empty record afterward and starts
+a fresh pass. Public close return values and terminal state are unchanged.

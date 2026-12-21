@@ -22,20 +22,23 @@ if 'retirement_probe' in pn.state.session_args:
     def publish(packet):state.object='<pre data-review-state>'+escape(json.dumps(packet))+'</pre>'
     def action(event):
      primary=KeyboardInterrupt('expected review cancellation') if cancel else RuntimeError('expected review release')
+     release_calls=[]
      if probe=='callback':
       root,doc,owned=next(iter(linked._mounts.roots.values()));native=type(doc).__setattr__
       def release(instance,name,value):
-       if instance is doc and name=='session_destroyed_callbacks' and owned not in value:
+       if instance is doc and name=='session_destroyed_callbacks' and owned in doc.session_destroyed_callbacks and owned not in value:
+        release_calls.append('release')
         if after:native(instance,name,value)
         raise primary
        return native(instance,name,value)
       with pytest.MonkeyPatch.context() as patch:
        patch.setattr(type(doc),'__setattr__',release)
        try:owner.close()
-       except BaseException as error:assert all(e is primary for e in leaves(error))
+       except BaseException as error:
+        callback_errors=leaves(error);assert all(e is primary for e in callback_errors)
        else:raise AssertionError('Expected callback release failure')
       first=owner._cleanup_retries.pending_count;owner.close();owner.close()
-      packet=dict(case='callback',after=after,cancel=cancel,owned=owned in doc.session_destroyed_callbacks,foreign=foreign in doc.session_destroyed_callbacks,
+      packet=dict(case='callback',calls=len(release_calls),leaves=len(callback_errors),after=after,cancel=cancel,owned=owned in doc.session_destroyed_callbacks,foreign=foreign in doc.session_destroyed_callbacks,
                   first=first,pending=owner._cleanup_retries.pending_count,complete=linked._cleanup_complete,models=len(linked._models))
       assert owned not in doc.session_destroyed_callbacks and foreign in doc.session_destroyed_callbacks
      else:

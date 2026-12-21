@@ -4219,3 +4219,21 @@ def test_r136_camera_fields_keep_receipt_order_through_inspection(page,viewer_ur
     assert stable['eye']['x']==pytest.approx(expected,abs=1e-6)
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('cancel',[False,True])
+def test_r137_callback_release_is_one_physical_attempt_per_close(page,viewer_url,dimension,after,cancel):
+    """The native GUI and linked pane share a callback attempt and one original error through public close."""
+    page.goto(viewer_url+f'?retirement_probe=1&dimension={dimension}&after={int(after)}&cancel={int(cancel)}')
+    expect(plot(page)).to_have_count(2)
+    page.get_by_role('button',name='Run review case',exact=True).click()
+    state=page.locator('[data-review-state]');expect(state).not_to_have_text('ready')
+    packet=json.loads(state.inner_text())
+    assert packet['calls']==packet['leaves']==1
+    assert not packet['owned'] and packet['foreign'] and packet['complete'] and packet['pending']==0
+    expect(plot(page)).to_have_count(0)
+    caller=page.get_by_label('Independent review caller',exact=True)
+    caller.fill('caller after one attempt');caller.press('Tab')
+    expect(page.locator('[data-review-caller]')).to_have_text('caller after one attempt')

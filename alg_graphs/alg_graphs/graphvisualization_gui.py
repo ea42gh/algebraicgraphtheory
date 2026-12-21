@@ -15,7 +15,7 @@ try:
 except ImportError:  # pragma: no cover - absent required dependency
     go = None
 
-from .lifecycle import CleanupErrors, CleanupRetries, _GUIControlCleanup, parameter_watchers, unwatch_all
+from .lifecycle import CleanupErrors, CleanupRetries, _GUIControlCleanup, parameter_watchers, unwatch_all, cleanup_pass
 from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
 from .subscriptions import _OwnedBokeh, _Subscriptions
@@ -2934,6 +2934,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if self.closed:
             raise RuntimeError("GraphVisualizationGUI is closed")
 
+    @cleanup_pass()
     def close(self):
         """Dispose permanently; repeated calls retry unfinished owned releases."""
         if self._closing:
