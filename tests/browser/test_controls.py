@@ -4218,7 +4218,7 @@ def test_r136_camera_fields_keep_receipt_order_through_inspection(page,viewer_ur
     caller.fill('camera receipt barrier');caller.press('Tab')
     expect(page.locator('[data-caller-changes]')).to_have_text('camera receipt barrier')
     stable=page.evaluate('()=>cameraViews[0].container._fullLayout.scene._scene.getCamera()')
-    assert stable['eye']['x']==pytest.approx(expected,abs=1e-6)
+    _assert_native_camera_snapshot({'native':stable,'revision':None}, {'native':state['native'],'revision':None})
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
 
@@ -4239,3 +4239,62 @@ def test_r137_callback_release_is_one_physical_attempt_per_close(page,viewer_url
     caller=page.get_by_label('Independent review caller',exact=True)
     caller.fill('caller after one attempt');caller.press('Tab')
     expect(page.locator('[data-review-caller]')).to_have_text('caller after one attempt')
+
+
+
+def _assert_native_camera_snapshot(actual, expected):
+    """Compare all native camera components, projection and scene revision across a server round trip."""
+    for component in ('eye', 'center', 'up'):
+        assert actual['native'][component] == pytest.approx(expected['native'][component], rel=0, abs=1e-6)
+    assert actual['native']['projection'] == expected['native']['projection']
+    assert actual['revision'] == expected['revision']
+
+
+_MULTIFIELD_CAMERA_RECEIPT_PROBE = r"""async field=>{
+ const a=cameraViews[0];let release;const gate=new Promise(r=>release=r);a._plot_promise=gate;
+ const work=[],submit=(p,n)=>a._alg_graphs_submit_relayout(p,{source:'multifield-camera',sequence:n,coalesce_camera:true});
+ work.push(submit({'scene.camera.eye.x':5},1));
+ const latest={'scene.camera.center.z':1.3,'scene.camera.projection.type':'perspective','scene.uirevision':'r4'};
+ const newer={'scene.camera.center.z':.9,'scene.camera.up.z':1};
+ Object.defineProperty(newer,'scene.camera.eye.x',{enumerable:true,get(){work.push(submit(latest,4));return 11;}});
+ const outer={'scene.camera.center.x':.5,'scene.camera.center.z':.2,'scene.camera.projection.type':'orthographic','scene.uirevision':'r2'};
+ let armed=true;const reenter=()=>{if(armed){armed=false;work.push(submit(newer,3));}};
+ let descriptor,pointer;
+ if(field==='payload')Object.defineProperty(outer,'scene.camera.eye.x',{enumerable:true,get(){reenter();return 7;}});
+ else{
+  outer['scene.camera.eye.x']=7;descriptor=Object.getOwnPropertyDescriptor(a,field);pointer=a[field];
+  Object.defineProperty(a,field,{configurable:true,get(){const value=pointer;reenter();return value;},set(v){pointer=v;}});
+ }
+ try{work.push(submit(outer,2));}finally{
+  if(field!=='payload'){if(descriptor)Object.defineProperty(a,field,{...descriptor,value:pointer});else delete a[field];}release();
+ }
+ await Promise.all(work);for(let i=0;i<8;i++)await a._plot_promise;
+ return {native:a.container._fullLayout.scene._scene.getCamera(),revision:a.container._fullLayout.scene.uirevision};
+}"""
+
+
+@pytest.mark.parametrize('field',['payload','_plot_promise','_plot_scheduled'])
+def test_r139_multifield_camera_survives_independent_server_round_trip(page,viewer_url,field):
+    """Newest overlapping camera fields and older disjoint fields remain stable in native geometry after an independent caller event."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=3&single=1')
+    expect(plot(page)).to_have_count(1)
+    page.evaluate('()=>{window.cameraViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>cameraViews.length===1&&cameraViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    state=page.evaluate(_MULTIFIELD_CAMERA_RECEIPT_PROBE,field)
+    native=state['native']
+    assert native['eye']['x']==pytest.approx(11,rel=0,abs=1e-6)
+    assert native['center']['x']==pytest.approx(.5,rel=0,abs=1e-6)
+    assert native['center']['z']==pytest.approx(1.3,rel=0,abs=1e-6)
+    assert native['projection']['type']=='perspective' and state['revision']=='r4'
+    direction=[native['eye'][key]-native['center'][key] for key in 'xyz']
+    up=[native['up'][key] for key in 'xyz']
+    assert sum(value*value for value in up)==pytest.approx(1,rel=0,abs=1e-6)
+    assert sum(a*b for a,b in zip(direction,up))==pytest.approx(0,rel=0,abs=1e-6)
+    assert up[2]>0
+    caller=page.get_by_label('Independent viewport caller',exact=True)
+    caller.fill('multifield camera barrier');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('multifield camera barrier')
+    stable=page.evaluate('()=>({native:cameraViews[0].container._fullLayout.scene._scene.getCamera(),revision:cameraViews[0].container._fullLayout.scene.uirevision})')
+    _assert_native_camera_snapshot(stable,state)
+    page.get_by_role('button',name='Close viewport graph',exact=True).click()
+    expect(plot(page)).to_have_count(0)

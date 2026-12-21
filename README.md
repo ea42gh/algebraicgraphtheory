@@ -1,5 +1,7 @@
 # Graph viewer and graph signal processing course
 
+The [R139–R140 plan](docs/viewer-r139-r140-plan.md) and [results](docs/viewer-r139-r140-results.md) track full native camera stability coverage and contributor status cleanup.
+
 The [R136–R138 plan](docs/viewer-r136-r138-plan.md) and [results](docs/viewer-r136-r138-results.md) record camera-field receipt order, physical callback retry scopes, conformance coverage and the current engineering assessment. The [independent review](docs/viewer-r136-r138-review.md) records the 4.6/5 assessment, two non-blocking follow-ups and exact-source validation.
 
 The [R132–R135 plan](docs/viewer-r132-r135-plan.md) and [results](docs/viewer-r132-r135-results.md) record the current callback, queue and GUI recovery corrections, extended regression coverage, hosted follow-up diagnosis and 4.5/5 engineering assessment.
