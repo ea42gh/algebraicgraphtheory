@@ -20,3 +20,19 @@ def camera_snapshot_assertion():
         assert actual['native']['projection'] == expected['native']['projection'], 'projection'
         assert actual['revision'] == expected['revision'], 'revision'
     return compare
+
+
+
+@pytest.fixture
+def multifield_camera_reference():
+    """Independently project a requested up vector onto the view-normal plane in Plotly camera coordinates."""
+    from math import sqrt
+    eye=dict(x=11.,y=2.,z=3.)
+    center=dict(x=.5,y=.4,z=1.3)
+    requested=(0.,1.,1.)
+    direction=[eye[key]-center[key] for key in 'xyz']
+    coefficient=sum(a*b for a,b in zip(requested,direction))/sum(value*value for value in direction)
+    projected=[a-coefficient*b for a,b in zip(requested,direction)]
+    length=sqrt(sum(value*value for value in projected))
+    up=dict(zip('xyz',(value/length for value in projected)))
+    return dict(native=dict(eye=eye,center=center,up=up,projection=dict(type='orthographic')),revision='r4')

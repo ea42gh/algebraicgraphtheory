@@ -4120,8 +4120,8 @@ def test_r132_public_close_releases_exact_document_callback(page,viewer_url,dime
     page.goto(viewer_url+f'?retirement_probe=1&probe=callback&dimension={dimension}&after={int(after)}&cancel={int(cancel)}')
     expect(plot(page)).to_have_count(2)
     page.get_by_role('button',name='Run review case',exact=True).click()
-    state=page.locator('[data-review-state]');expect(state).not_to_have_text('ready')
-    packet=json.loads(state.inner_text())
+    state=page.locator('[data-review-state]')
+    packet=_review_result_packet(state,'callback')
     assert not packet['owned'] and packet['foreign'] and packet['complete'] and packet['pending']==0 and packet['models']==0
     expect(plot(page)).to_have_count(0)
     caller=page.get_by_label('Independent review caller',exact=True)
@@ -4176,8 +4176,8 @@ def test_r134_gui_close_uses_repaired_layout_provider(page,viewer_url,dimension,
     page.goto(viewer_url+f'?retirement_probe=1&probe=provider&dimension={dimension}&after={int(after)}&cancel={int(cancel)}&boundary={boundary}')
     expect(plot(page)).to_have_count(2)
     page.get_by_role('button',name='Run review case',exact=True).click()
-    state=page.locator('[data-review-state]');expect(state).not_to_have_text('ready')
-    packet=json.loads(state.inner_text())
+    state=page.locator('[data-review-state]')
+    packet=_review_result_packet(state,'provider')
     assert packet['first'] and all(packet[name]==0 for name in ['pending','models','mounts','accessibility','watchers'])
     expect(plot(page)).to_have_count(0)
     caller=page.get_by_label('Independent review caller',exact=True)
@@ -4231,8 +4231,8 @@ def test_r137_callback_release_is_one_physical_attempt_per_close(page,viewer_url
     page.goto(viewer_url+f'?retirement_probe=1&dimension={dimension}&after={int(after)}&cancel={int(cancel)}')
     expect(plot(page)).to_have_count(2)
     page.get_by_role('button',name='Run review case',exact=True).click()
-    state=page.locator('[data-review-state]');expect(state).not_to_have_text('ready')
-    packet=json.loads(state.inner_text())
+    state=page.locator('[data-review-state]')
+    packet=_review_result_packet(state,'callback')
     assert packet['calls']==packet['leaves']==1
     assert not packet['owned'] and packet['foreign'] and packet['complete'] and packet['pending']==0
     expect(plot(page)).to_have_count(0)
@@ -4242,55 +4242,90 @@ def test_r137_callback_release_is_one_physical_attempt_per_close(page,viewer_url
 
 
 
-_MULTIFIELD_CAMERA_RECEIPT_PROBE = r"""async field=>{
- const a=cameraViews[0];let release;const gate=new Promise(r=>release=r);a._plot_promise=gate;
- const work=[],submit=(p,n)=>a._alg_graphs_submit_relayout(p,{source:'multifield-camera',sequence:n,coalesce_camera:true});
- work.push(submit({'scene.camera.eye.x':5},1));
- const latest={'scene.camera.center.z':1.3,'scene.camera.projection.type':'perspective','scene.uirevision':'r4'};
- const newer={'scene.camera.center.z':.9,'scene.camera.up.z':1};
- Object.defineProperty(newer,'scene.camera.eye.x',{enumerable:true,get(){work.push(submit(latest,4));return 11;}});
- const outer={'scene.camera.center.x':.5,'scene.camera.center.z':.2,'scene.camera.projection.type':'orthographic','scene.uirevision':'r2'};
- let armed=true;const reenter=()=>{if(armed){armed=false;work.push(submit(newer,3));}};
- let descriptor,pointer;
- if(field==='payload')Object.defineProperty(outer,'scene.camera.eye.x',{enumerable:true,get(){reenter();return 7;}});
- else{
-  outer['scene.camera.eye.x']=7;descriptor=Object.getOwnPropertyDescriptor(a,field);pointer=a[field];
-  Object.defineProperty(a,field,{configurable:true,get(){const value=pointer;reenter();return value;},set(v){pointer=v;}});
+_MULTIFIELD_CAMERA_RECEIPT_PROBE = r"""async options=>{
+ const {field,drop}=options,a=cameraViews[0],provider=window.Plotly.relayout;
+ let installed=null;
+ if(drop){
+  installed=function(element,payload,...rest){
+   const filtered={...payload};
+   for(const key of Object.keys(filtered)){
+    if((drop==='projection'&&key==='scene.camera.projection.type')||(drop==='up'&&key.startsWith('scene.camera.up.')))delete filtered[key];
+   }
+   return provider.call(this,element,filtered,...rest);
+  };
+  window.Plotly.relayout=installed;
  }
- try{work.push(submit(outer,2));}finally{
-  if(field!=='payload'){if(descriptor)Object.defineProperty(a,field,{...descriptor,value:pointer});else delete a[field];}release();
+ try{
+  let release;const gate=new Promise(r=>release=r);a._plot_promise=gate;
+  const work=[],submit=(p,n)=>a._alg_graphs_submit_relayout(p,{source:'multifield-camera',sequence:n,coalesce_camera:true});
+  work.push(submit({'scene.camera.eye.x':5},1));
+  const latest={'scene.camera.center.z':1.3,'scene.camera.projection.type':'orthographic','scene.uirevision':'r4'};
+  const newer={'scene.camera.center.z':.9,'scene.camera.up.x':0,'scene.camera.up.y':1,'scene.camera.up.z':1};
+  Object.defineProperty(newer,'scene.camera.eye.x',{enumerable:true,get(){work.push(submit(latest,4));return 11;}});
+  const outer={'scene.camera.eye.y':2,'scene.camera.eye.z':3,'scene.camera.center.x':.5,'scene.camera.center.y':.4,'scene.camera.center.z':.2,'scene.camera.projection.type':'perspective','scene.uirevision':'r2'};
+  let armed=true;const reenter=()=>{if(armed){armed=false;work.push(submit(newer,3));}};
+  let descriptor,pointer;
+  if(field==='payload')Object.defineProperty(outer,'scene.camera.eye.x',{enumerable:true,get(){reenter();return 7;}});
+  else{
+   outer['scene.camera.eye.x']=7;descriptor=Object.getOwnPropertyDescriptor(a,field);pointer=a[field];
+   Object.defineProperty(a,field,{configurable:true,get(){const value=pointer;reenter();return value;},set(v){pointer=v;}});
+  }
+  try{work.push(submit(outer,2));}finally{
+   if(field!=='payload'){if(descriptor)Object.defineProperty(a,field,{...descriptor,value:pointer});else delete a[field];}release();
+  }
+  await Promise.all(work);for(let i=0;i<8;i++)await a._plot_promise;
+  return {native:a.container._fullLayout.scene._scene.getCamera(),revision:a.container._fullLayout.scene.uirevision};
+ }finally{
+  if(installed&&window.Plotly.relayout===installed)window.Plotly.relayout=provider;
  }
- await Promise.all(work);for(let i=0;i<8;i++)await a._plot_promise;
- return {native:a.container._fullLayout.scene._scene.getCamera(),revision:a.container._fullLayout.scene.uirevision};
 }"""
 
 
-@pytest.mark.parametrize('field',['payload','_plot_promise','_plot_scheduled'])
-def test_r139_multifield_camera_survives_independent_server_round_trip(page,viewer_url,field,camera_snapshot_assertion):
-    """Newest overlapping camera fields and older disjoint fields remain stable in native geometry after an independent caller event."""
+def _multifield_camera_history(page,viewer_url,field,drop=None):
     page.goto(viewer_url+'?ownership_probe=r111&dimension=3&single=1')
     expect(plot(page)).to_have_count(1)
     page.evaluate('()=>{window.cameraViews=('+_RENDERER_VIEWS+')();}')
     page.wait_for_function('()=>cameraViews.length===1&&cameraViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
-    state=page.evaluate(_MULTIFIELD_CAMERA_RECEIPT_PROBE,field)
+    state=page.evaluate(_MULTIFIELD_CAMERA_RECEIPT_PROBE,dict(field=field,drop=drop))
+    caller=page.get_by_label('Independent viewport caller',exact=True)
+    caller.fill('multifield camera barrier');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('multifield camera barrier')
+    stable=page.evaluate('()=>({native:cameraViews[0].container._fullLayout.scene._scene.getCamera(),revision:cameraViews[0].container._fullLayout.scene.uirevision})')
+    page.get_by_role('button',name='Close viewport graph',exact=True).click()
+    expect(plot(page)).to_have_count(0)
+    return state,stable
+
+
+@pytest.mark.parametrize('field',['payload','_plot_promise','_plot_scheduled'])
+def test_r139_multifield_camera_survives_independent_server_round_trip(page,viewer_url,field,camera_snapshot_assertion,multifield_camera_reference):
+    """Newest overlap, older disjoint fields and non-default projection/up input match independent native geometry before and after a caller event."""
+    state,stable=_multifield_camera_history(page,viewer_url,field)
     native=state['native']
     assert native['eye']['x']==pytest.approx(11,rel=0,abs=1e-6)
     assert native['center']['x']==pytest.approx(.5,rel=0,abs=1e-6)
     assert native['center']['z']==pytest.approx(1.3,rel=0,abs=1e-6)
-    assert native['projection']['type']=='perspective' and state['revision']=='r4'
+    assert native['projection']['type']=='orthographic' and state['revision']=='r4'
     direction=[native['eye'][key]-native['center'][key] for key in 'xyz']
     up=[native['up'][key] for key in 'xyz']
     assert sum(value*value for value in up)==pytest.approx(1,rel=0,abs=1e-6)
     assert sum(a*b for a,b in zip(direction,up))==pytest.approx(0,rel=0,abs=1e-6)
     assert up[2]>0
-    caller=page.get_by_label('Independent viewport caller',exact=True)
-    caller.fill('multifield camera barrier');caller.press('Tab')
-    expect(page.locator('[data-caller-changes]')).to_have_text('multifield camera barrier')
-    stable=page.evaluate('()=>({native:cameraViews[0].container._fullLayout.scene._scene.getCamera(),revision:cameraViews[0].container._fullLayout.scene.uirevision})')
+    camera_snapshot_assertion(state,multifield_camera_reference)
     camera_snapshot_assertion(stable,state)
-    page.get_by_role('button',name='Close viewport graph',exact=True).click()
-    expect(plot(page)).to_have_count(0)
 
+
+@pytest.mark.parametrize('field',['payload','_plot_promise','_plot_scheduled'])
+@pytest.mark.parametrize('drop',['projection','up'])
+def test_r142_native_camera_witness_detects_discarded_fields(page,viewer_url,field,drop,camera_snapshot_assertion,multifield_camera_reference):
+    """A bounded test-page provider loss must fail the intended projection/up assertion while other fields, caller responsiveness and cleanup stay healthy."""
+    from copy import deepcopy
+    state,stable=_multifield_camera_history(page,viewer_url,field,drop)
+    with pytest.raises(AssertionError,match=drop):
+        camera_snapshot_assertion(state,multifield_camera_reference)
+    expected_loss=deepcopy(multifield_camera_reference)
+    expected_loss['native'][drop]=state['native'][drop]
+    camera_snapshot_assertion(state,expected_loss)
+    camera_snapshot_assertion(stable,state)
 
 
 @pytest.mark.parametrize('entrypoint',['README.md','AGENTS.md'])
@@ -4321,3 +4356,27 @@ def test_r140_documentation_navigation_reaches_current_evidence(page,entrypoint)
         expect(page.get_by_role('heading',level=1)).to_have_count(1)
         page.go_back()
         expect(page.get_by_role('heading',level=1)).to_have_text('Current viewer status')
+
+
+
+def _review_result_packet(state,case):
+    """Wait for a complete retirement packet, rather than accepting transient empty markup as completion."""
+    expect(state).to_have_text(re.compile(r'^\s*\{.*"case"\s*:\s*"'+re.escape(case)+r'".*\}\s*$',re.S))
+    packet=json.loads(state.inner_text())
+    assert packet['case']==case
+    return packet
+
+
+@pytest.mark.parametrize('phase',['ready','empty','complete'])
+@pytest.mark.parametrize('case',['callback','provider'])
+def test_r142_review_packet_waits_for_complete_publication(page,phase,case):
+    """A temporary empty HTML pane must not satisfy retirement-result readiness; an already complete packet remains valid."""
+    packet=dict(case=case,calls=1,leaves=1,owned=False,foreign=True,complete=True,pending=0)
+    page.set_content('<pre data-review-state></pre>')
+    page.evaluate("""({phase,packet})=>{
+      const target=document.querySelector('[data-review-state]');
+      if(phase==='complete'){target.textContent=JSON.stringify(packet);return;}
+      target.textContent=phase==='ready'?'ready':'';
+      setTimeout(()=>{target.textContent='';setTimeout(()=>{target.textContent=JSON.stringify(packet);},100);},20);
+    }""",dict(phase=phase,packet=packet))
+    assert _review_result_packet(page.locator('[data-review-state]'),case)==packet

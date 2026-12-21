@@ -41,3 +41,28 @@ remain separate. Generated logs/packages/executed notebooks stay ignored.
 Assess the same seven criteria against 4.4/5; target recovery toward 4.6/5 while
 retaining performance, private-hook, platform, spoken-AT, GPU and license gates.
 Final-source hosted acceptance remains a separate exact-SHA follow-up.
+
+
+## Validation follow-up
+
+The hosted R141 checkpoint confirms both core compatibility jobs now pass.
+Minimum-stack WebKit exposes a separate retirement-result readiness race:
+`not ready` also accepts temporary empty HTML, then JSON parsing fails. R142's
+qualification repairs the shared reader for R132/R134/R137, waits for a complete
+case-specific packet, and adds six ready/empty/complete publication controls
+across callback/provider cases. All existing physical cleanup predicates and
+timeout/error/shutdown gates remain. The final native selection includes these
+related retirement paths on both stacks/engines. Results distinguish this
+validation repair from the non-default camera-field work.
+
+
+## Completion
+
+R141 was implemented, verified on both clean core stacks and both native engines,
+then committed/pushed as `5f5637e`. Its hosted core compatibility jobs pass. R142
+then adds observable non-default geometry, detected field-loss controls and the
+related publication-race repair. Final local acceptance passes full clean-core
+Python, source checks, affected core-kernel notebooks, native controls, package
+smoke and integrity checks on both stacks. [Results](viewer-r141-r142-results.md)
+record exact counts, predecessor CI outcomes, resumed environment rebuild and
+4.6/5 assessment. The final-source full hosted matrix remains separate acceptance.
