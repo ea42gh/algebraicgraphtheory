@@ -1,77 +1,69 @@
-# AGENTS.md
+# Project instructions
 
-## Current handoff (2026-12-16)
+## Goal
+Develop a reusable graph viewer and a Jupyter notebook course in graph signal
+processing for graduate engineering students. Connect linear algebra, signal
+processing intuition, numerical experiments, and engineering applications.
 
-The subsequent six-step review remediation is complete locally; start from
-`docs/viewer-remediation-plan.md` and `docs/viewer-remediation-results.md` for
-current corrective behavior and remaining external release gates. Final evidence:
-1,372 Python tests on minimum/current Linux and Windows, 30 notebook executions
-and 57 Chromium cases per Linux endpoint, 36 shipped JavaScript tests, and fresh
-package/import smoke. Hosted CI quota, target-hardware latency and physical GPU
-allocation remain open. The older thirteen-step audit below is historical scope.
+## Current viewer status
+Read [Current viewer status](docs/viewer-status.md) for the active implementation
+plan, source-qualified validation, independent review and remaining release gates.
+Keep changing test counts and CI conclusions in the linked results, not here.
+The [historical handoffs](docs/archive/viewer-handoffs.md) are dated context, not
+the active implementation queue. Continue from the current checkout.
 
-The thirteen-step viewer review implementation queue is complete locally. Start
-from `README.md`, `CONTRIBUTING.md`, and `docs/viewer-release-audit.md` for current
-readiness, verification commands and remaining release gates. Public entry points,
-control ownership and persistence are recorded in `docs/viewer-api.md`,
-`docs/viewer-control-matrix.md`, and `docs/viewer-settings-inventory.md`.
-Continue from the current checkout; do not restart from the historical migration
-snapshots below. Preserve public APIs, the root dependency source of truth,
-explicit graph ordering and cleared course notebook sources.
+## Repository map
+- `alg_graphs/alg_graphs/`: active Python library; extend this package.
+- `alg_graphs/tests/`: existing viewer and state-machine tests.
+- `notebooks/`: new Python course sequence.
+- `templates/`: notebook authoring template.
+- `tests/`: setup and course integration checks.
+- `docs/`: course conventions, viewer requirements, and roadmap.
+- Root notebooks: existing teaching material, including Python, Julia, and R.
+- `alg_graphs_orig/`: historical implementation; use for reference only.
+- `Figs/`: existing figures; preserve assets referenced by notebooks.
 
-## Historical migration context (2026-02-14)
+## Working rules
+- Read `README.md`, `CONTRIBUTING.md`, and relevant docs before editing.
+- Preserve existing notebooks and public APIs unless the task requires changes.
+- Put reusable algorithms in the library and teaching exposition in notebooks.
+- Use NumPy/SciPy, NetworkX, and the existing Panel/Param/Plotly viewer.
+- Root `pyproject.toml` is the dependency source of truth. Install from the root;
+  the nested packaging placeholders are historical.
+- Use installed imports and portable paths; no `sys.path` hacks or downloads in
+  the default course execution path. Seed generators and layouts.
+- Keep node ordering explicit across graphs, arrays, matrices, and signals.
+- Do not revert unrelated user changes or commit generated outputs. Do not
+  choose a license on the author's behalf.
+- Keep viewer/Panel state local to its owning instance/session. Preserve camera,
+  settings and cleanup contracts when changing GUI controls; prefer documented
+  behavior parity over incremental local hacks.
+- Commit/push per completed, verified work block rather than every micro-edit.
 
-The following objective/status/next-step notes describe that older snapshot.
-They are retained as context, not the current implementation queue.
+## Mathematical and teaching conventions
+- Follow `docs/notebook-guide.md`. Explain assumptions and dimensions.
+- Default to finite simple undirected graphs with nonnegative real weights for
+  Laplacian spectral theory. Label directed/signed extensions explicitly.
+- Use column signals, `A[i, j]` for the edge from i to j, `L = D - A`, and the
+  orthonormal Laplacian transform `x_hat = U.T.conj() @ x`.
+- Explain adjacency-shift orientation separately, especially for digraphs.
+- Check reconstruction, subspaces, or residuals rather than eigenvector signs
+  or arbitrary bases of repeated eigenspaces.
+- Each lesson needs objectives, prerequisites, motivation, derivation,
+  experiments, numerical checks, exercises, takeaways, and references.
+- Commit new notebooks with cleared outputs and Python kernel metadata.
 
-## Scope
-This repository is in an active migration from `alg_graphs_orig` to `alg_graphs`.
-Primary focus right now is the development of the **GraphVisualization GUI** in notebooks.
-
-## Current Objective
-Go through each of the tabs of the GUI and implement the controls in that tab
-1. The General Tab and the Camera Tab are functional.
-2. We are now starting on the remaining tabs.
-
-## Active Files
-- `alg_graphs/alg_graphs/graphvisualization_gui.py`
-- `alg_graphs/alg_graphs/graphvisualization.py`
-- `alg_graphs/tests/test_graphvisualization_gui.py`
-- Notebook used for manual validation: `GraphVisualization_GUI.ipynb`
-
-## Important Context
-- Old implementation in `alg_graphs_orig/alg_graphs/new_visualize_with_plotly.py` (`PlotlyDisplay`) had working camera behavior.
-- Prefer behavior parity with `PlotlyDisplay` over incremental local hacks.
-- Keep strict non-destructive git behavior. Do not revert unrelated user changes.
-
-## Session Handoff
-Snapshot date: 2026-02-14
-
-Current git status after recording this file:
-- `?? AGENTS.md`
-
-## Migration Next Steps
-0. Node symbol control filtering in 3D:
-   - When in 3D mode, filter node symbol options to only symbols supported in 3D.
-   - Prevent invalid symbol selections from being presented in the widget.
-   - Ensure switching 2D/3D updates the symbol option list and selected value safely.
-1. Stabilize controls tab-by-tab with strict behavior checks:
-   - `General`, `Camera`, `Nodes`, `Edges`, `Signal`.
-   - Ensure each widget change deterministically updates the displayed graph.
-2. Harden settings save/load:
-   - Save and restore all non-data GUI/vis settings.
-   - On load: update widget values, apply to visualization, and render immediately.
-   - Add/expand tests for settings round-trip (including 2D/3D and camera).
-3. Finalize Signal tab implementation:
-   - Keep node-signal and edge-signal control paths separate and fully wired.
-   - Validate colorize/bars/height/width behaviors against intended semantics.
-4. Camera stability cleanup:
-   - Preserve current stable behavior during node/edge updates.
-   - Remove redundant camera guards only after equivalent tests pass.
-   - Add integration tests for “style change does not move camera”.
-5. Close migration parity vs `PlotlyDisplay`:
-   - Maintain a feature matrix: implemented / intentionally changed / deferred.
-   - Document intentional deviations in `README` and docstrings.
-6. Git checkpointing strategy:
-   - Commit/push per completed migration block (not per micro-fix).
-   - Create a stability tag after tab parity + settings round-trip are complete.
+## Verification
+From the root, in the project environment:
+```text
+python -m pip install -e ".[dev,notebooks]"
+python -m pytest tests
+python scripts/check_notebooks.py
+python scripts/check_notebooks.py --execute
+python -m pytest alg_graphs/tests
+```
+Run relevant checks. Report existing failures; do not hide them with skips.
+New notebook checks cover `notebooks/`, not the mixed-language legacy series.
+Viewer changes also need a notebook/browser check of affected interactions;
+numerical tests alone do not establish that the display works. Follow
+CONTRIBUTING.md for shipped JavaScript and native browser commands.

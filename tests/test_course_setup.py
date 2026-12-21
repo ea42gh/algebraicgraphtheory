@@ -2,6 +2,7 @@
 
 import networkx as nx
 import numpy as np
+import pytest
 
 from alg_graphs import GraphVisualization
 
@@ -206,3 +207,26 @@ def test_notebook_kernel_can_render_matplotlib_under_its_ipython_version(tmp_pat
     record = json.loads(output)
     assert Path(record["python"]).resolve() == Path(sys.executable).resolve()
     assert record["png_bytes"] > 0
+
+
+
+@pytest.mark.parametrize('entrypoint',['AGENTS.md','README.md'])
+def test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint):
+    """Contributors must reach the same current plan/results/review through live local links, independent of historical counts."""
+    import re
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    def links(path):
+        return [(label.casefold(), target) for label,target in re.findall(r'\[([^\]]+)\]\(([^)]+)\)',path.read_text(encoding='utf-8'))]
+    targets=[target for label,target in links(root/entrypoint) if label=='current viewer status']
+    assert targets==['docs/viewer-status.md']
+    status=(root/targets[0]).resolve()
+    status.relative_to(root)
+    assert status.is_file()
+    inventory=links(status)
+    for role in ['implementation plan','validation results','independent review','dependency compatibility','historical handoffs']:
+        destinations=[target for label,target in inventory if label==role]
+        assert len(destinations)==1,(entrypoint,role)
+        destination=(status.parent/destinations[0]).resolve()
+        destination.relative_to(root)
+        assert destination.is_file(),(entrypoint,role,destination)

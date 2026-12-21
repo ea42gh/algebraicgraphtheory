@@ -4298,3 +4298,34 @@ def test_r139_multifield_camera_survives_independent_server_round_trip(page,view
     _assert_native_camera_snapshot(stable,state)
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
+
+
+
+@pytest.mark.parametrize('entrypoint',['README.md','AGENTS.md'])
+def test_r140_documentation_navigation_reaches_current_evidence(page,entrypoint):
+    """Rendered local Markdown links lead both contributor entrypoints through the shared status page to live evidence."""
+    from urllib.parse import unquote, urljoin, urlsplit
+    from markdown_it import MarkdownIt
+    root=Path(__file__).resolve().parents[2]
+    origin='http://viewer-docs.test/'
+    def document(route):
+        path=(root/unquote(urlsplit(route.request.url).path).lstrip('/')).resolve()
+        path.relative_to(root)
+        if path.suffix!='.md' or not path.is_file():
+            route.fulfill(status=404,body='Missing documentation')
+            return
+        route.fulfill(content_type='text/html',body=MarkdownIt().render(path.read_text(encoding='utf-8')))
+    page.route(origin+'**',document)
+    page.goto(origin+entrypoint)
+    page.get_by_role('link',name='Current viewer status',exact=True).click()
+    status_url=origin+'docs/viewer-status.md'
+    expect(page).to_have_url(status_url)
+    expect(page.get_by_role('heading',level=1)).to_have_text('Current viewer status')
+    for role in ['implementation plan','validation results','independent review','dependency compatibility','Historical handoffs']:
+        link=page.get_by_role('link',name=role,exact=True)
+        destination=urljoin(status_url,link.get_attribute('href'))
+        link.click()
+        expect(page).to_have_url(destination)
+        expect(page.get_by_role('heading',level=1)).to_have_count(1)
+        page.go_back()
+        expect(page.get_by_role('heading',level=1)).to_have_text('Current viewer status')

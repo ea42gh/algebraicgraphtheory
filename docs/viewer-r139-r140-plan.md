@@ -5,8 +5,9 @@ Baseline: reviewed runtime `7b6ec92` and independent review `2d45022`.
 contributor-documentation issues; no new production runtime bug was reproduced.
 
 The exact-source follow-up [50846295254](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50846295254)
-has passed both compatibility jobs and JavaScript; four browser jobs are running
-at entry. Preserve that run by working on `codex/viewer-r139-r140`. GitLab remains
+had passed both compatibility jobs and JavaScript, with four browser jobs running
+at entry. It subsequently completed all seven jobs successfully; exact evidence
+is recorded in the results. Preserve that run by working on `codex/viewer-r139-r140`. GitLab remains
 canonical and its native push mirror supplies GitHub. Record final conclusions
 by exact SHA, not by a superseded run or an intermediate commit.
 
@@ -36,3 +37,14 @@ Python/JavaScript, all notebook source checks, execute the affected notebooks,
 and retain the full hosted follow-up as separate acceptance. Do not claim
 physical GPU, spoken assistive technology or representative p95/heap budgets.
 Assess the same seven equally weighted criteria against the independent 4.6/5.
+
+
+## Completion
+
+R139 and R140 are implemented in order. R139 was committed/pushed as `5748191`
+after dual-stack notebook/native qualification; R140 forms the final checkpoint.
+The preserved follow-up completed all seven jobs successfully. Final local
+acceptance passes full Python, JavaScript, all notebooks, the affected native
+matrix and fresh source/wheel checks on both stacks. [Results](viewer-r139-r140-results.md)
+record exact counts, baseline/sensitivity evidence, 4.6/5 assessment and remaining
+release gates. Final-source hosted acceptance remains a separate follow-up.
