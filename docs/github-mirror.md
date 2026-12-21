@@ -16,6 +16,11 @@ preserved and reported as a mirror error instead of being overwritten. Resolve
 such divergence deliberately in the canonical repository. GitHub issues and wiki
 are disabled to keep project discussion in one place.
 
+R132–R135 remediation continues on
+[codex/viewer-r132-r135](https://github.com/ea42gh/algebraicgraphtheory/tree/codex/viewer-r132-r135).
+This separate branch preserved the older rewrite branch's active follow-up run;
+canonical pushes and native mirror operation are unchanged.
+
 ## Authentication and operation
 
 The mirror uses an SSH key generated and held by GitLab, with its public key

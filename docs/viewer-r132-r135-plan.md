@@ -3,7 +3,7 @@
 Baseline runtime `effc844`, independent review `997d46c`:
 [R132–R135 findings](viewer-r128-r131-review.md). Preserve hosted follow-up
 [50694289331](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50694289331)
-until it completes before the first push. At entry both compatibility jobs and
+without cancelling it. At entry both compatibility jobs and
 JavaScript passed; four browser jobs were running. Report the eventual exact
 revision/results, including failures.
 
@@ -40,3 +40,30 @@ Final acceptance includes full Python/JavaScript, all notebook execution and fre
 editable/isolated wheel smoke on both stacks. Assess the same seven equally
 weighted criteria against 4.4/5; distinguish local acceptance, hosted qualification
 and outstanding platform/AT/GPU/performance/license release gates.
+
+
+## Execution adjustments
+
+The original follow-up remained active for an hour. Checkpoints are pushed in
+order to `codex/viewer-r132-r135`, preserving the old branch run rather than
+cancelling it. The old run then hit its 60-minute browser limit. Retained traces
+showed 52 current-Chromium failures with the same recovery-fixture
+`UnboundLocalError`: the nested completed-child observer named `close` shadowed
+the actual Close button in unrelated branches of the recovery callback. R135
+also renames that local observer and reruns the six existing recovery families
+with the exact hosted tracing/screenshot flags on both engines/stacks. Keep the
+eight retirement controls and strict error/shutdown checks. Do not raise the CI
+timeout to conceal the fault or substitute partial results for hosted acceptance.
+
+
+## Completion
+
+R132, R133, R134 and R135 are implemented in order with separate checkpoints.
+Expected-state baseline failures, dual-stack notebook/native checks and canonical
+pushes are recorded in [results](viewer-r132-r135-results.md). Final local
+acceptance includes all 2,484 Python cases per endpoint, all 877 JavaScript cases,
+all 60 notebook executions per endpoint, fresh source/wheel checks and 400 native
+executions across both stacks/engines. The engineering assessment is 4.5/5 against
+the independent 4.4 baseline. Final-source hosted acceptance, broader platform/AT/
+GPU qualification, representative performance budgets and the author's license
+choice remain explicit external release gates.

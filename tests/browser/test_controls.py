@@ -4133,7 +4133,7 @@ _QUEUE_COMMIT_PROBE = r"""async options=>{
      const roots=queueViews,a=roots[0],model=a.model;model.viewport_update_policy='continuous';
      await Plotly.relayout(a.container,{'xaxis.range':[1,3]});for(let i=0;i<4;i++)await Promise.all(roots.map(v=>v._plot_promise));
      let release;const gate=new Promise(resolve=>{release=resolve;});a._plot_promise=gate;
-     model.viewport={'xaxis.range':[5,6]};
+     if(options.queued)model.viewport={'xaxis.range':[5,6]};
      const descriptor=Object.getOwnPropertyDescriptor(a,options.field);let pointer=a[options.field],armed=true,triggered=false;
      Object.defineProperty(a,options.field,{configurable:true,get(){const snapshot=pointer;if(armed){armed=false;if(options.reenter){triggered=true;model.viewport={'xaxis.range':[11,13]};}}return snapshot;},set(next){pointer=next;}});
      try{model.viewport={'xaxis.range':[7,9]};}
@@ -4144,16 +4144,17 @@ _QUEUE_COMMIT_PROBE = r"""async options=>{
     }"""
 
 
+@pytest.mark.parametrize('queued',[False,True])
 @pytest.mark.parametrize('field',['_plot_promise','_plot_scheduled'])
 @pytest.mark.parametrize('shared',[False,True])
 @pytest.mark.parametrize('reenter',[False,True])
-def test_r133_queue_commit_preserves_newest_owned_input(page,viewer_url,field,shared,reenter):
+def test_r133_queue_commit_preserves_newest_owned_input(page,viewer_url,queued,field,shared,reenter):
     """Scheduler getters cannot replace newer owned input with a stale coalesced segment."""
     page.goto(viewer_url+'?ownership_probe=r111&dimension=2'+('' if shared else '&single=1'))
     plot(page).first.wait_for()
     page.evaluate('()=>{window.queueViews=('+_RENDERER_VIEWS+')();}')
     page.wait_for_function('n=>queueViews.length===n&&queueViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)',arg=3 if shared else 1)
-    packet=page.evaluate(_QUEUE_COMMIT_PROBE,dict(field=field,reenter=reenter))
+    packet=page.evaluate(_QUEUE_COMMIT_PROBE,dict(field=field,reenter=reenter,queued=queued))
     expected=[11,13] if reenter else [7,9]
     assert packet['triggered']==reenter and packet['model']==packet['accepted']==packet['committed']==expected
     assert packet['published'] and packet['axes']==0 and all(value==expected for value in packet['displays'])

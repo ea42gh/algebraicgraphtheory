@@ -379,3 +379,21 @@ retained as the permanent provider. Public retry after method replacement or
 same-callable state repair drains remaining stages without editing journal
 entries. The first error remains visible, independently completed work remains
 released, and terminal GUI state never reopens.
+
+
+### Extended bounded inventory (R135)
+
+Release references inventory exact Document callback registration alongside Figure
+hooks, source buffers and models. Provider histories distinguish physical
+accessibility retirement from stage acknowledgement and cover current-method
+replacement separately from same-callable repair. Four legal close/repair
+programs remain bounded to two failed and two completed attempts.
+
+Queue references explore eight legal hold/capture/inspection/release/settle
+programs, with optional existing segments, successor input and a later healthy
+request. Both scheduling reads and single/shared roots are covered. Intermediate
+physical model, accepted/confirmed input and per-root rendered ranges are compared
+independently; a drained axis counter alone is not success. Native witnesses
+include both coalescing and new-segment boundaries. These finite grammars do not
+claim exhaustive verification of arbitrary provider behavior or platform/device
+resource release.

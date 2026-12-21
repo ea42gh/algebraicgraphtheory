@@ -1010,7 +1010,7 @@ class _PhysicalReleaseReference:
     """Track terminal state, physical effects and acknowledgement independently."""
     def __init__(self,resource,after):
         self.resource,self.after=resource,after
-        self.terminal=False;self.released=dict(hooks=False,buffers=False,models=False)
+        self.terminal=False;self.released=dict(hooks=False,buffers=False,models=False,callbacks=False)
         self.acknowledged=False
 
     def close(self,broken):
@@ -1044,7 +1044,7 @@ def test_r131_release_grammar_has_four_unique_bounded_programs():
 
 
 @pytest.mark.parametrize('mode',['pane','renderer','gui'])
-@pytest.mark.parametrize('resource',['hooks','buffers'])
+@pytest.mark.parametrize('resource',['hooks','buffers','callbacks'])
 @pytest.mark.parametrize('after',[False,True])
 @pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
 @pytest.mark.parametrize('program',_RELEASE_PROGRAMS,ids=lambda program:'/'.join(program))
@@ -1054,12 +1054,19 @@ def test_r131_physical_release_reference_matches_bounded_public_histories(monkey
     model=next(iter(pane._plot_models.values()))[0];sources=list(model.data_sources)
     target,name,original,installed=entries[0]
     source=next(item for item in sources if item.data)
+    root,doc,callback=next(iter(pane._mounts.roots.values()))
+    foreign=lambda context:None;doc.on_session_destroyed(foreign)
     primary=error_type('bounded release');broken=True
     oracle=_PhysicalReleaseReference(resource,after)
-    watched=figure if resource=='hooks' else source
+    watched=figure if resource=='hooks' else doc if resource=='callbacks' else source
     native=type(watched).__setattr__
     def release(instance,key,value):
-        owned=(instance is target and key==name and value is original) if resource=='hooks' else (instance is source and key=='data' and not value)
+        if resource=='hooks':
+            owned=instance is target and key==name and value is original
+        elif resource=='callbacks':
+            owned=instance is doc and key=='session_destroyed_callbacks' and callback in doc.session_destroyed_callbacks and callback not in value
+        else:
+            owned=instance is source and key=='data' and not value
         if owned and broken:
             if after:native(instance,key,value)
             raise primary
@@ -1074,12 +1081,12 @@ def test_r131_physical_release_reference_matches_bounded_public_histories(monkey
                 assert all(e is primary for e in _cleanup_error_leaves(caught.value))
             else:closer.close()
             actual=dict(hooks=all(getattr(f,n) is not installed for f,n,original,installed in entries),
-                        buffers=not any(item.data for item in sources),models=not pane._models)
+                        buffers=not any(item.data for item in sources),models=not pane._models,callbacks=callback not in doc.session_destroyed_callbacks)
             assert pane._disposed==oracle.terminal and actual==oracle.released,(program,action,actual)
             if hasattr(closer,'_cleanup_retries'):
                 assert bool(closer._cleanup_retries.pending_count)==(not oracle.acknowledged)
     assert oracle.acknowledged and all(oracle.released.values())
-    assert not pane._figure_links and not pane._models
+    assert not pane._figure_links and not pane._models and foreign in doc.session_destroyed_callbacks
     renderer.close()
 
 
@@ -1229,3 +1236,59 @@ def test_r134_gui_close_resolves_repaired_owned_layout_methods(monkeypatch,bound
     assert recovery_error is None, f'Replayed failed provider: {recovery_error!r}'
     assert len(failures)==first and not owner._cleanup_retries.pending_count
     assert not layout._models and not layout._mounts.roots and not layout._accessibility_initializers and not layout._accessibility_watchers
+
+
+class _ProviderReleaseReference:
+    """Physical accessibility release and stage acknowledgement are separate facts."""
+    def __init__(self,after):
+        self.after=after
+        self.terminal=False
+        self.physical=False
+        self.acknowledged=False
+        self.broken=True
+
+    def close(self):
+        self.terminal=True
+        if self.acknowledged:return False
+        if not self.broken:
+            self.physical=True;self.acknowledged=True
+            return False
+        if self.after:self.physical=True
+        return True
+
+    def repair(self):
+        self.broken=False
+
+
+@pytest.mark.parametrize('after',[False,True])
+@pytest.mark.parametrize('error_type',[RuntimeError,KeyboardInterrupt])
+@pytest.mark.parametrize('repair',['replacement','state'])
+@pytest.mark.parametrize('program',_RELEASE_PROGRAMS,ids=lambda program:'/'.join(program))
+def test_r135_provider_reference_matches_public_retry_histories(monkeypatch,after,error_type,repair,program):
+    """Bounded close/repair histories distinguish physical effects, method replacement and acknowledgement."""
+    owner=gui_fixture();layout=owner.view();layout.get_root(Document())
+    native=layout._release_accessibility;primary=error_type('bounded provider');broken=True
+    reference=_ProviderReleaseReference(after)
+    assert layout._accessibility_initializers and layout._accessibility_watchers
+    def release(*args,**kwargs):
+        if broken:
+            if after:native(*args,**kwargs)
+            raise primary
+        return native(*args,**kwargs)
+    monkeypatch.setattr(layout,'_release_accessibility',release)
+    for action in program:
+        if action=='repair':
+            reference.repair()
+            if repair=='replacement':monkeypatch.setattr(layout,'_release_accessibility',native)
+            else:broken=False
+            continue
+        expected_failure=reference.close();error=None
+        try:owner.close()
+        except BaseException as caught:error=caught
+        assert (error is not None)==expected_failure,(program,action,error)
+        if error is not None:assert all(e is primary for e in _cleanup_error_leaves(error))
+        physical=not layout._accessibility_initializers and not layout._accessibility_watchers
+        assert physical==reference.physical and owner.closed==reference.terminal
+        assert bool(owner._cleanup_retries.pending_count)==(not reference.acknowledged)
+    assert reference.acknowledged and reference.physical
+    assert not layout._models and not layout._mounts.roots

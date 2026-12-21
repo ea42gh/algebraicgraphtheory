@@ -172,9 +172,9 @@ elif 'recovery_step' in pn.state.session_args:
             primary=KeyboardInterrupt('expected nested release cancellation') if cancel else RuntimeError('expected nested release failure')
             if boundary=='completed-observer':
                 native_close=child.close
-                def close():
+                def close_child():
                     calls.append('observer');native_close();raise primary
-                child.close=close
+                child.close=close_child
                 restore=lambda:setattr(child,'close',native_close)
             else:
                 if boundary in ('native-hook','reentrant-native'):

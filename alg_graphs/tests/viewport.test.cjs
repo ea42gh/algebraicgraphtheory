@@ -1590,3 +1590,52 @@ test('R133 scheduled inspection captures a newly published native barrier before
   await settleIntent([f]);
   assert.deepEqual(Array.from(f.target.container._fullLayout.xaxis.range),[7,9]);
 });
+
+
+class QueueCommitReference {
+  constructor(roots) {
+    this.physical=1;this.accepted=1;this.confirmed=1;this.released=false;
+    this.rendered=new Map(roots.map((_,i)=>[i,1]));
+  }
+  write(value) {this.physical=value;this.accepted=value;this.confirmed=value;}
+  settle() {if(this.released)for(const root of this.rendered.keys())this.rendered.set(root,this.accepted);}
+}
+function* boundedQueuePrograms() {
+  for(const queued of [false,true])for(const successor of [false,true])for(const subsequent of [false,true])
+    yield ['hold',...(queued?['queue:5']:[]),'capture:7',...(successor?['inspect:11']:[]),'release','settle',...(subsequent?['write:17','settle']:[])];
+}
+const queuePrograms=[...boundedQueuePrograms()];
+test('R135 queue grammar has eight bounded legal commitment histories',()=>{
+  assert.equal(queuePrograms.length,8);assert.equal(new Set(queuePrograms.map(JSON.stringify)).size,8);
+  for(const program of queuePrograms){assert.equal(program[0],'hold');assert.ok(program.indexOf('capture:7')<program.indexOf('release'));assert.equal(program.at(-1),'settle');}
+});
+for(const program of queuePrograms)for(const field of ['_plot_promise','_plot_scheduled'])for(const shared of [false,true])
+test(`R135 queue reference ${program.join('/')} (${field},shared=${shared})`,async()=>{
+  const roots=shared?sharedIntentFixture():[viewportOrderFixture('continuous')],a=roots[0],model=a.target.model;
+  a.native([1,3]);await settleIntent(roots);
+  model.viewport_update_policy='continuous';for(const f of roots)f.target._updateSetViewportFunction();
+  const reference=new QueueCommitReference(roots),gate=deferred();a.target._plot_promise=gate.promise;
+  if(program.includes('queue:5')){reference.write(5);model.viewport={'xaxis.range':[5,7]};}
+  const descriptor=Object.getOwnPropertyDescriptor(a.target,field);let pointer=a.target[field],armed=true;
+  Object.defineProperty(a.target,field,{configurable:true,get(){const snapshot=pointer;if(armed){armed=false;if(program.includes('inspect:11')){reference.write(11);model.viewport={'xaxis.range':[11,13]};}}return snapshot;},set(value){pointer=value;}});
+  const check=phase=>{
+    const state=model._alg_graphs_viewport_state;
+    assert.equal(model.viewport['xaxis.range'][0],reference.physical,phase+': physical');
+    assert.equal(state.viewport['xaxis.range'][0],reference.accepted,phase+': accepted');
+    assert.equal(state.committed['xaxis.range'][0],reference.confirmed,phase+': confirmed');
+    assert.equal(state.published,true,phase+': publication');
+    for(const [root,value] of reference.rendered)assert.equal(roots[root].target.container._fullLayout.xaxis.range[0],value,phase+': rendered '+root);
+  };
+  try {
+    reference.write(7);model.viewport={'xaxis.range':[7,9]};check('capture');
+  } finally {
+    if(descriptor)Object.defineProperty(a.target,field,{...descriptor,value:pointer});else delete a.target[field];
+    reference.released=true;gate.resolve();
+  }
+  await settleIntent(roots);reference.settle();check('settle');
+  assert.equal(model._alg_graphs_viewport_state.pendingAxes,0);
+  if(program.includes('write:17')){
+    reference.write(17);model.viewport={'xaxis.range':[17,19]};await settleIntent(roots);reference.settle();check('subsequent');
+    assert.equal(model._alg_graphs_viewport_state.pendingAxes,0);
+  }
+});
