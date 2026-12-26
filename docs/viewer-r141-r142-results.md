@@ -213,7 +213,58 @@ JSON and independent integrity/browser summaries remain ignored under
 `build/quality/followup-r141-r142/`. No generated outputs are committed.
 This follow-up changes documentation only; the tested runtime, test, notebook,
 dependency and workflow sources remain identical to c255a64. Its documentation
-push starts a separate hosted run, whose conclusion must be reported separately.
+push started the separate hosted run whose completed conclusion is recorded below.
+
+## Documentation-review follow-up acceptance
+
+The remaining jobs in
+[50920023049](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50920023049)
+all passed for exact source `b12ebb0d71bd86230b192c795cb441448b4d42ea`.
+The run completed on 2026-12-21 at 23:52 UTC; the final conclusions and artifacts
+were independently audited on 2026-12-26. Earlier pending-state checks in the
+[follow-up review](viewer-r141-r142-followup-review.md) remain dated evidence,
+not the final outcome. No new code fix, regression-test change, dependency
+adjustment, skip, timeout increase or gate relaxation was needed.
+
+| Hosted job | Final audited result |
+| --- | --- |
+| camera-javascript | 934 passed, zero failures/skips |
+| compatibility (minimum) | 2,530 tests, 63 executed notebooks, editable/isolated-wheel smoke passed |
+| compatibility (current) | 2,530 tests, 63 executed notebooks, editable/isolated-wheel smoke passed |
+| browser-interactions (minimum, chromium) | 900 passed, zero errors/failures/skips |
+| browser-interactions (minimum, webkit) | 900 passed, zero errors/failures/skips |
+| browser-interactions (current, chromium) | 900 passed, zero errors/failures/skips |
+| browser-interactions (current, webkit) | 900 passed, zero errors/failures/skips |
+
+Both core JUnit reports contain zero errors/failures/skips. All 63 executed
+notebook copies per stack contain no error outputs. Core installed inventories
+exclude the three optional automation packages; source and isolated-wheel
+smoke record matching endpoint versions, 2D/3D checks and one GUI publication
+per edit. All 34 runtime files in each wheel match the canonical tested commit
+byte for byte, the two manifests agree, and README metadata matches all 4,611
+source bytes. The pinned versions are the minimum/current endpoints above;
+no claim is made about newer releases or every admitted combination.
+
+Each full browser JUnit report contains 900 tests. All 3,600 frontend records
+report closed with no errors. The strict lifecycle-log validator passes all
+12 server logs; each includes the acknowledged zero-connection shutdown.
+Existing warnings remain visible. Generated logs, distributions, JUnit,
+frontend records, exact-source Actions JSON and independent audit summaries
+remain ignored under `build/quality/followup-review-r141-r142/`.
+
+Local review commit `e3c14f5` adds documentation only. Its companion/status links
+were already verified on both stacks/engines in that review. It was held locally
+while the same-branch run was active, then is delivered with this closeout after
+all seven conclusions are known. Production, tests, notebooks, dependencies and
+workflows remain identical to b12ebb0. The documentation delivery starts a new
+hosted run; that new run's state is separate from the completed acceptance here.
+
+Reassessment remains **32.5 / 7 = 4.64, or 4.6/5 rounded** using the same seven
+criteria below. A second full successful matrix strengthens reproducibility
+confidence but does not close representative performance/memory budgets,
+private-hook maintenance, broader compatibility, native focus/spoken-AT/GPU
+qualification or the author's release/license gates. Those outcomes remain
+the route to a higher rating.
 
 ## Engineering assessment: 4.6/5
 

@@ -34,8 +34,8 @@ remediation item is warranted by the evidence collected here.
    License and release decisions remain the author's.
 
 These are existing engineering/release limits, not newly reproduced R141–R142
-bugs. The current documentation-only Actions run is also still pending at the
-recorded check below; it must not be described as another all-green run.
+bugs. The documentation-only Actions run was pending at the recorded check below.
+It has since passed all seven jobs; the subsequent closeout records that outcome.
 
 ## Comparison with the plan
 
@@ -177,6 +177,22 @@ audited in the linked results. Passing predecessor checks are not substituted
 for a pending run's conclusion. This documentation review is committed locally
 while the run remains active: the workflow cancels an in-progress run on another
 push to the same branch, so it is not pushed during that qualification.
+
+## Subsequent hosted closeout (2026-12-26)
+
+Run [50920023049](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/50920023049)
+completed successfully on 2026-12-21 at 23:52 UTC for exact b12ebb0. All seven
+jobs pass. The [updated results](viewer-r141-r142-results.md) own the final
+per-job counts and the independent artifact audit completed on 2026-12-26:
+both full core/notebook/package endpoints, four full browser jobs, clean
+frontend/acknowledged backend teardown and exact wheel/source integrity.
+No code correction was needed. This closes the pending run noted above.
+
+The local review commit e3c14f5 and this documentation-only closeout can now be
+pushed without cancelling that completed run. The same 32.5/7 assessment remains
+4.6/5 rounded; repeated success strengthens confidence while the performance,
+private-integration, broader compatibility and platform/release limits remain.
+No further numbered remediation finding follows from this audit.
 
 ## Rating and improvement sequence
 
