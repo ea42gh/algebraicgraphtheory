@@ -1,5 +1,10 @@
 # Follow-up review of R141–R142
 
+Latest review: exact `86668f6`, 2026-12-26. **4.6/5**, with one low-priority
+pre-existing test-maintainability finding, **R143 (P3)**. See the
+[latest re-review](#re-review-at-86668f6). Earlier assessments below are retained
+as dated evidence.
+
 Reviewed source `b12ebb0d71bd86230b192c795cb441448b4d42ea` on
 2026-12-21 against the [ordered plan](viewer-r141-r142-plan.md), baseline
 fb577f7 and [completed verification](viewer-r141-r142-results.md). The runtime,
@@ -216,3 +221,123 @@ qualify intended intermediate/platform combinations or narrow support claims;
 complete native focus, spoken accessibility and physical GPU acceptance; then
 make the author's release/license decisions. Keep the current strict regressions
 while making those changes. No speculative new queue/cleanup rewrite is indicated.
+
+
+## Re-review at 86668f6
+
+Reviewed exact `86668f6467b39f145957aa2cab4d2e68d1095f43` on 2026-12-26
+against the ordered R141–R142 plan and original fb577f7 baseline. Changes since
+implementation source c255a64 are documentation only. Production code, tests,
+notebooks, dependencies and workflows have no intervening implementation diff.
+This review uses fresh failure/recovery and completion-control probes rather
+than claiming the previous full hosted suites were rerun locally.
+
+### R143 (P3): replace unexplained camera-test settling counts
+
+[test_controls.py](../tests/browser/test_controls.py#L4197), lines 4197 and 4276,
+awaits all submitted camera work, then awaits the current _plot_promise eight
+more times. There is no documented completion invariant explaining eight.
+Repeatedly awaiting a mutable promise pointer does not itself specify that all
+future native work has finished. The count makes the test's synchronization
+contract harder to maintain across framework changes.
+
+The pattern already exists in fb577f7; R141–R142 carry it forward. No incorrect
+render or flake was reproduced because of it. Review-only controls remove just
+the extra loop while retaining submitted-promise waits, complete native geometry
+assertions, caller/server barriers, deliberate field-loss detection and cleanup.
+All 132 controls pass across both engines/stacks: all 24 older receipt
+combinations plus nine multifield healthy/loss/ownership histories per
+engine/stack. Their 132 frontend records close without errors, and all eight
+control servers acknowledge zero-connection shutdown. This shows the extra
+loops are unnecessary for those finite histories; it does not prove a general
+future-provider completion contract.
+The issue is low-priority test maintainability, not an observed viewer failure.
+
+Recommended follow-up: document what the submitted promises guarantee, remove
+redundant waits or use a named completion condition with a bounded deadline,
+and add a gated slow-provider regression proving that the witness cannot
+capture native state before its owned request completes. Cover both helpers;
+keep all full-state, caller, error and cleanup assertions. No timeout increase
+or arbitrary replacement count is justified.
+
+### Plan compliance and hack/regression assessment
+
+R141 remains complete: the shared pytest fixture does not execute the optional
+UI module, the child-process guard rejects browser-package imports with plugin
+autoload disabled, and actual core-only environments confirm their absence.
+The seven-case child selection excludes its own guard and checks its pass count.
+Fresh core-kernel notebook executions validate installed publication/cleanup
+separately from native rendering.
+
+R142 remains complete: non-default orthographic projection and tilted up are
+observable, all native coordinates are compared against an independent scalar
+reference, and the six intended field losses must fail their named component.
+The expected-loss copy is used only after that failure and cannot conceal
+unrelated corruption. Full snapshot/caller and cleanup checks remain.
+
+Provider filters are scoped test fault injection. Fresh exceptional histories
+reject before a provider's effect, reject after its effect, or install a foreign
+replacement before rejecting. The exact rejection is observed, ownership is
+restored or the foreign replacement preserved, a new full camera request
+succeeds, and an independent caller round trip and close remain healthy. No
+frontend rejection or backend teardown error is suppressed to obtain success.
+
+The packet reader still matches the actual publisher's one-final-packet contract:
+ready/empty markup is excluded, the case-specific packet is parsed strictly,
+and the run button is disabled. A future streaming/multiple-action publisher
+would need action identity plus atomic wait/capture. No such change occurs here.
+
+No new runtime hack, private Panel override, dependency widening, assertion
+relaxation or production workaround was introduced. Existing private integration
+remains the inventory documented in viewer-compatibility.md. These changes do
+not establish a new upstream Plotly/HoloViews defect. R143 is outside the completed
+functional remediation and does not invalidate its qualification.
+
+### Fresh evidence and current Actions state
+
+Both pinned Linux stacks retain separate core-only venvs and browser-equipped
+interpreters. The six reviewed test/notebook files match the local source byte
+for byte in both containers. Minimum remains Python 3.12.16 / Panel 1.11.0 /
+Param 2.1.0 / Plotly 5.24.0; current remains Python 3.15.3 / Panel 1.11.2 /
+Param 2.5.0 / Plotly 7.2.0; both use Bokeh 3.10.2.
+
+| Fresh check | Result |
+| --- | --- |
+| Core sensitivity/import guard | Eight passed per stack, zero errors/failures/skips; all three optional browser packages absent |
+| Contributor-navigation contract | Two passed per stack |
+| Cleared notebook/template sources | All 64 checked per stack |
+| Companion/lifecycle/signal notebooks | Three actual core-only-kernel executions per stack |
+| Provider rejection/ownership/recovery | Nine histories per engine/stack; 36 successful histories, 36 closed/clean frontend records, four acknowledged clean server shutdowns |
+| Extra-drain removal controls | 33 per engine/stack; 132 passes with unchanged native/caller/loss/cleanup assertions, 132 clean frontend records and eight acknowledged shutdowns |
+| Updated review navigation | Two native cases per engine/stack; eight further passes; both core navigation cases pass per stack |
+
+Generated scripts, JUnit, frontend records, server logs, source hashes and
+executed notebook copies remain ignored under build/quality/review3-r141-r142-*
+and build/executed/review3-r141-r142-*. Repository implementation files were not
+edited by these review-only page/probe mutations. Existing warnings remain visible.
+
+Run [52009231537](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52009231537)
+qualifies exact 86668f6. At the 2026-12-26 16:22 Eastern (21:22 UTC) check,
+JavaScript passes all 934 cases with zero failures/skips, and current-stack
+compatibility also passes. Minimum-stack compatibility and all four browser
+jobs remain in progress; no failure is reported at that check. The two prior
+complete matrices remain separately qualified
+sources, not a substitute for this run's eventual conclusions. This review is
+kept local while the workflow's same-branch cancellation rule would interrupt
+that run on another push.
+
+### Reassessment and improvement order
+
+**4.6/5 (32.5 / 7 = 4.64)** remains appropriate. The seven criteria retain their
+previous scores: runtime 4.9, ownership/recovery 4.9, performance 4.0,
+maintainability 4.3, tests 4.9, compatibility 4.8 and release confidence 4.7.
+R143 is a small instance of the test-maintenance debt already reflected in 4.3;
+no new correctness failure justifies changing the runtime assessment.
+
+Address R143 as a small focused cleanup with a meaningful pending-provider
+regression. The larger route to a higher rating is to define and satisfy
+representative 2D/3D latency/retained-memory/GPU budgets, reduce private hooks
+through supported replacements, qualify intended additional dependency/platform
+combinations or narrow support claims, and finish native focus, spoken screen
+reader and physical GPU acceptance. Keep author release/license decisions
+separate. Repeating more passing probes alone does not raise the score.
