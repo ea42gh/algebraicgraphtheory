@@ -3,7 +3,8 @@
 Latest review: exact `86668f6`, 2026-12-26. **4.6/5**, with one low-priority
 pre-existing test-maintainability finding, **R143 (P3)**. See the
 [latest re-review](#re-review-at-86668f6). Earlier assessments below are retained
-as dated evidence.
+as dated evidence. R143 is addressed by the
+[completion plan](viewer-r143-plan.md) and [verified results](viewer-r143-results.md).
 
 Reviewed source `b12ebb0d71bd86230b192c795cb441448b4d42ea` on
 2026-12-21 against the [ordered plan](viewer-r141-r142-plan.md), baseline
@@ -341,3 +342,14 @@ through supported replacements, qualify intended additional dependency/platform
 combinations or narrow support claims, and finish native focus, spoken screen
 reader and physical GPU acceptance. Keep author release/license decisions
 separate. Repeating more passing probes alone does not raise the score.
+
+
+## R143 delivery closeout
+
+The pending run 52009231537 from the latest review completed all seven jobs
+successfully at exact 86668f6 on 2026-12-26. Its independent artifact audit and
+R143's baseline/final acceptance are recorded in the
+[R143 results](viewer-r143-results.md). Both unexplained drains are removed;
+gated regressions enforce owned completion and independence from later work.
+The original P3 finding is retained above as dated evidence and is now addressed.
+The same 4.6/5 assessment and broader release limits remain.

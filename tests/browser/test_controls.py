@@ -4194,7 +4194,9 @@ _CAMERA_RECEIPT_PROBE = r"""async options=>{
      const payload={};Object.defineProperty(payload,'scene.camera.eye.x',{enumerable:true,get(){if(options.field==='payload'&&armed){armed=false;if(options.reenter)work.push(submit(options.overlap?{'scene.camera.eye.x':11}:{'scene.camera.center.z':11},3));}return 7;}});
      try{work.push(submit(payload,2));}
      finally{if(options.field!=='payload'){if(descriptor)Object.defineProperty(a,options.field,{...descriptor,value:pointer});else delete a[options.field];}release();}
-     await Promise.all(work);for(let i=0;i<8;i++)await a._plot_promise;
+     // These live submissions await native relayout. A later current promise
+     // can belong to another caller and is outside this witness's ownership.
+     await Promise.all(work);
      return {layout:a.container._fullLayout.scene.camera,native:a.container._fullLayout.scene._scene.getCamera()};
     }"""
 
@@ -4273,7 +4275,9 @@ _MULTIFIELD_CAMERA_RECEIPT_PROBE = r"""async options=>{
   try{work.push(submit(outer,2));}finally{
    if(field!=='payload'){if(descriptor)Object.defineProperty(a,field,{...descriptor,value:pointer});else delete a[field];}release();
   }
-  await Promise.all(work);for(let i=0;i<8;i++)await a._plot_promise;
+  // These live submissions await native relayout. A later current promise
+  // can belong to another caller and is outside this witness's ownership.
+  await Promise.all(work);
   return {native:a.container._fullLayout.scene._scene.getCamera(),revision:a.container._fullLayout.scene.uirevision};
  }finally{
   if(installed&&window.Plotly.relayout===installed)window.Plotly.relayout=provider;
@@ -4380,3 +4384,84 @@ def test_r142_review_packet_waits_for_complete_publication(page,phase,case):
       setTimeout(()=>{target.textContent='';setTimeout(()=>{target.textContent=JSON.stringify(packet);},100);},20);
     }""",dict(phase=phase,packet=packet))
     assert _review_result_packet(page.locator('[data-review-state]'),case)==packet
+
+
+
+@pytest.mark.parametrize('helper',['receipt','multifield'])
+@pytest.mark.parametrize('field',['payload','_plot_promise','_plot_scheduled'])
+@pytest.mark.parametrize('after',[False,True],ids=['before-effect','after-effect'])
+def test_r143_camera_witness_awaits_owned_provider_not_later_work(page,viewer_url,helper,field,after,camera_snapshot_assertion,multifield_camera_reference):
+    """Both witnesses wait for their native provider result, then capture independently of a later caller-owned promise pointer."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=3&single=1')
+    expect(plot(page)).to_have_count(1)
+    page.evaluate('()=>{window.cameraViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>cameraViews.length===1&&cameraViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    probe=_CAMERA_RECEIPT_PROBE if helper=='receipt' else _MULTIFIELD_CAMERA_RECEIPT_PROBE
+    page.evaluate(r"""options=>{
+      const a=cameraViews[0],originalSubmit=a._alg_graphs_submit_relayout,originalProvider=window.Plotly.relayout;
+      const state=window.r143={atGate:false,providerReturned:false,ownedComplete:false,captured:false,settled:false,
+        foreignReleased:false,retired:false,error:null,borrowed:false};
+      let releaseProvider,releaseForeign,releaseReceipts;
+      const providerGate=new Promise(resolve=>releaseProvider=resolve),foreignGate=new Promise(resolve=>releaseForeign=resolve);
+      const receiptsGate=new Promise(resolve=>releaseReceipts=resolve),raw=[];
+      state.releaseProvider=releaseProvider;
+      state.releaseForeign=()=>{state.foreignReleased=true;releaseForeign();};
+      const provider=async function(...args){
+        let result;
+        if(options.after)result=await originalProvider.apply(this,args);
+        state.atGate=true;
+        await providerGate;
+        if(!options.after)result=await originalProvider.apply(this,args);
+        state.providerReturned=true;
+        return result;
+      };
+      const submit=function(...args){
+        const result=originalSubmit.apply(this,args);raw.push(result);
+        return result.then(async value=>{await receiptsGate;return value;});
+      };
+      state.cleanup=()=>{
+        state.retired=true;releaseProvider();state.releaseForeign();releaseReceipts();
+        if(a._alg_graphs_submit_relayout===submit)a._alg_graphs_submit_relayout=originalSubmit;
+        if(window.Plotly.relayout===provider)window.Plotly.relayout=originalProvider;
+        if(state.borrowed&&a._plot_promise===foreignGate)a._plot_promise=state.previous;
+      };
+      a._alg_graphs_submit_relayout=submit;window.Plotly.relayout=provider;
+      const probe="""+probe+r""";
+      state.result=probe({field:options.field,queued:true,reenter:true,overlap:true}).then(value=>{
+        state.value=value;state.captured=true;
+      },error=>{state.error=error.stack??String(error);}).finally(()=>{state.settled=true;});
+      // Publish independent work only after every original submission completes.
+      // Wrapped receipts return after that publication, deterministically exposing
+      // a witness which incorrectly rereads the mutable current promise pointer.
+      state.receipts=Promise.all(raw).then(()=>{
+        state.ownedComplete=true;
+        if(!state.retired){state.previous=a._plot_promise;state.borrowed=true;a._plot_promise=foreignGate;}
+        releaseReceipts();
+      },error=>{state.error=error.stack??String(error);releaseReceipts();});
+    }""",dict(field=field,after=after))
+    try:
+        page.wait_for_function('()=>r143.atGate||r143.error',timeout=5000)
+        assert page.evaluate('()=>({error:r143.error,captured:r143.captured,owned:r143.ownedComplete,returned:r143.providerReturned})')==dict(error=None,captured=False,owned=False,returned=False)
+        page.evaluate('()=>r143.releaseProvider()')
+        page.wait_for_function('()=>r143.ownedComplete||r143.error',timeout=5000)
+        page.wait_for_function('()=>r143.captured||r143.error',timeout=5000)
+        packet=page.evaluate('()=>({error:r143.error,owned:r143.ownedComplete,returned:r143.providerReturned,foreignReleased:r143.foreignReleased,value:r143.value})')
+        assert packet['error'] is None and packet['owned'] and packet['returned'] and not packet['foreignReleased']
+        state=packet['value']
+    finally:
+        page.evaluate('()=>r143.cleanup()')
+        page.wait_for_function('()=>r143.settled',timeout=5000)
+        assert page.evaluate('()=>r143.error') is None
+    if helper=='multifield':
+        camera_snapshot_assertion(state,multifield_camera_reference)
+    else:
+        assert state['layout']['eye']['x']==pytest.approx(11,rel=0,abs=1e-6)
+        assert state['native']['eye']['x']==pytest.approx(11,rel=0,abs=1e-6)
+    caller=page.get_by_label('Independent viewport caller',exact=True)
+    caller.fill('owned camera completion barrier');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('owned camera completion barrier')
+    stable=page.evaluate('()=>({native:cameraViews[0].container._fullLayout.scene._scene.getCamera(),revision:cameraViews[0].container._fullLayout.scene.uirevision})')
+    if helper=='receipt':stable['revision']=None
+    camera_snapshot_assertion(stable,dict(native=state['native'],revision=state.get('revision')))
+    page.get_by_role('button',name='Close viewport graph',exact=True).click()
+    expect(plot(page)).to_have_count(0)

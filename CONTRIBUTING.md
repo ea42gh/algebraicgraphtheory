@@ -31,6 +31,13 @@ This tests the shipped JavaScript; Node is a development tool and is not require
 to execute the Python notebooks. Repeat the first-drag and explicit-reset browser
 checks in `notebooks/viewer_step3_signals.ipynb` after dependency changes.
 
+Native camera witnesses await their own submitted relayout results. For the
+initialized live requests in these tests, those results cover the native
+provider. A later mutable `_plot_promise` can belong to independent work;
+do not drain it after owned completion. Retain the gated-provider, native-state,
+caller and cleanup checks when changing witnesses. See the
+[completion contract and verification](docs/viewer-r143-results.md).
+
 Viewer lifecycle changes also require the close/collection interactions in
 `notebooks/viewer_step6_lifecycle.ipynb`: close a child and standalone renderer
 twice, verify collection, and exercise the surviving GUI in the same parent.
