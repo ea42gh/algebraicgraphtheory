@@ -183,3 +183,12 @@ spoken screen-reader/physical GPU lifecycle acceptance. Axe plus automated
 keyboard tests do not establish spoken AT behavior. The author retains release
 and license decisions. No upstream Plotly, Panel or HoloViews defect is newly
 asserted by this test-oracle correction.
+
+
+## Independent follow-up review
+
+The dated [R145 review](viewer-r145-review.md) confirms the audit correction,
+with independent observation of real axe and trusted keyboard/focus work on both
+engines/stacks. It records no new actionable defect and retains the 4.6/5 rating.
+Subsequent hosted observations and remaining release qualifications are recorded
+there; the implementation counts above retain their original acceptance scope.
