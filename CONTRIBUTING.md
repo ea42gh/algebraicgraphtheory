@@ -38,6 +38,17 @@ do not drain it after owned completion. Retain the gated-provider, native-state,
 caller and cleanup checks when changing witnesses. See the
 [completion contract and verification](docs/viewer-r143-results.md).
 
+Test individual receipt completion with a separately held receipt. An aggregate
+barrier on every input cannot validate that property. Retain R143's provider and
+later-pointer tests for their separate contract, and keep the asymmetric receipt
+and wait-first sensitivity controls in the
+[independent receipt coverage](docs/viewer-r144-results.md).
+
+Before native tab input, wait for document idle and active imported stylesheets,
+including open shadow roots. Plot visibility alone precedes Panel stylesheet
+readiness. Keep a single ordinary click and assert native selection; do not
+retry a gesture or force backend tab state to hide a loading race.
+
 Viewer lifecycle changes also require the close/collection interactions in
 `notebooks/viewer_step6_lifecycle.ipynb`: close a child and standalone renderer
 twice, verify collection, and exercise the surviving GUI in the same parent.

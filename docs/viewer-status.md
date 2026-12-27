@@ -1,13 +1,13 @@
 # Current viewer status
 
 This is the shared contributor entry point from README and AGENTS. For the latest
-corrective work, use the [implementation plan](viewer-r143-plan.md) and
-[validation results](viewer-r143-results.md). The results own exact source
+corrective work, use the [implementation plan](viewer-r144-plan.md) and
+[validation results](viewer-r144-results.md). The results own exact source
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r143-review.md) assesses R143 against the
-linked plan and results. It records the current coverage finding, observed
+The latest [independent review](viewer-r143-review.md) records R144 in the
+preceding R143 implementation. It records the current coverage finding, observed
 hosted state and remaining release qualification. Earlier review reports and
 remediation results in docs are dated evidence, not an active queue.
 [Historical handoffs](archive/viewer-handoffs.md) preserve the old contributor

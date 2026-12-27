@@ -9,7 +9,9 @@ processes/pages, never in the published source.
 
 **Assessment: 4.6/5 (32.4 / 7 = 4.63).** The two drain loops are correctly
 removed. No viewer correctness, dependency-isolation or cleanup regression was
-reproduced. One low-priority regression-coverage issue remains: R144 below.
+reproduced. The low-priority regression-coverage finding R144 is retained below
+as dated evidence; its [plan](viewer-r144-plan.md) and
+[verified implementation results](viewer-r144-results.md) record its disposition.
 
 ## R144 (P3): aggregate receipt gating masks individual completion coverage
 
@@ -172,3 +174,14 @@ native histories. Then pursue the substantive rating limits: representative
 hooks, intended intermediate/platform qualification or narrower support, and
 native focus/spoken screen-reader/physical GPU acceptance. The author retains
 release/license decisions. Additional pass counts alone do not raise the score.
+
+
+## R144 disposition
+
+The [R144 results](viewer-r144-results.md) record independent owned-receipt gates,
+positive mutation rejection on both engines/stacks and the notebook model.
+The subsequent predecessor run completed with a current WebKit initial-CSS input
+race and a minimum WebKit 60-minute cancellation; those are not green results.
+The shared test helper now waits for styles/document readiness before one native
+click, with core and delayed-CSS regressions. All scoped local checks pass; full
+final-source hosted WebKit completion and the broader rating limits remain open.

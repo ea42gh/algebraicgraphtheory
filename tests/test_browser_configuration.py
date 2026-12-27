@@ -686,3 +686,38 @@ raise SystemExit(pytest.main(['tests/test_browser_configuration.py', '-k', 'r139
                           env=environment,text=True,capture_output=True,timeout=60)
     assert result.returncode==0,result.stdout+result.stderr
     assert '7 passed' in result.stdout
+
+
+
+@pytest.mark.parametrize('nested',[False,True])
+def test_tab_input_waits_for_styles_before_one_native_click(nested):
+    """The tab helper must wait for initial styles before physical input, including a nested Locator, without importing optional browser modules."""
+    import ast
+    source=(Path(__file__).parent/'browser'/'test_controls.py').read_text(encoding='utf-8')
+    tree=ast.parse(source)
+    selected=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='tab'
+              or isinstance(node,ast.Assign) and any(isinstance(target,ast.Name) and target.id=='_PAGE_STYLES_READY' for target in node.targets)]
+    calls=[]
+    class Page:
+        ready=False
+        def wait_for_function(self,predicate,timeout):
+            assert predicate==namespace['_PAGE_STYLES_READY'] and timeout==5000
+            calls.append('styles');self.ready=True
+        def get_by_role(self,role,**kwargs):
+            assert role=='tab' and kwargs==dict(name='Nodes',exact=True)
+            return Element()
+    page=Page()
+    class Element:
+        def click(self):
+            assert page.ready,'Native input was sent before stylesheet readiness'
+            calls.append('click')
+        def to_have_attribute(self,key,value):
+            assert key=='aria-selected' and value=='true'
+            calls.append('selected')
+    class Locator:
+        def __init__(self):self.page=page
+        def get_by_role(self,*args,**kwargs):return page.get_by_role(*args,**kwargs)
+    namespace={'expect':lambda locator:locator}
+    exec(compile(ast.Module(body=selected,type_ignores=[]),'tab_helper.py','exec'),namespace)
+    namespace['tab'](Locator() if nested else page,'Nodes')
+    assert calls==['styles','click','selected']

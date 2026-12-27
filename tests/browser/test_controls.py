@@ -108,7 +108,24 @@ def wait_state(page, key, value):
     page.wait_for_function("([key, value]) => { const walk = root => {const e=root.querySelector('[data-viewer-state]'); if(e) return JSON.stringify(JSON.parse(e.textContent)[key])===JSON.stringify(value); return [...root.querySelectorAll('*')].some(n=>n.shadowRoot && walk(n.shadowRoot));}; return walk(document);}", arg=[key, value])
 
 
+_PAGE_STYLES_READY = r"""() => {
+  const documents=window.Bokeh?.documents;
+  if(!documents?.length||!documents.every(doc=>doc.is_idle))return false;
+  const roots=[document];
+  while(roots.length){
+    const root=roots.pop();
+    for(const link of root.querySelectorAll('link[rel~="stylesheet"]')){
+      if(!link.disabled&&matchMedia(link.media||'all').matches&&link.sheet===null)return false;
+    }
+    for(const element of root.querySelectorAll('*'))if(element.shadowRoot)roots.push(element.shadowRoot);
+  }
+  return true;
+}"""
+
+
 def tab(page, name):
+    # Plot visibility precedes asynchronous Panel CSS and is not input readiness.
+    getattr(page,'page',page).wait_for_function(_PAGE_STYLES_READY,timeout=5000)
     page.get_by_role('tab', name=name, exact=True).click()
     expect(page.get_by_role('tab', name=name, exact=True)).to_have_attribute('aria-selected', 'true')
 
@@ -4465,3 +4482,115 @@ def test_r143_camera_witness_awaits_owned_provider_not_later_work(page,viewer_ur
     camera_snapshot_assertion(stable,dict(native=state['native'],revision=state.get('revision')))
     page.get_by_role('button',name='Close viewport graph',exact=True).click()
     expect(plot(page)).to_have_count(0)
+
+
+
+@pytest.mark.parametrize('helper',['receipt','multifield'])
+@pytest.mark.parametrize('field',['payload','_plot_promise','_plot_scheduled'])
+@pytest.mark.parametrize('wait_first',[False,True],ids=['all-receipts','first-receipt-fault'])
+def test_r144_camera_witness_waits_for_each_owned_receipt(page,viewer_url,helper,field,wait_first,camera_snapshot_assertion,multifield_camera_reference):
+    """An independently held outer receipt blocks the witness; a first-only fault must violate the same pending assertion without changing native geometry."""
+    page.goto(viewer_url+'?ownership_probe=r111&dimension=3&single=1')
+    expect(plot(page)).to_have_count(1)
+    page.evaluate('()=>{window.cameraViews=('+_RENDERER_VIEWS+')();}')
+    page.wait_for_function('()=>cameraViews.length===1&&cameraViews.every(v=>v._plotInitialized&&!v._reacting&&!v._plot_scheduled)')
+    probe=_CAMERA_RECEIPT_PROBE if helper=='receipt' else _MULTIFIELD_CAMERA_RECEIPT_PROBE
+    if wait_first:
+        assert probe.count('await Promise.all(work);')==1
+        probe=probe.replace('await Promise.all(work);','await work[0];')
+    page.evaluate(r"""options=>{
+      const a=cameraViews[0],original=a._alg_graphs_submit_relayout;
+      const state=window.r144={unchanged:0,held:0,atGate:false,outerReturned:false,released:false,
+        nativeComplete:false,captured:false,settled:false,error:null};
+      let release;const outerGate=new Promise(resolve=>release=resolve),raw=[];
+      state.releaseReceipt=()=>{state.released=true;release();};
+      const submit=function(payload,token){
+        const result=original.call(this,payload,token);raw.push(result);
+        if(token.sequence!==2){state.unchanged++;state.firstReceipt??=result;return result;}
+        // Sequence 2 is the outer call, returned after its nested submissions.
+        // Only this receipt is held. Observation never changes earlier receipts.
+        state.held++;
+        state.outerReceipt=result.then(async value=>{
+          state.atGate=true;await outerGate;state.outerReturned=true;return value;
+        });
+        return state.outerReceipt;
+      };
+      state.cleanup=()=>{
+        state.releaseReceipt();
+        if(a._alg_graphs_submit_relayout===submit)a._alg_graphs_submit_relayout=original;
+      };
+      a._alg_graphs_submit_relayout=submit;
+      const probe="""+probe+r""";
+      state.result=probe({field:options.field,queued:true,reenter:true,overlap:true}).then(value=>{
+        state.value=value;state.captured=true;
+      },error=>{state.error=error.stack??String(error);}).finally(()=>{state.settled=true;});
+      state.observation=Promise.all(raw).then(()=>{state.nativeComplete=true;},error=>{state.error=error.stack??String(error);});
+    }""",dict(field=field))
+    try:
+        page.wait_for_function('()=>r144.error||(r144.atGate&&r144.nativeComplete)',timeout=5000)
+        if wait_first:
+            page.wait_for_function('()=>r144.captured||r144.error',timeout=5000)
+        packet=page.evaluate('()=>({error:r144.error,earlier:r144.unchanged,held:r144.held,distinct:r144.firstReceipt!==r144.outerReceipt,nativeComplete:r144.nativeComplete,released:r144.released,outerReturned:r144.outerReturned,captured:r144.captured})')
+        assert packet['error'] is None and packet['earlier']>0 and packet['held']==1 and packet['distinct'] and packet['nativeComplete']
+        assert not packet['released'] and not packet['outerReturned']
+        def require_pending():
+            assert not packet['captured'], 'Witness captured before final owned receipt returned'
+        if wait_first:
+            with pytest.raises(AssertionError,match='final owned receipt'):
+                require_pending()
+        else:
+            require_pending()
+        page.evaluate('()=>r144.releaseReceipt()')
+        page.wait_for_function('()=>r144.captured||r144.error',timeout=5000)
+        assert page.evaluate('()=>r144.error') is None
+        state=page.evaluate('()=>r144.value')
+    finally:
+        page.evaluate('()=>r144.cleanup()')
+        page.wait_for_function('()=>r144.settled&&(r144.outerReturned||r144.error)',timeout=5000)
+        assert page.evaluate('()=>r144.error') is None
+    if helper=='multifield':
+        camera_snapshot_assertion(state,multifield_camera_reference)
+    else:
+        assert state['layout']['eye']['x']==pytest.approx(11,rel=0,abs=1e-6)
+        assert state['native']['eye']['x']==pytest.approx(11,rel=0,abs=1e-6)
+    caller=page.get_by_label('Independent viewport caller',exact=True)
+    caller.fill('independent owned receipt barrier');caller.press('Tab')
+    expect(page.locator('[data-caller-changes]')).to_have_text('independent owned receipt barrier')
+    stable=page.evaluate('()=>({native:cameraViews[0].container._fullLayout.scene._scene.getCamera(),revision:cameraViews[0].container._fullLayout.scene.uirevision})')
+    if helper=='receipt':stable['revision']=None
+    camera_snapshot_assertion(stable,dict(native=state['native'],revision=state.get('revision')))
+    page.get_by_role('button',name='Close viewport graph',exact=True).click()
+    expect(plot(page)).to_have_count(0)
+
+
+
+@pytest.mark.parametrize('shadow',[False,True],ids=['document-css','shadow-css'])
+def test_tab_input_waits_for_document_and_imported_styles(page,shadow):
+    """A visible tab cannot receive input before active imported CSS and document idle; the eventual native click is single and trusted."""
+    page.set_content('<div id="shell"></div>')
+    held=[]
+    page.route('http://viewer-styles.test/delayed.css',lambda route:held.append(route))
+    with page.expect_request('http://viewer-styles.test/delayed.css'):
+        page.evaluate("""shadow=>{
+          window.Bokeh={documents:[{is_idle:false}]};
+          const shell=document.querySelector('#shell'),root=shadow?shell.attachShadow({mode:'open'}):shell;
+          const button=document.createElement('button');button.role='tab';button.textContent='Nodes';button.setAttribute('aria-selected','false');
+          window.styleClicks={count:0,trusted:false};
+          button.addEventListener('click',event=>{styleClicks.count++;styleClicks.trusted=event.isTrusted;button.setAttribute('aria-selected','true');});
+          root.appendChild(button);window.styleInitialY=button.getBoundingClientRect().y;
+          const link=window.styleProbeLink=document.createElement('link');link.rel='stylesheet';link.href='http://viewer-styles.test/delayed.css';
+          (shadow?root:document.head).appendChild(link);
+        }""",shadow)
+    assert page.evaluate(_PAGE_STYLES_READY) is False
+    page.evaluate('()=>{Bokeh.documents[0].is_idle=true;}')
+    assert page.evaluate(_PAGE_STYLES_READY) is False
+    assert len(held)==1
+    button=page.get_by_role('tab',name='Nodes',exact=True);before=page.evaluate('styleInitialY')
+    held[0].fulfill(content_type='text/css',body='button { display:block; margin-top:60px; }')
+    page.evaluate('()=>{Bokeh.documents[0].is_idle=false;}')
+    page.wait_for_function('()=>styleProbeLink.sheet!==null',timeout=5000)
+    assert page.evaluate(_PAGE_STYLES_READY) is False
+    page.evaluate('()=>{Bokeh.documents[0].is_idle=true;}')
+    tab(page,'Nodes')
+    assert button.bounding_box()['y']>=before+50
+    assert page.evaluate('()=>styleClicks')==dict(count=1,trusted=True)
