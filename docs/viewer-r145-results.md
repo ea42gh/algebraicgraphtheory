@@ -2,6 +2,10 @@
 
 Implements the [ordered plan](viewer-r145-plan.md) from the
 [R144 review](viewer-r144-review.md). Baseline dac6602 plus local review 8c1182a.
+The later [full hosted closeout](#full-hosted-qualification-and-review-delivery)
+records all seven jobs passing and the updated **4.7/5** assessment. The original
+local acceptance and review snapshots below retain their respective scopes.
+
 This changes the accessibility audit's prerequisites and regression coverage;
 production viewer code, dependency bounds, packaging, existing timeouts, CI
 workflows and release/license decisions remain unchanged.
@@ -192,3 +196,71 @@ with independent observation of real axe and trusted keyboard/focus work on both
 engines/stacks. It records no new actionable defect and retains the 4.6/5 rating.
 Subsequent hosted observations and remaining release qualifications are recorded
 there; the implementation counts above retain their original acceptance scope.
+
+
+## Full hosted qualification and review delivery
+
+[Actions 52133662372](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52133662372)
+completed successfully on 2026-12-27 for exact
+`7c8a520407a8dd66e44673910bb5a44e04609cc5`. All seven required jobs pass.
+There were **no failures to repair**, no cancellations, and no gate, existing
+timeout, dependency or runtime change was needed to obtain this result.
+
+| Required check | Completed result |
+| --- | --- |
+| JavaScript | 934 passes, zero failures/skips |
+| Minimum clean-core compatibility | 2,532 passes, zero errors/failures/skips; 63 executed notebooks |
+| Current clean-core compatibility | 2,532 passes, zero errors/failures/skips; 63 executed notebooks |
+| Minimum Chromium | All 942 cases pass; zero errors/failures/skips |
+| Minimum WebKit | All 942 cases pass; zero errors/failures/skips |
+| Current Chromium | All 942 cases pass; zero errors/failures/skips |
+| Current WebKit | All 942 cases pass; zero errors/failures/skips |
+
+Both dependency stacks are qualified by the full hosted suites, not only the
+selected local queue. Both compatibility artifacts were re-audited for absent
+browser extras, successful notebook outputs, matching installed-source/isolated-
+wheel smoke and versions, exact 34-file runtime and 4,611-byte README integrity.
+The R145 model and close cells are present in the executed companion on both
+stacks. All four browser artifacts were downloaded and independently audited:
+**3,768 passing cases**, **3,768 closed/error-free frontend records**, and three
+strictly clean owned-harness server log files per artifact with acknowledged
+connections=0. No pending or partial report is counted as a pass.
+
+The 14 real axe/identity pairs per browser artifact give **56 hosted audit
+pairs**, spanning all six tabs and both dimensions on both engines/stacks.
+Every pair has zero axe violations, the requested header selected, matching
+aria-controls/panel id and reciprocal aria-labelledby/header id. This confirms
+the corrected audit identifies the actual requested panel in the complete run.
+Generated logs, JUnit, raw axe/identity packets and integrity summaries remain
+ignored under build/quality/review-r145-hosted/.
+
+The local review d78ba75 and this closeout change documentation only; library,
+dependency, browser-test and notebook bytes remain identical to qualified
+7c8a520. Fresh delivery checks on both stacks pass all 11 course/setup integration
+cases per stack and four rendered documentation-navigation cases per stack.
+Updated closeout links are checked through the shared contributor entrypoint.
+The review is delivered through canonical GitLab and its native GitHub mirror;
+branch parity and the new documentation-source Actions handoff are checked after
+push. That new run is separate from the completed code qualification above.
+
+### Updated assessment: 4.7/5
+
+Completing the full exact-source hosted matrix closes the release-confidence
+gap recorded in the review. Release confidence increases from **4.7 to 4.8**;
+the other six equally weighted criteria stay unchanged: runtime 4.9,
+ownership/recovery 4.9, performance 4.0, maintainability 4.3, tests 4.9 and
+compatibility 4.8. The total is **32.6 / 7 = 4.66**, or **4.7/5 rounded**.
+The increase reflects completed verification of the corrected implementation.
+
+Representative latency and retained-memory/physical GPU budgets, supported
+replacements for private integration, additional intended platform/version
+qualification or narrower support, and native Windows/macOS focus and spoken
+screen-reader acceptance remain open. The author retains license/release choices.
+No physical GPU, spoken AT or full dependency Cartesian-product certification is
+inferred from headless Linux CI.
+
+The browser jobs took 39.92–56.55 minutes; minimum Chromium used 56.55 minutes of
+the existing 60-minute budget and completed normally. Deterministic balanced
+sharding is a useful future improvement to feedback time and capacity margin,
+provided complete case coverage and strict per-shard cleanup remain required.
+No test was skipped, weakened or moved to an allowed-failure lane in this delivery.

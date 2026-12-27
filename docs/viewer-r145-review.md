@@ -7,6 +7,10 @@ against the [R145 plan](viewer-r145-plan.md),
 notebook model/cleanup cells, core-isolation boundaries and qualification claims.
 This review changes documentation only; review observers remain ignored artifacts.
 
+**Qualification update:** the subsequent [full hosted closeout](viewer-r145-results.md#full-hosted-qualification-and-review-delivery)
+records all seven jobs passing and the updated **4.7/5** assessment. The original
+review below retains its 4.6/5 score at the pending-CI snapshot.
+
 **Assessment: 4.6/5 (32.5 / 7 = 4.64). No new actionable correctness defect was
 found in this scope. R145 is addressed.** No new remediation number is assigned.
 The remaining work is release qualification, performance budgets and reducing
@@ -191,3 +195,13 @@ The review is committed locally and left unpushed while the same-branch hosted
 run is active. Its cancel-in-progress workflow would otherwise cancel the
 source qualification being reviewed. No library, test or notebook change is
 included in this review-only block.
+
+
+## Delivery closeout
+
+The [full hosted qualification](viewer-r145-results.md#full-hosted-qualification-and-review-delivery)
+records the final all-green 7c8a520 run on both stacks, independent artifact
+checks, review delivery and the updated 4.7/5 assessment. The earlier pending
+observations and local-only delivery note are historical snapshots. Review
+commit d78ba75 and the closeout are delivered together after that run completed;
+no library, test, dependency or notebook fix was needed.

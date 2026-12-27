@@ -8,7 +8,8 @@ this page deliberately does not duplicate those changing values.
 
 The latest [independent review](viewer-r145-review.md) confirms the R145 audit
 correction and records remaining release qualification, with fresh review checks
-separated from the implementation record and active hosted run. Earlier review reports and
+separated from the implementation record. The validation results include the
+completed full hosted qualification and delivery closeout. Earlier review reports and
 remediation results in docs are dated evidence, not an active queue.
 [Historical handoffs](archive/viewer-handoffs.md) preserve the old contributor
 notes and README index explicitly as history.
