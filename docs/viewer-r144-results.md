@@ -178,3 +178,11 @@ GPU budgets, supported replacements for private integration, intended additional
 version/platform qualification or narrower support, and native focus/spoken
 screen-reader/GPU lifecycle acceptance. The author retains release/license
 choices. R144 adds no private Panel override or production workaround.
+
+
+## Independent follow-up review
+
+The dated [R144 review](viewer-r144-review.md) confirms the receipt implementation
+and records R145, an existing accessibility audit that can inspect the wrong
+panel. It owns the subsequent hosted observation and review reassessment;
+these implementation counts remain the original source-qualified acceptance.

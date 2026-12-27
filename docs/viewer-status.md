@@ -6,8 +6,8 @@ corrective work, use the [implementation plan](viewer-r144-plan.md) and
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r143-review.md) records R144 in the
-preceding R143 implementation. It records the current coverage finding, observed
+The latest [independent review](viewer-r144-review.md) reviews R144 and records
+R145, an accessibility-audit coverage gap. It records the observed
 hosted state and remaining release qualification. Earlier review reports and
 remediation results in docs are dated evidence, not an active queue.
 [Historical handoffs](archive/viewer-handoffs.md) preserve the old contributor
