@@ -13,21 +13,37 @@ TABS = ["General", "Signal", "Camera", "Nodes", "Edges", "Dense"]
 
 @pytest.mark.parametrize("tab", TABS)
 def test_tab_has_no_wcag_a_aa_violations(viewer, tab, request):
-    """Every tab and dimension is audited, including native form labels and visible widgets."""
-    viewer.locator('.bk-tab').filter(has_text=tab).click()
+    """Every requested tab and dimension is audited after native selection and panel association are established."""
+    _audit_tab_accessibility(viewer,tab,request.node.nodeid)
+
+
+def _audit_tab_accessibility(viewer,tab_name,test_id):
+    """Audit the requested native panel, retaining actual axe and keyboard results."""
+    tab(viewer,tab_name)
+    header=viewer.get_by_role('tab',name=tab_name,exact=True)
+    header_id=header.get_attribute('id');panel_id=header.get_attribute('aria-controls')
+    assert header_id and panel_id,'Requested tab must identify its associated panel'
+    visible=viewer.get_by_role('tabpanel').filter(visible=True)
+    expect(visible).to_have_count(1)
+    expect(visible).to_have_attribute('id',panel_id)
+    expect(visible).to_have_attribute('aria-labelledby',header_id)
+    panel=viewer.get_by_role('tabpanel',name=tab_name,exact=True)
+    expect(panel).to_have_attribute('id',panel_id)
     result = Axe().run(viewer, options={"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]}})
     from hashlib import sha256
     folder = Path("build/browser-accessibility"); folder.mkdir(parents=True, exist_ok=True)
-    name = sha256(request.node.nodeid.encode()).hexdigest()[:16]
+    name = sha256(test_id.encode()).hexdigest()[:16]
     (folder / f"axe-{name}.json").write_text(json.dumps(result.response, indent=2), encoding="utf-8")
     assert result.violations_count == 0, result.generate_report()
+    (folder / f"panel-{name}.json").write_text(json.dumps(dict(
+        requested_tab=tab_name,selected=header.get_attribute('aria-selected'),
+        header_id=header_id,controls=header.get_attribute('aria-controls'),
+        panel_id=panel.get_attribute('id'),labelledby=panel.get_attribute('aria-labelledby'))),encoding='utf-8')
 
 
-    panel = viewer.get_by_role('tabpanel').filter(visible=True)
-    expect(panel).to_have_count(1)
     critical = panel.locator('input:visible:not([type=hidden]):not([aria-hidden=true]):not(:disabled), select:visible:not(:disabled), textarea:visible:not(:disabled), button:visible:not(:disabled):not(.bk-spin-btn), [role=slider]:visible:not([aria-disabled=true])')
     total = critical.count()
-    assert total > 0, f'No controls audited in {tab}'
+    assert total > 0, f'No controls audited in {tab_name}'
     critical.evaluate_all("es => es.forEach((e,i)=>e.dataset.gvTestFocus=String(i))")
     # Audit one native document traversal. Application controls after the viewer
     # must not consume a fixed allowance intended for the viewer's own inputs.
@@ -52,7 +68,7 @@ def test_tab_has_no_wcag_a_aa_violations(viewer, tab, request):
     finally:
         if first is not None:
             first.dispose()
-    assert reached == set(range(total)), f'Keyboard missed controls in {tab}: {set(range(total)) - reached}'
+    assert reached == set(range(total)), f'Keyboard missed controls in {tab_name}: {set(range(total)) - reached}'
     if total:
         focused = critical.filter(visible=True).all()[int(value)]
         assert focused.evaluate("e => {const s=getComputedStyle(e); return s.outlineStyle!=='none' && parseFloat(s.outlineWidth)>=2;}")
@@ -4594,3 +4610,75 @@ def test_tab_input_waits_for_document_and_imported_styles(page,shadow):
     tab(page,'Nodes')
     assert button.bounding_box()['y']>=before+50
     assert page.evaluate('()=>styleClicks')==dict(count=1,trusted=True)
+
+
+@pytest.mark.parametrize('tab_name',TABS[1:])
+def test_r145_audit_rejects_lost_tab_input_before_axe(viewer,tab_name,request,monkeypatch):
+    """A missing gesture must fail the real audit's selected-tab prerequisite for every nondefault tab and dimension."""
+    from playwright.sync_api import Locator
+    target=viewer.get_by_role('tab',name=tab_name,exact=True)
+    target_id=target.get_attribute('id');assert target_id
+    expect(target).to_have_attribute('aria-selected','false')
+    attempts=[];original=Locator.click
+    def lost_click(locator,*args,**kwargs):
+        if locator.page is viewer and locator.get_attribute('id')==target_id:
+            attempts.append(target_id);return
+        return original(locator,*args,**kwargs)
+    monkeypatch.setattr(Locator,'click',lost_click)
+    monkeypatch.setattr(Axe,'run',lambda *args,**kwargs:pytest.fail('Axe started before requested tab validation'))
+    with pytest.raises(AssertionError,match='aria-selected'):
+        _audit_tab_accessibility(viewer,tab_name,request.node.nodeid)
+    assert attempts==[target_id]
+    expect(viewer.get_by_role('tab',name='General',exact=True)).to_have_attribute('aria-selected','true')
+
+
+@pytest.mark.parametrize('boundary',['controls','labelledby'])
+def test_r145_audit_rejects_wrong_panel_association_before_axe(viewer,boundary,request,monkeypatch):
+    """An attribute-read fault cannot qualify a visible panel with inconsistent reciprocal ARIA identity."""
+    from playwright.sync_api import Locator
+    tab(viewer,'Nodes')
+    header=viewer.get_by_role('tab',name='Nodes',exact=True)
+    target_id=header.get_attribute('id');original=Locator.get_attribute
+    def mismatched_identity(locator,attribute,*args,**kwargs):
+        value=original(locator,attribute,*args,**kwargs)
+        field='aria-controls' if boundary=='controls' else 'id'
+        if locator.page is viewer and attribute==field and original(locator,'id')==target_id:
+            return 'r145-unrelated-panel'
+        return value
+    # Inject at the read boundary; native reconciliation may repair DOM edits.
+    monkeypatch.setattr(Locator,'get_attribute',mismatched_identity)
+    monkeypatch.setattr(Axe,'run',lambda *args,**kwargs:pytest.fail('Axe started before panel association validation'))
+    with pytest.raises(AssertionError,match='r145-unrelated-panel|aria-labelledby'):
+        _audit_tab_accessibility(viewer,'Nodes',request.node.nodeid)
+
+
+
+def test_r145_full_audit_waits_for_imported_panel_css(viewer,request,monkeypatch):
+    """The real Nodes audit must load imported shadow-root CSS before its single trusted tab gesture in either dimension."""
+    from playwright.sync_api import Page
+    header=viewer.get_by_role('tab',name='Nodes',exact=True)
+    held=[];released=[]
+    def intercept(route):
+        held.append(route)
+        viewer.evaluate('()=>{window.r145RouteReady=true;}')
+    viewer.route('http://viewer-styles.test/r145.css',intercept)
+    with viewer.expect_request('http://viewer-styles.test/r145.css'):
+        header.evaluate("""element=>{
+          const link=window.r145Sheet=document.createElement('link');link.rel='stylesheet';link.href='http://viewer-styles.test/r145.css';
+          element.getRootNode().appendChild(link);window.r145Inputs=[];
+          element.addEventListener('click',event=>r145Inputs.push({trusted:event.isTrusted,loaded:r145Sheet.sheet!==null}));
+        }""")
+    viewer.wait_for_function('()=>window.r145RouteReady===true',timeout=5000)
+    assert viewer.evaluate('()=>r145Sheet.sheet===null')
+    assert len(held)==1
+    original=Page.wait_for_function
+    def ready_after_release(page,expression,*args,**kwargs):
+        if page is viewer and expression==_PAGE_STYLES_READY and not released:
+            assert not viewer.evaluate(_PAGE_STYLES_READY)
+            assert viewer.evaluate('()=>r145Inputs.length')==0
+            held[0].fulfill(content_type='text/css',body='.bk-tab { margin-top: 16px !important; }');released.append(True)
+        return original(page,expression,*args,**kwargs)
+    monkeypatch.setattr(Page,'wait_for_function',ready_after_release)
+    _audit_tab_accessibility(viewer,'Nodes',request.node.nodeid)
+    assert released==[True]
+    assert viewer.evaluate('()=>r145Inputs')==[dict(trusted=True,loaded=True)]

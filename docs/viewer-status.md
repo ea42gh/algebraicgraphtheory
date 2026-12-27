@@ -1,14 +1,14 @@
 # Current viewer status
 
 This is the shared contributor entry point from README and AGENTS. For the latest
-corrective work, use the [implementation plan](viewer-r144-plan.md) and
-[validation results](viewer-r144-results.md). The results own exact source
+corrective work, use the [implementation plan](viewer-r145-plan.md) and
+[validation results](viewer-r145-results.md). The results own exact source
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r144-review.md) reviews R144 and records
-R145, an accessibility-audit coverage gap. It records the observed
-hosted state and remaining release qualification. Earlier review reports and
+The latest [independent review](viewer-r144-review.md) reviews R144 and identified
+R145, an accessibility-audit coverage gap. The implementation results above
+record its correction and subsequent hosted qualification. Earlier review reports and
 remediation results in docs are dated evidence, not an active queue.
 [Historical handoffs](archive/viewer-handoffs.md) preserve the old contributor
 notes and README index explicitly as history.

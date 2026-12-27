@@ -48,6 +48,12 @@ Before native tab input, wait for document idle and active imported stylesheets,
 including open shadow roots. Plot visibility alone precedes Panel stylesheet
 readiness. Keep a single ordinary click and assert native selection; do not
 retry a gesture or force backend tab state to hide a loading race.
+Accessibility audits must establish the exact requested header selected and
+validate its aria-controls/aria-labelledby relationship with the audited visible
+panel before axe or keyboard traversal. Retain the lost-input and inconsistent
+identity controls; a passing audit of the default panel cannot qualify another
+tab. Keep requested/actual identity packets separate from unmodified axe output.
+See [R145 validation](docs/viewer-r145-results.md).
 
 Viewer lifecycle changes also require the close/collection interactions in
 `notebooks/viewer_step6_lifecycle.ipynb`: close a child and standalone renderer

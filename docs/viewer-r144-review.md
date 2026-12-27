@@ -189,3 +189,13 @@ The review is committed locally and left unpushed while that same-branch hosted
 run is active: its workflow uses cancel-in-progress, so a documentation push
 would cancel the source qualification being reviewed. No production or test fix
 for R145 is included in this review-only block.
+
+
+## R145 disposition
+
+The [R145 plan](viewer-r145-plan.md) and [implementation results](viewer-r145-results.md)
+record the requested-panel prerequisites, real native identity packets, negative
+controls and dual-stack qualification. The original R145 finding above remains
+dated evidence about dac6602. The new audit rejects omitted input and inconsistent
+associations before axe; kernel model checks remain separate from native browser
+evidence. Subsequent hosted observations and delivery belong to the R145 results.
