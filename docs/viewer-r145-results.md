@@ -264,3 +264,22 @@ the existing 60-minute budget and completed normally. Deterministic balanced
 sharding is a useful future improvement to feedback time and capacity margin,
 provided complete case coverage and strict per-shard cleanup remain required.
 No test was skipped, weakened or moved to an allowed-failure lane in this delivery.
+
+
+## Confirmatory follow-up qualification
+
+[Actions 52141233978](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52141233978)
+qualifies exact 3cdb765586b3449a7c9faa922afa3f7edb91ab8f with all seven jobs
+passing. Independent artifact checks confirm 2,532 Python tests and 63 executed
+notebooks per stack, 942 cases per browser job (3,768 total), 934 JavaScript
+passes, clean frontend/backend closure and matching installed-source/isolated-
+wheel imports/runtime assets. All 56 hosted axe/identity pairs are valid.
+No code, dependency, test or notebook bytes changed since 7c8a520.
+
+The [repeat review](viewer-r145-review.md#repeat-review-of-3cdb765) compares the
+implementation with the plan and adds fresh per-field focus observations on
+both stacks/engines. It finds no current functional defect and retains **4.7/5**.
+It records the non-blocking final-field-only focus assertion coverage limit,
+CI capacity margin, private integration and broader release qualifications.
+Generated recheck artifacts and review observers remain ignored under
+build/quality/review-r145-repeat*.

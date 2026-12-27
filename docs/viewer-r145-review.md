@@ -7,9 +7,10 @@ against the [R145 plan](viewer-r145-plan.md),
 notebook model/cleanup cells, core-isolation boundaries and qualification claims.
 This review changes documentation only; review observers remain ignored artifacts.
 
-**Qualification update:** the subsequent [full hosted closeout](viewer-r145-results.md#full-hosted-qualification-and-review-delivery)
-records all seven jobs passing and the updated **4.7/5** assessment. The original
-review below retains its 4.6/5 score at the pending-CI snapshot.
+**Latest review:** the [repeat review of 3cdb765](#repeat-review-of-3cdb765)
+confirms the subsequent seven-job run is fully green and retains **4.7/5**.
+The original review below preserves its earlier pending-CI assessment.
+
 
 **Assessment: 4.6/5 (32.5 / 7 = 4.64). No new actionable correctness defect was
 found in this scope. R145 is addressed.** No new remediation number is assigned.
@@ -205,3 +206,101 @@ checks, review delivery and the updated 4.7/5 assessment. The earlier pending
 observations and local-only delivery note are historical snapshots. Review
 commit d78ba75 and the closeout are delivered together after that run completed;
 no library, test, dependency or notebook fix was needed.
+
+
+## Repeat review of 3cdb765
+
+Reviewed exact `3cdb765586b3449a7c9faa922afa3f7edb91ab8f` on 2026-12-27,
+including [Actions 52141233978](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52141233978),
+the complete R145 plan, shared audit/fault/readiness paths, notebook model and
+cleanup checks, and qualification/reporting consistency. Only documentation
+changed since implementation 7c8a520; library, dependencies, tests, notebooks and
+workflow bytes are identical. This review changes no implementation.
+
+**Conclusion: R145 satisfies its plan. No new functional regression, swallowed
+failure or production workaround was reproduced. Rating remains 4.7/5.**
+No new numbered correctness remediation is assigned.
+
+### Evidence from the follow-up run
+
+All seven exact-source jobs pass. Each core stack has 2,532 passing tests and
+63 successfully executed notebooks, with no errors/failures/skips. Both artifact
+sets retain absent automation extras, matching installed-source/isolated-wheel
+smoke and versions, 34 exact runtime files and 4,611-byte canonical README.
+The shipped JavaScript job has 934 passes and no failures/skips.
+
+Each of the four browser jobs passes all 942 cases: **3,768 passes**, zero
+errors/failures/skips, and 3,768 closed/error-free frontend records. All three
+owned-harness log files per browser artifact pass strict lifecycle validation
+and acknowledge connections=0. The 14 actual axe/identity pairs per artifact
+make 56 qualifying pairs: all six tabs, both dimensions, both engines/stacks;
+all have zero violations and consistent selected/header/panel relationships.
+These are independently audited artifacts from this follow-up run, not reused
+conclusions from the preceding source. Raw evidence stays ignored under
+build/quality/review-r145-repeat/.
+
+### Plan and hack assessment
+
+| R145 commitment | Re-review result |
+| --- | --- |
+| Exact requested selection before axe | Satisfied by the existing native readiness-aware helper; no fallback to General or backend selection |
+| Reciprocal header/panel identity | Nonempty IDs, one visible panel, matching aria-controls/aria-labelledby and exact accessible name precede axe |
+| Real axe and native keyboard assertions | Retained; raw engine output is preserved and keyboard traversal uses the requested panel |
+| Lost-input and association controls | All nondefault tabs/dimensions are covered; fail-fast sentinels cannot be swallowed by the narrowly expected AssertionError |
+| CSS readiness on the full audit path | Acknowledged request handling, actual pending CSS, forwarded readiness wait and one trusted loaded-sheet gesture; no sleep, retry or increased application timeout |
+| Notebook and dependency separation | Public 2D/3D model/title/publication checks and idempotent close; cleared source and actual core-only kernels; native evidence explicitly separate |
+| Verification and delivery | Both consecutive full hosted matrices pass; original review/delivery sources and snapshots remain explicit |
+
+The added Locator/Page overrides are scoped public test fault injection,
+constrained to the owning Page/target and restored by pytest. They do not ship
+as Panel behavior. Read-provider association faults are accurately distinguished
+from live DOM mutation, which native reconciliation may repair. No selected-state
+write or fabricated axe response makes a healthy test pass. No new skip, log
+filter, global production patch or private framework adapter is added.
+
+Existing CameraPreservingPlotly and viewport adapters remain private/version-
+sensitive integration debt. Their bytes and dependency bounds did not change.
+The audit assumes a fresh single-viewer test page; this review does not generalize
+its global visible-panel count to arbitrary multi-view applications. Kernel
+active-model publication is not used as a substitute for browser selection.
+
+### Additional per-field focus investigation
+
+The committed audit requires every marked critical control reached, but its
+computed-outline assertion in [test_controls.py](../tests/browser/test_controls.py#L73)
+checks the last reached control. That is a **non-blocking coverage limitation**,
+not an unmet R145 requirement: the plan required retaining those existing checks.
+Promoting a per-field outline assertion into the shared audit would protect
+against a future field-specific focus-style regression.
+
+To investigate current behavior, a review-only observer forwards real axe and
+Keyboard.press calls, records trusted Tab events, reads deepest active elements
+through open shadow roots, and measures the outline at each marked focused
+field. All **56 fresh cases pass** across both engines/stacks, with **636 focus
+observations**. Every marked control is represented; each is rendered and its
+computed outline is at least **3 pixels**. Every case invokes real axe once with
+zero violations. All 56 frontend records close without errors, and all four
+viewer-server logs acknowledge connections=0 after strict lifecycle checks.
+Thus no current field-outline defect was reproduced. Observations include repeat
+focuses; they are not 636 distinct controls or physical screen-reader evidence.
+The observer is an ignored review artifact and does not alter shipped test code.
+
+### Remaining limits and rating
+
+The equally weighted score remains **32.6 / 7 = 4.66, or 4.7/5 rounded**:
+runtime 4.9, ownership/recovery 4.9, performance 4.0, maintainability 4.3, tests
+4.9, compatibility 4.8 and release confidence 4.8. Another successful run of
+unchanged code strengthens the existing evidence; it does not justify another
+rating increase by itself.
+
+The useful next improvements are per-field focus regression hardening,
+deterministic balanced CI sharding with full coverage/cleanup preserved,
+representative 2D/3D latency and retained-memory/physical GPU budgets, supported
+replacements for private integration, and intended additional version/platform
+qualification or narrower support. Browser lanes in this run took 40.00–53.03
+minutes; the preceding run reached 56.55 minutes against a 60-minute budget.
+This is a feedback-time/capacity limitation, not a failed run or a timing promise.
+Native Windows/macOS focus and spoken screen-reader/GPU lifecycle checks remain
+release qualifications. Computed outlines and headless Linux axe/keyboard checks
+do not establish clipping/contrast/AT behavior on every target desktop.
+The author retains license and release decisions.
