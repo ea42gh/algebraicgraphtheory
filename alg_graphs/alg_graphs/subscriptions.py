@@ -3,7 +3,7 @@
 from contextlib import ExitStack
 from functools import wraps
 from types import FunctionType
-from weakref import WeakMethod, WeakSet, WeakValueDictionary, ref
+from weakref import WeakKeyDictionary, WeakMethod, WeakSet, WeakValueDictionary, ref
 import panel as pn
 from .lifecycle import CleanupErrors, parameter_watchers, unwatch_all
 
@@ -89,6 +89,7 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
         # Weak dispatcher identities, not pane/model/session ownership. Only
         # objects obtained from actual owned root ledgers enter this index.
         _root_dispatchers = WeakValueDictionary()
+        _local_dispatch_owners = WeakKeyDictionary()
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -109,7 +110,7 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
                 self._callback_contexts.pop(root.ref['id'], None)
             if not self._callback_contexts:
                 for callbacks in self.object._callbacks.values():
-                    callbacks[:] = [self._unwrap_local_dispatch(cb) for cb in callbacks]
+                    callbacks[:] = [self._unwrap_inactive_dispatch(cb) for cb in callbacks]
 
         def watch_change(self, attribute, callback):
             model = self.object
@@ -129,12 +130,28 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
                                 holds.enter_context(pn.io.hold(doc, comm=comm))
                         return callback(attr, old, new)
                 self._local_dispatchers.add(dispatch)
+                self._local_dispatch_owners[dispatch] = owner
                 registered = dispatch
             # Existing caller dispatchers and root ledgers are never rebuilt.
             # The prepared identity is already known if on_change has an effect
             # and then raises; the subscription ledger can remove that exact route.
             model.on_change(attribute, registered)
             return lambda: self._disconnect_change(model, attribute, callback)
+
+        @classmethod
+        def _unwrap_inactive_dispatch(cls, callback):
+            # Another pane can reveal this local function only after its own
+            # upstream root dispatcher has retired. Weak exact identities let
+            # that pane finish restoration without touching live owner contexts.
+            while isinstance(callback, FunctionType):
+                owner_ref = cls._local_dispatch_owners.get(callback)
+                if owner_ref is None:
+                    break
+                owner = owner_ref()
+                if owner is not None and owner._callback_contexts:
+                    break
+                callback = callback.__wrapped__
+            return callback
 
         def _unwrap_local_dispatch(self, callback):
             while isinstance(callback, FunctionType) and callback in self._local_dispatchers:

@@ -6797,3 +6797,82 @@ def test_owned_bokeh_dispatch_identity_index_does_not_retain_native_contexts():
     gc.collect()
     assert reference() is None
     assert model._callbacks['value'] == [caller]
+
+
+@pytest.mark.parametrize('shared_comm', [False, True])
+@pytest.mark.parametrize('guarded', [False, True])
+@pytest.mark.parametrize('first_cleanup', [0, 1])
+def test_r156_late_cross_pane_cleanup_restores_exact_callbacks(shared_comm, guarded, first_cleanup):
+    """Late local dispatch revealed by another pane's cleanup restores exact callbacks in either order."""
+    from bokeh.document import Document
+    from bokeh.models import Slider
+    from pyviz_comms import Comm
+    from functools import wraps
+    from unittest.mock import patch
+    from alg_graphs.subscriptions import _OwnedBokeh, _Subscriptions
+    model = Slider(start=0,end=10,value=0)
+    calls = []
+    def decorated(attr,old,new): calls.append(('caller',new))
+    @wraps(decorated)
+    def caller(attr,old,new): return decorated(attr,old,new)
+    def owned(attr,old,new):
+        calls.append(('owned',new))
+        model.title = str(new)
+    model.on_change('value',caller)
+    a,b = _OwnedBokeh(model),_OwnedBokeh(model)
+    doc,comm = Document(),Comm()
+    roots = [a.get_root(doc,comm=comm)]
+    doc.add_root(roots[0])
+    ledger = _Subscriptions()
+    if guarded:
+        with patch.object(a,'watch_change',wraps=a.watch_change) as watch:
+            ledger.change(a,'value',owned)
+            exact = watch.call_args.args[1]
+        disconnect = ledger.clear
+    else:
+        exact = owned
+        disconnect = a.watch_change('value',owned)
+    roots.append(b.get_root(doc,comm=comm if shared_comm else Comm()))
+    panes = [a,b]
+    try:
+        panes[first_cleanup]._cleanup(roots[first_cleanup])
+        if hasattr(a,'_callback_contexts'):
+            with patch('panel.pane.plot.push') as push, patch('panel.io.notebook.push') as held_push:
+                model.value = 1
+                assert push.call_count + held_push.call_count > 0
+            assert calls == [('caller',1),('owned',1)]
+        other = 1-first_cleanup
+        panes[other]._cleanup(roots[other])
+        assert model._callbacks['value'] == [caller,exact]
+        disconnect()
+        disconnect()
+        assert model._callbacks['value'] == [caller]
+        calls.clear()
+        model.value = 2
+        assert calls == [('caller',2)]
+    finally:
+        ledger.clear()
+        for pane,root in zip(panes,roots): pane._cleanup(root)
+
+
+def test_r156_local_dispatch_index_does_not_retain_pane_or_callback():
+    """Inactive local dispatch identities cannot retain collected panes or replace caller decorators."""
+    from bokeh.document import Document
+    from bokeh.models import Slider
+    from pyviz_comms import Comm
+    from weakref import ref
+    import gc
+    from alg_graphs.subscriptions import _OwnedBokeh
+    model = Slider(start=0,end=10,value=0)
+    def callback(attr,old,new): pass
+    pane = _OwnedBokeh(model)
+    root = pane.get_root(Document(),comm=Comm())
+    disconnect = pane.watch_change('value',callback)
+    wrapper = model._callbacks['value'][0]
+    weak_wrapper,weak_pane = ref(wrapper),ref(pane)
+    pane._cleanup(root)
+    pn.state._views.pop(root.id,None)
+    assert model._callbacks['value'] == [callback]
+    del wrapper,disconnect,pane
+    gc.collect()
+    assert weak_wrapper() is None and weak_pane() is None

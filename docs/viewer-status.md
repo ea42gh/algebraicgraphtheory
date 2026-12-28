@@ -1,8 +1,8 @@
 # Current viewer status
 
 This is the shared contributor entry point from README and AGENTS. For the latest
-corrective work, use the [implementation plan](viewer-r152-r155-plan.md) and
-[validation results](viewer-r152-r155-results.md). The results own exact source
+corrective work, use the [implementation plan](viewer-r156-r159-plan.md) and
+[validation results](viewer-r156-r159-results.md). The results own exact source
 revisions, dependency snapshots, test counts and hosted conclusions;
 this page deliberately does not duplicate those changing values.
 

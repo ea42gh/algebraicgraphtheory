@@ -464,3 +464,12 @@ models, callbacks or sessions. Caller decorators and copied attributes cannot
 transfer ownership. Direct and guarded callbacks are physically removed after
 same-document Comm changes and partial cleanup. This does not expand the
 single-document GUI mounting contract or certify every raw-model display layout.
+
+
+### R156 final local-dispatch restoration
+
+Current-stack local dispatch identities have weak owner records. Final cleanup
+can restore an inactive function revealed by another owned pane's upstream
+wrapper; it never strips an active local context or a caller decorator. Late
+registration and cross-pane cleanup are tested together in both orders. This
+keeps the existing minimum legacy scope and single-document GUI limitation.
