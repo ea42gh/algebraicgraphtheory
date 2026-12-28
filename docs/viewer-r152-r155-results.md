@@ -155,7 +155,7 @@ b97baf5+R155-working-tree; its harness hash matches the verified committed sourc
 | Panel 1.12.0 / 2D | 297.537 | 149.414 | 89,320 / 53,616 |
 | Panel 1.12.0 / 3D | 306.670 | 162.396 | 92,144 / 56,440 |
 
-These observations show roughly 37–50% less scoped preparation time and 35,704
+These observations show roughly 35–50% less scoped preparation time and 35,704
 fewer peak traced bytes in these samples. They do not measure total viewer update
 latency, retained memory, network effects or GPU resources. The small notebook
 experiment verifies the function/schema; the quiet CLI report supplies the matched
