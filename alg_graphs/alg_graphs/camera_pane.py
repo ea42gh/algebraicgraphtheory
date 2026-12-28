@@ -19,15 +19,6 @@ _VIEWPORT_LAYOUT = files(__package__).joinpath("viewport.js").read_text(encoding
 _CAMERA_LAYOUT = files(__package__).joinpath("camera_pane.js").read_text(encoding="utf-8")
 
 
-def _copy_json_containers(value):
-    """Detach mutable wire containers while preserving NumPy buffer identity."""
-    if isinstance(value, dict):
-        return {key: _copy_json_containers(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_copy_json_containers(item) for item in value]
-    return value
-
-
 class CameraInitializer(pn.reactive.ReactiveHTML):
     target = param.ClassSelector(class_=Model)
     disposed = param.Boolean(default=False)
@@ -61,9 +52,7 @@ class CameraPreservingPlotly(_RootAcquisitionMixin, pn.pane.Plotly):
     @classmethod
     def _plotly_json_wrapper(cls, figure):
         payload = super()._plotly_json_wrapper(figure)
-        # Panel extracts arrays by popping nested trace keys. Detach containers
-        # without copying the numeric buffers or mutating the committed figure.
-        payload["data"] = _copy_json_containers(payload["data"])
+        # Supported Panel owns safe nested trace extraction and preserves buffers.
         # Nested layout dictionaries must also be independent for camera edits.
         payload["layout"] = deepcopy(payload["layout"])
         return payload

@@ -23,7 +23,7 @@ copy while preserving layout isolation and numerical buffers.
 
 | Active integration | Retirement path and acceptance gate | Status |
 | --- | --- | --- |
-| Trace-container copy in camera_pane.py | R150: rely on supported Panel extraction; original figure and arrays survive nested/object-list extraction and linked panes; matched timing/allocation comparison | Execute in this block |
+| Trace-container copy in camera_pane.py | R150: rely on supported Panel extraction; original figure and arrays survive nested/object-list extraction and linked panes; matched timing/allocation comparison | Retired in R150; behavioral and matched preparation checks pass |
 | Independent layout snapshot | Public detached layout/wire ownership guarantee or equivalent local preparation design; camera/no-op identity and atomic rollback tests | Retain |
 | NaN/dtype-aware source equality | Released Panel fix qualified at minimum/current or a justified floor update; unchanged NaN gaps remain quiet and true edits publish | Deferred Panel candidate |
 | Camera capture and bounded inertia sampling | Supported per-view camera-state/readiness/disposal hooks, or bare Plotly fix if isolated; first drag, style/signal refresh and reset survive in 3D | Retain pending API/parity |

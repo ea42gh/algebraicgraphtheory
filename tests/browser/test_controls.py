@@ -571,14 +571,17 @@ def test_save_restore_after_rejected_late_camera_event(viewer):
 
 
 def test_explicit_camera_command_survives_following_style_publication(viewer):
-    """R20: explicit commands remain native after capture and a following redraw."""
+    """R150: acknowledged radius 4 plus two rapid steps reaches 4.2 and survives a following style publication."""
     viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).click()
     wait_state(viewer, 'dimension', 3)
     tab(viewer, 'Camera')
     radius = viewer.get_by_label('Camera r', exact=True)
+    wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")
+    viewer.wait_for_function("e => Math.abs(Number(e.getAttribute('aria-valuenow'))-4)<1e-6",arg=radius.element_handle())
     radius.press('ArrowRight'); radius.press('ArrowRight')
-    expected = float(radius.get_attribute('aria-valuenow'))
+    expected = 4.2
     wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6", expected)
+    viewer.wait_for_function("e => Math.abs(Number(e.getAttribute('aria-valuenow'))-4.2)<1e-6",arg=radius.element_handle())
     tab(viewer, 'Nodes'); number(viewer, 'Node size', 24)
     wait_state(viewer, 'node_size', 24)
     wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6", expected)

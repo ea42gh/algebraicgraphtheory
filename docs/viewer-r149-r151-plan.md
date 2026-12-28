@@ -25,7 +25,10 @@ The preceding branch's hosted run must remain independent.
    interactions on both stacks. Run full Python/JavaScript checks and notebook
    kernels; measure matched serialization preparation before/after without treating
    a machine timing observation as a portable threshold. Date the historical
-   compatibility rationale.
+   compatibility rationale. Verification exposed a pre-existing public camera-Param
+   projection gap: repair it through the existing owned-control projector, with
+   scalar-field/caller-error regressions and explicit native/visible command seed
+   checks. Preserve the two rapid keyboard steps and require their actual target.
 3. **R151 — qualify a fresh current endpoint.** Resolve a clean root installation
    with Panel 1.12 and compatible current dependencies in separate core/browser
    venvs; do not mutate either existing stack. Verify registry versions and pinned
@@ -36,7 +39,10 @@ The preceding branch's hosted run must remain independent.
    JavaScript and affected native controls/cleanup on the new current and minimum.
    Fix actual regressions within the narrowest supported boundary; do not hide
    them with skips, log filters or timeout increases. Record pending full hosted
-   browser qualification separately from local selections.
+   browser qualification separately from local selections. The preceding run
+   actually exhausted both WebKit 60-minute jobs: add deterministic two-way
+   per-engine shards and an exact-source completeness gate to canonical/mirrored
+   CI, preserving every case, failure/cleanup gate and the existing timeout.
 
 Save the Panel PR possibilities and all active compatibility retirement paths in
 [the deferred upstream/retirement register](viewer-upstream-retirement.md). No

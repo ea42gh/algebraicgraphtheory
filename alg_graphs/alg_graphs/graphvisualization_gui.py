@@ -2167,6 +2167,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             if hasattr(self, 'vis') and self.vis is not None:
                 self.vis.camera_view = dict(self.camera_params)
             return
+        for parameter, attribute in (('camera_r', '_camera_r_widget'),
+                                     ('camera_azimuth', '_camera_az_widget'),
+                                     ('camera_elevation', '_camera_el_widget')):
+            self._set_widget_value_silent(getattr(self, attribute, None), float(getattr(self, parameter)))
         if hasattr(self, 'vis') and getattr(self.vis, 'fig', None) is not None:
             self.vis.camera_view = dict(self.camera_params)
             if self._rendering:

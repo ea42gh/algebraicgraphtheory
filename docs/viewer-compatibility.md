@@ -75,22 +75,21 @@ commit from a Python assignment to `widget.value`; later releases can synchroniz
 it automatically. This change preserves the one-publication and rendered-state
 assertions and avoids creating extra widgets with `pn.Param.widget()`.
 
-Executing the notebooks also exposed a real array-ownership issue: Panel's
-Plotly serialization shallow-copies trace dictionaries and extracts NumPy arrays
-by popping nested keys. On the minimum stack this could remove marker arrays
-from the live figure. `CameraPreservingPlotly` now recursively clones only trace
-list/dict containers before extraction, preserving numeric buffer identity. Its
-existing independent layout snapshot remains. Two regressions check a linked
-second pane and prove that extraction preserves the figure and reuses arrays.
-Use `viewer.view()` for the owned serialization boundary; arbitrary third-party
-panes retain their upstream behavior.
+Historical notebook qualification below the current Panel floor exposed nested
+array extraction mutating a figure. The supported Panel >=1.11 floor already
+copies nested dict/object-list containers before popping arrays. R150 retires the
+redundant local recursive trace copy and relies on that tested upstream behavior,
+preserving numeric buffer identity and figure data. The independent owned layout
+snapshot and NaN/dtype-aware source equality remain separate requirements.
+Nested marker/object-list extraction, linked-pane and layout-ownership regressions
+cover this boundary. See [R149–R151 verification](viewer-r149-r151-results.md).
 
 Plotly 7.2.0 passes the current endpoint. The declared bound expands from `<7` to
 `<8`, preserving the 5.24 minimum. Private integration points remain centralized:
 
 | Boundary | Ownership and checks |
 | --- | --- |
-| Panel `_plotly_json_wrapper`, `_get_sources_for_trace`, `_update_data_sources` | Local pane adapter owns trace/layout snapshots and NaN-aware source equality; serialization, numeric buffer identity and model-publication regressions cover it. |
+| Panel `_plotly_json_wrapper`, `_get_sources_for_trace`, `_update_data_sources` | Supported Panel owns safe trace extraction; local pane owns the layout snapshot and NaN-aware source equality; serialization, numeric buffer identity and model-publication regressions cover it. |
 | Panel `_get_model`, `_models`, `_cleanup`, `pn.state._views` | Local pane/lifecycle helpers mount and dispose owned models/callbacks; Python model/collection tests and wheel smoke cover cleanup. |
 | Plotly `_send_*_msg` and figure data/layout replacement | Render commitment temporarily suppresses hooks and restores exact prior owners; atomic rollback, linked-pane and unrelated-layer tests cover it. |
 | Param watcher handles, `pn.Param._widgets`, widget `_in_process__events` | Owned subscriptions release handles; control tests use stored widgets and frontend events. Only an owned active frontend event suppresses rethrow after a persistent validation alert; Python calls still raise in the same document. |

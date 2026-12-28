@@ -2312,20 +2312,22 @@ def test_two_linked_panes_keep_numeric_marker_arrays_on_value_refresh():
 
 
 
-def test_owned_pane_serialization_detaches_nested_containers_without_copying_buffers():
-    """Panel may pop wire arrays; a pane snapshot owns containers but reuses numeric buffers."""
+def test_owned_pane_extraction_preserves_figure_layout_and_numeric_buffers():
+    """R150: supported extraction preserves source arrays while the owned layout snapshot stays independent."""
     from alg_graphs.camera_pane import CameraPreservingPlotly
     graph = nx.path_graph(3)
     viewer = GraphVisualization(graph, pos={n: (float(n), 0.) for n in graph},
                                 node_color=np.array([-2., 0., 3.]))
     try:
         viewer.create_figure()
+        viewer.fig.update_layout(meta={'owner': {'state': 'original'}})
         index = next(i for i, t in enumerate(viewer.fig.data) if viewer._owns_trace(t, "nodes"))
         marker = viewer.fig._data[index]["marker"]
         colors = marker["color"]
         snapshot = CameraPreservingPlotly._plotly_json_wrapper(viewer.fig)
-        assert snapshot["data"][index]["marker"] is not marker
         assert snapshot["data"][index]["marker"]["color"] is colors
+        snapshot['layout']['meta']['owner']['state']='snapshot'
+        assert viewer.fig.layout.meta['owner']['state']=='original'
         arrays = {}
         CameraPreservingPlotly._get_sources_for_trace(snapshot["data"][index], arrays)
         assert arrays["marker.color"][0] is colors
@@ -3229,3 +3231,29 @@ def test_primary_container_reactive_reentry_rejects_and_retries_without_stale_ch
     finally:
         monkeypatch.setattr(CameraInitializer,'_get_model',build);owner.close();host._cleanup(root)
         doc.remove_root(root);pn.state._views.pop(root.id,None)
+
+
+@pytest.mark.parametrize('kind',['marker','object-list'])
+def test_supported_panel_extraction_preserves_nested_arrays_and_buffer_identity(kind):
+    """R150: the supported Panel floor owns safe nested extraction, including object lists, without a local recursive copy."""
+    import panel as pn
+    import plotly.graph_objects as go
+    from alg_graphs.camera_pane import CameraPreservingPlotly
+    values=np.array([1.,2.,3.])
+    trace=(go.Scatter(x=values,y=values,marker=dict(size=values)) if kind=='marker'
+           else go.Splom(dimensions=[dict(label='a',values=values),dict(label='b',values=values+1)]))
+    figure=go.Figure(trace)
+    exported=figure.to_json()
+    original=figure._data[0]
+    path=('marker','size') if kind=='marker' else ('dimensions',0,'values')
+    def lookup(root):
+        for part in path:root=root[part]
+        return root
+    buffer=lookup(original)
+    for pane_type in [pn.pane.Plotly,CameraPreservingPlotly]:
+        snapshot=pane_type._plotly_json_wrapper(figure)
+        arrays={};pane_type._get_sources_for_trace(snapshot['data'][0],arrays)
+        assert lookup(original) is buffer
+        assert arrays['marker.size' if kind=='marker' else 'dimensions.0.values'][0] is buffer
+        np.testing.assert_array_equal(lookup(original),values)
+    assert figure.to_json()==exported

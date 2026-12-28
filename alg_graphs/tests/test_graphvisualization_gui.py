@@ -6583,3 +6583,39 @@ def test_owned_prewarm_uses_native_lifecycle_and_closes_with_gui(dimension):
         assert not prewarm._mounts.roots and not prewarm._mounts.pending
     finally:
         gui.close()
+
+
+@pytest.mark.parametrize('field,attribute,value',[
+    ('camera_r','_camera_r_widget',4.),('camera_azimuth','_camera_az_widget',73.),
+    ('camera_elevation','_camera_el_widget',-12.),
+])
+def test_public_camera_parameters_project_to_existing_controls_once(field,attribute,value):
+    """R150 verification: direct camera Params must reach their existing controls without owned feedback or lost caller events."""
+    gui=_owned_gui(3);widget=getattr(gui,attribute);events=[]
+    handle=widget.param.watch(lambda event:events.append(event.new),'value')
+    try:
+        setattr(gui,field,value)
+        assert getattr(gui,attribute) is widget and widget.value==pytest.approx(value)
+        assert events==[value]
+        expected=gui.spherical_to_cartesian(gui.camera_r,gui.camera_azimuth,gui.camera_elevation)
+        assert list(gui.camera_params['eye'].values())==pytest.approx(expected)
+        assert gui.vis.camera_view==gui.camera_params
+    finally:
+        widget.param.unwatch(handle);gui.close()
+
+
+def test_public_camera_projection_failure_propagates_and_can_be_repaired():
+    """R150 verification: a caller observer failure remains visible and the accepted camera can be projected after repair."""
+    gui=_owned_gui(3);widget=gui._camera_r_widget
+    def fail(event):raise RuntimeError('camera caller observer failed')
+    handle=widget.param.watch(fail,'value')
+    try:
+        with pytest.raises(RuntimeError,match='camera caller observer failed'):gui.camera_r=4.
+        assert gui.camera_r==4. and widget.value==4.
+        widget.param.unwatch(handle);handle=None
+        gui.param.trigger('camera_r')
+        assert gui.vis.camera_view==gui.camera_params
+        assert np.linalg.norm(list(gui.camera_params['eye'].values()))==pytest.approx(4.)
+    finally:
+        if handle is not None:widget.param.unwatch(handle)
+        gui.close()
