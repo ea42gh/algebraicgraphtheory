@@ -834,7 +834,7 @@ def test_camera_evidence_preserves_primary_failure_and_releases_observers(tmp_pa
             if 'snapshot' in expression:
                 if diagnostic_failure == 'frontend': raise ValueError('snapshot unavailable')
                 return dict(events=[],errors=[],dropped=0,native_camera=None,providers=[])
-            if diagnostic_failure == 'cleanup': raise ValueError('observer release failed')
+            if diagnostic_failure == 'cleanup' and 'dispose' in expression: raise ValueError('observer release failed')
         def dispose(self): self.disposed = True
     witness = Witness()
     def reject(**kwargs): raise ValueError('backend unavailable')
@@ -860,9 +860,33 @@ def test_camera_evidence_success_does_not_publish_a_failure(tmp_path, monkeypatc
     tree = ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
     released = []
-    witness = SimpleNamespace(evaluate=lambda expression:released.append('observer'),dispose=lambda:released.append('handle'))
+    witness = SimpleNamespace(evaluate=lambda expression:released.append('attach' if 'attach' in expression else 'observer'),dispose=lambda:released.append('handle'))
     namespace = dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer')
     exec(compile(ast.Module(body=selected,type_ignores=[]),'camera_evidence.py','exec'),namespace)
     monkeypatch.chdir(tmp_path)
     with namespace['_camera_failure_evidence'](SimpleNamespace(evaluate_handle=lambda script:witness),'healthy'): pass
-    assert released == ['observer','handle'] and not Path('build/browser-proof').exists()
+    assert released == ['attach','observer','handle'] and not Path('build/browser-proof').exists()
+
+
+@pytest.mark.parametrize('error_type', [RuntimeError,KeyboardInterrupt])
+def test_r157_camera_attachment_failure_retains_handle_for_release(tmp_path,monkeypatch,error_type):
+    """The witness handle exists before attachment can fail, so even cancellation owns cleanup."""
+    import ast,json
+    from contextlib import contextmanager
+    tree=ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
+    selected=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
+    primary=error_type('attach failed after effect')
+    released=[]
+    def evaluate(expression):
+        if 'attach' in expression: raise primary
+        if 'dispose' in expression: released.append('observer')
+        return dict(events=[],errors=[],dropped=0)
+    witness=SimpleNamespace(evaluate=evaluate,dispose=lambda:released.append('handle'))
+    viewer=SimpleNamespace(evaluate_handle=lambda source:witness,get_by_role=lambda *args,**kwargs:SimpleNamespace(click=lambda **kwargs:None))
+    namespace=dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer',diagnostics=lambda page:{})
+    exec(compile(ast.Module(body=selected,type_ignores=[]),'camera_evidence.py','exec'),namespace)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(error_type) as caught:
+        with namespace['_camera_failure_evidence'](viewer,'attach-case'):
+            pytest.fail('A failed attachment cannot execute the camera interaction')
+    assert caught.value is primary and released==['observer','handle']

@@ -492,7 +492,8 @@ test('R154 camera observer bounds history and retires only owned signal handlers
   const signal = () => ({connect:fn=>callbacks.add(fn),disconnect:fn=>callbacks.delete(fn)});
   model.properties.commit={change:signal()};model.properties.revision={change:signal()};
   const root={querySelectorAll:()=>[]};
-  const observe=vm.runInNewContext('('+source+')()', {window:{Bokeh:{documents:[{_all_models:new Map([['camera',model]])}],index:{}}},document:root,performance:{now:()=>1},JSON,Map,Set});
+  const observe=vm.runInNewContext('('+source+')()', {window:{crypto:require('node:crypto'),Bokeh:{documents:[{_all_models:new Map([['camera',model]])}],index:{}}},document:root,performance:{now:()=>1},JSON,Map,Set});
+  observe.attach();
   for(let i=0;i<200;i++){model.commit={sequence:i,value:4.2};for(const fn of callbacks)fn();}
   const snapshot=observe.snapshot();
   assert.equal(snapshot.events.length,128);assert.ok(snapshot.dropped>0);assert.equal(snapshot.errors.length,0);
@@ -507,8 +508,106 @@ test('R154 camera observer discovers root-index views through iterable children'
   const view={container:plot,model:{id:'plot'},_plotInitialized:true,_plot_promise:{},_pending_updates:[{}],_alg_graphs_native_lifecycle:{axesPending:true}};
   const rootView={children:function*(){yield view;}};
   const document={querySelectorAll:selector=>selector==='.js-plotly-plot'?[plot]:[]};
-  const observe=vm.runInNewContext('('+source+')()', {window:{Bokeh:{documents:[],index:{roots:new Set([rootView])}}},document,performance:{now:()=>1},JSON,Map,Set});
+  const observe=vm.runInNewContext('('+source+')()', {window:{crypto:require('node:crypto'),Bokeh:{documents:[],index:{roots:new Set([rootView])}}},document,performance:{now:()=>1},JSON,Map,Set});
+  observe.attach();
   const packet=observe.snapshot();observe.dispose();
   assert.equal(packet.providers.length,1);assert.equal(packet.providers[0].model,'plot');
   assert.equal(packet.providers[0].pending_updates,1);assert.equal(packet.providers[0].axes_pending,true);
+});
+
+
+function diagnosticFixture() {
+  const source=readFileSync(join(__dirname,'../../tests/browser/camera_diagnostics.js'),'utf8');
+  const caller=()=>{},slots=[new Set([caller]),new Set([caller])],slider=new Map([['set.caller',caller]]);
+  const faults={acquire:null,release:null},primary=Error('diagnostic acquire'),secondary=Error('diagnostic release');
+  const exercise=(stage,kind,index,effect)=>{
+    const fault=faults[stage];
+    const hit=fault && fault.kind===kind && fault.index===index;
+    if(hit&&!fault.after)throw stage==='acquire'?primary:secondary;
+    const result=effect();
+    if(hit&&fault.after)throw stage==='acquire'?primary:secondary;
+    return result;
+  };
+  const signals=slots.map((set,index)=>({
+    connect:fn=>exercise('acquire','signal',index,()=>set.add(fn)),
+    disconnect:fn=>exercise('release','signal',index,()=>{assert.notEqual(fn,caller);return set.delete(fn);}),
+  }));
+  const api={on:(name,fn)=>exercise('acquire','slider',name.startsWith('change')?0:1,()=>slider.set(name,fn)),
+    off:namespace=>exercise('release','slider',0,()=>{for(const key of slider.keys())if(key.endsWith(namespace))slider.delete(key);})};
+  const target={noUiSlider:api},model={id:'camera',commit:{},revision:0,properties:{commit:{change:signals[0]},revision:{change:signals[1]}}};
+  const document={querySelectorAll:selector=>selector==='.noUi-target'?[target]:[]};
+  const context={window:{crypto:require('node:crypto'),Bokeh:{documents:[{_all_models:new Map([['camera',model]])}],index:{}}},document,performance:{now:()=>1},JSON,Map,Set};
+  const create=()=>vm.runInNewContext('('+source+')()',context);
+  return {create,slots,slider,model,faults,primary,secondary,caller,api,signals};
+}
+
+for(const kind of ['signal','slider'])for(const after of [false,true])test(`R157 diagnostic ${kind} acquisition rollback after=${after}`,()=>{
+  const f=diagnosticFixture(),state=f.create();
+  f.faults.acquire={kind,index:1,after};
+  assert.throws(()=>state.attach(),error=>error===f.primary);
+  assert.deepEqual(f.slots.map(set=>set.size),[1,1]);assert.equal(f.slider.size,1);
+  assert.equal(state.snapshot().lifecycle.pending_releases,0);
+  assert.throws(()=>state.attach(),/retired/);
+  f.faults.acquire=null;const fresh=f.create();fresh.attach();fresh.dispose();
+  assert.deepEqual(f.slots.map(set=>set.size),[1,1]);assert.equal(f.slider.size,1);
+});
+
+for(const kind of ['signal','slider'])for(const after of [false,true])test(`R157 diagnostic ${kind} independent release retry after=${after}`,()=>{
+  const f=diagnosticFixture(),state=f.create();state.attach();
+  f.faults.release={kind,index:0,after};
+  assert.throws(()=>state.dispose(),error=>error.errors.length===1&&error.errors[0]===f.secondary);
+  assert.equal(state.snapshot().lifecycle.pending_releases,1);
+  assert.equal(state.snapshot().lifecycle.retired,true);
+  assert.equal(f.slots[1].size,1);
+  const count=state.snapshot().events.length;
+  for(const set of f.slots)for(const fn of set)fn();
+  assert.equal(state.snapshot().events.length,count);
+  f.faults.release=null;state.dispose();state.dispose();
+  assert.equal(state.snapshot().lifecycle.pending_releases,0);
+  assert.deepEqual(f.slots.map(set=>set.size),[1,1]);assert.equal(f.slider.size,1);
+});
+
+test('R157 diagnostic acquisition preserves rollback error and retry ownership',()=>{
+  const f=diagnosticFixture(),state=f.create();
+  f.faults.acquire={kind:'signal',index:1,after:true};f.faults.release={kind:'signal',index:0,after:false};
+  assert.throws(()=>state.attach(),error=>error.errors[0]===f.primary&&error.errors[1]===f.secondary);
+  assert.equal(state.snapshot().lifecycle.pending_releases,1);
+  f.faults.acquire=f.faults.release=null;state.dispose();
+  assert.deepEqual(f.slots.map(set=>set.size),[1,1]);
+});
+
+test('R157 concurrent diagnostics release only their own exact namespace and signals',()=>{
+  const f=diagnosticFixture(),first=f.create(),second=f.create();first.attach();second.attach();
+  assert.equal(f.slider.size,5);first.dispose();assert.equal(f.slider.size,3);
+  const before=second.snapshot().events.length;
+  for(const fn of f.slots[0])fn();for(const [name,fn]of f.slider)if(name!=='set.caller')fn([],0,[4.2]);
+  assert.ok(second.snapshot().events.length>before);
+  second.dispose();assert.equal(f.slider.size,1);assert.deepEqual(f.slots.map(set=>set.size),[1,1]);
+});
+
+
+test('R157 diagnostic cleanup aggregates independent signal and slider failures',()=>{
+  const f=diagnosticFixture(),state=f.create();state.attach();
+  const off=f.api.off,other=Error('slider release');
+  f.api.off=()=>{throw other;};f.faults.release={kind:'signal',index:0,after:false};
+  assert.throws(()=>state.dispose(),error=>error.errors.length===2&&error.errors.includes(other)&&error.errors.includes(f.secondary));
+  assert.equal(state.snapshot().lifecycle.pending_releases,2);assert.equal(f.slots[1].size,1);
+  f.api.off=off;f.faults.release=null;state.dispose();
+  assert.equal(f.slider.size,1);assert.deepEqual(f.slots.map(set=>set.size),[1,1]);
+});
+
+for(const after of [false,true])test(`R157 diagnostic reentrant retirement during acquisition after=${after}`,()=>{
+  const f=diagnosticFixture(),state=f.create(),connect=f.signals[0].connect;
+  f.signals[0].connect=fn=>{if(after)connect(fn);state.dispose();if(!after)connect(fn);};
+  assert.throws(()=>state.attach(),/retired/);
+  assert.equal(state.snapshot().lifecycle.pending_releases,0);
+  assert.deepEqual(f.slots.map(set=>set.size),[1,1]);
+});
+
+test('R157 diagnostic release reentry joins the active cleanup pass',()=>{
+  const f=diagnosticFixture(),state=f.create();state.attach();
+  const disconnect=f.signals[0].disconnect;let attempts=0;
+  f.signals[0].disconnect=fn=>{attempts++;state.dispose();return disconnect(fn);};
+  state.dispose();assert.equal(attempts,1);assert.equal(state.snapshot().lifecycle.pending_releases,0);
+  assert.deepEqual(f.slots.map(set=>set.size),[1,1]);
 });

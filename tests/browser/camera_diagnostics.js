@@ -1,10 +1,11 @@
-// Test-only, bounded observers. No provider/gesture replacement and no promise draining.
+// Test-only observers. No provider/gesture replacement and no promise draining.
 () => {
-  const events = [], errors = [], bindings = [], apis = new Set(), models = new Set();
-  let dropped = 0, disposed = false;
+  const events = [], errors = [], resources = [], apis = new Set(), models = new Set();
+  const namespace = '.r154_camera_' + window.crypto.randomUUID();
+  let dropped = 0, retired = false, releasing = false;
   const copy = value => value === undefined ? null : JSON.parse(JSON.stringify(value));
   const record = (kind, value) => {
-    if (disposed) return;
+    if (retired) return;
     if (events.length === 128) {events.shift(); dropped++;}
     events.push({time:performance.now(),kind,value:copy(value)});
   };
@@ -13,25 +14,54 @@
     for (let i=0;i<result.length;i++) for (const e of result[i].querySelectorAll('*')) if(e.shadowRoot) result.push(e.shadowRoot);
     return result;
   };
-  const attach = () => {
-    for (const doc of window.Bokeh?.documents ?? []) for (const model of doc._all_models.values()) {
-      if (models.has(model)) continue;
-      const keys = model.properties?.commit && model.properties?.revision ? ['commit','revision'] :
-        model.properties?.relayout_request ? ['relayout_request'] :
-        model.properties?.value && String(model.title ?? '').includes('Camera') ? ['value'] : [];
-      if (!keys.length) continue;
-      models.add(model);
-      for (const key of keys) {
-        const observe = () => {try {record(`${model.id}:${key}`,model[key]);} catch(e) {errors.push(String(e));}};
-        model.properties[key].change.connect(observe);
-        bindings.push([model.properties[key].change,observe]); observe();
-      }
+  const acquire = (release, register) => {
+    // Publish exact rollback before a provider can take effect and then throw.
+    if (retired) throw new Error('Camera diagnostic observer is retired');
+    resources.push(release);
+    try {
+      register();
+      if (retired) throw new Error('Camera diagnostic observer retired during attachment');
+    } catch (error) {
+      // A reentrant release can precede a provider's late effect.
+      if (!resources.includes(release)) resources.push(release);
+      throw error;
     }
-    for (const root of roots()) for (const target of root.querySelectorAll('.noUi-target')) {
-      const api = target.noUiSlider;
-      if (!api || apis.has(api)) continue;
-      apis.add(api);
-      for (const kind of ['change','set']) api.on(`${kind}.r154_camera`,(_formatted,handle,values)=>record(`native:${kind}`,values[handle]));
+  };
+  const attach = () => {
+    if (retired) throw new Error('Camera diagnostic observer is retired');
+    try {
+      for (const doc of window.Bokeh?.documents ?? []) for (const model of doc._all_models.values()) {
+        if (models.has(model)) continue;
+        const keys = model.properties?.commit && model.properties?.revision ? ['commit','revision'] :
+          model.properties?.relayout_request ? ['relayout_request'] :
+          model.properties?.value && String(model.title ?? '').includes('Camera') ? ['value'] : [];
+        if (!keys.length) continue;
+        models.add(model);
+        for (const key of keys) {
+          const observe = () => {
+            if (retired) return;
+            try {record(`${model.id}:${key}`,model[key]);} catch(e) {errors.push(String(e));}
+          };
+          const signal = model.properties[key].change;
+          acquire(()=>signal.disconnect(observe),()=>signal.connect(observe));
+          observe();
+        }
+      }
+      for (const root of roots()) for (const target of root.querySelectorAll('.noUi-target')) {
+        const api = target.noUiSlider;
+        if (!api || apis.has(api)) continue;
+        apis.add(api);
+        acquire(()=>api.off(namespace),()=>{
+          for (const kind of ['change','set']) api.on(kind+namespace,(_formatted,handle,values)=>{
+            if (!retired) record(`native:${kind}`,values[handle]);
+          });
+        });
+      }
+    } catch (primary) {
+      try {dispose();} catch (cleanup) {
+        throw new AggregateError([primary,...cleanup.errors],'Camera diagnostic attachment and rollback failed');
+      }
+      throw primary;
     }
   };
   const snapshot = () => {
@@ -47,7 +77,7 @@
     const index = window.Bokeh?.index;
     for (const root of index?.roots ?? Object.values(index ?? {})) visit(root);
     const camera = plot?._fullLayout?.scene?._scene?.getCamera?.() ?? null;
-    return {events:copy(events),dropped,errors:[...errors],native_camera:copy(camera),layout_camera:copy(plot?.layout?.scene?.camera),
+    return {events:copy(events),dropped,errors:[...errors],lifecycle:{retired,pending_releases:resources.length},native_camera:copy(camera),layout_camera:copy(plot?.layout?.scene?.camera),
       sliders:roots().flatMap(root=>[...root.querySelectorAll('[role="slider"]')]).map(e=>({label:e.getAttribute('aria-label'),value:e.getAttribute('aria-valuenow')})),
       providers:views.map(v=>({model:v.model.id,initialized:!!v._plotInitialized,reacting:!!v._reacting,scheduled:!!v._plot_scheduled,
         pending_updates:v._pending_updates?.length ?? 0,axes_pending:!!v._alg_graphs_native_lifecycle?.axesPending,
@@ -55,12 +85,21 @@
         promise_present:!!v._plot_promise}))};
   };
   const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    for (const [signal,fn] of bindings) signal.disconnect(fn);
-    for (const api of apis) api.off('.r154_camera');
-    bindings.length=0;apis.clear();models.clear();
+    retired = true;
+    if (releasing) return;
+    releasing = true;
+    const failures = [];
+    try {
+      for (const release of [...resources].reverse()) {
+        try {
+          release();
+          resources.splice(resources.indexOf(release),1);
+        } catch (error) {failures.push(error);}
+      }
+    } finally {releasing = false;}
+    if (!resources.length) {apis.clear();models.clear();}
+    if (failures.length) throw new AggregateError(failures,'Camera diagnostic cleanup failed');
   };
-  attach();
+  // The caller acquires this handle before attachment can have any effects.
   return {attach,snapshot,dispose};
 }

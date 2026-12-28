@@ -39,3 +39,36 @@ record is closed/error-free; each server acknowledges connections=0. Early
 fixture iterations patched only the older push path and retained their own raw
 view entry; those fixtures were corrected before the final old-source sensitivity
 run. Generated acceptance files remain under build/quality/r156-*.
+
+## R157 — diagnostic acquisition, release and recovery
+
+The test-only observer now returns an unattached handle. The Python context
+manager owns it before attach can have effects. Exact releases are recorded
+before signal/slider registration; attachment failure rolls back, cleanup tries
+every resource, logical retirement precedes physical release, and unfinished
+releases remain retryable. Reentrant release joins the active pass; late effects
+after reentrant retirement are reclaimed for rollback. Original errors and
+independent cleanup errors are preserved. Each observer has a unique noUiSlider
+namespace so concurrently attached witnesses do not remove each other's hooks.
+
+Fourteen new JS histories cover signal/slider before/after-effect failures,
+independent mixed errors, repaired retry, concurrent/caller ownership and reentry.
+The initial ten fault cases fail on the old observer and pass on the corrected
+source; all 950 JS tests now pass. Two new Python cancellation/attachment cases
+join the seven existing primary-error tests: nine pass on each stack.
+
+Both stacks pass 32 final native diagnostic/camera cases, with real Bokeh signal
+faults before/after acquisition/release, exact physical listener-absence checks,
+a surviving caller, healthy subsequent controls and unchanged rapid camera,
+held-provider and failure-bundle checks. The complete companion executes on each
+core-only interpreter, inspecting 16 fresh observer-recovery packets and 12 camera
+packets per stack. All native frontend records close without errors, and both
+servers acknowledge connections=0. Earlier runs are superseded by r157-final-*.
+
+The predecessor hosted current/WebKit shard exposed an independent R89 test race:
+its wait for the word closed accepted the JSON key while its value was false.
+The test now waits for the actual closed:true acknowledgement, without increasing
+a timeout or repeating input. All 24 affected ownership cases pass on each stack.
+No production shutdown implementation changed. Downloaded predecessor core
+artifacts confirm 2,682 Python passes, 64 executed notebooks and source/wheel
+integrity on both stacks; the predecessor browser failure is not reported green.

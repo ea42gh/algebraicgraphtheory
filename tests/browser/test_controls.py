@@ -602,6 +602,7 @@ def _camera_failure_evidence(viewer, test_id):
     primary = None
     packet = None
     try:
+        witness.evaluate('state => state.attach()')
         yield witness
     except BaseException as error:
         primary = error
@@ -2458,7 +2459,8 @@ def test_parent_publication_keeps_native_caller_control(viewer,viewer_url,pane_k
     caller=viewer.get_by_label('Caller added during construction',exact=True);caller.fill('caller before cleanup')
     plot(viewer).wait_for();viewer.get_by_role('button',name='Edit reconciled graph',exact=True).click()
     viewer.wait_for_function("p=>{const s=p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size;return typeof s==='number'?s===29:Array.from(s).every(v=>v===29)}",arg=plot(viewer).element_handle())
-    viewer.get_by_role('button',name='Close reconciled graph',exact=True).click();expect(state).to_contain_text('closed')
+    viewer.get_by_role('button',name='Close reconciled graph',exact=True).click()
+    expect(state).to_contain_text(re.compile(r'"closed"\s*:\s*true'))
     expect(plot(viewer)).to_have_count(0);caller.fill('caller after cleanup')
     assert json.loads(state.inner_text())['closed']
 
@@ -4985,4 +4987,62 @@ def test_camera_failure_bundle_preserves_primary_and_live_controls(viewer, reque
     assert len(packet['frontend']['events']) <= 128
     assert isinstance(packet['backend']['camera_epoch'],int)
     tab(viewer, 'Nodes');number(viewer, 'Node size', 24)
+    wait_state(viewer,'node_size',24)
+
+
+@pytest.mark.parametrize('stage', ['attach','release'])
+@pytest.mark.parametrize('after', [False,True])
+def test_r157_camera_observers_release_real_signal_faults(viewer,request,stage,after):
+    """Real Bokeh listeners survive caller ownership, partial acquisition, independent release and repaired retry."""
+    witness=viewer.evaluate_handle(_CAMERA_DIAGNOSTICS)
+    try:
+        result=witness.evaluate("""(state,options)=>{
+          const model=window.Bokeh.documents.flatMap(doc=>[...doc._all_models.values()]).find(m=>m.properties?.commit&&m.properties?.revision);
+          if(!model)throw Error('Missing native camera commit model');
+          const signal=model.properties.commit.change,connect=signal.connect,disconnect=signal.disconnect;
+          const ownConnect=Object.getOwnPropertyDescriptor(signal,'connect'),ownDisconnect=Object.getOwnPropertyDescriptor(signal,'disconnect');
+          const owned=new Set(),primary=Error('controlled diagnostic fault');let repaired=false,calls=0;
+          const caller=()=>calls++;connect.call(signal,caller);
+          signal.connect=function(fn){
+            owned.add(fn);
+            if(options.stage==='attach'&&!options.after&&!repaired)throw primary;
+            const result=connect.call(signal,fn);
+            if(options.stage==='attach'&&options.after&&!repaired)throw primary;
+            return result;
+          };
+          signal.disconnect=function(fn){
+            if(fn===caller)throw Error('Diagnostic tried to release caller');
+            if(options.stage==='release'&&!options.after&&!repaired)throw primary;
+            const result=disconnect.call(signal,fn);
+            if(options.stage==='release'&&options.after&&!repaired)throw primary;
+            return result;
+          };
+          try {
+            let caught;
+            if(options.stage==='attach')try{state.attach();}catch(e){caught=e;}
+            else {state.attach();try{state.dispose();}catch(e){caught=e;}}
+            if(options.stage==='attach' ? caught!==primary : caught?.errors?.[0]!==primary)throw Error('Primary diagnostic error was lost');
+            const failed=state.snapshot();
+            if(!failed.lifecycle.retired||failed.lifecycle.pending_releases!==(options.stage==='attach'?0:1))throw Error('Incorrect pending release ownership');
+            repaired=true;state.dispose();state.dispose();
+            if(state.snapshot().lifecycle.pending_releases!==0)throw Error('Unfinished cleanup');
+            for(const fn of owned)if(disconnect.call(signal,fn)!==false)throw Error('Owned native listener remained registered');
+            signal.emit();if(calls!==1)throw Error('Caller observer was changed');
+            return {owned:owned.size,retired:state.snapshot().lifecycle.retired,caller_calls:calls};
+          } finally {
+            repaired=true;
+            if(ownConnect)Object.defineProperty(signal,'connect',ownConnect);else delete signal.connect;
+            if(ownDisconnect)Object.defineProperty(signal,'disconnect',ownDisconnect);else delete signal.disconnect;
+            try{state.dispose();}finally{disconnect.call(signal,caller);}
+          }
+        }""",dict(stage=stage,after=after))
+        assert result==dict(owned=1,retired=True,caller_calls=1)
+    finally:
+        try: witness.evaluate('state=>state.dispose()')
+        finally: witness.dispose()
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+    identity=sha256(request.node.nodeid.encode()).hexdigest()[:16]
+    (folder/f'observer-recovery-{identity}.json').write_text(json.dumps(dict(stage=stage,after=after,result=result),allow_nan=False),encoding='utf-8')
+    tab(viewer,'Nodes');number(viewer,'Node size',24)
     wait_state(viewer,'node_size',24)

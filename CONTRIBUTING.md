@@ -183,3 +183,10 @@ explicit local paths in the R152–R155 notebook; a complete observation bundle 
 not imply that its underlying check succeeded. Do not retry gestures or enlarge
 the target timeout to hide a failure, and do not infer a root cause from a green
 repeat. The test-only backend capture button does not alter viewer state.
+
+
+Camera failure observers acquire their handle before attachment. Keep prepared
+exact signal/slider releases, independent failure reporting and retry of unfinished
+cleanup; JSHandle disposal alone does not remove JavaScript listeners. Concurrent
+observers use separate event namespaces. A close acknowledgement must assert the
+JSON flag is true: the presence of the key closed is not completion evidence.
