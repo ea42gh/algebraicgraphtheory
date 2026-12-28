@@ -1,7 +1,7 @@
 # R152–R155 verification results
 
 Implements the [ordered plan](viewer-r152-r155-plan.md) after the
-[independent review](viewer-r149-r151-review.md). Local validation is complete; new-source hosted qualification is pending. Positive
+[independent review](viewer-r149-r151-review.md). Local and hosted validation are complete for implementation source 996e763. Positive
 checks, intentional fault controls, inherited evidence and pending hosted runs
 are recorded separately. No upstream submission is made.
 
@@ -189,18 +189,55 @@ frontend records. Diagnostic bundle inspection establishes field coverage and
 observed values, not independent source/stack provenance. No generated output or license decision is committed.
 
 The ordered commits are pushed on codex/viewer-r152-r155 through canonical GitLab
-and its native GitHub mirror. Inspect the new branch's exact-source Actions run;
-its twelve-job browser/core/coverage qualification is **pending**, separate from
-the fully audited predecessor run. Public APIs, minimum dependency pins and root
-bounds are unchanged. No upstream issue or PR is submitted.
+and its native GitHub mirror. The completed final-source hosted qualification is
+recorded below, separately from predecessor evidence. Public APIs, minimum
+dependency pins and root bounds are unchanged. No upstream issue or PR is submitted.
+
+## Completed final-source hosted qualification
+
+[Actions run 52336977021](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52336977021)
+completed **all twelve jobs successfully** for exact implementation source
+**996e763739930fc5e561af31250317a0f8b1d1c0**. No code change was needed after
+reviewing the follow-up run. This record updates documentation only; subsequent
+documentation-head checks are not substituted for that tested source revision.
+
+Both downloaded compatibility artifacts independently validate **2,682 Python
+passes and 64 actually executed notebooks per stack**, zero failures/errors/skips.
+Every nonempty code cell executed, and notebook cell source matches the exact
+commit after normalizing JSON line grouping. Optional browser tooling is absent
+from core. Pinned Python/dependency versions and editable/isolated-wheel smoke
+agree; all **35 runtime files** and the **4,611-byte README** match the commit.
+The hosted JavaScript log has **936 passes**, zero failures/skips.
+
+All eight browser artifacts independently validate **487 cases each, 3,896 total**,
+with no failures/errors/skips. Every frontend record is closed/error-free; all
+retained backend logs are clean and acknowledge connections=0. Each stack/engine
+lane has the complete disjoint **974-case** union. Recomputing the gate from raw
+receipts matches the hosted exact-source coverage summary. Browser jobs take
+**22.63–27.28 minutes**, within the unchanged 60-minute limit; core jobs take
+14.02 minutes (minimum) and 11.65 minutes (current).
+
+The **16 held-provider and eight intentional-failure camera bundles** have bounded
+histories, no collection errors and one actual visible provider each, with typed
+flags and pending counts. Held snapshots show backend radius 4.2 while native
+radius is 4 or 4.1 as intended. Failure packets retain the expected primary
+AssertionError. The exact committed notebook inspector accepts all 24 bundles.
+These are controlled diagnostic witnesses, not 24 unexplained camera failures.
+
+Downloaded artifacts and independent auditors remain ignored under
+build/quality/continue-r152-r155-hosted/. Executable source, dependency pins,
+notebooks, tests and pipeline definitions are unchanged by this continuation.
 
 ## Reassessed rating and remaining limits
 
-**4.6/5**, improved from the review's 4.5, conditional on the verified Linux
-endpoints. Runtime 4.8, ownership/recovery 4.8, performance 4.0, maintainability
-4.5, tests 4.9, compatibility 4.8 and release confidence 4.6 total **32.4 / 7 =
-4.63**, rounded. The confirmed acquisition/disconnect regressions are closed,
-negative controls establish sensitivity, and the matched harness is reusable.
+**4.7/5**, increased from the local handoff's 4.6 after closing the complete
+hosted qualification gate for these Linux endpoints. Runtime 4.8,
+ownership/recovery 4.8, performance 4.0, maintainability 4.5, tests 4.9,
+compatibility 4.9 and release confidence 4.8 total **32.7 / 7 = 4.67**, rounded.
+The confirmed acquisition/disconnect regressions are closed, negative controls
+establish sensitivity, and the matched harness is reusable. The implementation
+is now qualified on local Linux aarch64 and hosted Ubuntu/container environments;
+this is not blanket version/platform certification.
 
 The original intermittent camera timeout is still not attributed or claimed
 fixed; bounded evidence and deterministic provider histories now make further
@@ -209,5 +246,5 @@ root ledgers, not arbitrary foreign private wrappers. The raw size-control
 adapter and other private integration still have documented retirement gates.
 End-to-end 2D/3D latency/retained-memory budgets, native Windows/macOS focus,
 spoken screen readers and physical GPU lifecycle remain release work. The author
-retains license/release decisions. A higher rating requires closing those gates
-and auditing the new complete hosted matrix rather than adding passing repeats.
+retains license/release decisions. A higher rating requires addressing those
+remaining boundaries rather than adding passing repeats.
