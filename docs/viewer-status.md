@@ -6,8 +6,8 @@ corrective work, use the [implementation plan](viewer-r146-r148-plan.md) and
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-focus-outlines-review.md) records the
-per-field audit findings addressed by the active plan. The linked results
+The latest [independent review](viewer-r146-r148-review.md) records the
+implementation assessment and remaining issues. The linked results
 distinguish completed checks for an exact source revision, predecessor evidence,
 and pending hosted runs. Read their recorded source and run status before treating
 checks as qualification. Earlier review reports and remediation results in docs
