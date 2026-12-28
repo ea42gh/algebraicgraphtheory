@@ -19,7 +19,7 @@ def test_tab_has_no_wcag_a_aa_violations(viewer, tab, request):
 
 
 def _audit_tab_accessibility(viewer,tab_name,test_id):
-    """Audit the requested native panel, retaining actual axe and keyboard results."""
+    """Audit native controls; atomic rename commits the completed success ledger."""
     from hashlib import sha256
     from tempfile import NamedTemporaryFile
     folder=Path('build/browser-accessibility');folder.mkdir(parents=True,exist_ok=True)
@@ -90,6 +90,8 @@ def _audit_tab_accessibility(viewer,tab_name,test_id):
         with NamedTemporaryFile(mode='w',encoding='utf-8',dir=folder,prefix=f'focus-{name}-',suffix='.tmp',delete=False) as output:
             temporary=Path(output.name)
             json.dump(report,output,indent=2,allow_nan=False)
+        # A successful rename commits publication; a later provider error still
+        # propagates, without rolling back that completed native evidence.
         temporary.replace(ledger)
     finally:
         if temporary is not None:temporary.unlink(missing_ok=True)
@@ -4770,9 +4772,9 @@ def test_focus_outline_audit_checks_early_control(viewer,tab_name,mode,request,m
         assert f"control {packet['index']}" in str(error.value)
 
 
-@pytest.mark.parametrize('failure',['before-traversal','outline','publication'])
+@pytest.mark.parametrize('failure',['before-traversal','outline','publication','publication-after-effect'])
 def test_r146_repeated_audit_invalidates_only_owned_success_and_recovers(viewer,request,monkeypatch,failure):
-    """R146: a failed same-identity invocation must not expose old success or temporary output, and a healthy retry must recover."""
+    """R149: precommit failures invalidate success; post-rename errors preserve committed evidence, propagate and permit recovery."""
     from hashlib import sha256
     from playwright.sync_api import Keyboard
     folder=Path('build/browser-accessibility');name=sha256(request.node.nodeid.encode()).hexdigest()[:16]
@@ -4783,7 +4785,7 @@ def test_r146_repeated_audit_invalidates_only_owned_success_and_recovers(viewer,
         assert json.loads(ledger.read_text(encoding='utf-8'))==healthy
         history.write_text('unrelated historical evidence',encoding='utf-8')
         viewer.evaluate('()=>{window.r146Outline=null;}')
-        native_press=Keyboard.press;native_replace=Path.replace;publications=[]
+        native_press=Keyboard.press;native_replace=Path.replace;publications=[];committed=[]
         def fail_before_traversal(*args,**kwargs):
             raise RuntimeError('R146 pre-traversal sentinel')
         def press(keyboard,key,*args,**kwargs):
@@ -4796,7 +4798,12 @@ def test_r146_repeated_audit_invalidates_only_owned_success_and_recovers(viewer,
             return value
         def fail_publication(path,target):
             if Path(target)==ledger:
-                publications.append(str(path));raise OSError('R146 publication sentinel')
+                publications.append(str(path))
+                if failure=='publication-after-effect':
+                    payload=path.read_bytes();identity=path.stat()
+                    native_replace(path,target)
+                    committed.append((payload,identity.st_dev,identity.st_ino))
+                raise OSError('R146 publication sentinel')
             return native_replace(path,target)
         try:
             with monkeypatch.context() as patch:
@@ -4811,11 +4818,16 @@ def test_r146_repeated_audit_invalidates_only_owned_success_and_recovers(viewer,
               if(f.e.style.getPropertyValue('outline-width')!=='1px'||f.e.style.getPropertyPriority('outline-width')!=='important')return false;
               if(f.value)f.e.style.setProperty('outline-width',f.value,f.priority);else f.e.style.removeProperty('outline-width');
               if(!f.had&&!f.e.style.length)f.e.removeAttribute('style');return true;}""")
-            packet.update(stale_success=ledger.exists(),temporary_files=[p.name for p in folder.glob(f'focus-{name}-*.tmp')],
+            present=ledger.exists()
+            installed=(len(committed)==1 and present and ledger.read_bytes()==committed[0][0]
+                       and (ledger.stat().st_dev,ledger.stat().st_ino)==committed[0][1:])
+            packet.update(ledger_present=present,publication_committed=installed,stale_success=present and not installed,
+                          temporary_files=[p.name for p in folder.glob(f'focus-{name}-*.tmp')],
                           unrelated_preserved=history.read_text(encoding='utf-8')=='unrelated historical evidence',publication_faults=len(publications))
         assert not packet['stale_success'] and not packet['temporary_files'] and packet['unrelated_preserved']
         if failure=='outline':assert packet['restored'] is True
-        if failure=='publication':assert len(publications)==1
+        assert packet['ledger_present']==packet['publication_committed']==(failure=='publication-after-effect')
+        if failure.startswith('publication'):assert len(publications)==1
         recovered=_audit_tab_accessibility(viewer,'General',request.node.nodeid)
         assert json.loads(ledger.read_text(encoding='utf-8'))==recovered
         packet['recovered']=True

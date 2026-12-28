@@ -61,7 +61,10 @@ control Camera panel. Completed focus ledgers are distinct from raw axe output
 and intentional legacy-mode fault artifacts. See [per-field verification](docs/viewer-focus-outlines-results.md).
 A repeated audit invalidates only its owned prior success ledger before input,
 and publishes completed JSON atomically with owned temporary-file cleanup. Keep
-before-traversal, outline, publication-failure and recovery histories. The notebook
+before-traversal, outline, precommit publication-failure and recovery histories.
+Successful atomic rename commits publication: an effect-then-raise provider still
+raises while its completed ledger remains. Keep that separate postcommit history
+and verify exact owned payload/file identity, cleanup and recovery. The notebook
 inspector checks finite numeric geometry, required identity and complete coverage;
 it cannot establish source/stack provenance or certify a later invocation. See
 [R146–R148 verification](docs/viewer-r146-r148-results.md).
