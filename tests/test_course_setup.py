@@ -373,3 +373,34 @@ def test_browser_ci_shards_preserve_timeouts_and_require_complete_source_coverag
     assert canonical['browser-coverage']['needs']==['browser-interactions']
     assert gate['container']['image']==canonical['browser-coverage']['image']
     assert any('check_browser_shards.py' in step.get('run','') for step in gate['steps'])
+
+
+@pytest.fixture
+def diagnostic_count_reader():
+    """Use the committed notebook's actual error-count consumer, without executing its viewer cells."""
+    import ast,json
+    from pathlib import Path
+    book=json.loads((Path(__file__).resolve().parents[1]/'notebooks/viewer_r156_r159_remediation.ipynb').read_text(encoding='utf-8'))
+    cell=next(c for c in book['cells'] if c['id']=='r158-count-reader')
+    source=cell['source'];tree=ast.parse(''.join(source) if isinstance(source,list) else source)
+    selected=[n for n in tree.body if isinstance(n,ast.FunctionDef)]
+    namespace={};exec(compile(ast.Module(body=selected,type_ignores=[]),'count-reader.py','exec'),namespace)
+    return namespace['inspect_diagnostic_counts']
+
+
+@pytest.mark.parametrize('retained,dropped', [(0,0),(1,0),(128,0),(128,72)])
+def test_r158_notebook_retains_diagnostic_failure_visibility(diagnostic_count_reader,retained,dropped):
+    """Bounded retained messages plus dropped count preserve the complete observation-error total."""
+    packet=dict(events=[],dropped=0,errors=['failure']*retained,dropped_errors=dropped)
+    counts=diagnostic_count_reader(packet)
+    assert counts==dict(retained_errors=retained,dropped_errors=dropped,
+                        total_observation_errors=retained+dropped,has_observation_errors=bool(retained+dropped))
+
+
+@pytest.mark.parametrize('changes', [dict(dropped_errors=True),dict(dropped_errors=-1),dict(dropped_errors=1.2),
+    dict(dropped_errors=float('nan')),dict(errors=['failure']*129),dict(dropped_errors=1),dict(errors='failure'),
+    dict(errors=[None]),dict(events=[{}]*129),dict(dropped=True),dict(dropped=1)])
+def test_r158_notebook_rejects_malformed_or_unbounded_counts(diagnostic_count_reader,changes):
+    """Booleans, nonfinite/count-type errors and inconsistent/overflow histories cannot certify a diagnostic packet."""
+    packet=dict(events=[],dropped=0,errors=[],dropped_errors=0);packet.update(changes)
+    with pytest.raises(AssertionError):diagnostic_count_reader(packet)

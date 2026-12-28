@@ -611,3 +611,38 @@ test('R157 diagnostic release reentry joins the active cleanup pass',()=>{
   state.dispose();assert.equal(attempts,1);assert.equal(state.snapshot().lifecycle.pending_releases,0);
   assert.deepEqual(f.slots.map(set=>set.size),[1,1]);
 });
+
+
+for(const count of [0,1,127,128,129,300])test(`R158 diagnostic error bounds and recovery count=${count}`,()=>{
+  const f=diagnosticFixture(),state=f.create();state.attach();
+  Object.defineProperty(f.model,'commit',{configurable:true,get(){throw Error('observation failure');}});
+  for(let i=0;i<count;i++)for(const fn of f.slots[0])fn();
+  const failed=state.snapshot();
+  assert.equal(failed.errors.length,Math.min(count,128));assert.equal(failed.dropped_errors,Math.max(0,count-128));
+  assert.ok(failed.errors.every(value=>typeof value==='string'));
+  Object.defineProperty(f.model,'commit',{configurable:true,value:{recovered:true}});
+  for(const fn of f.slots[0])fn();
+  assert.equal(state.snapshot().events.at(-1).value.recovered,true);
+  assert.equal(state.snapshot().errors.length+state.snapshot().dropped_errors,count);
+  state.dispose();
+});
+
+test('R158 a serialization failure cannot evict successful camera history',()=>{
+  const f=diagnosticFixture(),state=f.create();state.attach();
+  for(let i=0;i<130;i++){f.model.commit={i};for(const fn of f.slots[0])fn();}
+  const before=state.snapshot(),cycle={};cycle.self=cycle;f.model.commit=cycle;
+  for(const fn of f.slots[0])fn();
+  const failed=state.snapshot();
+  assert.equal(JSON.stringify(failed.events),JSON.stringify(before.events));
+  assert.equal(failed.dropped,before.dropped);assert.equal(failed.errors.length,1);
+  state.dispose();
+});
+
+test('R158 retired observer does not read failing model properties',()=>{
+  const f=diagnosticFixture(),state=f.create();state.attach();
+  f.faults.release={kind:'signal',index:0,after:false};assert.throws(()=>state.dispose());
+  let reads=0;Object.defineProperty(f.model,'commit',{get(){reads++;throw Error('retired read');}});
+  for(const fn of f.slots[0])fn();
+  assert.equal(reads,0);assert.equal(state.snapshot().errors.length,0);
+  f.faults.release=null;state.dispose();
+});

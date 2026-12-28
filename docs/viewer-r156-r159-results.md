@@ -72,3 +72,36 @@ a timeout or repeating input. All 24 affected ownership cases pass on each stack
 No production shutdown implementation changed. Downloaded predecessor core
 artifacts confirm 2,682 Python passes, 64 executed notebooks and source/wheel
 integrity on both stacks; the predecessor browser failure is not reported green.
+
+## R158 — bounded observation-error history
+
+Errors have a separate 128-entry ring and dropped_errors counter. Recovery
+retains prior failure visibility. Event copies are prepared before eviction, so
+an unserializable observation cannot evict a valid event. Retired observers do
+not read model properties even if physical release is pending.
+
+Eight new JS histories cover error counts 0/1/127/128/129/300, recovery, failed
+serialization at a full event ring and inert retirement. Seven fail on the prior
+observer and all eight pass after correction; all 958 JS tests pass. Fifteen
+Python checks per stack exercise the actual committed notebook count reader,
+including bool/nonfinite/negative counts, oversized histories and inconsistent
+retained/dropped fields. It reports total observation failures explicitly rather
+than accepting a bounded error list as evidence of success.
+
+Both stacks pass 36 native cases: original camera/style ordering, held-provider
+and intentional failure evidence, real signal ownership faults and a real
+throwing Bokeh getter producing 200 controlled observation errors. The last case
+retains 128 messages and reports 72 dropped, then observes recovery and disposes
+all handlers while subsequent controls remain healthy. The full companion
+executes on both core kernels with 12 normal camera, 16 observer recovery and
+four bounded-error packets per stack. Frontend and acknowledged backend cleanup
+are clean. Artifacts remain ignored under build/quality/r158-*.
+
+Predecessor run 52388864521 has now completed: ten successful jobs, the single
+current/WebKit-0 failed job and the dependent coverage job skipped. Independently
+audited eight browser artifacts contain 3,895 passes and the one known close-ack
+failure, zero errors/skips, 3,896 closed/error-free frontend records and clean
+acknowledged backend logs. Receipts match source 1f67dc0 and the independent
+coverage validator correctly rejects the failed invocation. The stricter close
+acknowledgement and its 24-case checks were committed with R157; this failed
+predecessor is not substituted for final-source qualification.

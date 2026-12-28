@@ -5046,3 +5046,38 @@ def test_r157_camera_observers_release_real_signal_faults(viewer,request,stage,a
     (folder/f'observer-recovery-{identity}.json').write_text(json.dumps(dict(stage=stage,after=after,result=result),allow_nan=False),encoding='utf-8')
     tab(viewer,'Nodes');number(viewer,'Node size',24)
     wait_state(viewer,'node_size',24)
+
+
+def test_r158_camera_errors_are_bounded_and_remain_visible_after_recovery(viewer,request):
+    """A real failing Bokeh getter bounds diagnostic errors, recovers observation and leaves controls healthy."""
+    witness=viewer.evaluate_handle(_CAMERA_DIAGNOSTICS)
+    try:
+        packet=witness.evaluate("""state=>{
+          state.attach();
+          const model=window.Bokeh.documents.flatMap(doc=>[...doc._all_models.values()]).find(m=>m.properties?.commit&&m.properties?.revision);
+          const descriptor=Object.getOwnPropertyDescriptor(model,'commit'),signal=model.properties.commit.change;
+          try {
+            Object.defineProperty(model,'commit',{configurable:true,get(){throw Error('controlled bounded observation failure');}});
+            for(let i=0;i<200;i++)signal.emit();
+            const failed=state.snapshot();
+            if(descriptor)Object.defineProperty(model,'commit',descriptor);else delete model.commit;
+            signal.emit();const recovered=state.snapshot();
+            state.dispose();return {failed,recovered,retired:state.snapshot()};
+          } finally {
+            if(descriptor)Object.defineProperty(model,'commit',descriptor);else delete model.commit;
+            state.dispose();
+          }
+        }""")
+        assert len(packet['failed']['errors'])==128 and packet['failed']['dropped_errors']==72
+        assert packet['recovered']['errors']==packet['failed']['errors']
+        assert len(packet['recovered']['events'])>len(packet['failed']['events'])
+        assert packet['retired']['lifecycle']==dict(retired=True,pending_releases=0)
+        from hashlib import sha256
+        folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+        name=sha256(request.node.nodeid.encode()).hexdigest()[:16]
+        (folder/f'bounded-errors-{name}.json').write_text(json.dumps(packet,allow_nan=False),encoding='utf-8')
+    finally:
+        try:witness.evaluate('state=>state.dispose()')
+        finally:witness.dispose()
+    tab(viewer,'Nodes');number(viewer,'Node size',24)
+    wait_state(viewer,'node_size',24)

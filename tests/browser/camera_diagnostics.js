@@ -2,12 +2,18 @@
 () => {
   const events = [], errors = [], resources = [], apis = new Set(), models = new Set();
   const namespace = '.r154_camera_' + window.crypto.randomUUID();
-  let dropped = 0, retired = false, releasing = false;
+  let dropped = 0, dropped_errors = 0, retired = false, releasing = false;
   const copy = value => value === undefined ? null : JSON.parse(JSON.stringify(value));
   const record = (kind, value) => {
     if (retired) return;
+    const entry = {time:performance.now(),kind,value:copy(value)};
     if (events.length === 128) {events.shift(); dropped++;}
-    events.push({time:performance.now(),kind,value:copy(value)});
+    events.push(entry);
+  };
+  const recordError = error => {
+    if (retired) return;
+    if (errors.length === 128) {errors.shift(); dropped_errors++;}
+    errors.push(String(error));
   };
   const roots = () => {
     const result = [document];
@@ -40,7 +46,7 @@
         for (const key of keys) {
           const observe = () => {
             if (retired) return;
-            try {record(`${model.id}:${key}`,model[key]);} catch(e) {errors.push(String(e));}
+            try {record(`${model.id}:${key}`,model[key]);} catch(e) {recordError(e)}
           };
           const signal = model.properties[key].change;
           acquire(()=>signal.disconnect(observe),()=>signal.connect(observe));
@@ -77,7 +83,7 @@
     const index = window.Bokeh?.index;
     for (const root of index?.roots ?? Object.values(index ?? {})) visit(root);
     const camera = plot?._fullLayout?.scene?._scene?.getCamera?.() ?? null;
-    return {events:copy(events),dropped,errors:[...errors],lifecycle:{retired,pending_releases:resources.length},native_camera:copy(camera),layout_camera:copy(plot?.layout?.scene?.camera),
+    return {events:copy(events),dropped,errors:[...errors],dropped_errors,lifecycle:{retired,pending_releases:resources.length},native_camera:copy(camera),layout_camera:copy(plot?.layout?.scene?.camera),
       sliders:roots().flatMap(root=>[...root.querySelectorAll('[role="slider"]')]).map(e=>({label:e.getAttribute('aria-label'),value:e.getAttribute('aria-valuenow')})),
       providers:views.map(v=>({model:v.model.id,initialized:!!v._plotInitialized,reacting:!!v._reacting,scheduled:!!v._plot_scheduled,
         pending_updates:v._pending_updates?.length ?? 0,axes_pending:!!v._alg_graphs_native_lifecycle?.axesPending,
