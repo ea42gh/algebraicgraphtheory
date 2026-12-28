@@ -60,3 +60,50 @@ The predecessor run 52321849193 for 2238567 has now completed **all twelve jobs
 successfully**, including the exact-source coverage gate. Browser artifact audit
 is recorded separately below when complete; this does not qualify new R152–R155
 source automatically.
+
+
+## R154 — bounded camera failure evidence and held-provider checks
+
+The unchanged radius-4/two-rapid-key/radius-4.2 regression now installs owned
+bounded observers and saves a failure bundle without replacing its primary
+exception. The test-only capture button reads backend accepted parameters,
+epoch, commit state and interactions. Frontend packets include native/layout
+camera, slider/model values, command events and provider flags. Native and backend
+observations have different capture times; a mutable promise's presence is not
+reported as completion. Diagnostic/cleanup errors are recorded rather than
+silently certifying an incomplete bundle. Only owned listeners are retired.
+Local verification now retains Playwright failure traces.
+
+Seven Python regressions cover successful teardown, primary exception/cancellation
+identity and secondary frontend/backend/cleanup failures. A contradictory swallow-
+primary policy fails all six intended failure cases; the healthy case remains
+passing. The JavaScript observer regression verifies the 128-event limit and
+caller signal preservation. Both core-only kernels execute the full companion.
+
+Final native selections pass **20 cases per stack** across both engines and
+dimensions. These include the unchanged rapid-key case, size/style/close, an
+intentionally failed Python diagnostic witness with preserved primary error and
+healthy subsequent controls, and before/after-effect held Plotly providers.
+The latter establish that backend radius 4.2 can coexist with native radius 4 or
+4.1 while a provider is held, then native radius 4.2 survives a style edit after
+release. The gate returns the original provider result. No timeout/gesture/target
+is relaxed and no production camera queue algorithm is changed.
+
+All 40 final frontend records close without errors, with two clean acknowledged
+owned servers. Each stack's eight held-provider and four intentional failure
+packets is frozen and inspected by the executed notebook. Complete diagnostic
+capture is explicitly distinct from a successful underlying check. The original
+intermittent timeout remains unlocalized: these checks are evidence and ordering
+regressions, not a claimed fix or upstream bug attribution.
+
+## Completed predecessor hosted audit
+
+Run 52321849193 qualifies exact source 2238567 with all twelve jobs successful.
+Both core artifacts contain 2,639 passes and 63 executed notebooks with matching
+source/wheel versions, 34 canonical runtime assets and the 4,611-byte README.
+JavaScript has 934 passes. All eight browser artifacts independently validate
+**483 cases each (3,864 total)**, no failures/errors/skips, every frontend record
+closed/error-free and every retained server log clean and acknowledged. Each lane
+has a 966-case complete disjoint union. Recomputing coverage from raw receipts
+matches the actual hosted coverage summary at the exact source SHA. This is
+predecessor evidence; the new remediation source needs its own hosted run.

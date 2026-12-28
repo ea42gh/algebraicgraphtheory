@@ -570,22 +570,81 @@ def test_save_restore_after_rejected_late_camera_event(viewer):
     wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")
 
 
-def test_explicit_camera_command_survives_following_style_publication(viewer):
-    """R150: acknowledged radius 4 plus two rapid steps reaches 4.2 and survives a following style publication."""
-    viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).click()
-    wait_state(viewer, 'dimension', 3)
-    tab(viewer, 'Camera')
-    radius = viewer.get_by_label('Camera r', exact=True)
-    wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")
-    viewer.wait_for_function("e => Math.abs(Number(e.getAttribute('aria-valuenow'))-4)<1e-6",arg=radius.element_handle())
-    radius.press('ArrowRight'); radius.press('ArrowRight')
-    expected = 4.2
-    wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6", expected)
-    viewer.wait_for_function("e => Math.abs(Number(e.getAttribute('aria-valuenow'))-4.2)<1e-6",arg=radius.element_handle())
-    tab(viewer, 'Nodes'); number(viewer, 'Node size', 24)
-    wait_state(viewer, 'node_size', 24)
-    wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6", expected)
+_CAMERA_DIAGNOSTICS = Path(__file__).with_name('camera_diagnostics.js').read_text(encoding='utf-8')
 
+
+def _camera_snapshot(viewer, witness, test_id):
+    """Best-effort cross-process observations; capture times differ and presence is not completion."""
+    packet = dict(test=test_id, capture_errors=[])
+    try:
+        packet['frontend'] = witness.evaluate('state => state.snapshot()')
+    except BaseException as error:
+        packet['capture_errors'].append('frontend: ' + str(error))
+    try:
+        previous = diagnostics(viewer).get('camera_capture', 0)
+        viewer.get_by_role('button', name='Capture camera diagnostics', exact=True).click(timeout=2000)
+        expect(viewer.locator('[data-viewer-state]')).to_contain_text(f'"camera_capture": {previous + 1}', timeout=2000)
+        packet['backend'] = diagnostics(viewer)
+        packet['backend_received_at'] = viewer.evaluate('performance.now()')
+    except BaseException as error:
+        packet['capture_errors'].append('backend: ' + str(error))
+    return packet
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def _camera_failure_evidence(viewer, test_id):
+    """Preserve the original failure while disposing only owned diagnostic observers."""
+    from hashlib import sha256
+    witness = viewer.evaluate_handle(_CAMERA_DIAGNOSTICS)
+    primary = None
+    packet = None
+    try:
+        yield witness
+    except BaseException as error:
+        primary = error
+        packet = _camera_snapshot(viewer, witness, test_id)
+        packet['failure'] = dict(type=type(error).__name__, message=str(error))
+        raise
+    finally:
+        cleanup_errors = []
+        for release in (lambda: witness.evaluate('state => state.dispose()'), witness.dispose):
+            try:
+                release()
+            except BaseException as error:
+                cleanup_errors.append(error)
+        if primary is None and cleanup_errors:
+            raise BaseExceptionGroup('Camera diagnostic cleanup failed', cleanup_errors)
+        if packet is not None:
+            packet['capture_errors'].extend('cleanup: ' + str(error) for error in cleanup_errors)
+            try:
+                folder = Path('build/browser-proof')
+                folder.mkdir(parents=True, exist_ok=True)
+                name = sha256(test_id.encode()).hexdigest()[:16]
+                (folder / f'camera-failure-{name}.json').write_text(json.dumps(packet, indent=2, allow_nan=False), encoding='utf-8')
+            except BaseException as error:
+                print('Camera evidence could not be saved:', str(error))
+
+
+def test_explicit_camera_command_survives_following_style_publication(viewer, request):
+    """R150: acknowledged radius 4 plus two rapid steps reaches 4.2 and survives a following style publication."""
+    with _camera_failure_evidence(viewer, request.node.nodeid) as witness:
+        viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).click()
+        wait_state(viewer, 'dimension', 3)
+        tab(viewer, 'Camera')
+        radius = viewer.get_by_label('Camera r', exact=True)
+        witness.evaluate('state => state.attach()')
+        wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")
+        viewer.wait_for_function("e => Math.abs(Number(e.getAttribute('aria-valuenow'))-4)<1e-6",arg=radius.element_handle())
+        radius.press('ArrowRight'); radius.press('ArrowRight')
+        expected = 4.2
+        wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6", expected)
+        viewer.wait_for_function("e => Math.abs(Number(e.getAttribute('aria-valuenow'))-4.2)<1e-6",arg=radius.element_handle())
+        tab(viewer, 'Nodes'); number(viewer, 'Node size', 24)
+        wait_state(viewer, 'node_size', 24)
+        wait_plot(viewer, "(p,r) => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-r)<1e-6", expected)
 
 def test_public_param_camera_actions_reach_native_display(viewer):
     """R21: application-triggered public actions agree with visible camera controls."""
@@ -4859,3 +4918,71 @@ def test_owned_size_controls_keep_native_geometry_and_close(viewer, viewer_url):
     wait_plot(viewer, '(p,size)=>p._fullLayout.height===size[0]&&p._fullLayout.width===size[1]', [h,w])
     viewer.get_by_role('button', name='Close main viewer', exact=True).click()
     expect(plot(viewer)).to_have_count(0)
+
+
+@pytest.mark.parametrize('after', [False, True], ids=['before-effect','after-effect'])
+def test_camera_evidence_records_held_provider_without_losing_later_input(viewer, request, after):
+    """R154: held native work exposes intent/effect separation while a later actual key remains authoritative."""
+    viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).click()
+    wait_state(viewer, 'dimension', 3)
+    tab(viewer, 'Camera')
+    radius = viewer.get_by_label('Camera r', exact=True)
+    wait_plot(viewer, 'p=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6')
+    viewer.wait_for_function("e=>Number(e.getAttribute('aria-valuenow'))===4", arg=radius.element_handle())
+    with _camera_failure_evidence(viewer, request.node.nodeid) as witness:
+        target = plot(viewer).element_handle()
+        viewer.evaluate("""({target,after})=>{
+          const original=Plotly.relayout;let release;
+          const gate=new Promise(resolve=>release=resolve);
+          window.r154Gate={entered:false,returned:false,release,original,after};
+          r154Gate.provider=async function(p,payload,...args){
+            if(p===target&&!r154Gate.entered&&Object.keys(payload).some(k=>k.startsWith('scene.camera'))){
+              r154Gate.entered=true;
+              let result;
+              if(after)result=await original.call(this,p,payload,...args);
+              await gate;
+              if(!after)result=await original.call(this,p,payload,...args);
+              r154Gate.returned=true;return result;
+            }
+            return original.call(this,p,payload,...args);
+          };Plotly.relayout=r154Gate.provider;
+        }""", dict(target=target,after=after))
+        try:
+            radius.press('ArrowRight')
+            viewer.wait_for_function('()=>r154Gate.entered')
+            radius.press('ArrowRight')
+            viewer.wait_for_function("s=>s.snapshot().events.some(e=>e.kind.endsWith(':commit')&&e.value.value===4.2)", arg=witness)
+            packet = _camera_snapshot(viewer, witness, request.node.nodeid)
+            assert not packet['capture_errors'] and not packet['frontend']['errors']
+            assert len(packet['frontend']['providers']) == 1
+            assert packet['backend']['camera_parameters']['r'] == pytest.approx(4.2)
+            native = packet['frontend']['native_camera']['eye']
+            assert math.hypot(*native.values()) == pytest.approx(4.1 if after else 4., abs=1e-6)
+            name = __import__('hashlib').sha256(request.node.nodeid.encode()).hexdigest()[:16]
+            folder = Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+            (folder/f'camera-held-{name}.json').write_text(json.dumps(packet,indent=2,allow_nan=False),encoding='utf-8')
+        finally:
+            viewer.evaluate('()=>{r154Gate.release();if(Plotly.relayout===r154Gate.provider)Plotly.relayout=r154Gate.original;}')
+        viewer.wait_for_function('()=>r154Gate.returned')
+        wait_plot(viewer, 'p=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4.2)<1e-6')
+        tab(viewer, 'Nodes');number(viewer, 'Node size', 24)
+        wait_plot(viewer, 'p=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4.2)<1e-6')
+
+
+
+def test_camera_failure_bundle_preserves_primary_and_live_controls(viewer, request):
+    """R154: a real-browser failed check retains its primary error and a complete bounded observation bundle."""
+    from hashlib import sha256
+    primary = AssertionError('R154 intentional diagnostic witness')
+    with pytest.raises(AssertionError) as caught:
+        with _camera_failure_evidence(viewer, request.node.nodeid): raise primary
+    assert caught.value is primary
+    name = sha256(request.node.nodeid.encode()).hexdigest()[:16]
+    packet = json.loads((Path('build/browser-proof')/f'camera-failure-{name}.json').read_text())
+    assert packet['failure'] == dict(type='AssertionError',message=str(primary))
+    assert not packet['capture_errors'] and not packet['frontend']['errors']
+    assert len(packet['frontend']['providers']) == 1
+    assert len(packet['frontend']['events']) <= 128
+    assert isinstance(packet['backend']['camera_epoch'],int)
+    tab(viewer, 'Nodes');number(viewer, 'Node size', 24)
+    wait_state(viewer,'node_size',24)

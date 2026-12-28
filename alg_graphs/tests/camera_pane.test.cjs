@@ -479,3 +479,36 @@ test('reentrant metadata release preserves a replacement installed by its later 
   assert.equal(typeof fresh,'function');assert.notEqual(fresh,retire);assert.notEqual(layout,f.originalLayout);
   retire();assert.equal(f.view._alg_graphs_dispose,fresh);assert.equal(f.view._layout_data,layout);f.dispose();
 });
+
+
+test('R154 camera observer bounds history and retires only owned signal handlers', () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require('node:path').join(__dirname,'../../tests/browser/camera_diagnostics.js'),'utf8');
+  const callbacks = new Set();
+  const caller = () => {};
+  callbacks.add(caller);
+  const model = {id:'camera',commit:{},revision:0,properties:{}};
+  const signal = () => ({connect:fn=>callbacks.add(fn),disconnect:fn=>callbacks.delete(fn)});
+  model.properties.commit={change:signal()};model.properties.revision={change:signal()};
+  const root={querySelectorAll:()=>[]};
+  const observe=vm.runInNewContext('('+source+')()', {window:{Bokeh:{documents:[{_all_models:new Map([['camera',model]])}],index:{}}},document:root,performance:{now:()=>1},JSON,Map,Set});
+  for(let i=0;i<200;i++){model.commit={sequence:i,value:4.2};for(const fn of callbacks)fn();}
+  const snapshot=observe.snapshot();
+  assert.equal(snapshot.events.length,128);assert.ok(snapshot.dropped>0);assert.equal(snapshot.errors.length,0);
+  observe.dispose();observe.dispose();assert.equal(callbacks.size,1);assert.ok(callbacks.has(caller));
+});
+
+
+test('R154 camera observer discovers root-index views through iterable children', () => {
+  const vm=require('node:vm'),fs=require('node:fs');
+  const source=fs.readFileSync(require('node:path').join(__dirname,'../../tests/browser/camera_diagnostics.js'),'utf8');
+  const plot={getClientRects:()=>[{}],_fullLayout:{scene:{_scene:{getCamera:()=>({eye:{x:4,y:0,z:0}})}}},layout:{scene:{camera:{eye:{x:4,y:0,z:0}}}}};
+  const view={container:plot,model:{id:'plot'},_plotInitialized:true,_plot_promise:{},_pending_updates:[{}],_alg_graphs_native_lifecycle:{axesPending:true}};
+  const rootView={children:function*(){yield view;}};
+  const document={querySelectorAll:selector=>selector==='.js-plotly-plot'?[plot]:[]};
+  const observe=vm.runInNewContext('('+source+')()', {window:{Bokeh:{documents:[],index:{roots:new Set([rootView])}}},document,performance:{now:()=>1},JSON,Map,Set});
+  const packet=observe.snapshot();observe.dispose();
+  assert.equal(packet.providers.length,1);assert.equal(packet.providers[0].model,'plot');
+  assert.equal(packet.providers[0].pending_updates,1);assert.equal(packet.providers[0].axes_pending,true);
+});

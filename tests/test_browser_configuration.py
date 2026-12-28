@@ -816,3 +816,53 @@ def test_browser_coverage_gate_rejects_incomplete_or_inconsistent_evidence(brows
         path.write_text(json.dumps(packet),encoding='utf-8')
     validator=runpy.run_path(str(Path(__file__).resolve().parents[1]/'scripts/check_browser_shards.py'))['validate_coverage']
     with pytest.raises(ValueError):validator(root,'unit-source')
+
+
+@pytest.mark.parametrize('error_type', [RuntimeError, KeyboardInterrupt])
+@pytest.mark.parametrize('diagnostic_failure', ['backend', 'frontend', 'cleanup'])
+def test_camera_evidence_preserves_primary_failure_and_releases_observers(tmp_path, monkeypatch, error_type, diagnostic_failure):
+    """R154: diagnostic provider/cleanup failures cannot replace the original camera failure or strand its handle."""
+    import ast, json
+    from contextlib import contextmanager
+    source = Path(__file__).parent / 'browser/test_controls.py'
+    tree = ast.parse(source.read_text(encoding='utf-8'))
+    selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
+    assert len(selected) == 2
+    class Witness:
+        disposed = False
+        def evaluate(self, expression):
+            if 'snapshot' in expression:
+                if diagnostic_failure == 'frontend': raise ValueError('snapshot unavailable')
+                return dict(events=[],errors=[],dropped=0,native_camera=None,providers=[])
+            if diagnostic_failure == 'cleanup': raise ValueError('observer release failed')
+        def dispose(self): self.disposed = True
+    witness = Witness()
+    def reject(**kwargs): raise ValueError('backend unavailable')
+    viewer = SimpleNamespace(evaluate_handle=lambda script:witness,
+                             get_by_role=lambda *args,**kwargs:SimpleNamespace(click=reject))
+    namespace = dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer',diagnostics=lambda page:{})
+    exec(compile(ast.Module(body=selected,type_ignores=[]),'camera_evidence.py','exec'),namespace)
+    monkeypatch.chdir(tmp_path)
+    primary = error_type('original camera failure')
+    with pytest.raises(error_type) as caught:
+        with namespace['_camera_failure_evidence'](viewer,'camera-case'): raise primary
+    assert caught.value is primary and witness.disposed
+    packet = json.loads(next(Path('build/browser-proof').glob('camera-failure-*.json')).read_text())
+    assert packet['test'] == 'camera-case' and packet['failure']['message'] == str(primary)
+    assert any('backend' in error for error in packet['capture_errors'])
+    if diagnostic_failure != 'backend': assert any(diagnostic_failure in error for error in packet['capture_errors'])
+
+
+def test_camera_evidence_success_does_not_publish_a_failure(tmp_path, monkeypatch):
+    """R154: normal checks release the observer without manufacturing failure evidence."""
+    import ast, json
+    from contextlib import contextmanager
+    tree = ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
+    selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
+    released = []
+    witness = SimpleNamespace(evaluate=lambda expression:released.append('observer'),dispose=lambda:released.append('handle'))
+    namespace = dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer')
+    exec(compile(ast.Module(body=selected,type_ignores=[]),'camera_evidence.py','exec'),namespace)
+    monkeypatch.chdir(tmp_path)
+    with namespace['_camera_failure_evidence'](SimpleNamespace(evaluate_handle=lambda script:witness),'healthy'): pass
+    assert released == ['observer','handle'] and not Path('build/browser-proof').exists()

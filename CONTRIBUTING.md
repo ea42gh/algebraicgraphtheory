@@ -168,3 +168,18 @@ after merging all eight exact-source receipts. Collection-only output or a
 reduced `-k` integration selection must not be reported as full browser execution.
 All CI browser invocations retain the whole inventory and existing failure,
 frontend/backend cleanup and timeout requirements.
+
+
+### Camera failure evidence (R154)
+
+Keep the original seeded radius and rapid-key target when investigating camera
+latency. Run local browser checks with `--tracing retain-on-failure --screenshot
+only-on-failure --output build/browser`. The rapid-key regression writes bounded
+`build/browser-proof/camera-failure-*.json` on failure, preserving the original
+exception. Packets combine separately timed native/model/slider observations,
+backend camera/epoch/commit state and provider flags; pointer presence is not a
+completion receipt. Held-provider controls write camera-held packets. Inspect
+explicit local paths in the R152–R155 notebook; a complete observation bundle does
+not imply that its underlying check succeeded. Do not retry gestures or enlarge
+the target timeout to hide a failure, and do not infer a root cause from a green
+repeat. The test-only backend capture button does not alter viewer state.

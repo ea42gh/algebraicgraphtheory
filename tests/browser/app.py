@@ -1294,10 +1294,14 @@ else:
         gui._notify_help("Rejected test value for " + error_field, error=True, field=error_field)
     state = pn.pane.HTML("")
     publications = [0]
+    camera_capture = [0]
     def report(event=None):
         if event is not None:
             publications[0] += 1
-        payload = dict(height=gui.height, signal_edge_scalefactor=gui.vis.signal_edge_scalefactor, accepted_camera=gui.camera_params, camera_interactions=dict(gui._camera_interactions), last_relayout=gui._pane.relayout_data, global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
+        payload = dict(camera_capture=camera_capture[0], camera_epoch=gui._camera_slider_epoch,
+                       camera_parameters=dict(r=gui.camera_r,azimuth=gui.camera_azimuth,elevation=gui.camera_elevation),
+                       camera_commands=[dict(commit=item.commit,revision=item.revision,sequence=item.sequence) for item in gui._camera_slider_commits._initializers.values()],
+                       height=gui.height, signal_edge_scalefactor=gui.vis.signal_edge_scalefactor, accepted_camera=gui.camera_params, camera_interactions=dict(gui._camera_interactions), last_relayout=gui._pane.relayout_data, global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
                        layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
                        node_size=(np.asarray(gui.vis.node_size,dtype=float).tolist() if isinstance(gui.vis.node_size,np.ndarray) else gui.vis.node_size), edge_width=gui.vis.edge_width,
                        edge_color_mode=gui.vis.edge_color_mode, node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
@@ -1307,6 +1311,11 @@ else:
         from alg_graphs.viewer_settings import _json_value
         state.object = '<details><summary>Test diagnostics</summary><pre data-viewer-state>' + escape(json.dumps(_json_value(payload))) + '</pre></details>'
     report()
+    capture_camera = pn.widgets.Button(name='Capture camera diagnostics')
+    def capture_camera_state(event):
+        camera_capture[0] += 1
+        report()
+    capture_camera.on_click(capture_camera_state)
     watcher = gui._pane.param.watch(report, "object")
     gui._pane.param.watch(lambda event: report(), "relayout_data")
     gui.param.watch(lambda event: report(), "camera_r")
@@ -1545,5 +1554,5 @@ else:
     display=gui.view()
     if pn.state.session_args.get('dynamic',[b'0'])[0]==b'1':
         display=pn.Tabs(('Viewer',display),('Away',pn.pane.Markdown('Away content')),dynamic=True)
-    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, *extra_tab_checks, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, font_result, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *palette_actions, palette_result, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
+    pn.Column(pn.pane.Markdown("# Graph viewer verification"), display, *extra_tab_checks, capture_camera, camera_history, param_save, param_restore, append_legend, replace_legend, remove_legend, reject_wide, *font_actions, font_result, public_styles, mixed_styles, *edge_actions, *linked_actions, projection_tools, extreme_widths, wide_settings, *palette_actions, palette_result, *server_tab_actions, diameter_check, diameter_result, cleanup_mount, cleanup_check, cleanup_host, cleanup_result, state,
               sizing_mode="stretch_width").servable(title="Graph viewer verification")
