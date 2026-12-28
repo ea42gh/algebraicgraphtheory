@@ -137,7 +137,7 @@ def test_public_viewer_methods_and_properties_have_release_api_inventory():
 
 
 def test_github_mirror_ci_retains_gitlab_gates_and_pinned_environments():
-    """The mirror must run all seven canonical jobs without dropping validation or failure evidence."""
+    """The mirror must run all canonical jobs without dropping validation or failure evidence."""
     import re
     from pathlib import Path
     import yaml
@@ -146,10 +146,10 @@ def test_github_mirror_ci_retains_gitlab_gates_and_pinned_environments():
     mirror = yaml.safe_load((root / ".github/workflows/viewer-ci.yml").read_text(encoding="utf-8"))
     assert set(mirror["on"]) == {"push", "pull_request", "workflow_dispatch"}
     assert mirror["permissions"] == {"contents": "read"}
-    assert set(mirror["jobs"]) == {"compatibility", "browser-interactions", "camera-javascript"}
+    assert set(mirror["jobs"]) == {"compatibility", "browser-interactions", "camera-javascript", "browser-coverage"}
     expected_browser = [
-        {"COMPATIBILITY": row["COMPATIBILITY"], "PYTHON_IMAGE": row["PYTHON_IMAGE"], "BROWSER": engine}
-        for row in canonical["browser-interactions"]["parallel"]["matrix"] for engine in row["BROWSER"]
+        {"COMPATIBILITY": row["COMPATIBILITY"], "PYTHON_IMAGE": row["PYTHON_IMAGE"], "BROWSER": engine, "BROWSER_SHARD": shard}
+        for row in canonical["browser-interactions"]["parallel"]["matrix"] for engine in row["BROWSER"] for shard in row["BROWSER_SHARD"]
     ]
     assert mirror["jobs"]["compatibility"]["strategy"]["matrix"]["include"] == canonical["compatibility"]["parallel"]["matrix"]
     assert mirror["jobs"]["browser-interactions"]["strategy"]["matrix"]["include"] == expected_browser
@@ -161,7 +161,7 @@ def test_github_mirror_ci_retains_gitlab_gates_and_pinned_environments():
         for command in canonical[name]["script"]:
             if command.startswith("apt-get "):
                 continue
-            assert command in scripts, (name, command)
+            assert command.replace("$CI_COMMIT_SHA", "$GITHUB_SHA") in scripts, (name, command)
         actions = [step for step in job["steps"] if "uses" in step]
         assert all(re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40}", step["uses"]) for step in actions)
         checkout = next(step for step in actions if step["uses"].startswith("actions/checkout@"))
@@ -337,3 +337,39 @@ def test_r148_shared_status_delegates_source_qualification_to_results():
     assert 'completed full hosted qualification' not in summary
     assert 'predecessor' in summary and re.search(r'\b(?:pending|in-progress)\b',summary)
     assert re.search(r'\b(?:exact|final)[ -]source\b',summary)
+
+
+
+def test_current_snapshot_covers_r151_qualified_dependency_families():
+    """R151: the refreshed current lane must retain the qualified stable Panel/Param/Plotly families while the minimum stays independent."""
+    from pathlib import Path
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+    source=Path(__file__).resolve().parents[1]/'ci/constraints-current.txt'
+    pins={requirement.name.lower():Version(next(iter(requirement.specifier)).version)
+          for line in source.read_text(encoding='utf-8').splitlines() if line and not line.startswith('#')
+          for requirement in [Requirement(line)]}
+    for name,floor in [('panel','1.12.0'),('param','2.6.0'),('plotly','7.3.0'),('bokeh','3.10.2')]:
+        assert pins[name]>=Version(floor) and not pins[name].is_prerelease,(name,pins[name])
+
+
+
+def test_browser_ci_shards_preserve_timeouts_and_require_complete_source_coverage():
+    """R151: all engine/stack/shard jobs and an independent coverage gate are required without extending the 60-minute budget."""
+    from pathlib import Path
+    import yaml
+    root=Path(__file__).resolve().parents[1]
+    canonical=yaml.safe_load((root/'.gitlab-ci.yml').read_text(encoding='utf-8'))
+    mirror=yaml.safe_load((root/'.github/workflows/viewer-ci.yml').read_text(encoding='utf-8'))
+    rows=canonical['browser-interactions']['parallel']['matrix']
+    assert all(row['BROWSER_SHARD']==['0','1'] for row in rows)
+    browser=mirror['jobs']['browser-interactions']
+    assert len(browser['strategy']['matrix']['include'])==8 and browser['timeout-minutes']==60
+    scripts='\n'.join(canonical['browser-interactions']['script'])
+    assert '--browser-shard "$BROWSER_SHARD/2"' in scripts and ' -k ' not in scripts and '--collect-only' not in scripts
+    assert 'build/browser-coverage/' in canonical['browser-interactions']['artifacts']['paths']
+    gate=mirror['jobs']['browser-coverage']
+    assert gate['needs']==['browser-interactions'] and not gate.get('continue-on-error',False)
+    assert canonical['browser-coverage']['needs']==['browser-interactions']
+    assert gate['container']['image']==canonical['browser-coverage']['image']
+    assert any('check_browser_shards.py' in step.get('run','') for step in gate['steps'])

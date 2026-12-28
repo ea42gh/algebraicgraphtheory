@@ -721,3 +721,98 @@ def test_tab_input_waits_for_styles_before_one_native_click(nested):
     exec(compile(ast.Module(body=selected,type_ignores=[]),'tab_helper.py','exec'),namespace)
     namespace['tab'](Locator() if nested else page,'Nodes')
     assert calls==['styles','click','selected']
+
+
+@pytest.mark.parametrize('value,expected',[('0/2',(0,2)),('1/2',(1,2)),('0/1',(0,1))])
+def test_browser_shard_argument_accepts_explicit_zero_based_partition(value,expected):
+    """R151: shard identity is explicit and stable across canonical and mirrored jobs."""
+    assert FIXTURES['_parse_browser_shard'](value)==expected
+
+
+@pytest.mark.parametrize('value',['','1','0/0','-1/2','2/2','1/1','0/02','0/2/3',None,3])
+def test_browser_shard_argument_rejects_ambiguous_or_empty_partitions(value):
+    """Invalid shard identities must fail rather than silently omit browser coverage."""
+    with pytest.raises(pytest.UsageError):FIXTURES['_parse_browser_shard'](value)
+
+
+@pytest.mark.parametrize('count',[2,7,17,100])
+def test_browser_shards_are_balanced_disjoint_complete_and_order_independent(count):
+    """R151: every collected case belongs to exactly one deterministic balanced shard."""
+    ids=[f'tests/browser/test_controls.py::case_{i:03d}[webkit]' for i in range(count)]
+    choose=FIXTURES['_partition_browser_ids']
+    a,b=choose(ids,0,2),choose(ids,1,2)
+    assert not set(a)&set(b) and set(a)|set(b)==set(ids)
+    assert abs(len(a)-len(b))<=1
+    assert choose(list(reversed(ids)),0,2)==a and choose(ids[1:]+ids[:1],1,2)==b
+
+
+@pytest.mark.parametrize('ids,total',[([],2),(['same','same'],2),(['only'],2)])
+def test_browser_shards_reject_duplicate_or_empty_work(ids,total):
+    """No job may pass with duplicate identities or an empty assigned partition."""
+    with pytest.raises(pytest.UsageError):FIXTURES['_partition_browser_ids'](ids,0,total)
+
+
+def test_browser_shard_collection_invalidates_prior_completion(tmp_path,monkeypatch):
+    """A new/collection-only invocation cannot reuse an old successful receipt or claim unexecuted cases."""
+    import json
+    monkeypatch.chdir(tmp_path);monkeypatch.setenv('COMPATIBILITY','local');monkeypatch.setenv('GITHUB_SHA','unit-source')
+    path=Path('build/browser-coverage/local/webkit/shard-0.json');path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(dict(complete=True)),encoding='utf-8')
+    excluded=[];options={'--browser-shard':'0/2','--browser':['webkit']}
+    config=SimpleNamespace(getoption=lambda name:options[name],stash=pytest.Stash(),
+                           hook=SimpleNamespace(pytest_deselected=lambda items:excluded.extend(items)))
+    items=[SimpleNamespace(nodeid=f'case-{i}') for i in range(6)]
+    FIXTURES['pytest_collection_modifyitems'](config,items)
+    assert len(items)==len(excluded)==3
+    packet=json.loads(path.read_text());assert packet['complete'] is False and packet['passed_ids']==[]
+    FIXTURES['pytest_sessionfinish'](SimpleNamespace(config=config),0)
+    packet=json.loads(path.read_text());assert packet['complete'] is False and packet['passed_ids']==[]
+
+
+@pytest.fixture
+def browser_coverage_receipts(tmp_path):
+    import json
+    root=tmp_path/'coverage'
+    for endpoint in ('minimum','current'):
+        for browser in ('chromium','webkit'):
+            ids=[f'test_{i}[{browser}]' for i in range(6)]
+            for index in range(2):
+                path=root/endpoint/browser/f'shard-{index}.json';path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text(json.dumps(dict(source='unit-source',endpoint=endpoint,browser=browser,shard_index=index,
+                    shard_total=2,all_ids=ids,selected_ids=ids[index::2],passed_ids=ids[index::2],exitstatus=0,complete=True)),encoding='utf-8')
+    return root
+
+
+def test_complete_browser_receipts_qualify_all_four_lanes(browser_coverage_receipts):
+    """The independent gate accepts complete exact-source execution across all eight shard receipts."""
+    validator=runpy.run_path(str(Path(__file__).resolve().parents[1]/'scripts/check_browser_shards.py'))['validate_coverage']
+    summary=validator(browser_coverage_receipts,'unit-source')
+    assert len(summary['lanes'])==4 and all(lane['cases']==6 for lane in summary['lanes'].values())
+
+
+@pytest.mark.parametrize('mutation',['missing-receipt','missing-case','duplicate','wrong-source','skipped','failed','partial',
+                                    'different-inventory','wrong-lane','wrong-index','extra-shard','unbalanced','duplicate-pass','null-receipt'])
+def test_browser_coverage_gate_rejects_incomplete_or_inconsistent_evidence(browser_coverage_receipts,mutation):
+    """R151: CI must fail on missing, duplicated, skipped, wrong-source or failed execution instead of treating shards as full coverage."""
+    import json
+    root=browser_coverage_receipts;path=root/'current/webkit/shard-1.json';packet=json.loads(path.read_text())
+    if mutation=='missing-receipt':path.unlink()
+    elif mutation=='null-receipt':path.write_text('null')
+    else:
+        if mutation=='missing-case':packet['selected_ids']=packet['selected_ids'][1:];packet['passed_ids']=packet['selected_ids']
+        elif mutation=='duplicate':packet['selected_ids']=['test_0[webkit]',*packet['selected_ids'][1:]];packet['passed_ids']=packet['selected_ids']
+        elif mutation=='wrong-source':packet['source']='other'
+        elif mutation=='skipped':packet['passed_ids']=packet['passed_ids'][1:]
+        elif mutation=='failed':packet['exitstatus']=1
+        elif mutation=='partial':packet['complete']=False
+        elif mutation=='different-inventory':packet['all_ids']=sorted([*packet['all_ids'],'test_extra[webkit]'])
+        elif mutation=='wrong-lane':packet['endpoint']='minimum'
+        elif mutation=='wrong-index':packet['shard_index']=0
+        elif mutation=='extra-shard':path=path.with_name('shard-2.json')
+        elif mutation=='duplicate-pass':packet['passed_ids']=sorted([*packet['passed_ids'],packet['passed_ids'][0]])
+        elif mutation=='unbalanced':
+            peer=path.with_name('shard-0.json');first=json.loads(peer.read_text());first['selected_ids']=first['passed_ids']=first['all_ids'][:1];peer.write_text(json.dumps(first))
+            packet['selected_ids']=packet['passed_ids']=packet['all_ids'][1:]
+        path.write_text(json.dumps(packet),encoding='utf-8')
+    validator=runpy.run_path(str(Path(__file__).resolve().parents[1]/'scripts/check_browser_shards.py'))['validate_coverage']
+    with pytest.raises(ValueError):validator(root,'unit-source')

@@ -1,6 +1,6 @@
 # Viewer compatibility CI
 
-The public [GitHub mirror](github-mirror.md) runs the same seven required jobs
+The public [GitHub mirror](github-mirror.md) runs the same twelve required jobs
 on GitHub-hosted runners. Keep its workflow/image matrices aligned with the
 canonical GitLab pipeline; parity is checked by tests/test_course_setup.py.
 
@@ -8,13 +8,13 @@ The GitLab `compatibility` matrix runs two required jobs. Each uses an official
 Python image pinned by version and multi-platform manifest digest, and a complete
 Linux dependency snapshot under `ci/`. These are reviewed test environments, not
 a lockfile for every user platform or proof of the whole dependency Cartesian
-product. The `current` snapshot is dated 2026-12-16; it does not silently advance
+product. The `current` snapshot is dated 2026-12-28 (R151); it does not silently advance
 when an upstream release appears.
 
 | Endpoint | Python | Panel | Param | Plotly | NumPy / SciPy | Bokeh |
 | --- | --- | --- | --- | --- | --- | --- |
 | minimum | 3.12.16 | 1.11.0 | 2.1.0 | 5.24.0 | 1.26.0 / 1.12.0 | 3.10.2 |
-| current | 3.15.3 | 1.11.2 | 2.5.0 | 7.2.0 | 2.5.5 / 1.18.1 | 3.10.2 |
+| current | 3.15.3 | 1.12.0 | 2.6.0 | 7.3.0 | 2.5.5 / 1.18.1 | 3.10.2 |
 
 Python 3.12 is the minimum minor series; the image uses its patched release.
 The minimum snapshot pins every direct runtime library at its declared lower
@@ -175,10 +175,10 @@ retry the pipeline; no test skip, allowed failure or pipeline suppression was
 introduced to conceal this external failure.
 
 
-## R42 platform gate
+## Historical R42 platform gate
 
-The required browser matrix now includes Chromium and WebKit on each pinned
-Python/dependency endpoint (seven required jobs total). See the
+R42 introduced Chromium and WebKit on each pinned Python/dependency endpoint
+(seven jobs at that checkpoint; R151 now shards them). See the
 [R42 verification report](viewer-r42-platform-verification.md) for the actual
 Linux WPE and native Windows/Adreno observations, known failing checks and the
 hosted quota blocker. WebKit/WPE is not a Safari/macOS certification. Local passes
@@ -235,3 +235,25 @@ required CI gate. See [hosted verification results](github-actions-results.md).
 
 Sources: [IPython's removal note in pylabtools](https://github.com/ipython/ipython/blob/9.16.0/IPython/core/pylabtools.py)
 and [Matplotlib backend integration](https://github.com/matplotlib/matplotlib/blob/v3.8.0/lib/matplotlib/pyplot.py).
+
+
+## R151 browser capacity and coverage
+
+Each endpoint/engine lane now has two deterministic shards, preserving the
+60-minute GitHub job limit. Sorted node identities are partitioned round-robin;
+normal local `--ui` runs remain unsharded. The additional browser-coverage job
+requires both successful receipts for all four lanes at the exact source SHA,
+identical inventories within each lane, disjoint selected cases, complete union,
+and actual passed calls for every selected case. Collection-only, skipped,
+failed, missing, duplicate or wrong-source receipts cannot qualify execution.
+The current full inventory contains 966 cases per lane, 483 per shard. Local
+reduced selections test the mechanism; they do not establish full hosted coverage.
+The preceding unsharded run exhausted both WebKit jobs; see the dated
+[R149–R151 results](viewer-r149-r151-results.md) for completed and pending evidence.
+
+Panel 1.12 replaces the legacy Bokeh notebook wrapper factories with root-owned
+callback ledgers. The adapter detects the release protocol, delegates cleanup to
+Panel and includes late registrations in its existing root ledgers. The legacy
+snapshot/unwrap path remains isolated for Panel 1.11. No private upstream callback
+class is imported. Both paths still read private registries; public exact callback
+acquisition/disposal remains a deferred API request, not a completed retirement.

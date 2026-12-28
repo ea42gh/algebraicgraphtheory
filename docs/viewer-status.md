@@ -1,8 +1,8 @@
 # Current viewer status
 
 This is the shared contributor entry point from README and AGENTS. For the latest
-corrective work, use the [implementation plan](viewer-r146-r148-plan.md) and
-[validation results](viewer-r146-r148-results.md). The results own exact source
+corrective work, use the [implementation plan](viewer-r149-r151-plan.md) and
+[validation results](viewer-r149-r151-results.md). The results own exact source
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
@@ -30,3 +30,8 @@ For APIs and verification commands use [CONTRIBUTING](../CONTRIBUTING.md),
 [viewer API](viewer-api.md), [lifecycle](viewer-lifecycle.md),
 [control matrix](viewer-control-matrix.md) and
 [settings inventory](viewer-settings-inventory.md).
+
+
+The [deferred upstream and retirement register](viewer-upstream-retirement.md)
+saves Panel PR possibilities and removal gates for active compatibility code.
+Those candidates are not authorization to file upstream submissions.

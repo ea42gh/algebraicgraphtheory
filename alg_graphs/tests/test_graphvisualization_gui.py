@@ -2395,6 +2395,10 @@ def test_caller_wrapper_copying_dispatch_metadata_is_not_owned(kind):
     group = model._callbacks["value"] if kind == "change" else model._event_callbacks[ApplicationEvent.event_name]
     @wraps(group[0])
     def external(*args): calls.append("external")
+    # New upstream dispatchers are callable objects with a generic signature.
+    # The caller still supplies a valid public Bokeh callback signature.
+    from inspect import signature
+    external.__signature__ = signature(base)
     if kind == "change": model.on_change("value", external)
     else: model.on_event(ApplicationEvent, external)
     pane._cleanup(root)
@@ -2413,13 +2417,26 @@ def test_owned_dispatch_tracking_does_not_retain_wrappers(kind):
     from bokeh.document import Document
     from pyviz_comms import Comm
     from alg_graphs.subscriptions import _OwnedBokeh
-    def callback(*args): pass
-    factory = _OwnedBokeh._property_callback_wrapper if kind == "change" else _OwnedBokeh._event_callback_wrapper
+    if kind == "change":
+        def callback(attr, old, new): pass
+    else:
+        def callback(event): pass
+    from bokeh.models import Slider
+    from bokeh.events import ModelEvent
+    class ApplicationEvent(ModelEvent):
+        event_name = "dispatch_retention_test"
     references = []
     for _ in range(10):
-        wrapper = factory(callback, Document(), Comm(), [])
-        references.append(ref(wrapper))
-    del wrapper
+        model = Slider(start=0, end=10, value=0)
+        if kind == "change": model.on_change("value", callback)
+        else: model.on_event(ApplicationEvent, callback)
+        pane = _OwnedBokeh(model)
+        root = pane.get_root(Document(), comm=Comm())
+        group = model._callbacks["value"] if kind == "change" else model._event_callbacks[ApplicationEvent.event_name]
+        references.append(ref(group[0]))
+        pane._cleanup(root)
+        del group, root, pane, model
+
     gc.collect()
     assert all(reference() is None for reference in references)
 
@@ -2460,12 +2477,13 @@ def test_decorated_owned_callback_registered_before_mount_is_disconnected():
     pane = _OwnedBokeh(model)
     disconnect = pane.watch_change("value", decorated)
     root = pane.get_root(Document(), comm=Comm())
-    current = model._callbacks["value"][0]
-    model._callbacks["value"][:] = [pane._property_callback_wrapper(current, Document(), Comm(), model._callbacks["value"])]
+    # Exercise a real second notebook mount, rather than a private factory.
+    second_root = pane.get_root(Document(), comm=Comm())
     disconnect()
     disconnect()
     assert model._callbacks["value"] == []
     pane._cleanup(root)
+    pane._cleanup(second_root)
 
 
 @pytest.mark.parametrize("dimension", [2, 3])
@@ -6619,3 +6637,29 @@ def test_public_camera_projection_failure_propagates_and_can_be_repaired():
     finally:
         if handle is not None:widget.param.unwatch(handle)
         gui.close()
+
+
+@pytest.mark.parametrize("mounts", [1, 2])
+def test_late_owned_bokeh_registration_releases_each_real_notebook_root(mounts):
+    """R151: late owned callbacks leave no dispatcher or caller context after real root cleanup."""
+    from bokeh.document import Document
+    from bokeh.models import Slider
+    from pyviz_comms import Comm
+    from alg_graphs.subscriptions import _OwnedBokeh
+    model = Slider(start=0, end=10, value=0)
+    calls = []
+    def external(attr, old, new): calls.append(("external", new))
+    def owned(attr, old, new): calls.append(("owned", new))
+    model.on_change("value", external)
+    pane = _OwnedBokeh(model)
+    roots = [pane.get_root(Document(), comm=Comm()) for _ in range(mounts)]
+    disconnect = pane.watch_change("value", owned)
+    disconnect()
+    disconnect()
+    for root in reversed(roots):
+        pane._cleanup(root)
+        pane._cleanup(root)
+    assert model._callbacks["value"] == [external]
+    model.value = 1
+    assert calls == [("external", 1)]
+    assert not pane._models

@@ -48,7 +48,7 @@ both repositories. SSH deploy keys can be revoked from GitHub repository Setting
 key when necessary. Local origin remains GitLab; the github remote is available
 for inspecting the mirror.
 
-## Seven required Actions jobs
+## Twelve required Actions jobs
 
 [viewer-ci.yml](../.github/workflows/viewer-ci.yml) ports the existing GitLab
 pipeline without changing the root dependency constraints or test commands:
@@ -56,7 +56,8 @@ pipeline without changing the root dependency constraints or test commands:
 | Job | Coverage |
 | --- | --- |
 | compatibility x minimum/current | Full Python suites, source notebooks, all notebook executions, source/wheel builds and isolated package smoke |
-| browser-interactions x minimum/current x Chromium/WebKit | Full real-browser suite, strict frontend/backend errors, camera/accessibility controls and acknowledged server shutdown |
+| browser-interactions x minimum/current x Chromium/WebKit x two shards | Complete partition of the real-browser suite, strict frontend/backend errors, camera/accessibility controls and acknowledged server shutdown |
+| browser-coverage | Exact-source receipt validation: all selected cases passed once, no omissions, skips, duplicate cases or incomplete shards |
 | camera-javascript | All shipped JS suites on Node 22 |
 
 Python jobs retain the exact version/digest-pinned Linux container images and
@@ -66,7 +67,7 @@ fail-fast is disabled so an endpoint failure cannot cancel the other endpoints.
 No allow-failure or compatibility skips are added. A newer push on the same ref
 cancels a superseded run, keeping the latest-source result authoritative.
 
-Actions use read-only contents permission, commit-pinned checkout/upload-artifact
+Actions use read-only contents permission, commit-pinned checkout/upload-artifact/download-artifact
 v6 actions and checkout persist-credentials=false. The workflow runs on push,
 pull request and manual dispatch where available. As usual, workflow visibility
 and manual dispatch depend on the workflow being present in the relevant/default
@@ -101,3 +102,13 @@ The first hosted run exposed minimum notebook compatibility and browser fixture
 failures. They are corrected and the complete seven-job rerun is green at
 864983f; see [source-qualified hosted results](github-actions-results.md) for
 both dependency stacks, counts, root causes and remaining platform limitations.
+
+
+R149–R151 continues on
+[codex/viewer-r149-r151](https://github.com/ea42gh/algebraicgraphtheory/tree/codex/viewer-r149-r151).
+R151 adds sharding after the preceding source's two WebKit jobs exhausted their
+60-minute capacity. It preserves timeouts and all runtime/cleanup assertions;
+artifact receipt validation runs only after every browser job succeeds. The
+current dependency snapshot is refreshed independently of the minimum snapshot.
+Consult [the dated results](viewer-r149-r151-results.md) before treating a new run
+as qualification. Earlier seven-job results describe historical workflow versions.

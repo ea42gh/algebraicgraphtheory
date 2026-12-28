@@ -7,7 +7,7 @@ import panel as pn
 from .lifecycle import CleanupErrors, parameter_watchers, unwatch_all
 
 
-class _OwnedBokeh(pn.pane.Bokeh):
+class _LegacyOwnedBokeh(pn.pane.Bokeh):
     """Keep dispatch wrappers traceable and wrap callbacks added after mount."""
 
     _callback_context = None
@@ -76,6 +76,57 @@ class _OwnedBokeh(pn.pane.Bokeh):
         for current in list(model._callbacks.get(attribute, [])):
             if cls._unwrap_dispatch(current) is callback:
                 model.remove_on_change(attribute, current)
+
+
+# Panel 1.12 owns dispatch-wrapper lifetimes per root. Keep the 1.11 adapter
+# isolated; snapshotting/restoring newer wrappers would resurrect released
+# notebook contexts. Detect the ownership protocol, not an upstream version.
+if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
+    class _OwnedBokeh(pn.pane.Bokeh):
+        """Use Panel's root-owned wrappers and preserve exact caller callbacks."""
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._callback_contexts = {}
+
+        def _get_model(self, doc, root=None, parent=None, comm=None):
+            model = super()._get_model(doc, root, parent, comm)
+            if root is not None:
+                self._callback_contexts[root.ref['id']] = (doc, comm)
+            return model
+
+        def _cleanup(self, root=None):
+            super()._cleanup(root)
+            if root is not None:
+                self._callback_contexts.pop(root.ref['id'], None)
+
+        def watch_change(self, attribute, callback):
+            model = self.object
+            model.on_change(attribute, callback)
+            # Include late registrations in each existing root's upstream
+            # ledger. Other panes' owners remain under Panel's reference count.
+            if self.autodispatch:
+                for ref in self._callback_contexts:
+                    self._release_callback_wrappers(ref)
+                for ref, (doc, comm) in self._callback_contexts.items():
+                    if comm:
+                        self._wrap_bokeh_callbacks(ref, model, doc, comm)
+            return lambda: self._disconnect_change(model, attribute, callback)
+
+        def _disconnect_change(self, model, attribute, callback):
+            # Only actual upstream ledger objects identify dispatchers. Caller
+            # decorators and copied function metadata cannot transfer ownership.
+            wrappers = {id(wrapper): wrapper
+                        for group in self._callback_wrappers.values()
+                        for wrapper in group}
+            for current in list(model._callbacks.get(attribute, [])):
+                original = current
+                while id(original) in wrappers:
+                    original = wrappers[id(original)].callback
+                if original is callback:
+                    model.remove_on_change(attribute, current)
+else:
+    _OwnedBokeh = _LegacyOwnedBokeh
 
 
 class _CallbackPhase:

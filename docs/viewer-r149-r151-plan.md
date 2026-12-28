@@ -37,6 +37,10 @@ The preceding branch's hosted run must remain independent.
    minimum snapshot. Add an endpoint regression; run both full core suites,
    notebook source/execution checks, package/source/isolated-wheel smoke, shipped
    JavaScript and affected native controls/cleanup on the new current and minimum.
+   Panel 1.12 qualification exposed removal of the legacy notebook callback
+   factories. Delegate current cleanup to its new root-owned ledger, retaining
+   exact caller identity and late-registration behavior; keep the minimum legacy
+   path isolated and test real mounts rather than removed private factories.
    Fix actual regressions within the narrowest supported boundary; do not hide
    them with skips, log filters or timeout increases. Record pending full hosted
    browser qualification separately from local selections. The preceding run

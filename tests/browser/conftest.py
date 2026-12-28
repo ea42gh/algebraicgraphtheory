@@ -256,3 +256,67 @@ def viewer(page, viewer_url, request):
     page.wait_for_function("plot => plot.data?.length > 0", arg=plot.element_handle())
     yield page
     assert errors == [], f'Unexpected browser script errors: {errors}'
+
+
+# Opt-in CI partitioning; normal local --ui runs retain the complete suite.
+_BROWSER_SHARD = pytest.StashKey[dict]()
+
+
+def _parse_browser_shard(value):
+    match=re.fullmatch(r'(0|[1-9][0-9]*)/([1-9][0-9]*)',value) if isinstance(value,str) else None
+    if match is None or int(match[1])>=int(match[2]):
+        raise pytest.UsageError('--browser-shard requires INDEX/TOTAL with 0 <= INDEX < TOTAL')
+    return int(match[1]),int(match[2])
+
+
+def _partition_browser_ids(nodeids,index,total):
+    if not nodeids or len(nodeids)!=len(set(nodeids)):
+        raise pytest.UsageError('Browser shards require nonempty unique test identities')
+    if total>len(nodeids):
+        raise pytest.UsageError('Browser shards must not be empty')
+    return sorted(nodeids)[index::total]
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config,items):
+    value=config.getoption('--browser-shard')
+    if value is None:return
+    import json,os
+    index,total=_parse_browser_shard(value)
+    browsers=config.getoption('--browser') or ['chromium']
+    if len(browsers)!=1:raise pytest.UsageError('Use one --browser per sharded invocation')
+    browser=browsers[0];endpoint=os.environ.get('COMPATIBILITY','local')
+    if endpoint not in ('minimum','current','local'):raise pytest.UsageError('Unknown compatibility endpoint')
+    all_ids=sorted(item.nodeid for item in items)
+    selected=_partition_browser_ids(all_ids,index,total);chosen=set(selected)
+    state=dict(source=os.environ.get('GITHUB_SHA') or os.environ.get('CI_COMMIT_SHA') or 'local-working-tree',
+               endpoint=endpoint,browser=browser,shard_index=index,shard_total=total,
+               all_ids=all_ids,selected_ids=selected,passed_ids=[],exitstatus=None,complete=False)
+    path=Path('build/browser-coverage')/endpoint/browser/f'shard-{index}.json'
+    path.parent.mkdir(parents=True,exist_ok=True)
+    # Replace any prior receipt with an explicitly incomplete invocation first.
+    path.write_text(json.dumps(state,indent=2),encoding='utf-8')
+    config.stash[_BROWSER_SHARD]=dict(path=path,state=state)
+    excluded=[item for item in items if item.nodeid not in chosen]
+    items[:]=[item for item in items if item.nodeid in chosen]
+    config.hook.pytest_deselected(items=excluded)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item,call):
+    outcome=yield
+    owned=item.config.stash.get(_BROWSER_SHARD,None)
+    if owned is None:return
+    report=outcome.get_result()
+    if report.when=='call' and report.passed and not hasattr(report,'wasxfail'):
+        owned['state']['passed_ids'].append(report.nodeid)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session,exitstatus):
+    import json
+    owned=session.config.stash.get(_BROWSER_SHARD,None)
+    if owned is None:return
+    state=owned['state'];state['passed_ids'].sort();state['exitstatus']=int(exitstatus)
+    state['complete']=exitstatus==0 and state['passed_ids']==state['selected_ids']
+    owned['path'].write_text(json.dumps(state,indent=2),encoding='utf-8')

@@ -155,3 +155,16 @@ collection. Repeat balanced before/after blocks with the same measurement code,
 versions and workload; retain slower observations. See the [R41 methodology and
 limits](docs/viewer-r41-performance.md). Kernel-only notebook timings are distinct
 from browser/Jupyter comm/paint observations.
+
+
+### Browser shards (R151)
+
+Normal `pytest tests/browser --ui` runs keep the full selection. CI uses one
+engine and `--browser-shard 0/2` or `--browser-shard 1/2` per invocation, with
+`COMPATIBILITY=minimum` or `current`. A receipt under `build/browser-coverage/`
+starts incomplete and records actual passed calls plus final process status.
+The separate gate runs `python scripts/check_browser_shards.py --source SHA`
+after merging all eight exact-source receipts. Collection-only output or a
+reduced `-k` integration selection must not be reported as full browser execution.
+All CI browser invocations retain the whole inventory and existing failure,
+frontend/backend cleanup and timeout requirements.
