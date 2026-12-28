@@ -36,8 +36,9 @@ raw axe output and do not weaken timeouts, skips or cleanup gates. No production
 CSS/private override, dependency, packaging, workflow or license change is planned.
 
 Commit each verified step locally in order, then push the verified block (including
-the local review) to canonical GitLab, sync the native GitHub mirror and verify
-ref parity. Batching the push avoids cancelling the existing in-flight full run.
+the local review) on codex/viewer-r146-r148 to canonical GitLab, sync the native
+GitHub mirror and verify ref parity. The separate branch lets the existing
+codex/viewer-r141-r142 full run finish independently of the new hosted handoff.
 Identify the new exact-source seven-job hosted handoff. Generated outputs, probe
 scripts and executed notebooks remain ignored. Reassess the existing 4.7/5 rating
 against concrete remaining performance, private-integration and native-platform

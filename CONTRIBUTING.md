@@ -59,6 +59,12 @@ in the existing focus snapshot, before accepting it as reached. Keep missing-
 style, 1px rejection and accepted 2px boundary controls, including the single-
 control Camera panel. Completed focus ledgers are distinct from raw axe output
 and intentional legacy-mode fault artifacts. See [per-field verification](docs/viewer-focus-outlines-results.md).
+A repeated audit invalidates only its owned prior success ledger before input,
+and publishes completed JSON atomically with owned temporary-file cleanup. Keep
+before-traversal, outline, publication-failure and recovery histories. The notebook
+inspector checks finite numeric geometry, required identity and complete coverage;
+it cannot establish source/stack provenance or certify a later invocation. See
+[R146–R148 verification](docs/viewer-r146-r148-results.md).
 
 
 Viewer lifecycle changes also require the close/collection interactions in

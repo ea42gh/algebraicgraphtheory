@@ -230,3 +230,98 @@ def test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint):
         destination=(status.parent/destinations[0]).resolve()
         destination.relative_to(root)
         assert destination.is_file(),(entrypoint,role,destination)
+
+
+@pytest.fixture
+def focus_ledger():
+    return dict(requested_tab='General',header_id='gv-tab-1',panel_id='gv-panel-1',
+                minimum_width=2,control_count=2,reached=[0,1],
+                observations=[dict(index=i,element_id=f'field-{i}',outline_style='solid',outline_width=3,rendered=True) for i in range(2)])
+
+
+@pytest.fixture
+def inspect_focus_ledger(tmp_path):
+    import json
+    from pathlib import Path
+    book=json.loads((Path(__file__).resolve().parents[1]/'notebooks/viewer_r141_r142_remediation.ipynb').read_text(encoding='utf-8'))
+    source=''.join(next(cell for cell in book['cells'] if cell['id']=='focus-outline-native-ledgers')['source'])
+    assert source.count('focus_ledger_paths = []')==1
+    def inspect(ledger):
+        path=tmp_path/'focus.json'
+        path.write_text(json.dumps(ledger).replace('Infinity','1e309'),encoding='utf-8')
+        code=source.replace('focus_ledger_paths = []','focus_ledger_paths = '+repr([str(path)]))
+        exec(compile(code,'focus-outline-native-ledgers','exec'),{})
+    return inspect
+
+
+@pytest.mark.parametrize('history',['native-shape','minimum-boundary','repeated-focus','anonymous-field'])
+def test_r147_notebook_inspects_valid_focus_ledgers(inspect_focus_ledger,focus_ledger,history):
+    """The exact notebook cell accepts native-shaped, 2px, repeated and nullable-ID histories without browser packages."""
+    if history=='minimum-boundary':focus_ledger['observations'][0]['outline_width']=2
+    elif history=='repeated-focus':focus_ledger['observations'].append(focus_ledger['observations'][0].copy())
+    elif history=='anonymous-field':focus_ledger['observations'][0]['element_id']=None
+    inspect_focus_ledger(focus_ledger)
+
+
+@pytest.mark.parametrize('path,value',[
+    *[pytest.param(('observations',0,'outline_width'),value,id='width-'+name) for name,value in
+      [('zero',0),('thin',1.999),('negative',-1),('infinite',float('inf')),('negative-infinite',-float('inf')),
+       ('nan',float('nan')),('string','3'),('boolean',True),('null',None),('array',[]),('object',{}),('overflow-integer',10**400)]],
+    pytest.param(('requested_tab',),'',id='empty-tab'),
+    pytest.param(('header_id',),' ',id='blank-header'),
+    pytest.param(('panel_id',),None,id='null-panel'),
+    pytest.param(('panel_id',),'gv-tab-1',id='identical-header-panel'),
+    pytest.param(('minimum_width',),1,id='wrong-minimum'),
+    pytest.param(('minimum_width',),'2',id='string-minimum'),
+    pytest.param(('control_count',),True,id='boolean-count'),
+    pytest.param(('control_count',),0,id='empty-count'),
+    pytest.param(('control_count',),2.0,id='float-count'),
+    pytest.param(('reached',),[0],id='missing-reached'),
+    pytest.param(('reached',),[1,0],id='unordered-reached'),
+    pytest.param(('reached',),[False,True],id='boolean-reached'),
+    pytest.param(('observations',),[],id='empty-observations'),
+    pytest.param(('observations',),{},id='object-observations'),
+    pytest.param(('observations',0),None,id='null-observation'),
+    pytest.param(('observations',0,'rendered'),False,id='unrendered'),
+    pytest.param(('observations',0,'rendered'),'true',id='string-rendered'),
+    pytest.param(('observations',0,'rendered'),1,id='numeric-rendered'),
+    pytest.param(('observations',0,'outline_style'),'none',id='none-style'),
+    pytest.param(('observations',0,'outline_style'),'hidden',id='hidden-style'),
+    pytest.param(('observations',0,'outline_style'),'',id='empty-style'),
+    pytest.param(('observations',0,'outline_style'),None,id='null-style'),
+    pytest.param(('observations',0,'index'),False,id='boolean-index'),
+    pytest.param(('observations',0,'index'),-1,id='negative-index'),
+    pytest.param(('observations',0,'index'),2,id='out-of-range-index'),
+    pytest.param(('observations',0,'index'),0.0,id='float-index'),
+    pytest.param(('observations',0,'element_id'),12,id='numeric-element-id'),
+])
+def test_r147_notebook_rejects_malformed_focus_ledger_fields(inspect_focus_ledger,focus_ledger,path,value):
+    """R147: malformed schema, coverage and non-finite numeric evidence must be rejected by the committed cell itself."""
+    target=focus_ledger
+    for part in path[:-1]:target=target[part]
+    target[path[-1]]=value
+    with pytest.raises(AssertionError):
+        inspect_focus_ledger(focus_ledger)
+
+
+@pytest.mark.parametrize('field',['requested_tab','header_id','panel_id','minimum_width','control_count','reached','observations'])
+def test_r147_notebook_rejects_missing_focus_ledger_fields(inspect_focus_ledger,focus_ledger,field):
+    """Every completed-ledger field is required; filenames and truthy data cannot establish completeness."""
+    del focus_ledger[field]
+    with pytest.raises(AssertionError):
+        inspect_focus_ledger(focus_ledger)
+
+
+@pytest.mark.parametrize('field',['index','element_id','outline_style','outline_width','rendered'])
+def test_r147_notebook_rejects_missing_focus_observation_fields(inspect_focus_ledger,focus_ledger,field):
+    """A per-field observation must retain its nullable identity, actual style, numeric width and rendered flag."""
+    del focus_ledger['observations'][0][field]
+    with pytest.raises(AssertionError):
+        inspect_focus_ledger(focus_ledger)
+
+
+@pytest.mark.parametrize('ledger',[None,[],True,2,'incomplete'])
+def test_r147_notebook_rejects_non_object_focus_ledgers(inspect_focus_ledger,ledger):
+    """The optional JSON input must be an object before individual fields are inspected."""
+    with pytest.raises(AssertionError):
+        inspect_focus_ledger(ledger)
