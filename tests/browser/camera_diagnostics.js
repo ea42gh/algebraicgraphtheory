@@ -12,8 +12,10 @@
   };
   const recordError = error => {
     if (retired) return;
+    let message;
+    try {message = String(error);} catch {message = 'Unprintable diagnostic error';}
     if (errors.length === 128) {errors.shift(); dropped_errors++;}
-    errors.push(String(error));
+    errors.push(message);
   };
   const roots = () => {
     const result = [document];
@@ -70,6 +72,12 @@
       throw primary;
     }
   };
+  const revision_ready = expected => {
+    if (retired || !Number.isInteger(expected) || expected < 0) return false;
+    const current = (window.Bokeh?.documents ?? []).flatMap(doc=>[...doc._all_models.values()])
+      .filter(model=>model.properties?.commit && model.properties?.revision);
+    return current.length === 1 && current[0].revision === expected;
+  };
   const snapshot = () => {
     const plot = roots().flatMap(root=>[...root.querySelectorAll('.js-plotly-plot')]).find(p=>p.getClientRects().length);
     const seen = new Set(), views = [];
@@ -107,5 +115,5 @@
     if (failures.length) throw new AggregateError(failures,'Camera diagnostic cleanup failed');
   };
   // The caller acquires this handle before attachment can have any effects.
-  return {attach,snapshot,dispose};
+  return {attach,snapshot,dispose,revision_ready};
 }

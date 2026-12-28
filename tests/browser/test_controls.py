@@ -595,10 +595,21 @@ from contextlib import contextmanager
 
 
 @contextmanager
-def _camera_failure_evidence(viewer, test_id):
+def _camera_failure_evidence(viewer, test_id, *, defer_release):
     """Preserve the original failure while disposing only owned diagnostic observers."""
     from hashlib import sha256
     witness = viewer.evaluate_handle(_CAMERA_DIAGNOSTICS)
+    completed = {'listeners': False, 'handle': False}
+    def release():
+        if not completed['listeners']:
+            if not viewer.is_closed():
+                witness.evaluate('state => state.dispose()')
+            completed['listeners'] = True
+        if not completed['handle']:
+            witness.dispose()
+            completed['handle'] = True
+    # The test owner retains unfinished stages, including failed attachment.
+    defer_release(release)
     primary = None
     packet = None
     try:
@@ -611,11 +622,10 @@ def _camera_failure_evidence(viewer, test_id):
         raise
     finally:
         cleanup_errors = []
-        for release in (lambda: witness.evaluate('state => state.dispose()'), witness.dispose):
-            try:
-                release()
-            except BaseException as error:
-                cleanup_errors.append(error)
+        try:
+            release()
+        except BaseException as error:
+            cleanup_errors.append(error)
         if primary is None and cleanup_errors:
             raise BaseExceptionGroup('Camera diagnostic cleanup failed', cleanup_errors)
         if packet is not None:
@@ -631,7 +641,7 @@ def _camera_failure_evidence(viewer, test_id):
 
 def test_explicit_camera_command_survives_following_style_publication(viewer, request):
     """R150: acknowledged radius 4 plus two rapid steps reaches 4.2 and survives a following style publication."""
-    with _camera_failure_evidence(viewer, request.node.nodeid) as witness:
+    with _camera_failure_evidence(viewer, request.node.nodeid, defer_release=request.addfinalizer) as witness:
         viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).click()
         wait_state(viewer, 'dimension', 3)
         tab(viewer, 'Camera')
@@ -1651,34 +1661,61 @@ def test_nested_container_control_retirement_releases_without_unrelated_refresh(
     expect(viewer.get_by_label('Node size',exact=True)).to_be_visible()
 
 
-def test_saved_feedback_contrast_survives_keyboard_restore_hover_and_reset(viewer):
-    """R60: the native saved-success state must meet the primary text threshold."""
-    dimension=diagnostics(viewer)['dimension']
-    tab(viewer,'Camera')
-    save=viewer.get_by_role('button',name='SAVE',exact=True)
-    if dimension==2:
-        expect(save).to_be_disabled()
-        viewer.get_by_role('button',name='Switch to 3D',exact=True).click()
-        wait_state(viewer,'dimension',3)
-    expect(save).to_be_enabled()
-    save.press('Enter')
-    saved=viewer.get_by_role('button',name='SAVED',exact=True)
-    expect(saved).to_be_focused()
-    assert _button_text_contrast(saved)>=4.5
-    saved.hover()
-    assert _button_text_contrast(saved)>=4.5
-    saved.press('Tab')
-    restore=viewer.get_by_role('button',name='RESTORE',exact=True)
-    expect(restore).to_be_focused()
-    restore.press('Enter')
-    expect(saved).to_be_visible()
-    assert _button_text_contrast(saved)>=4.5
-    restore.press('Shift+Tab')
-    expect(saved).to_be_focused()
-    assert saved.evaluate("e=>{const s=getComputedStyle(e);return s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2}")
-    viewer.get_by_label('Camera r',exact=True).press('ArrowRight')
-    expect(save).to_be_visible()
-    assert _button_text_contrast(save)>=4.5
+@pytest.mark.parametrize('hold_revision',[False,True])
+def test_saved_feedback_contrast_survives_keyboard_restore_hover_and_reset(viewer,request,hold_revision):
+    """Saved contrast/focus checks follow the acknowledged RESTORE epoch, before the next gesture."""
+    with _camera_failure_evidence(viewer,request.node.nodeid,defer_release=request.addfinalizer) as witness:
+        try:
+            dimension=diagnostics(viewer)['dimension']
+            tab(viewer,'Camera')
+            save=viewer.get_by_role('button',name='SAVE',exact=True)
+            if dimension==2:
+                expect(save).to_be_disabled()
+                viewer.get_by_role('button',name='Switch to 3D',exact=True).click()
+                wait_state(viewer,'dimension',3)
+            expect(save).to_be_enabled()
+            save.press('Enter')
+            saved=viewer.get_by_role('button',name='SAVED',exact=True)
+            expect(saved).to_be_focused()
+            assert _button_text_contrast(saved)>=4.5
+            saved.hover()
+            assert _button_text_contrast(saved)>=4.5
+            saved.press('Tab')
+            restore=viewer.get_by_role('button',name='RESTORE',exact=True)
+            expect(restore).to_be_focused()
+            if hold_revision:
+                witness.evaluate("""state=>{
+                  const model=window.Bokeh.documents.flatMap(doc=>[...doc._all_models.values()]).find(m=>m.properties?.commit&&m.properties?.revision);
+                  const own=Object.getOwnPropertyDescriptor(model,'revision'),old=model.revision;
+                  let released=false;state.gate_checks=0;
+                  state.release_revision_gate=()=>{
+                    if(released)return;released=true;
+                    if(own)Object.defineProperty(model,'revision',own);else delete model.revision;
+                  };
+                  Object.defineProperty(model,'revision',{configurable:true,get(){return old;}});
+                  const ready=state.revision_ready;
+                  state.revision_ready=expected=>{
+                    state.gate_checks++;if(state.gate_checks>=2)state.release_revision_gate();
+                    return ready(expected);
+                  };
+                }""")
+            completed=diagnostics(viewer)['restore_completions']
+            restore.press('Enter')
+            wait_state(viewer,'restore_completions',completed+1)
+            epoch=diagnostics(viewer)['camera_epoch']
+            viewer.wait_for_function('(args)=>args.state.revision_ready(args.epoch)',arg=dict(state=witness,epoch=epoch))
+            if hold_revision:assert witness.evaluate('state=>state.gate_checks')>=2
+            expect(saved).to_be_visible()
+            assert _button_text_contrast(saved)>=4.5
+            restore.press('Shift+Tab')
+            expect(saved).to_be_focused()
+            assert saved.evaluate("e=>{const s=getComputedStyle(e);return s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>=2}")
+            viewer.get_by_label('Camera r',exact=True).press('ArrowRight')
+            expect(save).to_be_visible()
+            assert _button_text_contrast(save)>=4.5
+
+        finally:
+            if hold_revision:witness.evaluate('state=>state.release_revision_gate?.()')
 
 
 _TAB_VIEW = """name => {
@@ -4931,7 +4968,7 @@ def test_camera_evidence_records_held_provider_without_losing_later_input(viewer
     radius = viewer.get_by_label('Camera r', exact=True)
     wait_plot(viewer, 'p=>Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6')
     viewer.wait_for_function("e=>Number(e.getAttribute('aria-valuenow'))===4", arg=radius.element_handle())
-    with _camera_failure_evidence(viewer, request.node.nodeid) as witness:
+    with _camera_failure_evidence(viewer, request.node.nodeid, defer_release=request.addfinalizer) as witness:
         target = plot(viewer).element_handle()
         viewer.evaluate("""({target,after})=>{
           const original=Plotly.relayout;let release;
@@ -4977,7 +5014,7 @@ def test_camera_failure_bundle_preserves_primary_and_live_controls(viewer, reque
     from hashlib import sha256
     primary = AssertionError('R154 intentional diagnostic witness')
     with pytest.raises(AssertionError) as caught:
-        with _camera_failure_evidence(viewer, request.node.nodeid): raise primary
+        with _camera_failure_evidence(viewer, request.node.nodeid, defer_release=request.addfinalizer): raise primary
     assert caught.value is primary
     name = sha256(request.node.nodeid.encode()).hexdigest()[:16]
     packet = json.loads((Path('build/browser-proof')/f'camera-failure-{name}.json').read_text())
@@ -5048,16 +5085,18 @@ def test_r157_camera_observers_release_real_signal_faults(viewer,request,stage,a
     wait_state(viewer,'node_size',24)
 
 
-def test_r158_camera_errors_are_bounded_and_remain_visible_after_recovery(viewer,request):
+@pytest.mark.parametrize('error_kind',['ordinary','unprintable'])
+def test_r158_camera_errors_are_bounded_and_remain_visible_after_recovery(viewer,request,error_kind):
     """A real failing Bokeh getter bounds diagnostic errors, recovers observation and leaves controls healthy."""
     witness=viewer.evaluate_handle(_CAMERA_DIAGNOSTICS)
     try:
-        packet=witness.evaluate("""state=>{
+        packet=witness.evaluate("""(state,errorKind)=>{
           state.attach();
           const model=window.Bokeh.documents.flatMap(doc=>[...doc._all_models.values()]).find(m=>m.properties?.commit&&m.properties?.revision);
           const descriptor=Object.getOwnPropertyDescriptor(model,'commit'),signal=model.properties.commit.change;
           try {
-            Object.defineProperty(model,'commit',{configurable:true,get(){throw Error('controlled bounded observation failure');}});
+            const error=errorKind==='ordinary'?Error('controlled bounded observation failure'):{toString(){throw Error('controlled formatting failure');}};
+            Object.defineProperty(model,'commit',{configurable:true,get(){throw error;}});
             for(let i=0;i<200;i++)signal.emit();
             const failed=state.snapshot();
             if(descriptor)Object.defineProperty(model,'commit',descriptor);else delete model.commit;
@@ -5067,7 +5106,8 @@ def test_r158_camera_errors_are_bounded_and_remain_visible_after_recovery(viewer
             if(descriptor)Object.defineProperty(model,'commit',descriptor);else delete model.commit;
             state.dispose();
           }
-        }""")
+        }""",error_kind)
+        if error_kind=='unprintable':assert set(packet['failed']['errors'])=={'Unprintable diagnostic error'}
         assert len(packet['failed']['errors'])==128 and packet['failed']['dropped_errors']==72
         assert packet['recovered']['errors']==packet['failed']['errors']
         assert len(packet['recovered']['events'])>len(packet['failed']['events'])
@@ -5079,5 +5119,53 @@ def test_r158_camera_errors_are_bounded_and_remain_visible_after_recovery(viewer
     finally:
         try:witness.evaluate('state=>state.dispose()')
         finally:witness.dispose()
+    tab(viewer,'Nodes');number(viewer,'Node size',24)
+    wait_state(viewer,'node_size',24)
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_r161_failed_diagnostic_release_keeps_retry_handle_and_native_caller(viewer,request,after):
+    """The Python owner retains a live handle until native listener release succeeds, then disposes it once."""
+    from playwright.sync_api import Error as PlaywrightError
+    deferred=[];proof=None;witness=None;handle_closed=False
+    try:
+        with pytest.raises(BaseExceptionGroup):
+            with _camera_failure_evidence(viewer,request.node.nodeid,defer_release=deferred.append) as witness:
+                witness.evaluate("""(state,after)=>{
+                  const model=window.Bokeh.documents.flatMap(doc=>[...doc._all_models.values()]).find(m=>m.properties?.commit&&m.properties?.revision);
+                  const signal=model.properties.commit.change,disconnect=signal.disconnect,own=Object.getOwnPropertyDescriptor(signal,'disconnect');
+                  const proof={signal,disconnect,handlers:[],calls:0};proof.caller=()=>proof.calls++;
+                  signal.connect(proof.caller);
+                  signal.disconnect=function(fn){
+                    if(fn===proof.caller)throw Error('Observer tried to release caller');
+                    proof.handlers.push(fn);
+                    if(after)disconnect.call(signal,fn);
+                    throw Error('controlled Python-boundary release failure');
+                  };
+                  state.repair=()=>{if(own)Object.defineProperty(signal,'disconnect',own);else delete signal.disconnect;};
+                  state.proof=proof;
+                }""",after)
+                proof=witness.get_property('proof')
+        assert len(deferred)==1
+        assert witness.evaluate('state=>state.snapshot().lifecycle.pending_releases')==1
+        witness.evaluate('state=>state.repair()')
+        deferred[0]();deferred[0]();handle_closed=True
+        result=proof.evaluate("""proof=>{
+          const absent=proof.handlers.every(fn=>proof.disconnect.call(proof.signal,fn)===false);
+          proof.signal.emit();proof.disconnect.call(proof.signal,proof.caller);
+          return {pending_before:1,pending_after:absent?0:1,caller_calls:proof.calls,owned_handlers:proof.handlers.length};
+        }""")
+        assert result==dict(pending_before=1,pending_after=0,caller_calls=1,owned_handlers=1)
+        assert not viewer.is_closed() and viewer.evaluate('()=>17')==17
+        with pytest.raises(PlaywrightError):witness.evaluate('()=>17')
+        from hashlib import sha256
+        folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+        identity=sha256(request.node.nodeid.encode()).hexdigest()[:16]
+        (folder/f'diagnostic-owner-{identity}.json').write_text(json.dumps(result,allow_nan=False),encoding='utf-8')
+    finally:
+        if witness is not None and not handle_closed:
+            witness.evaluate('state=>state.repair?.()')
+        for release in deferred:release()
+        if proof is not None:proof.dispose()
     tab(viewer,'Nodes');number(viewer,'Node size',24)
     wait_state(viewer,'node_size',24)

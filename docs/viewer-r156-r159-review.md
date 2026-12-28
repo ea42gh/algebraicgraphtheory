@@ -87,3 +87,22 @@ source. Further improvement needs supported widget identity/event/disposal APIs,
 representative end-to-end latency/retained-memory budgets and native desktop,
 spoken-AT and physical-GPU qualification. These are not closed by more green
 repetitions. Post-change evidence/rating belongs in the linked retirement results.
+
+
+## Follow-up CI finding R163 — P2: SAVE-feedback test starts before RESTORE acknowledgement
+
+Run 52398713256 completed with ten successful jobs, one current/WebKit-0 failure
+and skipped dependent coverage. The failed R60 contrast/focus case has backend
+epoch 1/radius 2.0 and a native radius-2.1 commit stamped revision 0. Its screenshot
+still shows SAVED. The trace establishes that the test began its next gesture
+before the frontend saw RESTORE's new epoch; SAVED was already visible before
+RESTORE and could not acknowledge it. This is separate evidence from the older
+unlocalized rapid-camera timeout.
+
+The accessibility case needs a fresh test-owned RESTORE completion receipt and
+frontend revision acknowledgement before beginning its next gesture. Keep
+contrast, keyboard focus, the native input and all thresholds unchanged. Qualify
+the wait with a held-revision negative control; do not retry input, drain mutable
+Plotly promises or claim new pre-acknowledgement gesture semantics. The existing
+policy rejects gestures from an older camera epoch. A public camera transaction/
+readiness API and explicit busy/input policy remain longer-term retirement work.

@@ -190,3 +190,12 @@ exact signal/slider releases, independent failure reporting and retry of unfinis
 cleanup; JSHandle disposal alone does not remove JavaScript listeners. Concurrent
 observers use separate event namespaces. A close acknowledgement must assert the
 JSON flag is true: the presence of the key closed is not completion evidence.
+
+
+Camera evidence registers a public pytest finalizer before attachment. Listener
+cleanup must succeed before disposing the JSHandle; keep unfinished stages owned
+for repair, including attachment failure. Disposed-handle checks must establish
+that a constant evaluation fails while the page stays live, rather than depend
+on SDK error text. RESTORE accessibility checks await an actual operation receipt
+and frontend epoch; an already-visible SAVED label is not acknowledgement. Keep
+the held-revision sensitivity control and the unchanged rapid-key regression.

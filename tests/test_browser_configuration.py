@@ -834,19 +834,26 @@ def test_camera_evidence_preserves_primary_failure_and_releases_observers(tmp_pa
             if 'snapshot' in expression:
                 if diagnostic_failure == 'frontend': raise ValueError('snapshot unavailable')
                 return dict(events=[],errors=[],dropped=0,native_camera=None,providers=[])
-            if diagnostic_failure == 'cleanup' and 'dispose' in expression: raise ValueError('observer release failed')
+            if diagnostic_failure == 'cleanup' and not repaired[0] and 'dispose' in expression: raise ValueError('observer release failed')
         def dispose(self): self.disposed = True
     witness = Witness()
+    repaired = [False]
+    deferred = []
     def reject(**kwargs): raise ValueError('backend unavailable')
-    viewer = SimpleNamespace(evaluate_handle=lambda script:witness,
+    viewer = SimpleNamespace(is_closed=lambda:False,evaluate_handle=lambda script:witness,
                              get_by_role=lambda *args,**kwargs:SimpleNamespace(click=reject))
     namespace = dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer',diagnostics=lambda page:{})
     exec(compile(ast.Module(body=selected,type_ignores=[]),'camera_evidence.py','exec'),namespace)
     monkeypatch.chdir(tmp_path)
     primary = error_type('original camera failure')
     with pytest.raises(error_type) as caught:
-        with namespace['_camera_failure_evidence'](viewer,'camera-case'): raise primary
-    assert caught.value is primary and witness.disposed
+        with namespace['_camera_failure_evidence'](viewer,'camera-case',defer_release=deferred.append): raise primary
+    assert caught.value is primary
+    assert witness.disposed is (diagnostic_failure != "cleanup")
+    repaired[0]=True
+    assert len(deferred)==1
+    deferred[0]();deferred[0]()
+    assert witness.disposed
     packet = json.loads(next(Path('build/browser-proof').glob('camera-failure-*.json')).read_text())
     assert packet['test'] == 'camera-case' and packet['failure']['message'] == str(primary)
     assert any('backend' in error for error in packet['capture_errors'])
@@ -860,11 +867,14 @@ def test_camera_evidence_success_does_not_publish_a_failure(tmp_path, monkeypatc
     tree = ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
     released = []
+    deferred = []
     witness = SimpleNamespace(evaluate=lambda expression:released.append('attach' if 'attach' in expression else 'observer'),dispose=lambda:released.append('handle'))
     namespace = dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer')
     exec(compile(ast.Module(body=selected,type_ignores=[]),'camera_evidence.py','exec'),namespace)
     monkeypatch.chdir(tmp_path)
-    with namespace['_camera_failure_evidence'](SimpleNamespace(evaluate_handle=lambda script:witness),'healthy'): pass
+    with namespace['_camera_failure_evidence'](SimpleNamespace(is_closed=lambda:False,evaluate_handle=lambda script:witness),'healthy',defer_release=deferred.append): pass
+    assert len(deferred)==1
+    deferred[0]()
     assert released == ['attach','observer','handle'] and not Path('build/browser-proof').exists()
 
 
@@ -876,17 +886,74 @@ def test_r157_camera_attachment_failure_retains_handle_for_release(tmp_path,monk
     tree=ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
     selected=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
     primary=error_type('attach failed after effect')
-    released=[]
+    released=[];deferred=[]
     def evaluate(expression):
         if 'attach' in expression: raise primary
         if 'dispose' in expression: released.append('observer')
         return dict(events=[],errors=[],dropped=0)
     witness=SimpleNamespace(evaluate=evaluate,dispose=lambda:released.append('handle'))
-    viewer=SimpleNamespace(evaluate_handle=lambda source:witness,get_by_role=lambda *args,**kwargs:SimpleNamespace(click=lambda **kwargs:None))
+    viewer=SimpleNamespace(is_closed=lambda:False,evaluate_handle=lambda source:witness,get_by_role=lambda *args,**kwargs:SimpleNamespace(click=lambda **kwargs:None))
     namespace=dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer',diagnostics=lambda page:{})
     exec(compile(ast.Module(body=selected,type_ignores=[]),'camera_evidence.py','exec'),namespace)
     monkeypatch.chdir(tmp_path)
     with pytest.raises(error_type) as caught:
-        with namespace['_camera_failure_evidence'](viewer,'attach-case'):
+        with namespace['_camera_failure_evidence'](viewer,'attach-case',defer_release=deferred.append):
             pytest.fail('A failed attachment cannot execute the camera interaction')
     assert caught.value is primary and released==['observer','handle']
+    assert len(deferred)==1
+    deferred[0]();assert released==['observer','handle']
+
+
+@pytest.mark.parametrize('stage',['listeners','handle'])
+@pytest.mark.parametrize('after',[False,True])
+def test_r161_diagnostic_finalizer_owns_failed_release_stages(tmp_path,monkeypatch,stage,after):
+    """Repair retries the retained exact stage and never queries a handle already disposed after effect."""
+    import ast,json
+    from contextlib import contextmanager
+    tree=ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
+    selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_camera_snapshot','_camera_failure_evidence')]
+    namespace=dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer')
+    exec(compile(ast.Module(body=selected,type_ignores=[]),'evidence.py','exec'),namespace)
+    counts={'listeners':0,'handle':0};pending=[1];disposed=[False];broken=[True];deferred=[]
+    error=RuntimeError('release stage')
+    def evaluate(expression):
+        assert not disposed[0], 'A disposed handle cannot repair listener cleanup'
+        if 'dispose' not in expression:return
+        counts['listeners']+=1
+        if stage=='listeners' and broken[0] and not after:raise error
+        pending[0]=0
+        if stage=='listeners' and broken[0]:raise error
+    def dispose():
+        assert pending[0]==0
+        counts['handle']+=1
+        if stage=='handle' and broken[0] and not after:raise error
+        disposed[0]=True
+        if stage=='handle' and broken[0]:raise error
+    witness=SimpleNamespace(evaluate=evaluate,dispose=dispose)
+    viewer=SimpleNamespace(evaluate_handle=lambda source:witness,is_closed=lambda:False)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(BaseExceptionGroup) as caught:
+        with namespace['_camera_failure_evidence'](viewer,'release-case',defer_release=deferred.append):pass
+    assert caught.value.exceptions==(error,)
+    assert len(deferred)==1
+    if stage=='listeners':assert not disposed[0] and counts['handle']==0
+    broken[0]=False;deferred[0]();deferred[0]()
+    assert pending[0]==0 and disposed[0]
+    assert counts==({'listeners':2,'handle':1} if stage=='listeners' else {'listeners':1,'handle':2})
+
+
+def test_r161_closed_page_reclaims_listeners_without_querying_dead_context(tmp_path,monkeypatch):
+    """Page destruction proves native retirement; the finalizer need not evaluate a destroyed context."""
+    import ast,json
+    from contextlib import contextmanager
+    tree=ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
+    selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_camera_snapshot','_camera_failure_evidence')]
+    namespace=dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer')
+    exec(compile(ast.Module(body=selected,type_ignores=[]),'evidence.py','exec'),namespace)
+    closed=[False];released=[];deferred=[]
+    def evaluate(expression):
+        assert not closed[0]
+    viewer=SimpleNamespace(evaluate_handle=lambda source:SimpleNamespace(evaluate=evaluate,dispose=lambda:released.append('handle')),is_closed=lambda:closed[0])
+    monkeypatch.chdir(tmp_path)
+    with namespace['_camera_failure_evidence'](viewer,'closed-context',defer_release=deferred.append):closed[0]=True
+    deferred[0]();assert released==['handle']

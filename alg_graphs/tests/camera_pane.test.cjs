@@ -646,3 +646,26 @@ test('R158 retired observer does not read failing model properties',()=>{
   assert.equal(reads,0);assert.equal(state.snapshot().errors.length,0);
   f.faults.release=null;state.dispose();
 });
+
+
+for(const result of ['throws','object'])test(`R162 unprintable observation errors remain bounded ${result}`,()=>{
+  const f=diagnosticFixture(),state=f.create();state.attach();
+  const foreign={toString(){if(result==='throws')throw Error('formatting failed');return {};}};
+  Object.defineProperty(f.model,'commit',{configurable:true,get(){throw foreign;}});
+  assert.doesNotThrow(()=>{for(let i=0;i<200;i++)for(const fn of f.slots[0])fn();});
+  const failed=state.snapshot();assert.equal(failed.errors.length,128);assert.equal(failed.dropped_errors,72);
+  assert.ok(failed.errors.every(message=>message==='Unprintable diagnostic error'));
+  Object.defineProperty(f.model,'commit',{value:{recovered:true},configurable:true});
+  for(const fn of f.slots[0])fn();assert.equal(state.snapshot().events.at(-1).value.recovered,true);
+  state.dispose();
+});
+
+
+test('R163 camera readiness rejects held revision and retired observers without draining providers',()=>{
+  const f=diagnosticFixture(),state=f.create();state.attach();
+  assert.equal(state.revision_ready(1),false);
+  assert.equal(state.revision_ready(0),true);
+  f.model.revision=1;assert.equal(state.revision_ready(1),true);
+  assert.equal(state.revision_ready(0),false);assert.equal(state.revision_ready(NaN),false);
+  state.dispose();assert.equal(state.revision_ready(1),false);
+});

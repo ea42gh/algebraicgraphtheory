@@ -1294,10 +1294,11 @@ else:
     state = pn.pane.HTML("")
     publications = [0]
     camera_capture = [0]
+    restore_completions = [0]
     def report(event=None):
         if event is not None:
             publications[0] += 1
-        payload = dict(camera_capture=camera_capture[0], camera_epoch=gui._camera_slider_epoch,
+        payload = dict(restore_completions=restore_completions[0], camera_capture=camera_capture[0], camera_epoch=gui._camera_slider_epoch,
                        camera_parameters=dict(r=gui.camera_r,azimuth=gui.camera_azimuth,elevation=gui.camera_elevation),
                        camera_commands=[dict(commit=item.commit,revision=item.revision,sequence=item.sequence) for item in gui._camera_slider_commits._initializers.values()],
                        height=gui.height, signal_edge_scalefactor=gui.vis.signal_edge_scalefactor, accepted_camera=gui.camera_params, camera_interactions=dict(gui._camera_interactions), last_relayout=gui._pane.relayout_data, global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
@@ -1315,6 +1316,11 @@ else:
         camera_capture[0] += 1
         report()
     capture_camera.on_click(capture_camera_state)
+    def restored_camera_state(event):
+        if gui.closed:return
+        restore_completions[0] += 1
+        report()
+    gui._restore_btn.on_click(restored_camera_state)
     watcher = gui._pane.param.watch(report, "object")
     gui._pane.param.watch(lambda event: report(), "relayout_data")
     gui.param.watch(lambda event: report(), "camera_r")
