@@ -964,3 +964,13 @@ only its own tracer, and rejects an already-active caller tracemalloc session.
 This measures wrapper preparation and extraction, excluding Bokeh publication,
 transport, end-to-end rendering and retained browser/GPU memory. Fresh pinned
 results and remaining limits are in [R152–R155 verification](viewer-r152-r155-results.md).
+
+
+R159 inventories every committed trace array path independently before either
+extractor runs. Each path is checked for complete trace/column keys, one exact
+buffer, original shape and dtype. Repeated buffers retain distinct paths and
+ambiguous wire keys are rejected. Validation runs outside timings and traced
+samples. Additive report fields source_columns_complete and
+expected_source_columns describe that preflight/postflight gate; they do not
+extend the measurement to transport or rendering. See the latest
+[R156–R159 results](viewer-r156-r159-results.md) for matched samples and limits.

@@ -242,6 +242,7 @@ def test_serialization_benchmark_preserves_payload_buffers_and_reports_raw_sampl
     assert report['baseline_revision'].startswith('85dbbdd')
     for row in report['records']:
         assert row['wire_and_source_buffer_identity_equal'] and row['original_figure_preserved']
+        assert row['source_columns_complete'] and row['expected_source_columns'] > 0
         assert all(len(samples)==3 and all(value>=0 for value in samples) for samples in row['timing_samples_us'].values())
         assert all(len(samples)==1 and samples[0]>=0 for samples in row['peak_samples_bytes'].values())
     import json
@@ -334,3 +335,79 @@ def test_serialization_benchmark_import_preserves_default_plotly_pane_selection(
     original=type(pn.panel(figure))
     importlib.reload(benchmark)
     assert type(pn.panel(figure)) is original
+
+
+@pytest.mark.parametrize('fault', ['all','one','swap','extra','duplicate'])
+def test_r159_benchmark_rejects_symmetric_source_column_faults(monkeypatch,fault):
+    """Both paths agreeing cannot certify missing, misrouted, extra or malformed source columns."""
+    import panel as pn
+    import alg_graphs.serialization_benchmark as benchmark
+    native=pn.pane.Plotly._get_sources_for_trace
+    def corrupt(trace,data,**kwargs):
+        native(trace,data,**kwargs)
+        if kwargs.get('parent_path') or not data:return
+        keys=list(data)
+        if fault=='all':data.clear()
+        elif fault=='one':data.pop(keys[0])
+        elif fault=='swap' and len(keys)>1:data[keys[0]],data[keys[1]]=data[keys[1]],data[keys[0]]
+        elif fault=='extra':data['__unexpected_source__']=data[keys[0]]
+        elif fault=='duplicate':data[keys[0]]=data[keys[0]]*2
+    monkeypatch.setattr(pn.pane.Plotly,'_get_sources_for_trace',staticmethod(corrupt))
+    with pytest.raises(RuntimeError,match='source|column'):
+        benchmark.run_serialization_benchmark(nodes=8,edges=10,repetitions=1,warmups=0,peak_samples=1)
+
+
+def test_r159_benchmark_rejects_symmetric_missing_trace_columns(monkeypatch):
+    """Dropping the same trace's entire column group in both paths cannot pass parity."""
+    import alg_graphs.serialization_benchmark as benchmark
+    native=benchmark._prepare
+    def corrupt(figure,reference):
+        payload,columns=native(figure,reference)
+        return payload,columns[:-1]
+    monkeypatch.setattr(benchmark,'_prepare',corrupt)
+    with pytest.raises(RuntimeError,match='source|column'):
+        benchmark.run_serialization_benchmark(nodes=8,edges=10,repetitions=1,warmups=0,peak_samples=1)
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+def test_r159_inventory_keeps_nested_repeated_buffer_paths_and_empty_traces(dimension):
+    """An independent per-path oracle preserves aliasing, metadata arrays and a trace without extracted columns."""
+    import numpy as np
+    import plotly.graph_objects as go
+    from alg_graphs.serialization_benchmark import _expected_columns,_check_pair
+    trace_type=go.Scatter3d if dimension==3 else go.Scatter
+    figure=go.Figure(trace_type(x=[0,1],y=[1,0]))
+    shared=np.arange(6,dtype=np.float32).reshape(2,3)
+    figure._data[0]['x']=np.array([0.,1.])
+    figure._data[0]['y']=np.array([1.,0.])
+    if dimension==3:figure._data[0]['z']=np.array([0.,0.])
+    figure._data[0]['meta']=[dict(first=shared),dict(second=shared)]
+    figure.add_trace(trace_type(x=[1,2],y=[2,3]))
+    expected=_expected_columns(figure._data)
+    keys={'x','y','meta.0.first','meta.1.second'}|({'z'} if dimension==3 else set())
+    assert expected[0].keys()==keys and not expected[1]
+    for key in ('meta.0.first','meta.1.second'):
+        array,shape,dtype=expected[0][key]
+        assert array is shared and shape==(2,3) and dtype==np.dtype('float32')
+    _check_pair(figure,figure.to_json(),expected)
+
+
+def test_r159_inventory_rejects_ambiguous_wire_paths():
+    """Distinct source paths that collapse to the provider's same wire key must not hide an array."""
+    import numpy as np
+    from alg_graphs.serialization_benchmark import _expected_columns
+    with pytest.raises(RuntimeError,match='Ambiguous'):
+        _expected_columns([dict(meta={'a.b':np.array([1]),'a':dict(b=np.array([2]))})])
+
+
+@pytest.mark.parametrize('mutation',['shape','dtype'])
+def test_r159_inventory_snapshots_shape_and_dtype_before_provider_effect(mutation):
+    """Metadata snapshots cannot change along with a provider-mutated source buffer."""
+    import numpy as np
+    from alg_graphs.serialization_benchmark import _expected_columns,_check_columns
+    array=np.arange(4,dtype=np.int64)
+    expected=_expected_columns([dict(x=array)])
+    if mutation=='shape':array.shape=(2,2)
+    else:array.dtype=np.float64
+    with pytest.raises(RuntimeError,match='shape or dtype'):
+        _check_columns([dict(x=[array])],expected)

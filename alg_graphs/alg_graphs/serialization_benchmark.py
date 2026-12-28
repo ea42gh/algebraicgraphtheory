@@ -50,30 +50,52 @@ def _prepare(figure, reference):
     return payload, columns
 
 
-def _source_buffers(value, result):
-    if isinstance(value, np.ndarray):
-        result[id(value)] = value
-    elif isinstance(value, dict):
-        for item in value.values():
-            _source_buffers(item, result)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            _source_buffers(item, result)
+def _expected_columns(traces):
+    """Inventory committed array paths without invoking either preparation path."""
+    inventory = []
+    for trace in traces:
+        columns = {}
+        pending = [((), trace)]
+        while pending:
+            path, value = pending.pop()
+            if isinstance(value, np.ndarray):
+                key = '.'.join(path)
+                if key in columns:
+                    raise RuntimeError('Ambiguous expected source column path')
+                columns[key] = (value, tuple(value.shape), value.dtype)
+            elif isinstance(value, dict):
+                pending.extend(((*path, str(key)), item) for key, item in value.items())
+            elif isinstance(value, (list, tuple)):
+                pending.extend(((*path, str(index)), item) for index, item in enumerate(value))
+        inventory.append(columns)
+    return inventory
 
 
-def _check_pair(figure, source_json, buffers):
+def _check_columns(columns, expected):
+    if len(columns) != len(expected):
+        raise RuntimeError('Preparation trace columns differ from expected source inventory')
+    for actual, source in zip(columns, expected):
+        if actual.keys() != source.keys():
+            raise RuntimeError('Preparation columns differ from expected source inventory')
+        for key, (buffer, shape, dtype) in source.items():
+            values = actual[key]
+            if not isinstance(values, (list, tuple)) or len(values) != 1:
+                raise RuntimeError('Preparation source column must contain exactly one buffer')
+            array = values[0]
+            if array is not buffer or array.shape != shape or array.dtype != dtype:
+                raise RuntimeError('Preparation did not preserve source buffer identity, shape or dtype')
+
+
+def _check_pair(figure, source_json, expected):
     before, a = _prepare(figure, True)
     retired, b = _prepare(figure, False)
+    # Compare each result with the committed source, then compare the paths.
+    # Symmetric omission/misrouting must fail before any timings are reported.
+    _check_columns(a, expected)
+    _check_columns(b, expected)
     encode = lambda payload: json.dumps(payload, cls=PlotlyJSONEncoder, sort_keys=True, allow_nan=False)
-    if encode(before) != encode(retired) or len(a) != len(b):
+    if encode(before) != encode(retired):
         raise RuntimeError('Preparation payloads differ')
-    for x, y in zip(a, b):
-        if x.keys() != y.keys():
-            raise RuntimeError('Preparation columns differ')
-        for key in x:
-            array = x[key][0]
-            if array is not y[key][0] or buffers.get(id(array)) is not array:
-                raise RuntimeError('Preparation did not preserve source buffer identity')
     if figure.to_json() != source_json:
         raise RuntimeError('Preparation mutated the original figure')
 
@@ -114,11 +136,10 @@ def run_serialization_benchmark(*, nodes=1000, edges=2000, dimensions=(2, 3),
             viewer.create_figure()
             figure = viewer.fig
             exported = figure.to_json()
-            buffers = {}
-            # Inspect the committed source, rather than a potentially copied
-            # public export, to establish actual numerical buffer ownership.
-            _source_buffers(figure._data, buffers)
-            _check_pair(figure, exported, buffers)
+            # Source paths, shape/dtype snapshots and exact arrays are acquired
+            # before either provider runs; repeated buffers keep distinct paths.
+            expected = _expected_columns(figure._data)
+            _check_pair(figure, exported, expected)
             for _ in range(warmups):
                 _prepare(figure, True)
                 _prepare(figure, False)
@@ -141,7 +162,7 @@ def run_serialization_benchmark(*, nodes=1000, edges=2000, dimensions=(2, 3),
                     finally:
                         tracemalloc.stop()
                     del prepared
-            _check_pair(figure, exported, buffers)
+            _check_pair(figure, exported, expected)
             before = statistics.median(timings['before'])
             retired = statistics.median(timings['retired'])
             records.append(dict(dimension=dimension, nodes=nodes, edges=edges,
@@ -150,6 +171,7 @@ def run_serialization_benchmark(*, nodes=1000, edges=2000, dimensions=(2, 3),
                 retired_peak_bytes=statistics.median(peaks['retired']),
                 timing_samples_us=timings, peak_samples_bytes=peaks,
                 wire_and_source_buffer_identity_equal=True, original_figure_preserved=True,
+                source_columns_complete=True, expected_source_columns=sum(map(len, expected)),
                 observed_reduction_percent=(100. * (1. - retired / before)) if before else None))
         finally:
             viewer.close()

@@ -105,3 +105,116 @@ acknowledged backend logs. Receipts match source 1f67dc0 and the independent
 coverage validator correctly rejects the failed invocation. The stricter close
 acknowledgement and its 24-case checks were committed with R157; this failed
 predecessor is not substituted for final-source qualification.
+
+## R159 — independent source-column correctness
+
+The benchmark builds an iterative per-trace array-path inventory directly from
+the committed figure before either provider runs. Each path records the exact
+buffer and snapshots its shape/dtype; each preparation is validated separately
+for complete trace/column keys and one buffer per column, then checked for wire
+parity and unchanged source export. Repeated buffers keep distinct paths, and
+ambiguous flattened wire paths fail. Inventory and validation are outside timed
+and traced regions. Additive report fields source_columns_complete and
+expected_source_columns expose the new gate.
+
+Six public negative controls fail on both old stacks: symmetric loss of all/one
+columns, buffer swapping, unexpected columns, duplicate column buffers and a
+missing trace column group. All pass after the correction. Eleven new tests also
+cover nested object lists, repeated buffers, empty-column traces, ambiguous paths
+and independently captured shape/dtype. All 29 benchmark tests pass per stack,
+including prior copying, CLI, tracing-ownership and failure-cleanup regressions.
+
+The companion invokes the actual harness, checks the added report fields and
+injects symmetric omission to establish rejection before timing. It executes on
+both actual core kernels, including twelve freshly captured camera packets per
+stack. Twenty-two final native cases pass on each stack: size geometry/close,
+original rapid camera/style publication, held provider ordering, failure evidence
+and the shipped browser benchmark/memory smoke. Every frontend record closes
+without errors and each app server acknowledges connections=0.
+
+The benchmark smoke uses its Chromium/CDP driver even when the enclosing pytest
+case is parameterized as WebKit. It checks both dimensions with twelve nodes,
+two edit samples and two memory cycles, closed hooks, zero visible canvases and
+separate heap/DOM/resource domains. Native WebKit control checks are separate.
+This is a functional browser-benchmark check, not a WebKit heap measurement,
+physical GPU measurement or representative latency/memory budget certification.
+
+### Quiet matched preparation samples
+
+All task-owned full suites, notebook runs, package checks and browser jobs finished
+before these sequential measurements. Each endpoint uses the same fixed
+1,000-node/2,000-edge graph, graph/layout seeds 19/23, ten warmups, 101 alternating
+pairs and five separate peak samples. The recorded source label is
+c913d1c+R159-working-tree. The frozen harness SHA256 is
+c0f64e3dffd2f7f1b0b7d2a2b456ac74b0a5d30ae53c5e6fd7da0c96980603e8.
+
+| Pinned stack / dimension | Reference median, microseconds | Retired median, microseconds | Reference / retired peak traced bytes | Expected columns |
+| --- | ---: | ---: | ---: | ---: |
+| Panel 1.11.0 / 2D | 383.739 | 231.000 | 89,448 / 53,744 | 8 |
+| Panel 1.11.0 / 3D | 425.654 | 269.972 | 92,272 / 56,568 | 10 |
+| Panel 1.12.0 / 2D | 385.101 | 174.140 | 89,320 / 53,616 | 8 |
+| Panel 1.12.0 / 3D | 322.054 | 172.566 | 92,144 / 56,440 | 10 |
+
+These samples show 36.6–54.8% less scoped preparation time and 35,704 fewer peak
+traced bytes for the previously retired copy. R159 strengthens validation; it
+does not change either measured preparation algorithm or establish a new viewer
+speedup. Medians/raw samples are observations, not confidence intervals or SLA
+thresholds. Total rendering latency, retained browser/GPU memory and hardware
+variation remain outside this measurement. Raw samples and final browser-driver
+reports stay ignored under build/quality/r159-*.
+
+## Final local qualification
+
+Both final full suites pass **2,719 Python tests**, zero failures/errors/skips.
+Both core-only kernels execute **all 65 notebooks**; each nonempty code cell
+executes, cell source matches its committed source (apart from the injected
+interpreter proof cell), and the source hashes agree. The 66-source inventory,
+including the template, passes with cleared outputs and Python metadata.
+All **958 JavaScript tests** pass. Current full-suite warnings include the two
+intentional NumPy shape/dtype mutation fault probes; existing Panel button_type,
+pyparsing and third-party pytest fixture deprecations remain visible.
+
+Both source/isolated-wheel checks pass with exact endpoint versions, all **35
+runtime files** byte-equal to source and the **4,611-byte README**. Pip reports
+no broken dependencies. The final delivered runtime/test/notebook manifest has
+44 matching files in both containers after portable newline normalization; the
+JS suite itself runs against the same committed tests on the Windows host.
+The final browser collection has 984 cases per engine, for 492-case hosted shards.
+
+| Work block | Python target checks per stack | Native cases per stack | Notebook evidence |
+| --- | ---: | ---: | --- |
+| R156 | 46 callback cases | 8 | Full companion, exact late/shared restoration |
+| R157 | 9 primary/attachment cases; 14 new JS histories | 32 | 16 observer recovery + 12 camera packets |
+| Follow-up CI close acknowledgement | Existing ownership regression | 24 | Runtime unchanged; wait matches true flag |
+| R158 | 15 actual notebook-consumer cases; 8 new JS histories | 36 | 4 bounded-error + 16 observer + 12 camera packets |
+| R159 | 29 benchmark cases | 22 | Real benchmark, omission rejection + 12 fresh camera packets |
+
+Selections overlap and include both dimensions/engines; rows are not counts of
+distinct additional CI cases. Earlier R157 repeats are superseded by r157-final.
+Executed copies, raw failures, source manifests, packet bundles, package outputs,
+backend logs and browser receipts remain ignored. No generated output, dependency
+floor change, license decision or upstream submission is committed.
+
+## Handoff and reassessed rating
+
+The ordered steps are committed separately on codex/viewer-r156-r159, following
+local verification. Canonical publication and native GitHub mirror synchronization
+follow this record. A new exact-head Actions result must be inspected after push;
+the failed predecessor is not final-source acceptance. The independent review
+commit d53e5db remains part of this history.
+
+**4.7/5**, increased from the independent review's 4.6 after closing its four
+reproduced findings with sensitive regressions and full local qualification.
+Runtime correctness 4.8, ownership/recovery 4.8, performance evidence 4.1,
+maintainability 4.5, tests 4.9, qualified compatibility 4.9 and release confidence
+4.6 total **32.6 / 7 = 4.66**, rounded. Hosted qualification of the new source is
+pending; this is not a five-star release or blanket dependency/platform claim.
+
+To improve further, qualify the exact pushed head, migrate the two raw size
+sliders after public-widget parity, reduce the remaining private Panel/Bokeh/
+Plotly integration through the documented retirement gates, and establish
+representative 2D/3D input-to-paint p50/p95 and retained-memory budgets. Native
+Windows/macOS focus, spoken screen readers and physical GPU lifecycle remain
+release gates. The original intermittent camera timeout is still unlocalized;
+these diagnostics do not claim a root cause or fix. Saved Panel PR candidates
+remain deferred, and the new local findings do not establish an upstream defect.
