@@ -6734,3 +6734,66 @@ def test_late_bokeh_registration_never_rewraps_existing_caller(monkeypatch):
     finally:
         ledger.clear()
         pane._cleanup(root)
+
+
+@pytest.mark.parametrize('shared_comm', [False, True])
+@pytest.mark.parametrize('guarded', [False, True])
+@pytest.mark.parametrize('retire', ['neither', 'first', 'second'])
+def test_owned_bokeh_disconnect_tracks_replacement_across_panes(shared_comm, guarded, retire):
+    """R153: same-document borrowed dispatch contexts cannot hide an owned physical route from exact disconnect."""
+    from bokeh.document import Document
+    from bokeh.models import Slider
+    from pyviz_comms import Comm
+    from alg_graphs.subscriptions import _OwnedBokeh, _Subscriptions
+    doc = Document()
+    model = Slider(start=0, end=10, value=0)
+    a, b = _OwnedBokeh(model), _OwnedBokeh(model)
+    calls = []
+    def caller(attr, old, new): calls.append(('caller', new))
+    def owned(attr, old, new): calls.append(('owned', new))
+    model.on_change('value', caller)
+    ledger = _Subscriptions()
+    if guarded:
+        ledger.change(a, 'value', owned)
+        disconnect = ledger.clear
+    else: disconnect = a.watch_change('value', owned)
+    comm = Comm()
+    first = a.get_root(doc, comm=comm)
+    second = b.get_root(doc, comm=comm if shared_comm else Comm())
+    try:
+        if retire == 'first': a._cleanup(first)
+        elif retire == 'second': b._cleanup(second)
+        disconnect()
+        disconnect()
+        assert len(model._callbacks['value']) == 1
+        model.value = 1
+        assert calls == [('caller', 1)]
+        a._cleanup(first)
+        b._cleanup(second)
+        assert model._callbacks['value'] == [caller]
+    finally:
+        ledger.clear()
+        a._cleanup(first)
+        b._cleanup(second)
+
+
+def test_owned_bokeh_dispatch_identity_index_does_not_retain_native_contexts():
+    """R153: trusted dispatcher lookup cannot keep retired root/callback/doc/comm graphs alive."""
+    from bokeh.document import Document
+    from bokeh.models import Slider
+    from pyviz_comms import Comm
+    from weakref import ref
+    import gc
+    from alg_graphs.subscriptions import _OwnedBokeh
+    model = Slider(start=0, end=10, value=0)
+    def caller(attr, old, new): pass
+    model.on_change('value', caller)
+    pane = _OwnedBokeh(model)
+    root = pane.get_root(Document(), comm=Comm())
+    wrapper = model._callbacks['value'][0]
+    reference = ref(wrapper)
+    pane._cleanup(root)
+    del wrapper
+    gc.collect()
+    assert reference() is None
+    assert model._callbacks['value'] == [caller]

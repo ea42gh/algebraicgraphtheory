@@ -453,3 +453,14 @@ release or rewrap existing caller callbacks. Before/after-effect acquisition
 failures retire and remove only the prepared owned route; caller dispatcher
 identity and notebook push behavior survive. Final-root cleanup removes the
 local callable wrapper. The supported minimum retains its legacy adapter.
+
+
+### R153 trusted dispatcher identity
+
+Current-stack disconnect recognizes actual upstream dispatchers observed through
+owned pane root ledgers, including a replacement supplied by another owned pane.
+The cross-pane index uses weak values keyed by identity; it does not retain
+models, callbacks or sessions. Caller decorators and copied attributes cannot
+transfer ownership. Direct and guarded callbacks are physically removed after
+same-document Comm changes and partial cleanup. This does not expand the
+single-document GUI mounting contract or certify every raw-model display layout.

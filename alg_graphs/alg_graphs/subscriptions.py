@@ -3,7 +3,7 @@
 from contextlib import ExitStack
 from functools import wraps
 from types import FunctionType
-from weakref import WeakMethod, WeakSet, ref
+from weakref import WeakMethod, WeakSet, WeakValueDictionary, ref
 import panel as pn
 from .lifecycle import CleanupErrors, parameter_watchers, unwatch_all
 
@@ -86,6 +86,10 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
     class _OwnedBokeh(pn.pane.Bokeh):
         """Use Panel's root-owned wrappers and preserve exact caller callbacks."""
 
+        # Weak dispatcher identities, not pane/model/session ownership. Only
+        # objects obtained from actual owned root ledgers enter this index.
+        _root_dispatchers = WeakValueDictionary()
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self._callback_contexts = {}
@@ -95,6 +99,8 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
             model = super()._get_model(doc, root, parent, comm)
             if root is not None:
                 self._callback_contexts[root.ref['id']] = (doc, comm)
+                for dispatcher in self._callback_wrappers.get(root.ref['id'], ()):
+                    self._root_dispatchers[id(dispatcher)] = dispatcher
             return model
 
         def _cleanup(self, root=None):
@@ -138,14 +144,16 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
         def _disconnect_change(self, model, attribute, callback):
             # Only actual upstream ledger objects identify dispatchers. Caller
             # decorators and copied function metadata cannot transfer ownership.
-            wrappers = {id(wrapper): wrapper
-                        for group in self._callback_wrappers.values()
-                        for wrapper in group}
             for current in list(model._callbacks.get(attribute, [])):
                 original = current
-                while id(original) in wrappers:
-                    original = wrappers[id(original)].callback
-                original = self._unwrap_local_dispatch(original)
+                while True:
+                    if self._root_dispatchers.get(id(original)) is original:
+                        original = original.callback
+                        continue
+                    unwrapped = self._unwrap_local_dispatch(original)
+                    if unwrapped is original:
+                        break
+                    original = unwrapped
                 if original is callback:
                     model.remove_on_change(attribute, current)
 else:
