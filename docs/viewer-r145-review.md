@@ -304,3 +304,15 @@ Native Windows/macOS focus and spoken screen-reader/GPU lifecycle checks remain
 release qualifications. Computed outlines and headless Linux axe/keyboard checks
 do not establish clipping/contrast/AT behavior on every target desktop.
 The author retains license and release decisions.
+
+
+## Per-field assertion follow-up
+
+The [per-field plan](viewer-focus-outlines-plan.md) and
+[verification results](viewer-focus-outlines-results.md) record implementation
+of the non-blocking outline-coverage improvement identified in the repeat review.
+The shared audit now checks every marked stop in its existing snapshot and
+publishes a completed ledger only after successful full traversal. Native early-
+style/width faults, the accepted 2px boundary, single-control behavior and
+independent legacy sensitivity qualify it on both stacks/engines. The old
+last-field-only observation above remains dated evidence about 3cdb765.

@@ -54,6 +54,12 @@ panel before axe or keyboard traversal. Retain the lost-input and inconsistent
 identity controls; a passing audit of the default panel cannot qualify another
 tab. Keep requested/actual identity packets separate from unmodified axe output.
 See [R145 validation](docs/viewer-r145-results.md).
+The native keyboard audit asserts the computed outline at every marked control
+in the existing focus snapshot, before accepting it as reached. Keep missing-
+style, 1px rejection and accepted 2px boundary controls, including the single-
+control Camera panel. Completed focus ledgers are distinct from raw axe output
+and intentional legacy-mode fault artifacts. See [per-field verification](docs/viewer-focus-outlines-results.md).
+
 
 Viewer lifecycle changes also require the close/collection interactions in
 `notebooks/viewer_step6_lifecycle.ipynb`: close a child and standalone renderer

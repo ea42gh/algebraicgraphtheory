@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.ui
 TABS = ["General", "Signal", "Camera", "Nodes", "Edges", "Dense"]
+MIN_FOCUS_OUTLINE_WIDTH = 2
 
 
 @pytest.mark.parametrize("tab", TABS)
@@ -49,6 +50,7 @@ def _audit_tab_accessibility(viewer,tab_name,test_id):
     # must not consume a fixed allowance intended for the viewer's own inputs.
     candidates = viewer.locator('input, select, textarea, button, a[href], summary, [tabindex]').count()
     reached = set()
+    observations = []
     first = None
     try:
         for step in range(candidates + 2):
@@ -59,19 +61,29 @@ def _audit_tab_accessibility(viewer,tab_name,test_id):
                   return e;}""")
             state = viewer.evaluate("""first => {let e=document.activeElement;
               while(e?.shadowRoot?.activeElement) e=e.shadowRoot.activeElement;
-              return {value:e?.dataset?.gvTestFocus ?? null, repeated:e===first};}""", first)
+              const value=e?.dataset?.gvTestFocus??null;
+              const style=value===null?null:getComputedStyle(e),width=style?parseFloat(style.outlineWidth):NaN;
+              return {value,repeated:e===first,element_id:e?.id||null,outline_style:style?.outlineStyle??null,
+                outline_width:Number.isFinite(width)?width:null,rendered:value!==null&&e.getClientRects().length>0};}""", first)
             value = state['value']
             if value is not None:
-                reached.add(int(value))
+                index=int(value)
+                assert (state['rendered'] and state['outline_style'] not in ('none','hidden')
+                        and state['outline_width'] is not None and math.isfinite(state['outline_width'])
+                        and state['outline_width']>=MIN_FOCUS_OUTLINE_WIDTH), f'Insufficient focus outline in {tab_name} control {index}: {state}'
+                observations.append(dict(index=index,element_id=state['element_id'],outline_style=state['outline_style'],
+                                         outline_width=state['outline_width'],rendered=state['rendered']))
+                reached.add(index)
             if len(reached) == total or (step and state['repeated']):
                 break
     finally:
         if first is not None:
             first.dispose()
     assert reached == set(range(total)), f'Keyboard missed controls in {tab_name}: {set(range(total)) - reached}'
-    if total:
-        focused = critical.filter(visible=True).all()[int(value)]
-        assert focused.evaluate("e => {const s=getComputedStyle(e); return s.outlineStyle!=='none' && parseFloat(s.outlineWidth)>=2;}")
+    report=dict(requested_tab=tab_name,header_id=header_id,panel_id=panel_id,minimum_width=MIN_FOCUS_OUTLINE_WIDTH,
+                control_count=total,reached=sorted(reached),observations=observations)
+    (folder/f'focus-{name}.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+    return report
 
 
 def test_tabs_support_arrow_home_end_and_visible_keyboard_focus(viewer):
@@ -4682,3 +4694,63 @@ def test_r145_full_audit_waits_for_imported_panel_css(viewer,request,monkeypatch
     _audit_tab_accessibility(viewer,'Nodes',request.node.nodeid)
     assert released==[True]
     assert viewer.evaluate('()=>r145Inputs')==[dict(trusted=True,loaded=True)]
+
+
+@pytest.mark.parametrize(('tab_name','mode'),
+    [pytest.param(name,'none',id=f'{name.lower()}-none') for name in TABS]
+    +[pytest.param('General','thin',id='general-thin'),pytest.param('General','minimum',id='general-minimum')])
+def test_focus_outline_audit_checks_early_control(viewer,tab_name,mode,request,monkeypatch):
+    """The real audit must reject missing/1px early outlines, accept 2px, and restore only the owned CSS property in either dimension."""
+    from hashlib import sha256
+    from playwright.sync_api import Keyboard
+    viewer.evaluate('()=>{window.focusOutlineFault={target:null,visits:[],injections:0};}')
+    native_press=Keyboard.press
+    def style_first_control(keyboard,key,*args,**kwargs):
+        value=native_press(keyboard,key,*args,**kwargs)
+        if keyboard is viewer.keyboard and key=='Tab':
+            viewer.evaluate("""mode=>{
+              let e=document.activeElement;while(e?.shadowRoot?.activeElement)e=e.shadowRoot.activeElement;
+              const index=e?.dataset?.gvTestFocus;if(index===undefined)return;
+              const f=focusOutlineFault;f.visits.push(Number(index));
+              if(f.target)return;
+              const before=getComputedStyle(e);f.before={style:before.outlineStyle,width:parseFloat(before.outlineWidth)};
+              f.target=e;f.index=Number(index);f.property=mode==='none'?'outline-style':'outline-width';
+              f.previous=e.style.getPropertyValue(f.property);f.priority=e.style.getPropertyPriority(f.property);
+              f.hadStyle=e.hasAttribute('style');f.installed=mode==='none'?'none':mode==='thin'?'1px':'2px';
+              e.style.setProperty(f.property,f.installed,'important');f.injections++;
+              const after=getComputedStyle(e);f.after={style:after.outlineStyle,width:parseFloat(after.outlineWidth)};
+            }""",mode)
+        return value
+    monkeypatch.setattr(Keyboard,'press',style_first_control)
+    report=None
+    try:
+        if mode=='minimum':
+            report=_audit_tab_accessibility(viewer,tab_name,request.node.nodeid)
+        else:
+            with pytest.raises(AssertionError,match='Insufficient focus outline') as error:
+                _audit_tab_accessibility(viewer,tab_name,request.node.nodeid)
+    finally:
+        packet=viewer.evaluate("""()=>{
+          const f=focusOutlineFault;let restored=false;
+          if(f.target&&f.target.style.getPropertyValue(f.property)===f.installed&&f.target.style.getPropertyPriority(f.property)==='important'){
+            if(f.previous)f.target.style.setProperty(f.property,f.previous,f.priority);else f.target.style.removeProperty(f.property);
+            if(!f.hadStyle&&f.target.style.length===0)f.target.removeAttribute('style');restored=true;
+          }
+          let active=document.activeElement;while(active?.shadowRoot?.activeElement)active=active.shadowRoot.activeElement;
+          return {index:f.index,injections:f.injections,visits:f.visits,before:f.before,after:f.after,restored,
+            last_index:active?.dataset?.gvTestFocus??null};
+        }""")
+        packet['control_count']=viewer.get_by_role('tabpanel',name=tab_name,exact=True).locator('[data-gv-test-focus]').count()
+        folder=Path('build/browser-accessibility');folder.mkdir(parents=True,exist_ok=True)
+        (folder/('fault-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(mode=mode,requested_tab=tab_name,**packet)),encoding='utf-8')
+    assert packet['injections']==1 and packet['restored']
+    assert packet['before']['style'] not in ('none','hidden') and packet['before']['width']>=2
+    count=packet['control_count']
+    assert count>=1
+    if mode=='minimum':
+        assert packet['after']['width']==2 and report['control_count']==count
+        assert any(row['index']==packet['index'] and row['outline_width']==2 for row in report['observations'])
+    else:
+        assert (packet['after']['style']=='none' if mode=='none' else packet['after']['width']==1)
+        assert packet['visits']==[packet['index']]
+        assert f"control {packet['index']}" in str(error.value)
