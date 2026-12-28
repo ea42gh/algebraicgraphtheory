@@ -1,16 +1,17 @@
 # Current viewer status
 
 This is the shared contributor entry point from README and AGENTS. For the latest
-corrective work, use the [implementation plan](viewer-focus-outlines-plan.md) and
-[validation results](viewer-focus-outlines-results.md). The results own exact source
+corrective work, use the [implementation plan](viewer-r146-r148-plan.md) and
+[validation results](viewer-r146-r148-results.md). The results own exact source
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r145-review.md) confirms the R145 audit
-correction and records remaining release qualification, with fresh review checks
-separated from the implementation record. The validation results include the
-completed full hosted qualification and delivery closeout. Earlier review reports and
-remediation results in docs are dated evidence, not an active queue.
+The latest [independent review](viewer-focus-outlines-review.md) records the
+per-field audit findings addressed by the active plan. The linked results
+distinguish completed checks for an exact source revision, predecessor evidence,
+and pending hosted runs. Read their recorded source and run status before treating
+checks as qualification. Earlier review reports and remediation results in docs
+are dated evidence, not an active queue.
 [Historical handoffs](archive/viewer-handoffs.md) preserve the old contributor
 notes and README index explicitly as history.
 

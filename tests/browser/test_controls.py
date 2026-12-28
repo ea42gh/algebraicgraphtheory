@@ -4407,6 +4407,10 @@ def test_r140_documentation_navigation_reaches_current_evidence(page,entrypoint)
     status_url=origin+'docs/viewer-status.md'
     expect(page).to_have_url(status_url)
     expect(page.get_by_role('heading',level=1)).to_have_text('Current viewer status')
+    summary=' '.join(page.locator('body').inner_text().split()).casefold()
+    assert 'completed full hosted qualification' not in summary
+    assert 'predecessor' in summary and re.search(r'\b(?:pending|in-progress)\b',summary)
+    assert re.search(r'\b(?:exact|final)[ -]source\b',summary)
     for role in ['implementation plan','validation results','independent review','dependency compatibility','Historical handoffs']:
         link=page.get_by_role('link',name=role,exact=True)
         destination=urljoin(status_url,link.get_attribute('href'))

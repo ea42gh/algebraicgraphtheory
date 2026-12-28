@@ -325,3 +325,15 @@ def test_r147_notebook_rejects_non_object_focus_ledgers(inspect_focus_ledger,led
     """The optional JSON input must be an object before individual fields are inspected."""
     with pytest.raises(AssertionError):
         inspect_focus_ledger(ledger)
+
+
+
+def test_r148_shared_status_delegates_source_qualification_to_results():
+    """The durable contributor entry point must not promote pending source results into unconditional hosted completion."""
+    import re
+    from pathlib import Path
+    text=(Path(__file__).resolve().parents[1]/'docs/viewer-status.md').read_text(encoding='utf-8')
+    summary=' '.join(text.split()).casefold()
+    assert 'completed full hosted qualification' not in summary
+    assert 'predecessor' in summary and re.search(r'\b(?:pending|in-progress)\b',summary)
+    assert re.search(r'\b(?:exact|final)[ -]source\b',summary)
