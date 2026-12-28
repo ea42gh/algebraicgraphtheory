@@ -20,6 +20,12 @@ def test_tab_has_no_wcag_a_aa_violations(viewer, tab, request):
 
 def _audit_tab_accessibility(viewer,tab_name,test_id):
     """Audit the requested native panel, retaining actual axe and keyboard results."""
+    from hashlib import sha256
+    from tempfile import NamedTemporaryFile
+    folder=Path('build/browser-accessibility');folder.mkdir(parents=True,exist_ok=True)
+    name=sha256(test_id.encode()).hexdigest()[:16]
+    ledger=folder/f'focus-{name}.json'
+    ledger.unlink(missing_ok=True)
     tab(viewer,tab_name)
     header=viewer.get_by_role('tab',name=tab_name,exact=True)
     header_id=header.get_attribute('id');panel_id=header.get_attribute('aria-controls')
@@ -31,9 +37,6 @@ def _audit_tab_accessibility(viewer,tab_name,test_id):
     panel=viewer.get_by_role('tabpanel',name=tab_name,exact=True)
     expect(panel).to_have_attribute('id',panel_id)
     result = Axe().run(viewer, options={"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]}})
-    from hashlib import sha256
-    folder = Path("build/browser-accessibility"); folder.mkdir(parents=True, exist_ok=True)
-    name = sha256(test_id.encode()).hexdigest()[:16]
     (folder / f"axe-{name}.json").write_text(json.dumps(result.response, indent=2), encoding="utf-8")
     assert result.violations_count == 0, result.generate_report()
     (folder / f"panel-{name}.json").write_text(json.dumps(dict(
@@ -82,7 +85,14 @@ def _audit_tab_accessibility(viewer,tab_name,test_id):
     assert reached == set(range(total)), f'Keyboard missed controls in {tab_name}: {set(range(total)) - reached}'
     report=dict(requested_tab=tab_name,header_id=header_id,panel_id=panel_id,minimum_width=MIN_FOCUS_OUTLINE_WIDTH,
                 control_count=total,reached=sorted(reached),observations=observations)
-    (folder/f'focus-{name}.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+    temporary=None
+    try:
+        with NamedTemporaryFile(mode='w',encoding='utf-8',dir=folder,prefix=f'focus-{name}-',suffix='.tmp',delete=False) as output:
+            temporary=Path(output.name)
+            json.dump(report,output,indent=2,allow_nan=False)
+        temporary.replace(ledger)
+    finally:
+        if temporary is not None:temporary.unlink(missing_ok=True)
     return report
 
 
@@ -4754,3 +4764,57 @@ def test_focus_outline_audit_checks_early_control(viewer,tab_name,mode,request,m
         assert (packet['after']['style']=='none' if mode=='none' else packet['after']['width']==1)
         assert packet['visits']==[packet['index']]
         assert f"control {packet['index']}" in str(error.value)
+
+
+@pytest.mark.parametrize('failure',['before-traversal','outline','publication'])
+def test_r146_repeated_audit_invalidates_only_owned_success_and_recovers(viewer,request,monkeypatch,failure):
+    """R146: a failed same-identity invocation must not expose old success or temporary output, and a healthy retry must recover."""
+    from hashlib import sha256
+    from playwright.sync_api import Keyboard
+    folder=Path('build/browser-accessibility');name=sha256(request.node.nodeid.encode()).hexdigest()[:16]
+    ledger=folder/f'focus-{name}.json';history=folder/f'r146-history-{name}.json'
+    packet=dict(failure=failure,recovered=False)
+    try:
+        healthy=_audit_tab_accessibility(viewer,'General',request.node.nodeid)
+        assert json.loads(ledger.read_text(encoding='utf-8'))==healthy
+        history.write_text('unrelated historical evidence',encoding='utf-8')
+        viewer.evaluate('()=>{window.r146Outline=null;}')
+        native_press=Keyboard.press;native_replace=Path.replace;publications=[]
+        def fail_before_traversal(*args,**kwargs):
+            raise RuntimeError('R146 pre-traversal sentinel')
+        def press(keyboard,key,*args,**kwargs):
+            value=native_press(keyboard,key,*args,**kwargs)
+            if keyboard is viewer.keyboard and key=='Tab':
+                viewer.evaluate("""()=>{let e=document.activeElement;while(e?.shadowRoot?.activeElement)e=e.shadowRoot.activeElement;
+                  if(window.r146Outline||e?.dataset?.gvTestFocus===undefined)return;
+                  window.r146Outline={e,value:e.style.getPropertyValue('outline-width'),priority:e.style.getPropertyPriority('outline-width'),had:e.hasAttribute('style')};
+                  e.style.setProperty('outline-width','1px','important');}""")
+            return value
+        def fail_publication(path,target):
+            if Path(target)==ledger:
+                publications.append(str(path));raise OSError('R146 publication sentinel')
+            return native_replace(path,target)
+        try:
+            with monkeypatch.context() as patch:
+                if failure=='before-traversal':patch.setitem(globals(),'tab',fail_before_traversal)
+                elif failure=='outline':patch.setattr(Keyboard,'press',press)
+                else:patch.setattr(Path,'replace',fail_publication)
+                expected=(RuntimeError,'R146 pre-traversal') if failure=='before-traversal' else ((AssertionError,'Insufficient focus outline') if failure=='outline' else (OSError,'R146 publication'))
+                with pytest.raises(expected[0],match=expected[1]):
+                    _audit_tab_accessibility(viewer,'General',request.node.nodeid)
+        finally:
+            packet['restored']=viewer.evaluate("""()=>{const f=window.r146Outline;if(!f)return null;
+              if(f.e.style.getPropertyValue('outline-width')!=='1px'||f.e.style.getPropertyPriority('outline-width')!=='important')return false;
+              if(f.value)f.e.style.setProperty('outline-width',f.value,f.priority);else f.e.style.removeProperty('outline-width');
+              if(!f.had&&!f.e.style.length)f.e.removeAttribute('style');return true;}""")
+            packet.update(stale_success=ledger.exists(),temporary_files=[p.name for p in folder.glob(f'focus-{name}-*.tmp')],
+                          unrelated_preserved=history.read_text(encoding='utf-8')=='unrelated historical evidence',publication_faults=len(publications))
+        assert not packet['stale_success'] and not packet['temporary_files'] and packet['unrelated_preserved']
+        if failure=='outline':assert packet['restored'] is True
+        if failure=='publication':assert len(publications)==1
+        recovered=_audit_tab_accessibility(viewer,'General',request.node.nodeid)
+        assert json.loads(ledger.read_text(encoding='utf-8'))==recovered
+        packet['recovered']=True
+    finally:
+        history.unlink(missing_ok=True)
+        (folder/f'freshness-{name}.json').write_text(json.dumps(packet,indent=2),encoding='utf-8')
