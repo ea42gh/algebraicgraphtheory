@@ -6,7 +6,7 @@ corrective work, use the [implementation plan](viewer-r149-r151-plan.md) and
 revisions, dependency snapshots, test counts, hosted conclusions and the rating;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r146-r148-review.md) records the
+The latest [independent review](viewer-r149-r151-review.md) records the
 implementation assessment and remaining issues. The linked results
 distinguish completed checks for an exact source revision, predecessor evidence,
 and pending hosted runs. Read their recorded source and run status before treating
