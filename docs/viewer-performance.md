@@ -937,3 +937,30 @@ r95-native-burst app/server fixture, r95-baseline-viewport.js and
 r95-burst-{minimum,current}-{chromium,webkit}.log. The committed regression
 source in viewport.test.cjs and test_controls.py provides portable structural /
 real-GUI coverage; the timing helper and raw reports are retained local artifacts.
+
+
+## Matched serialization preparation (R155)
+
+The committed installed-package harness replaces the ignored R150 comparison
+script. From the checkout run:
+
+```text
+python scripts/benchmark_serialization.py --revision YOUR_COMMIT --output build/benchmarks/serialization.json
+```
+
+A wheel-only installation can use `python -m alg_graphs.serialization_benchmark`
+with the same options. Defaults are 1,000 nodes, 2,000 edges, dimensions 2/3,
+graph/layout seeds 19/23, ten warmups, 101 alternating paired repetitions and five
+separate peak traced-allocation samples. Run while other heavy work is idle.
+The report includes raw samples, medians, versions, platform, source label and
+harness hash. There is no machine-time or byte threshold in CI.
+
+The historical recursion is an ordinary function confined to the benchmark,
+not a registered Pane subclass or a production fallback. Both paths use the same
+figure and supported nested array extraction; their wire payloads, original source
+buffers and unchanged figure export are checked before and after timing. Layout
+copying remains in both paths. The benchmark closes its viewer on failure, stops
+only its own tracer, and rejects an already-active caller tracemalloc session.
+This measures wrapper preparation and extraction, excluding Bokeh publication,
+transport, end-to-end rendering and retained browser/GPU memory. Fresh pinned
+results and remaining limits are in [R152–R155 verification](viewer-r152-r155-results.md).

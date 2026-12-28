@@ -230,3 +230,107 @@ def test_native_browser_memory_unavailable_is_not_zero(tmp_path,processes):
     assert result['native_renderer_rss_bytes'] is None
     assert result['native_gpu_process_rss_bytes'] is None
     assert result['gpu_memory_bytes'] is None
+
+
+
+def test_serialization_benchmark_preserves_payload_buffers_and_reports_raw_samples():
+    """R155: both dimensions retain the committed figure/buffers and expose reproducible paired sample counts."""
+    from alg_graphs.serialization_benchmark import run_serialization_benchmark
+    report = run_serialization_benchmark(nodes=8,edges=10,repetitions=3,warmups=1,peak_samples=1)
+    assert [row['dimension'] for row in report['records']] == [2,3]
+    assert report['graph_seed']==19 and report['layout_seed']==23
+    assert report['baseline_revision'].startswith('85dbbdd')
+    for row in report['records']:
+        assert row['wire_and_source_buffer_identity_equal'] and row['original_figure_preserved']
+        assert all(len(samples)==3 and all(value>=0 for value in samples) for samples in row['timing_samples_us'].values())
+        assert all(len(samples)==1 and samples[0]>=0 for samples in row['peak_samples_bytes'].values())
+    import json
+    json.dumps(report,allow_nan=False)
+
+
+@pytest.mark.parametrize('kwargs', [dict(nodes=0),dict(nodes=True),dict(edges=-1),dict(nodes=2,edges=2),
+    dict(repetitions=0),dict(warmups=-1),dict(peak_samples=0),dict(dimensions=[]),
+    dict(dimensions=[2,2]),dict(dimensions=[True]),dict(graph_seed=-1),dict(layout_seed=2**32)])
+def test_serialization_benchmark_rejects_invalid_experiment(kwargs):
+    """R155: invalid workload/sampling definitions fail rather than producing misleading reports."""
+    from alg_graphs.serialization_benchmark import run_serialization_benchmark
+    with pytest.raises(ValueError): run_serialization_benchmark(**kwargs)
+
+
+def test_serialization_benchmark_preserves_caller_tracemalloc_session():
+    """R155: the measurement cannot stop or reuse a caller-owned tracing session."""
+    import tracemalloc
+    from alg_graphs.serialization_benchmark import run_serialization_benchmark
+    tracemalloc.start()
+    try:
+        with pytest.raises(RuntimeError,match='existing tracemalloc'):
+            run_serialization_benchmark(nodes=8,edges=10,repetitions=1,warmups=0,peak_samples=1)
+        assert tracemalloc.is_tracing()
+    finally: tracemalloc.stop()
+
+
+def test_serialization_benchmark_detects_buffer_copy_and_closes_viewer(monkeypatch):
+    """R155: a buffer-copying provider must fail preflight and still dispose the created viewer."""
+    import panel as pn
+    import alg_graphs.serialization_benchmark as benchmark
+    native = pn.pane.Plotly._get_sources_for_trace
+    close = benchmark.GraphVisualization.close
+    closed = []
+    def copied(trace, data, **kwargs):
+        native(trace,data,**kwargs)
+        for values in data.values(): values[0] = values[0].copy()
+    def cleanup(viewer):
+        close(viewer)
+        closed.append(viewer.closed)
+    monkeypatch.setattr(pn.pane.Plotly,'_get_sources_for_trace',staticmethod(copied))
+    monkeypatch.setattr(benchmark.GraphVisualization,'close',cleanup)
+    with pytest.raises(RuntimeError,match='source buffer identity'):
+        benchmark.run_serialization_benchmark(nodes=8,edges=10,repetitions=1,warmups=0,peak_samples=1)
+    assert closed == [True]
+
+
+def test_serialization_benchmark_cli_works_outside_checkout(tmp_path):
+    """R155: the committed command uses installed imports and writes portable strict JSON outside the repository."""
+    import subprocess,sys,json
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[2]/'scripts/benchmark_serialization.py'
+    output = tmp_path/'result.json'
+    result = subprocess.run([sys.executable,str(script),'--nodes','8','--edges','10','--dimensions','2',
+        '--repetitions','2','--warmups','0','--peak-samples','1','--output',str(output)],cwd=tmp_path,capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    report=json.loads(output.read_text())
+    assert report['records'][0]['original_figure_preserved']
+    assert len(report['records'])==1 and report['repetitions']==2
+
+
+
+def test_serialization_benchmark_releases_tracing_on_measurement_failure(monkeypatch):
+    """R155: a provider failure during peak sampling stops only the benchmark tracer and closes its viewer."""
+    import tracemalloc
+    import alg_graphs.serialization_benchmark as benchmark
+    prepare = benchmark._prepare
+    close = benchmark.GraphVisualization.close
+    closed = []
+    def fail(figure, reference):
+        if tracemalloc.is_tracing(): raise OSError('sampling provider failed')
+        return prepare(figure,reference)
+    def cleanup(viewer):
+        close(viewer)
+        closed.append(viewer.closed)
+    monkeypatch.setattr(benchmark,'_prepare',fail)
+    monkeypatch.setattr(benchmark.GraphVisualization,'close',cleanup)
+    with pytest.raises(OSError,match='sampling provider failed'):
+        benchmark.run_serialization_benchmark(nodes=8,edges=10,repetitions=1,warmups=0,peak_samples=1)
+    assert not tracemalloc.is_tracing() and closed==[True]
+
+
+def test_serialization_benchmark_import_preserves_default_plotly_pane_selection():
+    """R155: the historical reference cannot register a Pane subclass and change ordinary application rendering."""
+    import importlib
+    import panel as pn
+    import plotly.graph_objects as go
+    import alg_graphs.serialization_benchmark as benchmark
+    figure=go.Figure(go.Scatter(x=[0,1],y=[1,0]))
+    original=type(pn.panel(figure))
+    importlib.reload(benchmark)
+    assert type(pn.panel(figure)) is original

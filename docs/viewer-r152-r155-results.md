@@ -1,7 +1,7 @@
 # R152–R155 verification results
 
 Implements the [ordered plan](viewer-r152-r155-plan.md) after the
-[independent review](viewer-r149-r151-review.md). Work is in progress; positive
+[independent review](viewer-r149-r151-review.md). Local validation is complete; new-source hosted qualification is pending. Positive
 checks, intentional fault controls, inherited evidence and pending hosted runs
 are recorded separately. No upstream submission is made.
 
@@ -107,3 +107,107 @@ closed/error-free and every retained server log clean and acknowledged. Each lan
 has a 966-case complete disjoint union. Recomputing coverage from raw receipts
 matches the actual hosted coverage summary at the exact source SHA. This is
 predecessor evidence; the new remediation source needs its own hosted run.
+
+
+Final artifact inspection found that the first diagnostic traversal produced
+empty provider lists despite valid camera snapshots. It used the wrong Bokeh
+index shape and omitted iterable child traversal. A new Node regression fails
+that collector and passes the root-index/iterator-aware collector. Native held
+and intentional-failure cases now require exactly one visible provider. The
+notebook additionally checks its identity, boolean flags and nonnegative pending
+count, rejects the earlier empty-provider packets on both stacks, and accepts
+12 corrected frozen packets per stack. The final twenty-case native selections
+and seven diagnostic Python checks pass again. Full Python/notebook validation
+is repeated after the test-only refinement; it does not change benchmark runtime
+code or claim a camera queue fix.
+
+## R155 — committed matched preparation benchmark
+
+The installed module alg_graphs.serialization_benchmark and root script
+scripts/benchmark_serialization.py reproduce the historical-copy/retired
+comparison without a build/quality source dependency, Git execution or dynamic
+code reconstruction. The historical recursion is an ordinary benchmark function,
+not a registered Pane subclass. Source buffer ownership, equal wire payloads and
+an unchanged original export are checked before and after timing. Raw timing and
+peak samples, seeds, repetition counts, environment and harness hash are reported.
+Viewer/tracing cleanup also runs on measurement failure; an existing caller
+tracemalloc session is rejected and preserved.
+
+Both stacks pass 18 benchmark regressions covering strict workload validation,
+payload/buffer correctness, deliberate provider copying, failure cleanup, tracing
+ownership, unchanged ordinary Pane selection, and a CLI run outside the checkout.
+An initial copying-provider fault fixture omitted recursive parent_path arguments;
+the fixture was corrected before the intended buffer-copy rejection was verified.
+The full companion executes the actual harness on both stacks. Eight affected
+native cases per stack pass, with all frontend records closed/error-free and both
+owned servers clean and acknowledged.
+
+Matched measurements ran sequentially after both complete Python/notebook jobs
+finished, with no other heavy local work. Each dimension uses the same fixed
+1,000-node/2,000-edge graph, seeds 19/23, ten warmups, 101 alternating paired
+repetitions, and five separately traced samples. The raw report source label is
+b97baf5+R155-working-tree; its harness hash matches the verified committed source.
+
+| Pinned stack / dimension | Before median, microseconds | Retired median, microseconds | Before / retired peak traced bytes |
+| --- | ---: | ---: | ---: |
+| Panel 1.11.0 / 2D | 376.004 | 230.780 | 89,448 / 53,744 |
+| Panel 1.11.0 / 3D | 395.517 | 255.690 | 92,272 / 56,568 |
+| Panel 1.12.0 / 2D | 297.537 | 149.414 | 89,320 / 53,616 |
+| Panel 1.12.0 / 3D | 306.670 | 162.396 | 92,144 / 56,440 |
+
+These observations show roughly 37–50% less scoped preparation time and 35,704
+fewer peak traced bytes in these samples. They do not measure total viewer update
+latency, retained memory, network effects or GPU resources. The small notebook
+experiment verifies the function/schema; the quiet CLI report supplies the matched
+measurement. No timing/allocation threshold is used as a correctness gate.
+
+## Final local qualification and handoff
+
+Both final full suites pass **2,682 Python tests per stack**, zero failures/errors/
+skips. Every one of the **64 notebooks per stack** executes with the actual
+core-only interpreter; source hashes match canonical LF files, and both
+65-source notebook inventories (including the template) pass. All **936** shipped
+JavaScript tests pass. Both package/source/isolated-wheel checks pass with exact
+core versions and **35 matching runtime files**, including the new benchmark
+module, plus the 4,611-byte README. Browser source collection contains **974 cases
+per engine**, to be partitioned into 487-case hosted shards.
+
+| Ordered step | Targeted regressions per stack | Native cases per stack | Notebook check |
+| --- | ---: | ---: | --- |
+| R152 | 36 | 8 | Full companion, core-only kernel |
+| R153 | 49 | 8 | Full companion plus same-document different-Comm disconnect |
+| R154 | 7 Python plus bounded-observer JavaScript | 20 | Full companion plus 12 frozen native diagnostic packets per stack |
+| R155 | 18 | 8 | Full companion invokes the committed harness |
+
+Step browser selections overlap; the table is not a count of distinct additional
+CI cases. Each final native selection preserves strict frontend/backend cleanup.
+Generated traces, JUnit, JSON, measurements, sensitivity controls and executed
+notebooks remain ignored under build/quality/r152-*, r153-*, r154-* and r155-*.
+The runtime/test/notebook manifest is frozen; final documentation navigation
+passes three Python and four native cases per stack, with closed/error-free
+frontend records. Diagnostic bundle inspection establishes field coverage and
+observed values, not independent source/stack provenance. No generated output or license decision is committed.
+
+The ordered commits are pushed on codex/viewer-r152-r155 through canonical GitLab
+and its native GitHub mirror. Inspect the new branch's exact-source Actions run;
+its twelve-job browser/core/coverage qualification is **pending**, separate from
+the fully audited predecessor run. Public APIs, minimum dependency pins and root
+bounds are unchanged. No upstream issue or PR is submitted.
+
+## Reassessed rating and remaining limits
+
+**4.6/5**, improved from the review's 4.5, conditional on the verified Linux
+endpoints. Runtime 4.8, ownership/recovery 4.8, performance 4.0, maintainability
+4.5, tests 4.9, compatibility 4.8 and release confidence 4.6 total **32.4 / 7 =
+4.63**, rounded. The confirmed acquisition/disconnect regressions are closed,
+negative controls establish sensitivity, and the matched harness is reusable.
+
+The original intermittent camera timeout is still not attributed or claimed
+fixed; bounded evidence and deterministic provider histories now make further
+investigation practical. Exact dispatcher lookup classifies only observed owned
+root ledgers, not arbitrary foreign private wrappers. The raw size-control
+adapter and other private integration still have documented retirement gates.
+End-to-end 2D/3D latency/retained-memory budgets, native Windows/macOS focus,
+spoken screen readers and physical GPU lifecycle remain release work. The author
+retains license/release decisions. A higher rating requires closing those gates
+and auditing the new complete hosted matrix rather than adding passing repeats.

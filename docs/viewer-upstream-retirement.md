@@ -48,3 +48,13 @@ Plotly.js submissions require a standalone react/relayout/uirevision case outsid
 Panel. Public transaction requirements may be API requests. No actionable Param
 or HoloViews defect is established; HoloViews is not the active rendering path.
 Old transport/GridBox queue patches are retired and must not be reintroduced.
+
+
+R152–R155 retains the two-size-slider migration as a later retirement option.
+The current late-callback path uses public hold instead of rewrapping caller
+registries; exact replacement lookup is limited to dispatchers actually observed
+through owned root ledgers. This is not a new guarantee for arbitrary caller-
+written or foreign private dispatchers. The camera timeout remains unlocalized;
+new bounded evidence and held-provider controls do not establish an upstream
+Panel/Plotly/WebKit defect. The matched copy comparison is now a committed
+benchmark with an isolated historical reference, not a restored production copy.

@@ -246,7 +246,8 @@ requires both successful receipts for all four lanes at the exact source SHA,
 identical inventories within each lane, disjoint selected cases, complete union,
 and actual passed calls for every selected case. Collection-only, skipped,
 failed, missing, duplicate or wrong-source receipts cannot qualify execution.
-The current full inventory contains 966 cases per lane, 483 per shard. Local
+R151 qualified 966 cases per lane. R152–R155 adds size and camera evidence
+coverage: the current inventory contains 974 cases per lane, 487 per shard. Local
 reduced selections test the mechanism; they do not establish full hosted coverage.
 The preceding unsharded run exhausted both WebKit jobs; see the dated
 [R149–R151 results](viewer-r149-r151-results.md) for completed and pending evidence.
