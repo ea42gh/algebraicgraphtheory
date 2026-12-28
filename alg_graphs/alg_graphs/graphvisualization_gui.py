@@ -9,7 +9,6 @@ import networkx as nx
 import panel as pn
 import param
 from bokeh.model import Model as BkModel
-from bokeh.models import Slider as BkSlider, TextInput as BkTextInput
 try:
     import plotly.graph_objects as go
 except ImportError:  # pragma: no cover - absent required dependency
@@ -18,7 +17,7 @@ except ImportError:  # pragma: no cover - absent required dependency
 from .lifecycle import CleanupErrors, CleanupRetries, _GUIControlCleanup, parameter_watchers, unwatch_all, cleanup_pass
 from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
-from .subscriptions import _OwnedBokeh, _Subscriptions
+from .subscriptions import _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .slider_commits import _CameraSliderCommits
 from .accessibility import PRIMARY_ACTION_STYLE, _AccessibleViewerRow
@@ -328,13 +327,11 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             'signal_bar_width': {'throttled': True, 'bar_color': self._slider_bar_color},
         }
 
-        self._height_widget = BkSlider(title='Height', start=100, end=2000, value=int(self.height), step=1, bar_color=self._slider_bar_color)
-        self._width_widget = BkSlider(title='Width', start=100, end=2000, value=int(self.width), step=1, bar_color=self._slider_bar_color)
+        self._height_widget = make_widget(pn.widgets.IntSlider, 'Height', start=100, end=2000, value=int(self.height), step=1, bar_color=self._slider_bar_color)
+        self._width_widget = make_widget(pn.widgets.IntSlider, 'Width', start=100, end=2000, value=int(self.width), step=1, bar_color=self._slider_bar_color)
         self._camera_r_widget = make_widget(pn.widgets.FloatSlider, 'Camera r', start=0, end=20, value=float(self.camera_r), step=0.1, bar_color=self._slider_bar_color)
         self._camera_az_widget = make_widget(pn.widgets.FloatSlider, 'Camera azimuth', start=-360, end=360, value=float(self.camera_azimuth), step=1.0, bar_color=self._slider_bar_color)
         self._camera_el_widget = make_widget(pn.widgets.FloatSlider, 'Camera elevation', start=-90, end=90, value=float(self.camera_elevation), step=1.0, bar_color=self._slider_bar_color)
-        self._height_pane = _OwnedBokeh(self._height_widget)
-        self._width_pane = _OwnedBokeh(self._width_widget)
         self._camera_r_pane = self._camera_r_widget
         self._camera_az_pane = self._camera_az_widget
         self._camera_el_pane = self._camera_el_widget
@@ -362,8 +359,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             pn.Param(self, parameters=['reset_layout', 'layout'], show_name=False),
             self._force3d_button,
             pn.Row(self._settings_load_widget, self._settings_download_widget),
-            self._height_pane,
-            self._width_pane
+            self._height_widget,
+            self._width_widget
         )
         self._help_message_pane = pn.pane.HTML(
             "",
@@ -812,16 +809,13 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             'edge_signal_enable', 'edge_signal_colorize', 'edge_signal_width', 'edge_signal_width_scale',
             'node_signal_cmap', 'edge_signal_cmap', 'node_signal_height_scale',
         ], onlychanged=False)
-        if not hasattr(self, '_cb_height'):
-            self._cb_height = lambda attr, old, new: self._on_height_change_bk(attr, old, new)
-            self._cb_width = lambda attr, old, new: self._on_width_change_bk(attr, old, new)
         if hasattr(self, '_force3d_button'):
             self._subscriptions.click(self._force3d_button, self._on_force3d_button)
         if hasattr(self, '_camera_force3d_button'):
             self._subscriptions.click(self._camera_force3d_button, self._on_force3d_button)
         if hasattr(self, '_height_widget'):
-            self._subscriptions.change(self._height_pane, 'value_throttled', self._cb_height)
-            self._subscriptions.change(self._width_pane, 'value_throttled', self._cb_width)
+            self._subscriptions.watch(self._height_widget, self._on_height_change, 'value_throttled')
+            self._subscriptions.watch(self._width_widget, self._on_width_change, 'value_throttled')
         if hasattr(self, '_camera_r_widget'):
             for widget in (self._camera_r_widget, self._camera_az_widget, self._camera_el_widget):
                 self._subscriptions.watch(widget, self._on_camera_widget_change, ['value', 'value_throttled'])
@@ -1825,12 +1819,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if old != new:
             self._reset_save_feedback()
             self._trace(f"slider el mouse {float(new):.3f}")
-
-    def _on_height_change_bk(self, attr, old, new):
-        self._on_height_change(type('E', (), {'new': new}))
-
-    def _on_width_change_bk(self, attr, old, new):
-        self._on_width_change(type('E', (), {'new': new}))
 
     def _set_widget_value_silent(self, widget, value):
         """Project once, suppressing only owned feedback; observer failures propagate."""

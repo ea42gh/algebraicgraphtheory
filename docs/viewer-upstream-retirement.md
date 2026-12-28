@@ -50,7 +50,7 @@ or HoloViews defect is established; HoloViews is not the active rendering path.
 Old transport/GridBox queue patches are retired and must not be reintroduced.
 
 
-R152–R155 retains the two-size-slider migration as a later retirement option.
+The two-size-slider migration is now implemented; see the adapter retirement results.
 The current late-callback path uses public hold instead of rewrapping caller
 registries; exact replacement lookup is limited to dispatchers actually observed
 through owned root ledgers. This is not a new guarantee for arbitrary caller-
@@ -58,3 +58,12 @@ written or foreign private dispatchers. The camera timeout remains unlocalized;
 new bounded evidence and held-provider controls do not establish an upstream
 Panel/Plotly/WebKit defect. The matched copy comparison is now a committed
 benchmark with an isolated historical reference, not a restored production copy.
+
+
+## Size-control retirement update
+
+Both raw Bokeh dispatch subclasses and their weak identity indexes are deleted.
+Height/Width use Panel IntSlider and Param subscriptions on both endpoints. The
+historical R151–R156 mechanism descriptions above explain prior source; they are
+not an active adapter inventory. Full GUI cross-document parity remains outside
+the current contract. Other retirement gates remain active; no upstream PR is filed.

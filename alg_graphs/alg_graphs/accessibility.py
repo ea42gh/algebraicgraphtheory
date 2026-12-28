@@ -66,8 +66,8 @@ def _field_model_ids(owner, root_id):
     result["node_textfont"] = list(dict.fromkeys(
         identity for field in ("color", "size", "family")
         for identity in result.get("node_textfont." + field, [])))
-    result["height"] = [owner._height_widget.id]
-    result["width"] = [owner._width_widget.id]
+    add("height", owner._height_widget)
+    add("width", owner._width_widget)
     return result
 
 
@@ -199,7 +199,6 @@ class _AccessibleViewerRow(_LifecycleRow):
                 entry = getattr(owner, attribute)._models.get(root_id)
                 if entry is not None:
                     focus_buttons.append(entry[0].id)
-            # Raw Bokeh sliders use their live frontend title, not a cached label.
             for field, attr in {"node_color":"_node_color_widget", "edge_color":"_edge_color_widget",
                                 "node_textfont.color":"_node_textfont_color_widget"}.items():
                 picker = getattr(owner, attr)._models.get(root_id)

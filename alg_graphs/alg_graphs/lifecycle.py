@@ -598,8 +598,6 @@ def cleanup_components(components, roots):
         for root in roots:
             result = errors.run(component._cleanup, root)
             deferred |= result is CleanupRetries._DEFERRED
-        if hasattr(component, "_callback_context"):
-            component._callback_context = None
     errors.raise_if_any()
     if deferred:
         return CleanupRetries._DEFERRED

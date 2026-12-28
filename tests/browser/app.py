@@ -1,3 +1,9 @@
+import param
+from alg_graphs.widget_compat import set_widget_label
+
+def commit_size(widget,value):
+    with param.edit_constant(widget):widget.value_throttled=value
+
 import panel as pn
 if 'retirement_probe' in pn.state.session_args:
     import json
@@ -300,14 +306,14 @@ elif 'recovery_step' in pn.state.session_args:
                     return original(parameters,*args,**kwargs)
                 attribute='watch'
             else:
-                target=ledger.watch(caller,lambda event:None,'value');button=owner._force3d_button;pane=owner._height_pane
+                target=ledger.watch(caller,lambda event:None,'value');button=owner._force3d_button;size_widget=owner._height_widget
                 def provider(parameters,watcher):
                     if watcher is target:
                         if after:original(parameters,watcher)
                         try:
                             if phase=='watch':ledger.watch(caller,lambda event:None,'value')
                             elif phase=='click':ledger.click(button,lambda event:None)
-                            else:ledger.change(pane,'value_throttled',lambda *args:None)
+                            else:ledger.watch(size_widget,lambda event:None,'value_throttled')
                         except RuntimeError as error:
                             assert 'releasing' in str(error);rejected.append(error)
                         else:raise AssertionError('Release accepted a new owned route')
@@ -391,23 +397,15 @@ elif 'recovery_step' in pn.state.session_args:
             mode=pn.state.session_args['phase'][0].decode()
             owner._disconnect_watchers();captured=[];foreign=[]
             primary=KeyboardInterrupt('expected native registration') if cancel else ValueError('expected native registration')
-            if mode in ('watch','click'):
-                source=owner._color_text_widgets['node_color'] if mode=='watch' else owner._force3d_button
-                source.param.watch(lambda e:foreign.append(e.new),'value' if mode=='watch' else 'clicks')
+            if mode in ('watch','click','change'):
+                source={'watch':owner._color_text_widgets['node_color'],'click':owner._force3d_button,'change':owner._height_widget}[mode]
+                source.param.watch(lambda e:foreign.append(e.new),{'watch':'value','click':'clicks','change':'value_throttled'}[mode])
                 target=param.parameterized.Parameters;attribute='watch';original=target.watch
                 def provider(parameters,*args,**kwargs):
                     if parameters.self is source:
                         if after:captured.append(original(parameters,*args,**kwargs))
                         raise primary
                     return original(parameters,*args,**kwargs)
-            else:
-                source=owner._height_pane.object;source.on_change('value_throttled',lambda a,o,n:foreign.append(n))
-                target=type(source);attribute='on_change';original=target.on_change
-                def provider(model,name,*callbacks):
-                    if model is source and name=='value_throttled':
-                        if after:original(model,name,*callbacks);captured.extend(callbacks)
-                        raise primary
-                    return original(model,name,*callbacks)
             setattr(target,attribute,provider)
             try:
                 try:owner._install_watchers()
@@ -421,7 +419,7 @@ elif 'recovery_step' in pn.state.session_args:
             elif mode=='click':
                 before=owner.force_3d;source.clicks+=1;assert owner.force_3d==before
             else:
-                before=owner.height;source.trigger('value_throttled',source.value,source.value+10);assert owner.height==before
+                before=owner.height;commit_size(source,source.value+10);assert owner.height==before
             assert len(foreign)==1
             owner._install_watchers();host.append(owner.view())
             publish(dict(phase='recovered',drained=True,error=type(primary).__name__))
@@ -445,8 +443,9 @@ elif 'recovery_step' in pn.state.session_args:
                     return original(parameters,watcher)
                 param.parameterized.Parameters.unwatch=provider
                 restores.append(lambda:setattr(param.parameterized.Parameters,'unwatch',original))
-            elif phase=='watch':
-                source=next(iter(owner._color_text_widgets.values()));original=param.parameterized.Parameters.watch
+            elif phase in ('watch','change'):
+                source=next(iter(owner._color_text_widgets.values())) if phase=='watch' else owner._height_widget
+                original=param.parameterized.Parameters.watch
                 def provider(parameters,*args,**kwargs):
                     if parameters.self is source:
                         if not after:owner.close()
@@ -456,9 +455,9 @@ elif 'recovery_step' in pn.state.session_args:
                     return original(parameters,*args,**kwargs)
                 param.parameterized.Parameters.watch=provider
                 restores.append(lambda:setattr(param.parameterized.Parameters,'watch',original))
-            elif phase in ('click','change'):
-                source=owner._force3d_button if phase=='click' else owner._height_pane
-                attribute='on_click' if phase=='click' else 'watch_change';original=getattr(source,attribute)
+            elif phase=='click':
+                source=owner._force3d_button
+                attribute='on_click';original=getattr(source,attribute)
                 def provider(*args,**kwargs):
                     if not after:owner.close()
                     result=original(*args,**kwargs)
@@ -808,7 +807,7 @@ elif 'remediation' in pn.state.session_args:
             from alg_graphs.widget_compat import set_widget_label,displayed_param_widgets
             set_widget_label(gui._node_size_widget,'')
             set_widget_label(displayed_param_widgets(gui.tab_signal_vis)['signal_node_color'],'')
-            gui._height_widget.title=''
+            set_widget_label(gui._height_widget,'')
         clear_labels.on_click(clear_review_labels)
         extra_views = [clear_labels]
     if mode == 'r57':
@@ -1152,7 +1151,7 @@ elif 'remediation' in pn.state.session_args:
             from alg_graphs.widget_compat import set_widget_label, displayed_param_widgets
             set_widget_label(gui._node_size_widget,'Radius (mm)')
             set_widget_label(displayed_param_widgets(gui.tab_signal_vis)['signal_node_color'],'Stem tint')
-            gui._height_widget.title='Plot height (px)'
+            set_widget_label(gui._height_widget,'Plot height (px)')
             payload = dict(renamed=True)
         elif mode == 'r52':
             from alg_graphs import compute_shortest_paths

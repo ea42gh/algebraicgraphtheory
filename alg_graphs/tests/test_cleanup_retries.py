@@ -8,6 +8,10 @@ from alg_graphs import GraphVisualizationGUI
 from alg_graphs.lifecycle import parameter_watchers, unwatch_all
 from alg_graphs.subscriptions import _Subscriptions
 
+def _commit_size(widget,value):
+    with param.edit_constant(widget):widget.value_throttled=value
+
+
 
 def gui_fixture():
     return GraphVisualizationGUI(nx.path_graph(3), pos={i:(float(i),0.,.2*i) for i in range(3)},force_3d=True)
@@ -419,13 +423,14 @@ def test_r119_install_rolls_back_handles_acquired_across_terminal_close(monkeypa
             return result
         target=source;attribute='on_click'
     elif phase=='change':
-        pane=gui._height_pane;source=pane.object;source.on_change('value',lambda attr,old,new:external.append(new));original=pane.watch_change
-        def acquire(*args,**kwargs):
+        source=gui._height_widget;source.param.watch(lambda e:external.append(e.new),'value');original=param.parameterized.Parameters.watch
+        def acquire(parameters,*args,**kwargs):
+            if parameters.self is not source:return original(parameters,*args,**kwargs)
             if not after:gui.close()
-            result=original(*args,**kwargs)
+            result=original(parameters,*args,**kwargs)
             if after:gui.close()
             return result
-        target=pane;attribute='watch_change'
+        target=param.parameterized.Parameters;attribute='watch'
     else:
         original=gui._install_owned_watchers
         def acquire():
@@ -464,25 +469,16 @@ def test_r120_native_registration_failure_drains_only_prepared_callback(monkeypa
     """Native registration may throw after effect; failed installation must leave no active owned route."""
     gui=gui_fixture();gui.view().get_root(Document());gui._disconnect_watchers();captured=[]
     primary=error_type('native registration');foreign=[]
-    if mode in ('watch','click'):
-        source=gui._color_text_widgets['node_color'] if mode=='watch' else gui._force3d_button
-        parameter='value' if mode=='watch' else 'clicks'
-        source.param.watch(lambda e:foreign.append(e.new),parameter)
-        original=param.parameterized.Parameters.watch
-        def acquire(parameters,*args,**kwargs):
-            if parameters.self is source:
-                if after:captured.append(original(parameters,*args,**kwargs))
-                raise primary
-            return original(parameters,*args,**kwargs)
-        target=param.parameterized.Parameters;attribute='watch'
-    else:
-        source=gui._height_pane.object;source.on_change('value_throttled',lambda a,o,n:foreign.append(n));original=type(source).on_change
-        def acquire(model,attribute,*callbacks):
-            if model is source and attribute=='value_throttled':
-                if after:original(model,attribute,*callbacks);captured.extend(callbacks)
-                raise primary
-            return original(model,attribute,*callbacks)
-        target=type(source);attribute='on_change'
+    source={'watch':gui._color_text_widgets['node_color'],'click':gui._force3d_button,'change':gui._height_widget}[mode]
+    parameter={'watch':'value','click':'clicks','change':'value_throttled'}[mode]
+    source.param.watch(lambda e:foreign.append(e.new),parameter)
+    original=param.parameterized.Parameters.watch
+    def acquire(parameters,*args,**kwargs):
+        if parameters.self is source:
+            if after:captured.append(original(parameters,*args,**kwargs))
+            raise primary
+        return original(parameters,*args,**kwargs)
+    target=param.parameterized.Parameters;attribute='watch'
     with monkeypatch.context() as scoped:
         scoped.setattr(target,attribute,acquire)
         with pytest.raises(error_type) as caught:gui._install_watchers()
@@ -493,11 +489,10 @@ def test_r120_native_registration_failure_drains_only_prepared_callback(monkeypa
     elif mode=='click':
         before=gui.force_3d;source.clicks+=1;assert gui.force_3d==before
     else:
-        before=gui.height;source.trigger('value_throttled',source.value,source.value+10);assert gui.height==before
+        before=gui.height;_commit_size(source,source.value+10);assert gui.height==before
     assert len(foreign)==1
     gui._install_watchers();gui.close();gui.close()
-    if mode!='change':assert all(not any(w is c for w in parameter_watchers(source)) for c in captured)
-    else:assert all(not any(w is c for w in source._callbacks.get('value_throttled',[])) for c in captured)
+    assert all(not any(w is c for w in parameter_watchers(source)) for c in captured)
 
 
 @pytest.mark.parametrize('after',[False,True])
@@ -627,8 +622,8 @@ def test_r123_release_rejects_new_registration_before_native_effect(monkeypatch,
     """A release provider cannot add a different owned route behind the clear snapshot."""
     gui=gui_fixture();gui._disconnect_watchers();ledger=getattr(gui,ledger_name)
     source=pn.widgets.TextInput();foreign=[];source.param.watch(lambda e:foreign.append(e.new),'value')
-    button=gui._force3d_button;pane=gui._height_pane;model=pane.object
-    before_watchers=list(parameter_watchers(source));before_clicks=list(parameter_watchers(button));before_changes=list(model._callbacks.get('value_throttled',[]))
+    button=gui._force3d_button;model=gui._height_widget
+    before_watchers=list(parameter_watchers(source));before_clicks=list(parameter_watchers(button));before_changes=list(parameter_watchers(model))
     target=ledger.watch(source,lambda event:None,'value');unwatch=param.parameterized.Parameters.unwatch;rejected=[]
     def release(parameters,watcher):
         if watcher is target:
@@ -636,7 +631,7 @@ def test_r123_release_rejects_new_registration_before_native_effect(monkeypatch,
             try:
                 if mode=='watch':ledger.watch(source,lambda event:None,'value')
                 elif mode=='click':ledger.click(button,lambda event:None)
-                else:ledger.change(pane,'value_throttled',lambda *args:None)
+                else:ledger.watch(model,lambda event:None,'value_throttled')
             except RuntimeError as error:
                 assert 'releasing' in str(error);rejected.append(error)
             else:raise AssertionError('Release accepted a new owned registration')
@@ -652,7 +647,7 @@ def test_r123_release_rejects_new_registration_before_native_effect(monkeypatch,
     assert not ledger._disconnectors and not ledger._callbacks and not gui._cleanup_retries.pending_count
     assert parameter_watchers(source)==before_watchers
     assert parameter_watchers(button)==before_clicks
-    assert model._callbacks.get('value_throttled',[])==before_changes
+    assert all(any(w is old for old in before_changes) for w in parameter_watchers(model))
     source.value='caller after close';assert foreign==['caller after close']
 
 
@@ -716,39 +711,24 @@ def test_r124_failed_registration_is_inert_before_physical_release(monkeypatch,m
     """Failed registration stays retired while exact unwatch is pending and after provider repair."""
     gui=gui_fixture();gui._disconnect_watchers();captured=[];foreign=[]
     primary=error_type('registration');cleanup=RuntimeError('release')
-    if mode in ('watch','click'):
-        source=gui._color_text_widgets['node_color'] if mode=='watch' else gui._force3d_button
-        parameter='value' if mode=='watch' else 'clicks'
-        source.param.watch(lambda e:foreign.append(e.new),parameter)
-        register=param.parameterized.Parameters.watch;unregister=param.parameterized.Parameters.unwatch
-        def emit(value):
-            if mode=='watch':source.value=value
-            else:source.clicks+=1
-        def acquire(parameters,*args,**kwargs):
-            if parameters.self is source:
-                captured.append(register(parameters,*args,**kwargs));emit('#123456');raise primary
-            return register(parameters,*args,**kwargs)
-        def release(parameters,watcher):
-            if any(watcher is w for w in captured):
-                if release_after:unregister(parameters,watcher)
-                raise cleanup
-            return unregister(parameters,watcher)
-        target=param.parameterized.Parameters;add='watch';remove='unwatch'
-    else:
-        source=gui._height_pane.object
-        source.on_change('value_throttled',lambda a,o,n:foreign.append(n))
-        register=type(source).on_change;unregister=type(source).remove_on_change
-        def emit(value):source.trigger('value_throttled',source.value,source.value+10)
-        def acquire(model,name,*callbacks):
-            if model is source and name=='value_throttled':
-                register(model,name,*callbacks);captured.extend(callbacks);emit(None);raise primary
-            return register(model,name,*callbacks)
-        def release(model,name,*callbacks):
-            if model is source and any(any(c is owned for owned in captured) for c in callbacks):
-                if release_after:unregister(model,name,*callbacks)
-                raise cleanup
-            return unregister(model,name,*callbacks)
-        target=type(source);add='on_change';remove='remove_on_change'
+    source={'watch':gui._color_text_widgets['node_color'],'click':gui._force3d_button,'change':gui._height_widget}[mode]
+    parameter={'watch':'value','click':'clicks','change':'value_throttled'}[mode]
+    source.param.watch(lambda e:foreign.append(e.new),parameter)
+    register=param.parameterized.Parameters.watch;unregister=param.parameterized.Parameters.unwatch
+    def emit(value):
+        if mode=='watch':source.value=value
+        elif mode=='click':source.clicks+=1
+        else:_commit_size(source,source.value_throttled+10)
+    def acquire(parameters,*args,**kwargs):
+        if parameters.self is source:
+            captured.append(register(parameters,*args,**kwargs));emit('#123456');raise primary
+        return register(parameters,*args,**kwargs)
+    def release(parameters,watcher):
+        if any(watcher is w for w in captured):
+            if release_after:unregister(parameters,watcher)
+            raise cleanup
+        return unregister(parameters,watcher)
+    target=param.parameterized.Parameters;add='watch';remove='unwatch'
     before=(gui.vis.node_color,gui.force_3d,gui.height)
     def leaves(error):return [leaf for child in error.exceptions for leaf in leaves(child)] if isinstance(error,BaseExceptionGroup) else [error]
     with monkeypatch.context() as scoped:
@@ -791,7 +771,6 @@ def test_r124_clear_retires_all_callbacks_before_first_release(monkeypatch,error
 @pytest.mark.parametrize('mode',['watch','click','change'])
 def test_r124_delivery_starts_only_after_registration_returns(monkeypatch,mode):
     """Acquisition-time events are ignored; a successful registration then delivers normally."""
-    from alg_graphs.subscriptions import _OwnedBokeh
     from bokeh.models import Slider
     ledger=_Subscriptions();events=[]
     if mode=='watch':
@@ -811,14 +790,14 @@ def test_r124_delivery_starts_only_after_registration_returns(monkeypatch,mode):
         ledger.click(source,lambda e:events.append('after'));assert not events
         source.clicks+=1
     else:
-        source=Slider(start=0,end=10,value=1);pane=_OwnedBokeh(source);native=type(source).on_change
-        def acquire(model,name,*callbacks):
-            result=native(model,name,*callbacks)
-            if model is source:source.trigger('value_throttled',1,2)
+        source=pn.widgets.IntSlider(start=0,end=10,value=1);native=param.parameterized.Parameters.watch
+        def acquire(parameters,*args,**kwargs):
+            result=native(parameters,*args,**kwargs)
+            if parameters.self is source:_commit_size(source,2)
             return result
-        monkeypatch.setattr(type(source),'on_change',acquire)
-        ledger.change(pane,'value_throttled',lambda *e:events.append('after'));assert not events
-        source.trigger('value_throttled',1,3)
+        monkeypatch.setattr(param.parameterized.Parameters,'watch',acquire)
+        ledger.watch(source,lambda e:events.append('after'),'value_throttled');assert not events
+        _commit_size(source,3)
     assert events==['after'];ledger.clear()
 
 

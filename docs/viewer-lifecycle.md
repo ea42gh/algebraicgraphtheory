@@ -96,9 +96,8 @@ cleanup; explicit `close()` is the deterministic release point when an output or
 browser disappears without kernel-side cleanup notification.
 
 Cleanup removes a `pn.state._views` entry only when that entry belongs to the
-owned component itself. A shared parent entry and comm survive. The GUI's raw
-Bokeh sliders retain Panel's existing single-document mounting limitation;
-this API does not introduce simultaneous cross-document GUI mounting.
+owned component itself. A shared parent entry and comm survive. The size controls now use public Panel widgets. The complete GUI's existing
+single-document mounting contract remains until multi-document parity is qualified.
 
 The compatibility boundary uses Panel's model/comm cleanup, internal callback
 handle lists, root registry, and Bokeh document/model APIs. Repeat mounted tests
@@ -473,3 +472,13 @@ can restore an inactive function revealed by another owned pane's upstream
 wrapper; it never strips an active local context or a caller decorator. Late
 registration and cross-pane cleanup are tested together in both orders. This
 keeps the existing minimum legacy scope and single-document GUI limitation.
+
+
+### Size adapter retirement
+
+The raw Bokeh pane/dispatch compatibility classes described in the historical
+R152–R156 sections above are deleted. Height/Width now use public Panel widgets
+and the same guarded Param subscription ownership as other controls. Caller
+Param watchers survive disconnect/close; no local Bokeh callback table, root
+wrapper ledger or dispatcher index is used for these controls. See the
+[retirement results](viewer-adapter-retirement-results.md) for verified scope.

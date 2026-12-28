@@ -6,6 +6,13 @@ import param
 import json
 
 from alg_graphs.graphvisualization_gui import GraphVisualizationGUI
+from alg_graphs.lifecycle import parameter_watchers
+from alg_graphs.widget_compat import get_widget_label, set_widget_label
+
+def _commit_size(widget, value):
+    with param.edit_constant(widget):
+        widget.value_throttled = value
+
 
 
 def _sample_graph():
@@ -1513,16 +1520,16 @@ def test_disconnect_and_reconnect_preserves_external_subscriptions(monkeypatch):
     gui._node_size_widget.param.watch(lambda e: external.append("widget"), "value")
     gui.vis.param.watch(lambda e: external.append("renderer"), "plotly_config")
     gui._pane.param.watch(lambda e: external.append("pane"), "relayout_data")
-    def height(attr, old, new):
+    def height(event):
         external.append("bokeh")
-    gui._height_widget.on_change("value_throttled", height)
+    gui._height_widget.param.watch(height,"value_throttled")
     calls = _observe_gui_updates(gui, monkeypatch)
     gui._disconnect_watchers()
     gui._disconnect_watchers()
     gui._node_size_widget.value = 29
     gui.vis.param.trigger("plotly_config")
     gui._pane.relayout_data = {"xaxis.range[0]": 0}
-    gui._height_widget.trigger("value_throttled", 400, 450)
+    _commit_size(gui._height_widget,450)
     assert external == ["widget", "renderer", "pane", "bokeh"]
     assert not calls["publish"]
     gui._install_watchers()
@@ -1552,22 +1559,22 @@ def test_partial_subscription_install_failure_can_retry(monkeypatch):
 
 
 
-def test_mounted_bokeh_subscriptions_reconnect_without_duplicate_callbacks(monkeypatch):
-    """Notebook dispatch wrappers must be removed by ownership, then restored once."""
+def test_mounted_size_subscriptions_reconnect_without_duplicate_callbacks(monkeypatch):
+    """Public Panel widgets keep one owned release route across repeated reconnects."""
     from bokeh.document import Document
     from pyviz_comms import Comm
-    gui = _owned_gui()
-    gui.view().get_root(Document(), comm=Comm())
-    for _ in range(3):
-        gui._disconnect_watchers()
-        assert not gui._height_widget._callbacks.get("value_throttled")
-        assert not gui._width_widget._callbacks.get("value_throttled")
-        gui._install_watchers()
-        gui._install_watchers()
-        assert len(gui._height_widget._callbacks["value_throttled"]) == 1
-    calls = _observe_gui_updates(gui, monkeypatch)
-    gui._height_widget.trigger("value_throttled", gui.height, gui.height + 1)
-    assert len(calls["publish"]) == 1
+    gui=_owned_gui();gui.view().get_root(Document(),comm=Comm())
+    try:
+        for _ in range(3):
+            gui._disconnect_watchers()
+            before=len(parameter_watchers(gui._height_widget))
+            gui._install_watchers();gui._install_watchers()
+            assert len(parameter_watchers(gui._height_widget))==before+1
+        calls=_observe_gui_updates(gui,monkeypatch)
+        _commit_size(gui._height_widget,gui.height+1)
+        assert len(calls['publish'])==1
+    finally:gui.close()
+
 
 
 def test_renderer_subscriptions_deliver_on_successive_gui_instances():
@@ -1588,12 +1595,12 @@ def test_disconnect_is_local_and_preserves_mounted_external_bokeh_callback():
     from pyviz_comms import Comm
     a, b = _owned_gui(), _owned_gui()
     external = []
-    a._height_widget.on_change("value_throttled", lambda attr, old, new: external.append(new))
+    a._height_widget.param.watch(lambda e:external.append(e.new),"value_throttled")
     a.view().get_root(Document(), comm=Comm())
     a._disconnect_watchers()
-    a._height_widget.trigger("value_throttled", 400, 450)
+    _commit_size(a._height_widget,450)
     assert external == [450]
-    assert len(a._height_widget._callbacks["value_throttled"]) == 1
+    assert any(w.fn.__module__==__name__ for w in parameter_watchers(a._height_widget))
     b._node_size_widget.value = 25
     assert list(next(t for t in b.vis.fig.data if b.vis._owns_trace(t, "nodes")).marker.size) == [25] * 3
 
@@ -1625,7 +1632,7 @@ def test_gui_close_detaches_owned_callbacks_and_preserves_external_observers(mou
     layout = gui.view()
     external = []
     widget.param.watch(lambda e: external.append("widget"), "value")
-    slider.on_change("value_throttled", lambda attr, old, new: external.append("bokeh"))
+    slider.param.watch(lambda e:external.append("bokeh"),"value_throttled")
     if mounted:
         layout.get_root(Document(), comm=Comm())
     gui.close(); gui.close()
@@ -1640,7 +1647,7 @@ def test_gui_close_detaches_owned_callbacks_and_preserves_external_observers(mou
     with pytest.raises(RuntimeError, match="closed"):
         layout.get_root(Document())
     widget.value = 25
-    slider.trigger("value_throttled", 400, 450)
+    _commit_size(slider,450)
     gui.width = 700
     gui.layout = nx.circular_layout
     gui._on_relayout(type("Event", (), {"new": {"scene.camera.eye.x": 99}}))
@@ -2251,87 +2258,8 @@ def test_gui_edge_only_updates_preserve_arrows_and_controls_refresh_dependencies
         gui.close()
 
 
-@pytest.mark.parametrize("kind", ["change", "event"])
-@pytest.mark.parametrize("mounted", [False, True])
-@pytest.mark.parametrize("late", [False, True])
-def test_owned_bokeh_cleanup_preserves_decorator_identity_and_order(kind, mounted, late):
-    """Cleanup preserves caller decoration and registration order before/after mounting."""
-    from functools import wraps
-    from bokeh.document import Document
-    from bokeh.events import ModelEvent
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh
-    model = Slider(start=0, end=10, value=0)
-    pane = _OwnedBokeh(model)
-    calls = []
-    class ApplicationEvent(ModelEvent):
-        event_name = "decorated_cleanup_test"
-    if kind == "change":
-        def base(attr, old, new): calls.append("body")
-    else:
-        def base(event): calls.append("body")
-    def decorate(callback, name):
-        @wraps(callback)
-        def decorated(*args):
-            calls.append(name)
-            return callback(*args)
-        return decorated
-    first = decorate(decorate(base, "inner"), "outer")
-    second = decorate(base, "second")
-    def register():
-        if kind == "change": model.on_change("value", first, second)
-        else: model.on_event(ApplicationEvent, first, second)
-    if not late: register()
-    root = pane.get_root(Document(), comm=Comm()) if mounted else None
-    if late: register()
-    try:
-        pane._cleanup(root)
-        pane._cleanup(root)
-        callbacks = model._callbacks["value"] if kind == "change" else model._event_callbacks[ApplicationEvent.event_name]
-        assert len(callbacks) == 2 and callbacks[0] is first and callbacks[1] is second
-        if kind == "change": model.value = 1
-        else: model._trigger_event(ApplicationEvent(model=model))
-        assert calls == ["outer", "inner", "body", "second", "body"]
-    finally:
-        pane._cleanup(root)
 
 
-@pytest.mark.parametrize("mounted", [False, True])
-@pytest.mark.parametrize("decorated_owned", [False, True])
-@pytest.mark.parametrize("cleanup_first", [False, True])
-def test_owned_bokeh_disconnect_distinguishes_decorators_of_the_same_function(mounted, decorated_owned, cleanup_first):
-    """Disconnect removes the exact owned callable while retaining an external wrapper of its base."""
-    from functools import wraps
-    from bokeh.document import Document
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh
-    calls = []
-    def base(attr, old, new): calls.append("body")
-    @wraps(base)
-    def owned(*args):
-        calls.append("owned")
-        base(*args)
-    @wraps(base)
-    def external(*args):
-        calls.append("external")
-        base(*args)
-    model = Slider(start=0, end=10, value=0)
-    model.on_change("value", external)
-    pane = _OwnedBokeh(model)
-    root = pane.get_root(Document(), comm=Comm()) if mounted else None
-    disconnect = pane.watch_change("value", owned if decorated_owned else base)
-    try:
-        if cleanup_first: pane._cleanup(root)
-        disconnect()
-        disconnect()
-        pane._cleanup(root)
-        assert model._callbacks["value"] == [external]
-        model.value = 1
-        assert calls == ["external", "body"]
-    finally:
-        pane._cleanup(root)
 
 
 @pytest.mark.parametrize("kind", ["change", "event"])
@@ -2351,139 +2279,31 @@ def test_gui_close_preserves_decorated_application_observers(kind, mounted):
     class ApplicationEvent(ModelEvent):
         event_name = "decorated_gui_close_test"
     if kind == "change":
-        def base(attr, old, new): calls.append("body")
+        def base(event): calls.append("body")
     else:
         def base(event): calls.append("body")
     @wraps(base)
     def external(*args):
         calls.append("decorator")
         base(*args)
-    if kind == "change": slider.on_change("value_throttled", external)
-    else: slider.on_event(ApplicationEvent, external)
+    slider.param.watch(external,"value_throttled" if kind=="change" else "value")
     if mounted: gui.view().get_root(Document(), comm=Comm())
     gui.close()
     gui.close()
-    if kind == "change": slider.trigger("value_throttled", 400, 450)
-    else: slider._trigger_event(ApplicationEvent(model=slider))
+    if kind == "change": _commit_size(slider,450)
+    else: slider.param.trigger("value")
     assert calls == ["decorator", "body"]
     del gui
     gc.collect()
     assert reference() is None
 
 
-@pytest.mark.parametrize("kind", ["change", "event"])
-def test_caller_wrapper_copying_dispatch_metadata_is_not_owned(kind):
-    """functools.wraps of an adapter wrapper does not transfer callback ownership."""
-    from functools import wraps
-    from bokeh.document import Document
-    from bokeh.events import ModelEvent
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh
-    model = Slider(start=0, end=10, value=0)
-    calls = []
-    class ApplicationEvent(ModelEvent):
-        event_name = "copied_dispatch_metadata_test"
-    if kind == "change":
-        def base(attr, old, new): calls.append("body")
-        model.on_change("value", base)
-    else:
-        def base(event): calls.append("body")
-        model.on_event(ApplicationEvent, base)
-    pane = _OwnedBokeh(model)
-    root = pane.get_root(Document(), comm=Comm())
-    group = model._callbacks["value"] if kind == "change" else model._event_callbacks[ApplicationEvent.event_name]
-    @wraps(group[0])
-    def external(*args): calls.append("external")
-    # New upstream dispatchers are callable objects with a generic signature.
-    # The caller still supplies a valid public Bokeh callback signature.
-    from inspect import signature
-    external.__signature__ = signature(base)
-    if kind == "change": model.on_change("value", external)
-    else: model.on_event(ApplicationEvent, external)
-    pane._cleanup(root)
-    group = model._callbacks["value"] if kind == "change" else model._event_callbacks[ApplicationEvent.event_name]
-    assert group == [base, external]
-    if kind == "change": model.value = 1
-    else: model._trigger_event(ApplicationEvent(model=model))
-    assert calls == ["body", "external"]
 
 
-@pytest.mark.parametrize("kind", ["change", "event"])
-def test_owned_dispatch_tracking_does_not_retain_wrappers(kind):
-    """The ownership index must not retain callback/doc/comm closure graphs."""
-    import gc
-    from weakref import ref
-    from bokeh.document import Document
-    from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh
-    if kind == "change":
-        def callback(attr, old, new): pass
-    else:
-        def callback(event): pass
-    from bokeh.models import Slider
-    from bokeh.events import ModelEvent
-    class ApplicationEvent(ModelEvent):
-        event_name = "dispatch_retention_test"
-    references = []
-    for _ in range(10):
-        model = Slider(start=0, end=10, value=0)
-        if kind == "change": model.on_change("value", callback)
-        else: model.on_event(ApplicationEvent, callback)
-        pane = _OwnedBokeh(model)
-        root = pane.get_root(Document(), comm=Comm())
-        group = model._callbacks["value"] if kind == "change" else model._event_callbacks[ApplicationEvent.event_name]
-        references.append(ref(group[0]))
-        pane._cleanup(root)
-        del group, root, pane, model
-
-    gc.collect()
-    assert all(reference() is None for reference in references)
 
 
-def test_owned_bokeh_cleanup_preserves_unhashable_callable_observer():
-    """Callable objects require no function metadata, hashing or unwrapping support."""
-    from dataclasses import dataclass
-    from bokeh.document import Document
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh
-    @dataclass
-    class Observer:
-        calls: list
-        def __call__(self, attr, old, new): self.calls.append(new)
-    observer = Observer([])
-    model = Slider(start=0, end=10, value=0)
-    model.on_change("value", observer)
-    pane = _OwnedBokeh(model)
-    root = pane.get_root(Document(), comm=Comm())
-    pane._cleanup(root)
-    assert model._callbacks["value"][0] is observer
-    model.value = 1
-    assert observer.calls == [1]
 
 
-def test_decorated_owned_callback_registered_before_mount_is_disconnected():
-    """A pre-mount decorated owned handler stays identifiable through nested dispatchers."""
-    from functools import wraps
-    from bokeh.document import Document
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh
-    def base(attr, old, new): pass
-    @wraps(base)
-    def decorated(*args): base(*args)
-    model = Slider(start=0, end=10, value=0)
-    pane = _OwnedBokeh(model)
-    disconnect = pane.watch_change("value", decorated)
-    root = pane.get_root(Document(), comm=Comm())
-    # Exercise a real second notebook mount, rather than a private factory.
-    second_root = pane.get_root(Document(), comm=Comm())
-    disconnect()
-    disconnect()
-    assert model._callbacks["value"] == []
-    pane._cleanup(root)
-    pane._cleanup(second_root)
 
 
 @pytest.mark.parametrize("dimension", [2, 3])
@@ -4474,11 +4294,11 @@ def test_accessibility_mounts_name_all_widgets_and_release_initializers(dimensio
     initializer = layout._accessibility_initializers[root.ref["id"]]
     assert "Load settings" in initializer.labels.values()
     assert {"Show nodes", "Node size"}.issubset(set(initializer.labels.values()))
-    assert (gui._height_widget.title, gui._width_widget.title) == ("Height", "Width")
-    assert initializer.fields["height"] == [gui._height_widget.id]
-    assert initializer.fields["width"] == [gui._width_widget.id]
-    assert gui._height_widget.id not in initializer.labels
-    assert gui._width_widget.id not in initializer.labels
+    assert (get_widget_label(gui._height_widget), get_widget_label(gui._width_widget)) == ("Height", "Width")
+    assert initializer.fields["height"] == [gui._height_widget._models[root.id][0].id]
+    assert initializer.fields["width"] == [gui._width_widget._models[root.id][0].id]
+    assert initializer.labels[gui._height_widget._models[root.id][0].id] == "Height"
+    assert initializer.labels[gui._width_widget._models[root.id][0].id] == "Width"
     gui.close(); gui.close()
     assert initializer.disposed and not layout._accessibility_initializers
 
@@ -5769,28 +5589,24 @@ def test_accessibility_label_ownership_tracks_added_and_retired_controls():
         gui.close()
 
 
-def test_accessibility_raw_slider_title_updates_preserve_caller_handlers():
-    """R51: raw Bokeh slider titles have the same owned label lifecycle."""
+def test_accessibility_size_labels_preserve_caller_handlers():
+    """Public slider labels use the same mounted identity and preserve caller label observers."""
     from bokeh.document import Document
     graph,pos=_sample_graph();gui=GraphVisualizationGUI(graph,pos=pos)
-    row=gui.view();row.get_root(Document())
-    slider=gui._height_widget
-    calls=[]
-    def external(attr,old,new):calls.append(new)
-    slider.on_change('title',external)
+    row=gui.view();root=row.get_root(Document());slider=gui._height_widget
+    calls=[];field='label' if 'label' in slider.param else 'name'
+    handle=slider.param.watch(lambda e:calls.append(e.new),field)
     try:
-        slider.title='Plot height (px)'
-        assert slider.id not in row._accessibility_service.labels
-        assert slider.title=='Plot height (px)'
-        gui.close()
-        labels=dict(row._accessibility_service.labels)
-        slider.title='After close'
+        set_widget_label(slider,'Plot height (px)')
+        identity=slider._models[root.id][0].id
+        assert row._accessibility_service.labels[identity]=='Plot height (px)'
+        gui.close();labels=dict(row._accessibility_service.labels)
+        set_widget_label(slider,'After close')
         assert calls==['Plot height (px)','After close']
-        assert row._accessibility_service.labels==labels
-        assert not row._accessibility_watchers
+        assert row._accessibility_service.labels==labels and not row._accessibility_watchers
     finally:
-        slider.remove_on_change('title',external)
-        gui.close()
+        slider.param.unwatch(handle);gui.close()
+
 
 
 @pytest.mark.parametrize('attribute',['_force3d_button','_camera_force3d_button','_save_btn'])
@@ -6639,240 +6455,74 @@ def test_public_camera_projection_failure_propagates_and_can_be_repaired():
         gui.close()
 
 
-@pytest.mark.parametrize("mounts", [1, 2])
-def test_late_owned_bokeh_registration_releases_each_real_notebook_root(mounts):
-    """R151: late owned callbacks leave no dispatcher or caller context after real root cleanup."""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('mounted',[False,True])
+@pytest.mark.parametrize('throttled',[False,True])
+def test_retired_size_adapter_uses_public_release_route_once(monkeypatch,dimension,mounted,throttled):
+    """Public IntSlider commits preserve release-only sizing, caller observers and settings projection."""
     from bokeh.document import Document
-    from bokeh.models import Slider
     from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh
-    model = Slider(start=0, end=10, value=0)
-    calls = []
-    def external(attr, old, new): calls.append(("external", new))
-    def owned(attr, old, new): calls.append(("owned", new))
-    model.on_change("value", external)
-    pane = _OwnedBokeh(model)
-    roots = [pane.get_root(Document(), comm=Comm()) for _ in range(mounts)]
-    disconnect = pane.watch_change("value", owned)
-    disconnect()
-    disconnect()
-    for root in reversed(roots):
-        pane._cleanup(root)
-        pane._cleanup(root)
-    assert model._callbacks["value"] == [external]
-    model.value = 1
-    assert calls == [("external", 1)]
-    assert not pane._models
+    graph,pos=_sample_graph()
+    if dimension==3:pos={n:(*p,.2*n) for n,p in pos.items()}
+    with pn.config.set(throttled=throttled):
+        gui=GraphVisualizationGUI(graph,pos=pos,force_3d=dimension==3)
+        try:
+            assert type(gui._height_widget) is type(gui._width_widget) is pn.widgets.IntSlider
+            assert not hasattr(gui,'_height_pane') and not hasattr(gui,'_width_pane')
+            if mounted:gui.view().get_root(Document(),comm=Comm())
+            calls=_observe_gui_updates(gui,monkeypatch);external=[]
+            widget=gui._height_widget;widget.param.watch(lambda e:external.append(e.new),'value_throttled')
+            before=gui.height;widget.value=before+1
+            assert gui.height==before+1 and len(calls['publish'])==1
+            _commit_size(widget,before+1)
+            assert gui.height==before+1 and gui.vis.fig.layout.height==before+1
+            assert len(calls['publish'])==1 and external==[before+1]
+            gui._disconnect_watchers();_commit_size(widget,before+2)
+            assert gui.height==before+1 and external==[before+1,before+2]
+            gui._install_watchers();_commit_size(widget,before+3)
+            assert gui.height==before+3 and len(calls['publish'])==2
+            gui.close();_commit_size(widget,before+4)
+            assert external[-1]==before+4
+        finally:gui.close()
 
 
-@pytest.mark.parametrize('error_type', [RuntimeError, KeyboardInterrupt])
-@pytest.mark.parametrize('after', [False, True])
-def test_late_bokeh_registration_failure_preserves_caller_dispatch(monkeypatch, error_type, after):
-    """R152: failed owned registration cannot replace caller dispatch or leave its own physical route."""
+@pytest.mark.parametrize('cleanup_first',[0,1])
+@pytest.mark.parametrize('shared_comm',[False,True])
+def test_retired_size_adapter_shared_widget_keeps_live_caller_publication(cleanup_first,shared_comm):
+    """Removing another mount cannot silence caller-only public widget publication to the remaining root."""
     from bokeh.document import Document
-    from bokeh.models import Slider
     from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh, _Subscriptions
-    model = Slider(start=0, end=10, value=0)
-    observed = []
-    def caller(attr, old, new): observed.append(new)
-    model.on_change('value', caller)
-    pane = _OwnedBokeh(model)
-    root = pane.get_root(Document(), comm=Comm())
-    dispatcher = model._callbacks['value'][0]
-    ledger = _Subscriptions()
-    native = type(model).on_change
-    primary = error_type('late registration failed')
-    def acquire(source, name, *callbacks):
-        if source is not model: return native(source, name, *callbacks)
-        if after: native(source, name, *callbacks)
-        raise primary
-    try:
-        with monkeypatch.context() as scoped:
-            scoped.setattr(type(model), 'on_change', acquire)
-            with pytest.raises(error_type) as caught: ledger.change(pane, 'value', lambda *args: None)
-        assert caught.value is primary
-        assert model._callbacks['value'] == [dispatcher]
-        assert not ledger._disconnectors
-        from unittest.mock import patch
-        with patch('panel.pane.plot.push') as push:
-            model.value = 1
-            assert push.call_count == 1
-        assert observed == [1]
-        ledger.change(pane, 'value', lambda *args: observed.append('owned'))
-        model.value = 2
-        assert observed == [1, 2, 'owned']
-        ledger.clear()
-        assert model._callbacks['value'] == [dispatcher]
-    finally:
-        ledger.clear()
-        pane._cleanup(root)
-
-
-def test_late_bokeh_registration_never_rewraps_existing_caller(monkeypatch):
-    """R152: an unavailable rewrapping provider cannot break an unrelated mounted caller dispatcher."""
-    from bokeh.document import Document
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh, _Subscriptions
-    model = Slider(start=0, end=10, value=0)
-    events = []
-    model.on_change('value', lambda attr, old, new: events.append('caller'))
-    pane = _OwnedBokeh(model)
-    root = pane.get_root(Document(), comm=Comm())
-    dispatcher = model._callbacks['value'][0]
-    ledger = _Subscriptions()
-    def forbidden(*args): raise RuntimeError('existing roots must not be rewrapped')
-    try:
-        monkeypatch.setattr(pane, '_wrap_bokeh_callbacks', forbidden)
-        ledger.change(pane, 'value', lambda *args: events.append('owned'))
-        assert model._callbacks['value'][0] is dispatcher
-        model.value = 1
-        assert events == ['caller', 'owned']
-        ledger.clear()
-        assert model._callbacks['value'] == [dispatcher]
-    finally:
-        ledger.clear()
-        pane._cleanup(root)
-
-
-@pytest.mark.parametrize('shared_comm', [False, True])
-@pytest.mark.parametrize('guarded', [False, True])
-@pytest.mark.parametrize('retire', ['neither', 'first', 'second'])
-def test_owned_bokeh_disconnect_tracks_replacement_across_panes(shared_comm, guarded, retire):
-    """R153: same-document borrowed dispatch contexts cannot hide an owned physical route from exact disconnect."""
-    from bokeh.document import Document
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from alg_graphs.subscriptions import _OwnedBokeh, _Subscriptions
-    doc = Document()
-    model = Slider(start=0, end=10, value=0)
-    a, b = _OwnedBokeh(model), _OwnedBokeh(model)
-    calls = []
-    def caller(attr, old, new): calls.append(('caller', new))
-    def owned(attr, old, new): calls.append(('owned', new))
-    model.on_change('value', caller)
-    ledger = _Subscriptions()
-    if guarded:
-        ledger.change(a, 'value', owned)
-        disconnect = ledger.clear
-    else: disconnect = a.watch_change('value', owned)
-    comm = Comm()
-    first = a.get_root(doc, comm=comm)
-    second = b.get_root(doc, comm=comm if shared_comm else Comm())
-    try:
-        if retire == 'first': a._cleanup(first)
-        elif retire == 'second': b._cleanup(second)
-        disconnect()
-        disconnect()
-        assert len(model._callbacks['value']) == 1
-        model.value = 1
-        assert calls == [('caller', 1)]
-        a._cleanup(first)
-        b._cleanup(second)
-        assert model._callbacks['value'] == [caller]
-    finally:
-        ledger.clear()
-        a._cleanup(first)
-        b._cleanup(second)
-
-
-def test_owned_bokeh_dispatch_identity_index_does_not_retain_native_contexts():
-    """R153: trusted dispatcher lookup cannot keep retired root/callback/doc/comm graphs alive."""
-    from bokeh.document import Document
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from weakref import ref
-    import gc
-    from alg_graphs.subscriptions import _OwnedBokeh
-    model = Slider(start=0, end=10, value=0)
-    def caller(attr, old, new): pass
-    model.on_change('value', caller)
-    pane = _OwnedBokeh(model)
-    root = pane.get_root(Document(), comm=Comm())
-    wrapper = model._callbacks['value'][0]
-    reference = ref(wrapper)
-    pane._cleanup(root)
-    del wrapper
-    gc.collect()
-    assert reference() is None
-    assert model._callbacks['value'] == [caller]
-
-
-@pytest.mark.parametrize('shared_comm', [False, True])
-@pytest.mark.parametrize('guarded', [False, True])
-@pytest.mark.parametrize('first_cleanup', [0, 1])
-def test_r156_late_cross_pane_cleanup_restores_exact_callbacks(shared_comm, guarded, first_cleanup):
-    """Late local dispatch revealed by another pane's cleanup restores exact callbacks in either order."""
-    from bokeh.document import Document
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from functools import wraps
     from unittest.mock import patch
-    from alg_graphs.subscriptions import _OwnedBokeh, _Subscriptions
-    model = Slider(start=0,end=10,value=0)
-    calls = []
-    def decorated(attr,old,new): calls.append(('caller',new))
-    @wraps(decorated)
-    def caller(attr,old,new): return decorated(attr,old,new)
-    def owned(attr,old,new):
-        calls.append(('owned',new))
-        model.title = str(new)
-    model.on_change('value',caller)
-    a,b = _OwnedBokeh(model),_OwnedBokeh(model)
-    doc,comm = Document(),Comm()
-    roots = [a.get_root(doc,comm=comm)]
+    from alg_graphs.subscriptions import _Subscriptions
+    widget=pn.widgets.IntSlider(start=0,end=10,value=0);ledger=_Subscriptions();calls=[]
+    def caller(event):widget.value=event.new;calls.append(event.new)
+    external=widget.param.watch(caller,'value_throttled')
+    doc,comm=Document(),Comm();roots=[widget.get_root(doc,comm=comm)]
     doc.add_root(roots[0])
-    ledger = _Subscriptions()
-    if guarded:
-        with patch.object(a,'watch_change',wraps=a.watch_change) as watch:
-            ledger.change(a,'value',owned)
-            exact = watch.call_args.args[1]
-        disconnect = ledger.clear
-    else:
-        exact = owned
-        disconnect = a.watch_change('value',owned)
-    roots.append(b.get_root(doc,comm=comm if shared_comm else Comm()))
-    panes = [a,b]
+    ledger.watch(widget,lambda event:None,'value_throttled')
+    roots.append(widget.get_root(doc,comm=comm if shared_comm else Comm()))
     try:
-        panes[first_cleanup]._cleanup(roots[first_cleanup])
-        if hasattr(a,'_callback_contexts'):
-            with patch('panel.pane.plot.push') as push, patch('panel.io.notebook.push') as held_push:
-                model.value = 1
-                assert push.call_count + held_push.call_count > 0
-            assert calls == [('caller',1),('owned',1)]
-        other = 1-first_cleanup
-        panes[other]._cleanup(roots[other])
-        assert model._callbacks['value'] == [caller,exact]
-        disconnect()
-        disconnect()
-        assert model._callbacks['value'] == [caller]
-        calls.clear()
-        model.value = 2
-        assert calls == [('caller',2)]
+        widget._cleanup(roots[cleanup_first])
+        with patch('panel.reactive.push') as push:
+            _commit_size(widget,1)
+            assert push.call_count>0
+        assert calls==[1]
+        ledger.clear();assert any(w is external for w in parameter_watchers(widget))
     finally:
         ledger.clear()
-        for pane,root in zip(panes,roots): pane._cleanup(root)
-
-
-def test_r156_local_dispatch_index_does_not_retain_pane_or_callback():
-    """Inactive local dispatch identities cannot retain collected panes or replace caller decorators."""
-    from bokeh.document import Document
-    from bokeh.models import Slider
-    from pyviz_comms import Comm
-    from weakref import ref
-    import gc
-    from alg_graphs.subscriptions import _OwnedBokeh
-    model = Slider(start=0,end=10,value=0)
-    def callback(attr,old,new): pass
-    pane = _OwnedBokeh(model)
-    root = pane.get_root(Document(),comm=Comm())
-    disconnect = pane.watch_change('value',callback)
-    wrapper = model._callbacks['value'][0]
-    weak_wrapper,weak_pane = ref(wrapper),ref(pane)
-    pane._cleanup(root)
-    pn.state._views.pop(root.id,None)
-    assert model._callbacks['value'] == [callback]
-    del wrapper,disconnect,pane
-    gc.collect()
-    assert weak_wrapper() is None and weak_pane() is None
+        for root in roots:widget._cleanup(root);pn.state._views.pop(root.id,None)
+        widget.param.unwatch(external)
