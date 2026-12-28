@@ -3,11 +3,11 @@
 This is the shared contributor entry point from README and AGENTS. For the latest
 corrective work, use the [implementation plan](viewer-r152-r155-plan.md) and
 [validation results](viewer-r152-r155-results.md). The results own exact source
-revisions, dependency snapshots, test counts, hosted conclusions and the rating;
+revisions, dependency snapshots, test counts and hosted conclusions;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r149-r151-review.md) records the
-implementation assessment and remaining issues. The linked results
+The latest [independent review](viewer-r152-r155-review.md) records the
+latest implementation assessment, rating and remaining issues. The linked results
 distinguish completed checks for an exact source revision, predecessor evidence,
 and pending hosted runs. Read their recorded source and run status before treating
 checks as qualification. Earlier review reports and remediation results in docs
