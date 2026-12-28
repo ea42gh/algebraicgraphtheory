@@ -6663,3 +6663,74 @@ def test_late_owned_bokeh_registration_releases_each_real_notebook_root(mounts):
     model.value = 1
     assert calls == [("external", 1)]
     assert not pane._models
+
+
+@pytest.mark.parametrize('error_type', [RuntimeError, KeyboardInterrupt])
+@pytest.mark.parametrize('after', [False, True])
+def test_late_bokeh_registration_failure_preserves_caller_dispatch(monkeypatch, error_type, after):
+    """R152: failed owned registration cannot replace caller dispatch or leave its own physical route."""
+    from bokeh.document import Document
+    from bokeh.models import Slider
+    from pyviz_comms import Comm
+    from alg_graphs.subscriptions import _OwnedBokeh, _Subscriptions
+    model = Slider(start=0, end=10, value=0)
+    observed = []
+    def caller(attr, old, new): observed.append(new)
+    model.on_change('value', caller)
+    pane = _OwnedBokeh(model)
+    root = pane.get_root(Document(), comm=Comm())
+    dispatcher = model._callbacks['value'][0]
+    ledger = _Subscriptions()
+    native = type(model).on_change
+    primary = error_type('late registration failed')
+    def acquire(source, name, *callbacks):
+        if source is not model: return native(source, name, *callbacks)
+        if after: native(source, name, *callbacks)
+        raise primary
+    try:
+        with monkeypatch.context() as scoped:
+            scoped.setattr(type(model), 'on_change', acquire)
+            with pytest.raises(error_type) as caught: ledger.change(pane, 'value', lambda *args: None)
+        assert caught.value is primary
+        assert model._callbacks['value'] == [dispatcher]
+        assert not ledger._disconnectors
+        from unittest.mock import patch
+        with patch('panel.pane.plot.push') as push:
+            model.value = 1
+            assert push.call_count == 1
+        assert observed == [1]
+        ledger.change(pane, 'value', lambda *args: observed.append('owned'))
+        model.value = 2
+        assert observed == [1, 2, 'owned']
+        ledger.clear()
+        assert model._callbacks['value'] == [dispatcher]
+    finally:
+        ledger.clear()
+        pane._cleanup(root)
+
+
+def test_late_bokeh_registration_never_rewraps_existing_caller(monkeypatch):
+    """R152: an unavailable rewrapping provider cannot break an unrelated mounted caller dispatcher."""
+    from bokeh.document import Document
+    from bokeh.models import Slider
+    from pyviz_comms import Comm
+    from alg_graphs.subscriptions import _OwnedBokeh, _Subscriptions
+    model = Slider(start=0, end=10, value=0)
+    events = []
+    model.on_change('value', lambda attr, old, new: events.append('caller'))
+    pane = _OwnedBokeh(model)
+    root = pane.get_root(Document(), comm=Comm())
+    dispatcher = model._callbacks['value'][0]
+    ledger = _Subscriptions()
+    def forbidden(*args): raise RuntimeError('existing roots must not be rewrapped')
+    try:
+        monkeypatch.setattr(pane, '_wrap_bokeh_callbacks', forbidden)
+        ledger.change(pane, 'value', lambda *args: events.append('owned'))
+        assert model._callbacks['value'][0] is dispatcher
+        model.value = 1
+        assert events == ['caller', 'owned']
+        ledger.clear()
+        assert model._callbacks['value'] == [dispatcher]
+    finally:
+        ledger.clear()
+        pane._cleanup(root)

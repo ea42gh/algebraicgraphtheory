@@ -443,3 +443,13 @@ costs none, and repaired remaining removal costs one. Error identity, independen
 failures and delayed inherited-context scope reset remain separate acceptance
 checks. These finite programs do not claim exhaustive private-provider behavior,
 platform assistive technology or physical GPU allocation qualification.
+
+
+### R152 late notebook registration
+
+On the current Panel root-ledger protocol, late owned callbacks use public
+pn.io.hold for their own live Document/Comm contexts. Registering them does not
+release or rewrap existing caller callbacks. Before/after-effect acquisition
+failures retire and remove only the prepared owned route; caller dispatcher
+identity and notebook push behavior survive. Final-root cleanup removes the
+local callable wrapper. The supported minimum retains its legacy adapter.

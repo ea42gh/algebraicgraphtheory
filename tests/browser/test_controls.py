@@ -4837,3 +4837,25 @@ def test_r146_repeated_audit_invalidates_only_owned_success_and_recovers(viewer,
     finally:
         history.unlink(missing_ok=True)
         (folder/f'freshness-{name}.json').write_text(json.dumps(packet,indent=2),encoding='utf-8')
+
+
+
+def test_owned_size_controls_keep_native_geometry_and_close(viewer, viewer_url):
+    """R152: native Height/Width commits reach the plot and survive style edits before owned cleanup."""
+    dimension = diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url + f'?dimension={dimension}&tab_reliability=1')
+    plot(viewer).wait_for()
+    tab(viewer, 'General')
+    height = viewer.get_by_label('Height', exact=True)
+    width = viewer.get_by_label('Width', exact=True)
+    h = float(height.get_attribute('aria-valuenow')) + 1
+    w = float(width.get_attribute('aria-valuenow')) + 1
+    height.press('ArrowRight')
+    wait_plot(viewer, '(p,h)=>p._fullLayout.height===h', h)
+    width.press('ArrowRight')
+    wait_plot(viewer, '(p,w)=>p._fullLayout.width===w', w)
+    tab(viewer, 'Nodes')
+    number(viewer, 'Node size', 24)
+    wait_plot(viewer, '(p,size)=>p._fullLayout.height===size[0]&&p._fullLayout.width===size[1]', [h,w])
+    viewer.get_by_role('button', name='Close main viewer', exact=True).click()
+    expect(plot(viewer)).to_have_count(0)

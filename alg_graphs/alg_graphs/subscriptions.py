@@ -1,5 +1,6 @@
 """Explicit ownership of imperative Param and Bokeh callbacks."""
 
+from contextlib import ExitStack
 from functools import wraps
 from types import FunctionType
 from weakref import WeakMethod, WeakSet, ref
@@ -88,6 +89,7 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self._callback_contexts = {}
+            self._local_dispatchers = WeakSet()
 
         def _get_model(self, doc, root=None, parent=None, comm=None):
             model = super()._get_model(doc, root, parent, comm)
@@ -99,19 +101,39 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
             super()._cleanup(root)
             if root is not None:
                 self._callback_contexts.pop(root.ref['id'], None)
+            if not self._callback_contexts:
+                for callbacks in self.object._callbacks.values():
+                    callbacks[:] = [self._unwrap_local_dispatch(cb) for cb in callbacks]
 
         def watch_change(self, attribute, callback):
             model = self.object
-            model.on_change(attribute, callback)
-            # Include late registrations in each existing root's upstream
-            # ledger. Other panes' owners remain under Panel's reference count.
-            if self.autodispatch:
-                for ref in self._callback_contexts:
-                    self._release_callback_wrappers(ref)
-                for ref, (doc, comm) in self._callback_contexts.items():
-                    if comm:
-                        self._wrap_bokeh_callbacks(ref, model, doc, comm)
+            registered = callback
+            if self.autodispatch and any(comm is not None for _, comm in self._callback_contexts.values()):
+                owner = ref(self)
+                @wraps(callback)
+                def dispatch(attr, old, new):
+                    pane = owner()
+                    contexts = list(pane._callback_contexts.values()) if pane is not None and pane.autodispatch else []
+                    with ExitStack() as holds:
+                        seen = set()
+                        for doc, comm in contexts:
+                            key = (id(doc), id(comm))
+                            if comm is not None and key not in seen:
+                                seen.add(key)
+                                holds.enter_context(pn.io.hold(doc, comm=comm))
+                        return callback(attr, old, new)
+                self._local_dispatchers.add(dispatch)
+                registered = dispatch
+            # Existing caller dispatchers and root ledgers are never rebuilt.
+            # The prepared identity is already known if on_change has an effect
+            # and then raises; the subscription ledger can remove that exact route.
+            model.on_change(attribute, registered)
             return lambda: self._disconnect_change(model, attribute, callback)
+
+        def _unwrap_local_dispatch(self, callback):
+            while isinstance(callback, FunctionType) and callback in self._local_dispatchers:
+                callback = callback.__wrapped__
+            return callback
 
         def _disconnect_change(self, model, attribute, callback):
             # Only actual upstream ledger objects identify dispatchers. Caller
@@ -123,6 +145,7 @@ if hasattr(pn.pane.Bokeh, "_release_callback_wrappers"):
                 original = current
                 while id(original) in wrappers:
                     original = wrappers[id(original)].callback
+                original = self._unwrap_local_dispatch(original)
                 if original is callback:
                     model.remove_on_change(attribute, current)
 else:
