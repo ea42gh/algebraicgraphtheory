@@ -1,5 +1,9 @@
 # R164–R165 remediation results
 
+The [subsequent independent review](viewer-r164-r165-review.md) records completed
+follow-up hosted qualification, new R166/R167 findings and the revised rating.
+The implementation-time assessment below remains dated evidence.
+
 Work follows the [plan](viewer-r164-r165-plan.md) and [review](viewer-adapter-retirement-review.md). Only completed checks qualify a source revision.
 
 

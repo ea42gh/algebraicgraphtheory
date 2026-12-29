@@ -6,7 +6,7 @@ corrective work, use the [implementation plan](viewer-r164-r165-plan.md) and
 revisions, dependency snapshots, test counts and hosted conclusions;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-adapter-retirement-review.md) records the
+The latest [independent review](viewer-r164-r165-review.md) records the
 latest implementation assessment, rating and remaining issues. The linked results
 distinguish completed checks for an exact source revision, predecessor evidence,
 and pending hosted runs. Read their recorded source and run status before treating
