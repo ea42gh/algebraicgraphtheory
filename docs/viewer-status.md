@@ -6,7 +6,7 @@ corrective work, use the [implementation plan](viewer-r166-r167-plan.md) and
 revisions, dependency snapshots, test counts and hosted conclusions;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r164-r165-review.md) records predecessor
+The latest [independent review](viewer-r166-r167-review.md) records predecessor
 findings and their independent rating. The current implementation results record
 which findings are now addressed and the updated assessment. The linked results
 distinguish completed checks for an exact source revision, predecessor evidence,

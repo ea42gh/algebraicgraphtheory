@@ -21,3 +21,6 @@ Run full Python, shipped-JavaScript, notebook and package/import checks on both 
 ## Completion
 
 R166 (b94f1be) and R167 (53d0a0f) are implemented in order as separate locally verified commits. The final ownership pass also covers reentrant removal/replacement during registration. All planned local gates are complete; the [results](viewer-r166-r167-results.md) distinguish full-suite evidence, final affected-source requalification, exact Git/container parity, browser receipts and remaining hosted/platform gates. Qualification/documentation edits after R167 do not change runtime or tests. Publish the verified batch once to canonical GitLab and synchronize the GitHub mirror; a new exact-head Actions result is still required.
+
+
+Follow-up Actions run 52632079042 subsequently passed all twelve jobs at 379554d, with independent core and complete browser artifact audits. The [independent review](viewer-r166-r167-review.md) records remaining R168–R171; these findings supplement the completed step inventory and its covered histories.

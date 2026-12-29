@@ -81,3 +81,6 @@ metadata raises rather than silently selecting a different widget.
 ## Native ownership qualification
 
 [R166–R167](viewer-r166-r167-results.md) correct application queue/cache and native subscription ownership. Callbacks are owned before registration, retired before busy guards and independently released with retry. These fixes retain the existing view-tree/noUi integration; they do not establish an upstream framework defect. Retirement still requires a supported public release event with stable identities, unchanged-value releases, caller ownership, removal/replacement and physical-disposal parity. Python disposal requests are distinct from native physical acknowledgement. No upstream submission is made.
+
+
+The [R166–R167 review](viewer-r166-r167-review.md) identifies R168–R171: failed-publication repair, installation-generation fencing, pending-frame ownership and observer reconciliation failures. Retain the native boundary pending those corrections and the public replacement gates above; successful within-generation cleanup does not establish replacement-generation parity.

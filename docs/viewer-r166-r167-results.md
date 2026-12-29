@@ -2,6 +2,8 @@
 
 Completed the [ordered plan](viewer-r166-r167-plan.md). The [preceding review](viewer-r164-r165-review.md) records the defects and the lower 4.6/5 assessment. R166 is commit **b94f1be**; R167 runtime/tests are **53d0a0f1a7b9bae455d8e5b3146599ac608c43a1**. Subsequent qualification edits are documentation only.
 
+The subsequent [independent review](viewer-r166-r167-review.md) records R168–R171 and a revised rating. It also records the subsequently successful exact-head Actions run 52632079042 (all twelve jobs), with independent artifact audits. The assessment and pending-hosted statements below are implementation-time evidence, with their source and scope preserved.
+
 ## Behavior and regression sensitivity
 
 **R166:** legitimate reentrant public size commands now queue through the GUI owner. Publication snapshots the committed figure layout, projects that size through existing source-specific widget guards and records the actual successfully published dimensions. Foreign observers remain active. Two distinct commands publish twice; a numeric/native echo of one target does not double-publish. Throwing-publication repair remains supported. Sixteen new Python cases cover Height/Width, 2D/3D, public pane observer reentry, property/release ordering and failed-publication repair. Before correction, the new regression reproduces GUI height 602 versus retained figure 601. The complete focused R164/R166 set passes 43 cases per stack; final strengthened R166 assertions pass 16 per stack.
