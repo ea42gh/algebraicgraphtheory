@@ -5317,3 +5317,70 @@ def test_r166_reentrant_size_publication(viewer,viewer_url,field,label,request):
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(exist_ok=True,parents=True)
     (folder/('r166-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(dimension=dimension,field=field,before=before,after=after,native_before=native_before,native_after=native_after,native_after_style=native_after_style,recovered=True)))
+
+
+@pytest.mark.parametrize('fault,stage,after',[(fault,stage,after) for fault,stages in [('acquire',['start','change','end']),('release',['off']),('remove',['change']),('replace',['change'])] for stage in stages for after in (False,True)])
+def test_r167_native_bridge_reclaims_failed_provider_handlers(viewer,fault,stage,after,request):
+    """R167: repaired actual noUi APIs physically release partial acquisitions and failed disposals, retaining native callers."""
+    tab(viewer,'General');slider=viewer.get_by_label('Height',exact=True)
+    old=float(slider.get_attribute('aria-valuenow'))
+    probe=slider.evaluate_handle("""(element,args)=>{
+     const api=element.closest('.noUi-target').noUiSlider,root=element.closest('.noUi-target').parentElement;
+     const ns='.alg_graphs_review_'+crypto.randomUUID().replaceAll('-',''),caller='.review_caller_'+crypto.randomUUID().replaceAll('-','');
+     const proof={calls:0,caller_calls:0,failed:false,reentered:false},primary=Error('controlled native provider failure');
+     const on=api.on,off=api.off;
+     const data={targets:{review_slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
+     const widget={model:{id:'review_slider',disabled:false},el:root};
+     const owner={el:root,children:()=>[widget]};const view={model:{id:ns.slice('.alg_graphs_'.length)},parent:{parent:owner}};
+     api.on('change'+caller,()=>proof.caller_calls++);
+     api.on=function(name,fn){
+       if(name.endsWith(ns)){
+         const wrapped=(...args)=>{proof.calls++;return fn(...args);};
+         const transition=(args.fault==='remove'||args.fault==='replace')&&name.startsWith(args.stage);
+         const reenter=()=>{
+          proof.reentered=true;
+          if(args.fault==='remove')owner.children=()=>[];
+          else widget.el=args.replacement.closest('.noUi-target').parentElement;
+          state.reconcile();
+         };
+         if(transition&&!args.after)reenter();
+         if(args.fault==='acquire'&&name.startsWith(args.stage)&&!args.after)throw primary;
+         const result=on.call(this,name,wrapped);
+         if(transition&&args.after)reenter();
+         if(args.fault==='acquire'&&name.startsWith(args.stage)&&args.after)throw primary;
+         return result;
+       }return on.call(this,name,fn);
+     };
+     try{
+      try{new Function('data','state','view',args.script)(data,state,view);}
+      catch(error){if(error!==primary)throw error;proof.failed=true;}
+      finally{api.on=on;}
+     if(args.fault==='release')api.off=function(name){if(name===ns){if(args.after)off.call(this,name);throw primary;}return off.call(this,name);};
+     if(!proof.reentered)try{state.dispose();}catch(error){if(error!==primary)throw error;proof.failed=true;}
+     finally{api.off=off;}
+     if(!proof.reentered)state.dispose();
+     }catch(error){
+      api.on=on;api.off=off;
+      try{state.dispose?.();}finally{off.call(api,ns);off.call(api,caller);}
+      throw error;
+     }
+     proof.data=data;proof.cleanup=()=>{api.on=on;api.off=off;state.dispose();off.call(api,ns);off.call(api,caller);};
+     return proof;
+    }""",dict(script=(Path(__file__).resolve().parents[2]/'alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),fault=fault,stage=stage,after=after,replacement=viewer.get_by_label('Width',exact=True).element_handle()))
+    try:
+        slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',old+1)
+        packet=probe.evaluate('p=>({failed:p.failed,reentered:p.reentered,owned_calls_after_retry:p.calls,caller_calls:p.caller_calls,sequence:p.data.sequence})')
+        assert packet==dict(failed=fault in ('acquire','release'),reentered=fault in ('remove','replace'),owned_calls_after_retry=0,caller_calls=1,sequence=0)
+        slider.scroll_into_view_if_needed();box=slider.bounding_box();x=box['x']+box['width']/2;y=box['y']+box['height']/2
+        viewer.mouse.move(x,y);viewer.mouse.down()
+        try:
+            viewer.mouse.move(x+20,y,steps=3);viewer.mouse.move(x,y,steps=3)
+        finally:viewer.mouse.up()
+        pointer=probe.evaluate('p=>({owned:p.calls,caller:p.caller_calls,sequence:p.data.sequence})')
+        assert pointer==dict(owned=0,caller=2,sequence=0)
+        packet['pointer']=pointer
+        from hashlib import sha256
+        folder=Path('build/browser-proof');folder.mkdir(exist_ok=True,parents=True)
+        (folder/('r167-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(fault=fault,stage=stage,after_effect=after,**packet)))
+    finally:
+        probe.evaluate('p=>p.cleanup()');probe.dispose()
