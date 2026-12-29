@@ -93,3 +93,64 @@ The companion additionally executes with all 64 fresh size packets and eight
 fresh R165 native evidence packets on each actual core interpreter. Every packet
 is checked; the optional readers are not left empty in that acceptance run.
 Generated executed copies remain outside committed notebook sources.
+
+
+## Final source qualification
+
+Runtime change: 8b07cb6. Diagnostic tests/helper and extended companion: 6f361ee.
+Final publication adds documentation only. A 145-file normalized-text manifest
+checks committed library, tests, scripts, notebooks, root metadata, CI workflow
+and dependency-pin parity with both copied containers at 6f361ee. No source
+mismatch remains. Independent audits verify every executed notebook's exact
+source cells/hash, every nonempty code cell executed and no error outputs; all
+35 Python/JS wheel assets equal runtime source and wheel metadata carries the
+4,611-byte root README. Source and wheel versions agree at each pinned stack.
+
+| Completed local gate | Minimum | Current |
+| --- | ---: | ---: |
+| Full Python tests, no failures/errors/skips | 2,733 | 2,733 |
+| Executed notebooks, actual core interpreter | 66 | 66 |
+| Metadata inventory including authoring template | 67 | 67 |
+| R164 native acceptance cases | 84 | 84 |
+| R165 native acceptance cases | 56 | 56 |
+| Source/isolated-wheel checks and asset equality | pass | pass |
+| Fresh size/native diagnostic packets inspected in companion | 64 / 8 | 64 / 8 |
+
+All 964 JavaScript tests pass. The native counts are separate step runs; the
+RESTORE cases occur in both. All retained step receipts show closed/error-free
+frontends and acknowledged connections=0 backend shutdown. These are affected
+interaction checks, not a local execution of the entire expanded hosted matrix.
+The final inventory is 1,028 cases per endpoint/engine lane, 514 per shard
+(4,112 cases across four lanes). Existing deprecation warnings remain visible;
+intentional NumPy shape/dtype mutation probes also warn on the current stack.
+
+Minimum: Python 3.12.16 / Panel 1.11.0 / Param 2.1.0 / Plotly 5.24.0 /
+Bokeh 3.10.2 / NumPy 1.26.0 / NetworkX 3.2. Current: Python 3.15.3 /
+Panel 1.12.0 / Param 2.6.0 / Plotly 7.3.0 / Bokeh 3.10.2 / NumPy 2.5.5 /
+NetworkX 3.7. Dependency floors and public viewer APIs are unchanged. Generated
+logs, XML, packets, wheels and executed notebooks remain ignored under build/.
+The final source needs its own hosted Actions outcome after publication; the
+completed 9240afd run qualifies that predecessor, not these new regressions.
+
+## Assessment and remaining limits
+
+**4.7/5**, improved from the review's 4.6 after closing R164/R165 with sensitive
+unit/native tests and notebook evidence. Correctness 4.7, lifecycle/testing 4.8,
+maintainability 4.4, performance evidence 4.6 and compatibility qualification 4.8
+average to 4.7 after rounding. This is an engineering assessment, not certification;
+new-source hosted qualification remains pending.
+
+Both findings are addressed. No raw pane adapter, dispatcher index, read-only
+frontend write, new dependency bump, forced click or gesture retry is introduced.
+The existing native release integration now serves five controls and remains an
+explicit compatibility boundary; it is not advertised as a public Panel
+release-event API. This change does not establish a Plotly/HoloViews defect or
+submit an upstream PR. The [retirement register](viewer-upstream-retirement.md)
+retains the deferred candidates and per-boundary removal gates.
+
+Remaining work includes the unlocalized older rapid-camera timeout, public
+camera transaction/readiness and exact binding-disposal APIs, private Param /
+nullable-LiteralInput / tab / viewport / Plotly projection maintenance,
+representative end-to-end p95 and retained-memory budgets, and native
+Windows/macOS, spoken screen-reader and physical GPU qualification. Linux
+software-rendered browser checks do not close those deployed-platform gates.

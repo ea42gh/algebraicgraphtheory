@@ -38,3 +38,13 @@ The existing native release service remains a documented integration boundary,
 not a claimed public Panel release-event API. Readiness must not be inferred from
 SAVED or a mutable Plotly promise. The rare older rapid-camera timeout and native
 desktop/AT/physical-GPU qualification remain separate gates.
+
+
+## Completion
+
+Both implementation steps and all planned local gates are complete. R164 and
+R165 are separate verified commits; source-qualified counts, sensitive negative
+controls and remaining hosted/platform gates are in the
+[results](viewer-r164-r165-results.md). Canonical/mirror publication starts a new
+exact-head Actions run; only that run's completed receipts can qualify new hosted
+coverage. The predecessor's successful full run is independently audited.
