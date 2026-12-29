@@ -60,3 +60,36 @@ This covers both fields, settings/public projection, keyboard/pointer, both
 throttling policies and 2D/3D in Chromium/WebKit. All 84 frontend receipts per
 stack close without errors, and each server acknowledges connections=0. The
 original camera target 4.2, focus/contrast assertions and timeouts are unchanged.
+
+
+## R165: failure-safe Python diagnostic text
+
+One shared formatter bounds messages to 1,024 characters, explicitly marks
+truncation and records type-based unprintable fallbacks. Primary metadata,
+frontend/backend capture errors, cleanup errors and file-write fallback logging
+use it. Failed fallback printing cannot replace the primary exception. Listener
+and JSHandle release stages and their public deferred owner remain unchanged;
+unfinished releases retain the exact handle for repair.
+
+Both stacks pass 30 focused core tests: fourteen existing owner/capture checks
+and sixteen new formatting/independent-failure cases. New cases cover ordinary,
+long, unprintable and cancellation-raising string conversion; primary/capture/
+cleanup/write/logging failures; original exception identity and deferred repair.
+Substituting the actual pre-fix reporting functions into the same unit harness
+makes the new primary-identity regression fail with the replacement ValueError;
+this is not merely a missing-helper/import counterexample.
+
+Both stacks pass 56 native cases, zero failures/errors/skips: eight new Python
+formatting/real-listener cleanup cases plus existing R161/R158, RESTORE readiness
+and all-tab accessibility. Each new case checks the original exception, native
+pending release state, repair through the same retained handle, actual owned
+handler absence, surviving caller emission and subsequent healthy controls.
+All frontend receipts close/error-free and each server acknowledges connections=0.
+The extended companion notebook passes on both core-only kernels and exercises
+the actual Python helper while inspecting bounded fallback/cleanup evidence.
+
+
+The companion additionally executes with all 64 fresh size packets and eight
+fresh R165 native evidence packets on each actual core interpreter. Every packet
+is checked; the optional readers are not left empty in that acceptance run.
+Generated executed copies remain outside committed notebook sources.

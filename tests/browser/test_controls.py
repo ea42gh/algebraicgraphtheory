@@ -573,13 +573,27 @@ def test_save_restore_after_rejected_late_camera_event(viewer):
 _CAMERA_DIAGNOSTICS = Path(__file__).with_name('camera_diagnostics.js').read_text(encoding='utf-8')
 
 
+def _diagnostic_error_text(error):
+    """Bound failure evidence without letting foreign string conversion replace its cause."""
+    try:
+        try:
+            message = str(error)
+        except BaseException:
+            message = f'Unprintable {type(error).__name__}'
+        message = str.__str__(message)
+        marker = '...[truncated]'
+        return message if len(message) <= 1024 else message[:1024-len(marker)] + marker
+    except BaseException:
+        return 'Unprintable diagnostic error'
+
+
 def _camera_snapshot(viewer, witness, test_id):
     """Best-effort cross-process observations; capture times differ and presence is not completion."""
     packet = dict(test=test_id, capture_errors=[])
     try:
         packet['frontend'] = witness.evaluate('state => state.snapshot()')
     except BaseException as error:
-        packet['capture_errors'].append('frontend: ' + str(error))
+        packet['capture_errors'].append('frontend: ' + _diagnostic_error_text(error))
     try:
         previous = diagnostics(viewer).get('camera_capture', 0)
         viewer.get_by_role('button', name='Capture camera diagnostics', exact=True).click(timeout=2000)
@@ -587,7 +601,7 @@ def _camera_snapshot(viewer, witness, test_id):
         packet['backend'] = diagnostics(viewer)
         packet['backend_received_at'] = viewer.evaluate('performance.now()')
     except BaseException as error:
-        packet['capture_errors'].append('backend: ' + str(error))
+        packet['capture_errors'].append('backend: ' + _diagnostic_error_text(error))
     return packet
 
 
@@ -618,7 +632,7 @@ def _camera_failure_evidence(viewer, test_id, *, defer_release):
     except BaseException as error:
         primary = error
         packet = _camera_snapshot(viewer, witness, test_id)
-        packet['failure'] = dict(type=type(error).__name__, message=str(error))
+        packet['failure'] = dict(type=type(error).__name__, message=_diagnostic_error_text(error))
         raise
     finally:
         cleanup_errors = []
@@ -629,14 +643,17 @@ def _camera_failure_evidence(viewer, test_id, *, defer_release):
         if primary is None and cleanup_errors:
             raise BaseExceptionGroup('Camera diagnostic cleanup failed', cleanup_errors)
         if packet is not None:
-            packet['capture_errors'].extend('cleanup: ' + str(error) for error in cleanup_errors)
+            packet['capture_errors'].extend('cleanup: ' + _diagnostic_error_text(error) for error in cleanup_errors)
             try:
                 folder = Path('build/browser-proof')
                 folder.mkdir(parents=True, exist_ok=True)
                 name = sha256(test_id.encode()).hexdigest()[:16]
                 (folder / f'camera-failure-{name}.json').write_text(json.dumps(packet, indent=2, allow_nan=False), encoding='utf-8')
             except BaseException as error:
-                print('Camera evidence could not be saved:', str(error))
+                try:
+                    print('Camera evidence could not be saved:', _diagnostic_error_text(error))
+                except BaseException:
+                    pass  # Failed fallback logging must preserve the primary failure.
 
 
 def test_explicit_camera_command_survives_following_style_publication(viewer, request):
@@ -5215,3 +5232,56 @@ def test_r164_repeated_size_target_after_projection(viewer,viewer_url,throttled,
     folder=Path('build/browser-proof');folder.mkdir(exist_ok=True,parents=True)
     packet=dict(field=field,dimension=dimension,throttled=bool(throttled),projection=projection,gesture=gesture,original=original,target=first,actual=diagnostics(viewer)[field],identity_stable=True)
     (folder/('size-release-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(packet),encoding='utf-8')
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_r165_unprintable_failure_preserves_native_cleanup_and_evidence(viewer,request,monkeypatch,after):
+    """R165: Python formatting failures preserve the primary, retry handle and actual native caller on both release boundaries."""
+    class Unprintable(RuntimeError):
+        def __str__(self):raise ValueError('foreign exception text')
+    primary=Unprintable('primary');cleanup=Unprintable('cleanup');deferred=[];proof=None;witness=None;original=None
+    try:
+        with pytest.raises(Unprintable) as caught:
+            with _camera_failure_evidence(viewer,request.node.nodeid,defer_release=deferred.append) as witness:
+                witness.evaluate("""state=>{
+                  const model=Bokeh.documents.flatMap(d=>[...d._all_models.values()]).find(m=>m.properties?.commit&&m.properties?.revision);
+                  const signal=model.properties.commit.change,own=Object.getOwnPropertyDescriptor(signal,'disconnect'),disconnect=signal.disconnect;
+                  const proof={signal,disconnect,handlers:[],calls:0};proof.caller=()=>proof.calls++;
+                  signal.connect(proof.caller);
+                  signal.disconnect=function(fn){if(fn!==proof.caller)proof.handlers.push(fn);return disconnect.call(this,fn);};
+                  proof.restore=()=>{if(own)Object.defineProperty(signal,'disconnect',own);else delete signal.disconnect;};
+                  state.proof=proof;
+                }""")
+                proof=witness.get_property('proof');original=witness.evaluate
+                def fail_release(expression,*args,**kwargs):
+                    if 'state.dispose()' in expression:
+                        if after:original(expression,*args,**kwargs)
+                        raise cleanup
+                    return original(expression,*args,**kwargs)
+                monkeypatch.setattr(witness,'evaluate',fail_release)
+                raise primary
+        assert caught.value is primary and len(deferred)==1
+        monkeypatch.setattr(witness,'evaluate',original)
+        pending=witness.evaluate('state=>state.snapshot().lifecycle.pending_releases')
+        assert pending==0 if after else pending>0
+        deferred[0]();deferred[0]()
+        result=proof.evaluate("""proof=>{
+          proof.restore();const absent=proof.handlers.every(fn=>proof.disconnect.call(proof.signal,fn)===false);
+          proof.signal.emit();proof.disconnect.call(proof.signal,proof.caller);
+          return {owned_absent:absent,caller_calls:proof.calls,owned_handlers:proof.handlers.length};
+        }""")
+        assert result==dict(owned_absent=True,caller_calls=1,owned_handlers=1)
+        from hashlib import sha256
+        folder=Path('build/browser-proof');identity=sha256(request.node.nodeid.encode()).hexdigest()[:16]
+        packet=json.loads((folder/f'camera-failure-{identity}.json').read_text())
+        assert packet['failure']==dict(type='Unprintable',message='Unprintable Unprintable')
+        assert 'cleanup: Unprintable Unprintable' in packet['capture_errors']
+        assert not packet['frontend']['errors']
+        (folder/f'r165-evidence-{identity}.json').write_text(json.dumps(dict(primary_preserved=True,pending_before=pending,after_effect=after,packet=packet,native=result)),encoding='utf-8')
+    finally:
+        if witness is not None and original is not None:monkeypatch.setattr(witness,'evaluate',original)
+        for release in deferred:release()
+        if proof is not None:
+            proof.evaluate('proof=>{proof.restore();proof.disconnect.call(proof.signal,proof.caller);}')
+            proof.dispose()
+    tab(viewer,'Nodes');number(viewer,'Node size',24);wait_state(viewer,'node_size',24)

@@ -207,3 +207,11 @@ throttling policies and 2D/3D. A numeric value is not a release receipt. Preserv
 one publication per valid change, no live-drag resizing, integer pixel semantics,
 exact source ownership and recovery after publication failure. Do not write
 read-only frontend throttled properties to manufacture a release event.
+
+
+Keep Python camera-failure formatting nonthrowing and bounded, including cleanup,
+file-write and fallback-log paths. Preserve the original exception object and
+unfinished release owner. Unit checks must cover unprintable exceptions and
+cancellation during string conversion; native checks must prove actual listener
+absence and surviving caller handlers after repair. A formatted message or a
+JSHandle disposal call alone is not native cleanup acknowledgement.

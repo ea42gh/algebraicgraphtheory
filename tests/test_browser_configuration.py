@@ -826,8 +826,8 @@ def test_camera_evidence_preserves_primary_failure_and_releases_observers(tmp_pa
     from contextlib import contextmanager
     source = Path(__file__).parent / 'browser/test_controls.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
-    selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
-    assert len(selected) == 2
+    selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('_diagnostic_error_text','_camera_snapshot','_camera_failure_evidence')]
+    assert len(selected) == 3
     class Witness:
         disposed = False
         def evaluate(self, expression):
@@ -865,7 +865,7 @@ def test_camera_evidence_success_does_not_publish_a_failure(tmp_path, monkeypatc
     import ast, json
     from contextlib import contextmanager
     tree = ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
-    selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
+    selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('_diagnostic_error_text','_camera_snapshot','_camera_failure_evidence')]
     released = []
     deferred = []
     witness = SimpleNamespace(evaluate=lambda expression:released.append('attach' if 'attach' in expression else 'observer'),dispose=lambda:released.append('handle'))
@@ -884,7 +884,7 @@ def test_r157_camera_attachment_failure_retains_handle_for_release(tmp_path,monk
     import ast,json
     from contextlib import contextmanager
     tree=ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
-    selected=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('_camera_snapshot','_camera_failure_evidence')]
+    selected=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ('_diagnostic_error_text','_camera_snapshot','_camera_failure_evidence')]
     primary=error_type('attach failed after effect')
     released=[];deferred=[]
     def evaluate(expression):
@@ -911,7 +911,7 @@ def test_r161_diagnostic_finalizer_owns_failed_release_stages(tmp_path,monkeypat
     import ast,json
     from contextlib import contextmanager
     tree=ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
-    selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_camera_snapshot','_camera_failure_evidence')]
+    selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_diagnostic_error_text','_camera_snapshot','_camera_failure_evidence')]
     namespace=dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer')
     exec(compile(ast.Module(body=selected,type_ignores=[]),'evidence.py','exec'),namespace)
     counts={'listeners':0,'handle':0};pending=[1];disposed=[False];broken=[True];deferred=[]
@@ -947,7 +947,7 @@ def test_r161_closed_page_reclaims_listeners_without_querying_dead_context(tmp_p
     import ast,json
     from contextlib import contextmanager
     tree=ast.parse((Path(__file__).parent/'browser/test_controls.py').read_text(encoding='utf-8'))
-    selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_camera_snapshot','_camera_failure_evidence')]
+    selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_diagnostic_error_text','_camera_snapshot','_camera_failure_evidence')]
     namespace=dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer')
     exec(compile(ast.Module(body=selected,type_ignores=[]),'evidence.py','exec'),namespace)
     closed=[False];released=[];deferred=[]
@@ -957,3 +957,68 @@ def test_r161_closed_page_reclaims_listeners_without_querying_dead_context(tmp_p
     monkeypatch.chdir(tmp_path)
     with namespace['_camera_failure_evidence'](viewer,'closed-context',defer_release=deferred.append):closed[0]=True
     deferred[0]();assert released==['handle']
+
+
+@pytest.fixture
+def r165_evidence_namespace(tmp_path,monkeypatch):
+    """Compile the actual optional-browser helper for core-only fault checks."""
+    import ast,json
+    from contextlib import contextmanager
+    source=Path(__file__).parent/'browser/test_controls.py'
+    tree=ast.parse(source.read_text(encoding='utf-8'))
+    selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_diagnostic_error_text','_camera_snapshot','_camera_failure_evidence')]
+    namespace=dict(Path=Path,json=json,contextmanager=contextmanager,_CAMERA_DIAGNOSTICS='observer',diagnostics=lambda page:{})
+    exec(compile(ast.Module(body=selected,type_ignores=[]),'r165_evidence.py','exec'),namespace)
+    monkeypatch.chdir(tmp_path)
+    return namespace
+
+
+@pytest.mark.parametrize('kind',['ordinary','long','exception','cancellation'])
+def test_r165_error_formatting_is_nonthrowing_and_bounded(r165_evidence_namespace,kind):
+    """R165: evidence retains bounded text or an explicit fallback even when formatting raises cancellation."""
+    class Foreign(RuntimeError):
+        def __str__(self):raise (KeyboardInterrupt('format') if kind=='cancellation' else ValueError('format'))
+    error=RuntimeError('normal' if kind=='ordinary' else 'x'*4096) if kind in ('ordinary','long') else Foreign('primary')
+    message=r165_evidence_namespace['_diagnostic_error_text'](error)
+    assert type(message) is str and len(message)<=1024
+    assert message=={'ordinary':'normal','exception':'Unprintable Foreign','cancellation':'Unprintable Foreign'}.get(kind,message)
+    if kind=='long':assert len(message)==1024 and message.endswith('...[truncated]')
+
+
+@pytest.mark.parametrize('kind',['exception','cancellation'])
+@pytest.mark.parametrize('stage',['primary','frontend','backend','cleanup','write','logging'])
+def test_r165_formatting_failure_never_replaces_primary(r165_evidence_namespace,monkeypatch,kind,stage):
+    """R165: independent evidence and fallback failures preserve original identity plus unfinished release ownership."""
+    import json
+    class Foreign(RuntimeError):
+        def __str__(self):raise (KeyboardInterrupt('format') if kind=='cancellation' else ValueError('format'))
+    secondary=Foreign('secondary');primary=Foreign('primary') if stage=='primary' else AssertionError('original failure')
+    broken=[True];disposed=[];deferred=[];logs=[]
+    def evaluate(expression):
+        if ('snapshot' in expression and stage=='frontend') or ('dispose' in expression and stage=='cleanup' and broken[0]):raise secondary
+        if 'snapshot' in expression:return dict(events=[],errors=[],dropped=0)
+    def click(**kwargs):raise secondary if stage=='backend' else ValueError('backend unavailable')
+    witness=SimpleNamespace(evaluate=evaluate,dispose=lambda:disposed.append(True))
+    viewer=SimpleNamespace(evaluate_handle=lambda source:witness,is_closed=lambda:False,get_by_role=lambda *a,**k:SimpleNamespace(click=click))
+    if stage in ('write','logging'):
+        write=Path.write_text
+        def fail_write(path,*args,**kwargs):
+            if path.name.startswith('camera-failure-'):raise secondary
+            return write(path,*args,**kwargs)
+        monkeypatch.setattr(Path,'write_text',fail_write)
+        def log(*args):
+            logs.append(args)
+            if stage=='logging':raise secondary
+        r165_evidence_namespace['print']=log
+    with pytest.raises(type(primary)) as caught:
+        with r165_evidence_namespace['_camera_failure_evidence'](viewer,'r165-case',defer_release=deferred.append):raise primary
+    assert caught.value is primary and len(deferred)==1
+    assert bool(disposed) is (stage!='cleanup')
+    broken[0]=False;deferred[0]();deferred[0]();assert disposed==[True]
+    paths=list(Path('build/browser-proof').glob('camera-failure-*.json'))
+    if stage in ('write','logging'):
+        assert not paths and len(logs)==1 and logs[0][1]=='Unprintable Foreign'
+    else:
+        packet=json.loads(paths[0].read_text())
+        assert packet['failure']['message']==('Unprintable Foreign' if stage=='primary' else 'original failure')
+        if stage in ('frontend','backend','cleanup'):assert stage+': Unprintable Foreign' in packet['capture_errors']
