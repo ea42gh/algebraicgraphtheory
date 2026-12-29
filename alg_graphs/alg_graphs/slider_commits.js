@@ -1,10 +1,21 @@
 // Owned native noUiSlider events; never patch widget methods or global policy.
-state.dispose?.();
 const owner = view.parent?.parent;
-if (!owner?.el || data.disposed) return;
-let disposed = false, closing = false, frame = null, observerPending = true;
+if (!owner?.el || data.disposed) {state.dispose?.(); return;}
+const previous = state.sliderCommits;
+if (previous) {
+  if (!previous.retired) {if (previous.ready) state.reconcile(); return;}
+  // Reentrant layout during terminal release cannot resurrect the view.
+  if (previous.busy || previous.closing) return;
+  state.dispose();
+  if (!previous.complete()) return;
+}
+const generation = (state.sliderCommitGeneration ?? 0) + 1;
+state.sliderCommitGeneration = generation;
+const lifecycle = {retired:false, ready:false, busy:1, closing:false};
+state.sliderCommits = lifecycle;
+let disposed = false, closing = false, frame = null, observerPending = false, observer = null;
 const bindings = new Map(), pending = new Set(), roots = new Set();
-const namespace = `.alg_graphs_${view.model.id}`;
+const namespace = `.alg_graphs_${view.model.id}_${generation}`;
 const report = errors => {
   if (errors.length === 1) throw errors[0];
   if (errors.length) throw new AggregateError(errors, 'Native slider ownership failed');
@@ -66,48 +77,51 @@ const acquire = (current, id, api, errors, attempted) => {
   }
 };
 const reconcile = () => {
-  frame = null;
-  if (disposed) return;
-  const errors = [], attempted = new Set();
-  releaseRetired(errors, attempted);
-  const alive = new Set(), seen = new Set(), liveRoots = new Set();
-  const visit = current => {
-    if (disposed || !current || seen.has(current)) return;
-    seen.add(current);
-    const root = rootOf(current);
-    if (root) liveRoots.add(root);
-    const id = current.model?.id;
-    if (Object.hasOwn(data.targets,id)) {
-      const api = root?.querySelector?.('.noUi-target')?.noUiSlider;
-      if (api?.on && api?.off) {
-        alive.add(id);
-        const previous = bindings.get(id);
-        if (previous?.api !== api || previous.retired) {
-          if (previous) release(previous, errors, attempted);
-          // Do not overlap namespaces while an older provider release is pending.
-          if (!disposed && !bindings.has(id)) acquire(current, id, api, errors, attempted);
+  if (!lifecycle.ready) return;
+  lifecycle.busy += 1;
+  try {
+    frame = null;
+    if (disposed) return;
+    const errors = [], attempted = new Set();
+    releaseRetired(errors, attempted);
+    const alive = new Set(), seen = new Set(), liveRoots = new Set();
+    const visit = current => {
+      if (disposed || !current || seen.has(current)) return;
+      seen.add(current);
+      const root = rootOf(current);
+      if (root) liveRoots.add(root);
+      const id = current.model?.id;
+      if (Object.hasOwn(data.targets,id)) {
+        const api = root?.querySelector?.('.noUi-target')?.noUiSlider;
+        if (api?.on && api?.off) {
+          alive.add(id);
+          const previous = bindings.get(id);
+          if (previous?.api !== api || previous.retired) {
+            if (previous) release(previous, errors, attempted);
+            // Do not overlap namespaces while an older provider release is pending.
+            if (!disposed && !bindings.has(id)) acquire(current, id, api, errors, attempted);
+          }
         }
       }
+      for (const child of children(current)) visit(child);
+    };
+    visit(view.parent?.parent);
+    if (!disposed) {
+      if ([...roots].some(root => !liveRoots.has(root))) {observer.disconnect();roots.clear();}
+      for (const root of liveRoots) {
+        if (!roots.has(root)) {roots.add(root);observerPending = true;observer.observe(root,{childList:true,subtree:true});}
+      }
+      for (const [id,binding] of bindings) if (!alive.has(id)) release(binding, errors, attempted);
     }
-    for (const child of children(current)) visit(child);
-  };
-  visit(owner);
-  if (!disposed) {
-    if ([...roots].some(root => !liveRoots.has(root))) {observer.disconnect();roots.clear();}
-    for (const root of liveRoots) {
-      if (!roots.has(root)) {roots.add(root);observerPending = true;observer.observe(root,{childList:true,subtree:true});}
-    }
-    for (const [id,binding] of bindings) if (!alive.has(id)) release(binding, errors, attempted);
-  }
-  report(errors);
+    report(errors);
+  } finally {lifecycle.busy -= 1;}
 };
 const schedule = () => {
   if (!disposed && frame === null) frame = requestAnimationFrame(reconcile);
 };
-const observer = new MutationObserver(schedule);
 state.dispose = () => {
   if (closing) return;
-  disposed = true; closing = true;
+  disposed = lifecycle.retired = true; closing = lifecycle.closing = true;
   const errors = [], attempted = new Set();
   for (const binding of pending) retire(binding);
   try {
@@ -120,8 +134,17 @@ state.dispose = () => {
       catch (error) {errors.push(error);}
     }
     releaseRetired(errors, attempted);
-  } finally {closing = false;}
+  } finally {closing = lifecycle.closing = false;}
   report(errors);
 };
+lifecycle.complete = () => disposed && !lifecycle.busy && !lifecycle.closing
+  && pending.size === 0 && !observerPending && frame === null;
 state.reconcile = reconcile;
-reconcile();
+try {
+  observer = new MutationObserver(schedule);
+  observerPending = true; lifecycle.ready = true;
+  if (disposed) state.dispose(); else reconcile();
+} catch (error) {
+  if (!lifecycle.ready) disposed = lifecycle.retired = true;
+  throw error;
+} finally {lifecycle.busy -= 1;}

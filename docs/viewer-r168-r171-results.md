@@ -11,3 +11,13 @@ All 24 new Python regressions pass per stack; restoring only the three preceding
 An existing R166 current-stack Chromium 3D width witness initially sampled 621 before Plotly completed the requested 622 layout; later samples were 622. It now waits for the requested native layout before taking its baseline. This adds no gesture retry, forced state or timeout increase. The corrected complete 28-case run passes both stacks. Generated diagnostics remain ignored.
 
 R169–R171 and final qualification are still in progress.
+
+## R169 — completed local step
+
+A live view now reuses its prepared native owner across layout calls, including reentry during registration. Terminal replacement waits until no setup/reconciliation/release call is in flight and every resource is released; failed cleanup remains reachable for explicit repair. Fresh terminal owners get a per-view generation namespace. Normal layout calls preserve pointer revision and avoid native on/off/disconnect churn. No global registry or third-party method patch is introduced.
+
+The native provider fixture now stores additive callback lists like noUiSlider. Twenty-one new bridge cases cover all registration boundaries before/after effect with repeated layout reentry, gesture epoch continuity, failed old cleanup, terminal reentry and later recovery. Fifteen fail against the preceding script; all 67 bridge tests pass with R169. The full JavaScript suite passes 1,021 cases.
+
+Both stacks pass 96 browser cases, including 24 new real-API reentry witnesses, 48 prior fault/retirement witnesses, repeated/rapid/angular/pointer camera releases, remount and close. All frontend receipts are closed/error-free and backend shutdown is clean and acknowledged. Each actual core kernel also executes the companion and validates 24 fresh R169 packets. The production scripts do not replace an active owner to solve a lifecycle problem; they retain one owner until terminal disposal is complete.
+
+R170–R171 and final qualification remain in progress.

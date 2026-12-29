@@ -4,9 +4,11 @@ const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const vm=require('node:vm');
 const code=readFileSync(join(__dirname,'../alg_graphs/slider_commits.js'),'utf8');
+function add(handlers,name,fn){const callbacks=handlers.get(name)??[];callbacks.push(fn);handlers.set(name,callbacks);}
+function count(handlers){return [...handlers.values()].flat().length;}
 function fixture(hooks={}){
  const handlers=new Map(),frames=new Map();let frame=0,disconnects=0,observer;
- const api={on:(name,fn)=>handlers.set(name,fn),off:ns=>{for(const name of handlers.keys())if(name.endsWith(ns))handlers.delete(name);}};
+ const api={on:(name,fn)=>add(handlers,name,fn),off:ns=>{for(const name of handlers.keys())if(name.endsWith(ns))handlers.delete(name);}};
  const root={querySelector:()=>({noUiSlider:api})};
  const slider={model:{id:'slider',disabled:false},el:root};
  const owner={el:{},children:()=>[slider]};
@@ -16,7 +18,7 @@ function fixture(hooks={}){
    MutationObserver:class{constructor(notify){observer=this;this.notify=notify;}observe(){}disconnect(){disconnects++;}},
    requestAnimationFrame:fn=>{frames.set(++frame,fn);return frame;},cancelAnimationFrame:id=>{hooks.cancel?.(id);frames.delete(id);}});
  const install=()=>vm.runInContext('(function(){'+code+'})()',context);
- const emit=(event,value)=>{for(const [name,fn]of [...handlers])if(name.startsWith(event+'.'))fn([String(value)],0,[value]);};
+ const emit=(event,value)=>{for(const [name,callbacks]of [...handlers])if(name.startsWith(event+'.'))for(const fn of [...callbacks])fn([String(value)],0,[value]);};
  return{data,state,view,owner,slider,handlers,frames,install,emit,get disconnects(){return disconnects;},get observer(){return observer;}};
 }
 test('native change preserves repeated targets as distinct release identities',()=>{
@@ -34,8 +36,8 @@ test('pointer gesture keeps its starting revision while keyboard uses the curren
  assert.equal(f.data.commit.revision,1);f.state.dispose();
 });
 test('disposal retains caller handlers and rejects a dequeued old change',()=>{
- const f=fixture();const external=()=>{};f.handlers.set('change.caller',external);f.install();
- const obsolete=[...f.handlers].find(([name])=>name.startsWith('change.alg_graphs_'))[1];
+ const f=fixture();const external=()=>{};f.handlers.set('change.caller',[external]);f.install();
+ const obsolete=[...f.handlers].find(([name])=>name.startsWith('change.alg_graphs_'))[1].at(-1);
  f.state.dispose();obsolete(['3'],0,[3]);assert.equal(f.data.sequence,0);
  assert.deepEqual([...f.handlers.keys()],['change.caller']);assert.equal(f.disconnects,1);
 });
@@ -68,7 +70,7 @@ test('R164 size normalization does not change camera precision',()=>{
 for(const stage of ['start','change','end'])for(const after of [false,true])
 test(`R167 rolls back ${stage} acquisition ${after?'after':'before'} provider effect`,()=>{
  const f=fixture(),api=f.slider.el.querySelector().noUiSlider,on=api.on;
- const primary=Error('controlled registration');f.handlers.set('change.caller',()=>{});
+ const primary=Error('controlled registration');f.handlers.set('change.caller',[()=>{}]);
  api.on=(name,fn)=>{if(name.startsWith(stage+'.')){if(after)on(name,fn);throw primary;}return on(name,fn);};
  assert.throws(f.install,error=>error===primary);
  assert.deepEqual([...f.handlers.keys()],['change.caller']);
@@ -87,10 +89,10 @@ test(`R167 reentrant disposal during ${stage} ${after?'after':'before'} provider
 for(const after of [false,true])test(`R167 independent releases and repair ${after?'after':'before'} effect`,()=>{
  const f=fixture(),api=f.slider.el.querySelector().noUiSlider,off=api.off;
  const handlers=new Map();let attempts=0;
- const second={on:(n,fn)=>handlers.set(n,fn),off:ns=>{attempts++;for(const n of handlers.keys())if(n.endsWith(ns))handlers.delete(n);}};
+ const second={on:(n,fn)=>add(handlers,n,fn),off:ns=>{attempts++;for(const n of handlers.keys())if(n.endsWith(ns))handlers.delete(n);}};
  const child={model:{id:'size'},el:{querySelector:()=>({noUiSlider:second})}};
  f.data.targets.size='height';f.owner.children=()=>[f.slider,child];
- f.handlers.set('change.caller',()=>{});handlers.set('change.caller',()=>{});f.install();
+ f.handlers.set('change.caller',[()=>{}]);handlers.set('change.caller',[()=>{}]);f.install();
  api.off=ns=>{if(after)off(ns);throw Error('release');};
  assert.throws(()=>f.state.dispose(),/release/);
  assert.equal(attempts,1);assert.deepEqual([...handlers.keys()],['change.caller']);
@@ -111,15 +113,15 @@ for(const after of [false,true])test(`R167 acquisition failure retains rollback 
 
 for(const transition of ['remove','replace'])test(`R167 ${transition} release failure remains retryable and inert`,()=>{
  const f=fixture(),api=f.slider.el.querySelector().noUiSlider,off=api.off;
- f.install();const old=[...f.handlers].find(([name])=>name.startsWith('change.'))[1];
- const handlers=new Map(),next={on:(n,fn)=>handlers.set(n,fn),off:ns=>{for(const n of handlers.keys())if(n.endsWith(ns))handlers.delete(n);}};
+ f.install();const old=[...f.handlers].find(([name])=>name.startsWith('change.'))[1].at(-1);
+ const handlers=new Map(),next={on:(n,fn)=>add(handlers,n,fn),off:ns=>{for(const n of handlers.keys())if(n.endsWith(ns))handlers.delete(n);}};
  if(transition==='remove')f.owner.children=()=>[];
  else f.slider.el.querySelector=()=>({noUiSlider:next});
  api.off=()=>{throw Error('retire');};assert.throws(()=>f.state.reconcile(),/retire/);
  old(['3'],0,[3]);assert.equal(f.data.sequence,0);
  api.off=off;f.state.reconcile();assert.equal(f.handlers.size,0);
  if(transition==='replace'){
-  const change=[...handlers].find(([name])=>name.startsWith('change.'))[1];
+  const change=[...handlers].find(([name])=>name.startsWith('change.'))[1].at(-1);
   change(['4'],0,[4]);assert.equal(f.data.sequence,1);
  }
  f.state.dispose();assert.equal(handlers.size,0);
@@ -130,7 +132,7 @@ test('R167 reports every independent release failure and retries only unfinished
  const f=fixture(),api=f.slider.el.querySelector().noUiSlider,off=api.off;
  const handlers=new Map(),first=Error('first'),second=Error('second');
  const nativeOff=ns=>{for(const n of handlers.keys())if(n.endsWith(ns))handlers.delete(n);};
- const other={on:(n,fn)=>handlers.set(n,fn),off:()=>{throw second;}};
+ const other={on:(n,fn)=>add(handlers,n,fn),off:()=>{throw second;}};
  f.data.targets.size='height';f.owner.children=()=>[f.slider,{model:{id:'size'},el:{querySelector:()=>({noUiSlider:other})}}];
  f.install();api.off=()=>{throw first;};
  assert.throws(()=>f.state.dispose(),e=>e.name==='AggregateError' && e.errors.length===2 && e.errors[0]===first && e.errors[1]===second);
@@ -169,7 +171,7 @@ for(const after of [false,true])test(`R167 failed frame cancellation retries ${a
 for(const transition of ['remove','replace'])for(const stage of ['start','change','end'])for(const after of [false,true])
 test(`R167 reentrant ${transition} during ${stage} ${after?'after':'before'} acquisition effect retires immediately`,()=>{
  const f=fixture(),api=f.slider.el.querySelector().noUiSlider,on=api.on;
- const handlers=new Map(),next={on:(n,fn)=>handlers.set(n,fn),off:ns=>{for(const n of handlers.keys())if(n.endsWith(ns))handlers.delete(n);}};
+ const handlers=new Map(),next={on:(n,fn)=>add(handlers,n,fn),off:ns=>{for(const n of handlers.keys())if(n.endsWith(ns))handlers.delete(n);}};
  api.on=(name,fn)=>{
   if(name.startsWith(stage+'.')){
    if(after)on(name,fn);
@@ -181,8 +183,52 @@ test(`R167 reentrant ${transition} during ${stage} ${after?'after':'before'} acq
  f.install();assert.equal(f.handlers.size,0);f.emit('change',3);assert.equal(f.data.sequence,0);
  f.state.reconcile();
  if(transition==='replace'){
-  const change=[...handlers].find(([name])=>name.startsWith('change.'))[1];
+  const change=[...handlers].find(([name])=>name.startsWith('change.'))[1].at(-1);
   change(['4'],0,[4]);assert.equal(f.data.sequence,1);
  }
  f.state.dispose();assert.equal(handlers.size,0);
+});
+
+
+for(const stage of ['start','change','end'])for(const after of [false,true])for(const repeats of [1,3])
+test(`R169 reentrant layout ${stage} ${after?'after':'before'} effect reuses one owner (${repeats})`,()=>{
+ const f=fixture(),api=f.slider.el.querySelector().noUiSlider,on=api.on;
+ let reentered=false,caller=0;add(f.handlers,'change.caller',()=>caller++);
+ api.on=(name,fn)=>{
+  if(!reentered&&name.startsWith(stage+'.')){
+   reentered=true;if(after)on(name,fn);for(let n=0;n<repeats;n++)f.install();if(!after)on(name,fn);
+  }else on(name,fn);
+ };
+ f.install();api.on=on;assert.equal(count(f.handlers),4);
+ f.emit('change',3);assert.equal(f.data.sequence,1);assert.equal(caller,1);
+ f.state.reconcile();f.emit('change',4);assert.equal(f.data.sequence,2);assert.equal(caller,2);
+ f.state.dispose();assert.deepEqual([...f.handlers.keys()],['change.caller']);
+});
+
+test('R169 repeated layouts keep native subscriptions and pointer revision without churn',()=>{
+ const f=fixture(),api=f.slider.el.querySelector().noUiSlider,on=api.on,off=api.off;let acquired=0,released=0;
+ api.on=(n,fn)=>{acquired++;on(n,fn);};api.off=ns=>{released++;off(ns);};
+ f.install();f.emit('start',2);f.data.revision=1;for(let n=0;n<5;n++)f.install();f.emit('change',3);
+ assert.equal(f.data.commit.revision,0);assert.equal(acquired,3);assert.equal(released,0);assert.equal(f.disconnects,0);
+ f.emit('end',3);f.emit('change',4);assert.equal(f.data.commit.revision,1);f.state.dispose();
+});
+
+for(const after of [false,true])test(`R169 failed terminal cleanup blocks replacement ${after?'after':'before'} effect until repair`,()=>{
+ const f=fixture(),api=f.slider.el.querySelector().noUiSlider,off=api.off,primary=Error('old release');
+ f.install();const oldDispose=f.state.dispose;const oldNames=[...f.handlers.keys()];
+ api.off=ns=>{if(after)off(ns);throw primary;};assert.throws(()=>f.state.dispose(),e=>e===primary);
+ assert.throws(f.install,e=>e===primary);f.emit('change',3);assert.equal(f.data.sequence,0);
+ api.off=off;f.install();assert.equal(count(f.handlers),3);assert.ok([...f.handlers.keys()].every(n=>!oldNames.includes(n)));
+ oldDispose();f.emit('change',4);assert.equal(f.data.sequence,1);f.state.dispose();assert.equal(count(f.handlers),0);
+});
+
+for(const stage of ['start','change','end'])for(const after of [false,true])
+test(`R169 terminal reentry during ${stage} ${after?'after':'before'} effect cannot resurrect an owner`,()=>{
+ const f=fixture(),api=f.slider.el.querySelector().noUiSlider,on=api.on;let closed=false;
+ api.on=(name,fn)=>{
+  if(!closed&&name.startsWith(stage+'.')){closed=true;if(after)on(name,fn);f.state.dispose();f.install();if(!after)on(name,fn);}
+  else on(name,fn);
+ };
+ f.install();assert.equal(count(f.handlers),0);api.on=on;
+ f.install();f.emit('change',4);assert.equal(f.data.sequence,1);assert.equal(count(f.handlers),3);f.state.dispose();
 });

@@ -5329,13 +5329,14 @@ def test_r167_native_bridge_reclaims_failed_provider_handlers(viewer,fault,stage
      const api=element.closest('.noUi-target').noUiSlider,root=element.closest('.noUi-target').parentElement;
      const ns='.alg_graphs_review_'+crypto.randomUUID().replaceAll('-',''),caller='.review_caller_'+crypto.randomUUID().replaceAll('-','');
      const proof={calls:0,caller_calls:0,failed:false,reentered:false},primary=Error('controlled native provider failure');
-     const on=api.on,off=api.off;
+     const names=new Set(),on=api.on,off=api.off;
      const data={targets:{review_slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
      const widget={model:{id:'review_slider',disabled:false},el:root};
      const owner={el:root,children:()=>[widget]};const view={model:{id:ns.slice('.alg_graphs_'.length)},parent:{parent:owner}};
      api.on('change'+caller,()=>proof.caller_calls++);
      api.on=function(name,fn){
-       if(name.endsWith(ns)){
+       if(name.includes(ns+'_')){
+         names.add(name.slice(name.indexOf('.')));
          const wrapped=(...args)=>{proof.calls++;return fn(...args);};
          const transition=(args.fault==='remove'||args.fault==='replace')&&name.startsWith(args.stage);
          const reenter=()=>{
@@ -5356,16 +5357,16 @@ def test_r167_native_bridge_reclaims_failed_provider_handlers(viewer,fault,stage
       try{new Function('data','state','view',args.script)(data,state,view);}
       catch(error){if(error!==primary)throw error;proof.failed=true;}
       finally{api.on=on;}
-     if(args.fault==='release')api.off=function(name){if(name===ns){if(args.after)off.call(this,name);throw primary;}return off.call(this,name);};
+     if(args.fault==='release')api.off=function(name){if(name.startsWith(ns+'_')){if(args.after)off.call(this,name);throw primary;}return off.call(this,name);};
      if(!proof.reentered)try{state.dispose();}catch(error){if(error!==primary)throw error;proof.failed=true;}
      finally{api.off=off;}
      if(!proof.reentered)state.dispose();
      }catch(error){
       api.on=on;api.off=off;
-      try{state.dispose?.();}finally{off.call(api,ns);off.call(api,caller);}
+      try{state.dispose?.();}finally{for(const name of names)off.call(api,name);off.call(api,caller);}
       throw error;
      }
-     proof.data=data;proof.cleanup=()=>{api.on=on;api.off=off;state.dispose();off.call(api,ns);off.call(api,caller);};
+     proof.data=data;proof.cleanup=()=>{api.on=on;api.off=off;state.dispose();for(const name of names)off.call(api,name);off.call(api,caller);};
      return proof;
     }""",dict(script=(Path(__file__).resolve().parents[2]/'alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),fault=fault,stage=stage,after=after,replacement=viewer.get_by_label('Width',exact=True).element_handle()))
     try:
@@ -5415,3 +5416,45 @@ def test_r168_cached_old_size_repairs_failed_publication(viewer,viewer_url,field
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
     (folder/('r168-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r168',dimension=dimension,field=field,boundary=boundary,gesture=gesture,target=original,before=before,after=after,native=native)),encoding='utf-8')
+
+
+@pytest.mark.parametrize('stage',['start','change','end'])
+@pytest.mark.parametrize('after',[False,True])
+def test_r169_layout_reentry_keeps_native_commit_owner(viewer,stage,after,request):
+    """R169: real native reentrant layout reuses one owner and retains live release delivery and independent callers."""
+    tab(viewer,'General');slider=viewer.get_by_label('Height',exact=True);original=int(float(slider.get_attribute('aria-valuenow')))
+    path=Path('alg_graphs/alg_graphs/slider_commits.js')
+    probe=slider.evaluate_handle("""(element,args)=>{
+     const api=element.closest('.noUi-target').noUiSlider,root=element.closest('.noUi-target').parentElement;
+     const id='review_'+crypto.randomUUID().replaceAll('-',''),ns='.alg_graphs_'+id,caller='.review_caller_'+id;
+     const names=new Set(),on=api.on,off=api.off,proof={calls:0,caller:0,entered:false,registrations:0,releases:0};
+     const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
+     const owner={el:root,children:()=>[{model:{id:'slider',disabled:false},el:root}]};
+     const view={model:{id},parent:{parent:owner}},install=new Function('data','state','view',args.script);
+     on.call(api,'change'+caller,()=>proof.caller++);
+     api.off=function(name){if(name.startsWith(ns+'_'))proof.releases++;return off.call(this,name);};
+     api.on=function(name,fn){
+      if(!name.includes(ns+'_'))return on.call(this,name,fn);
+      names.add(name.slice(name.indexOf('.')));proof.registrations++;const wrapped=(...args)=>{proof.calls++;return fn(...args);};
+      if(!proof.entered&&name.startsWith(args.stage+'.')){
+       proof.entered=true;if(args.after)on.call(this,name,wrapped);
+       install(data,state,view);if(!args.after)on.call(this,name,wrapped);
+      }else on.call(this,name,wrapped);
+     };
+     try{install(data,state,view);}catch(error){api.on=on;api.off=off;for(const name of names)off.call(api,name);off.call(api,caller);throw error;}
+     api.on=on;api.off=off;proof.data=data;proof.reconcile=()=>state.reconcile();
+     proof.cleanup=()=>{try{state.dispose();}finally{for(const name of names)off.call(api,name);off.call(api,caller);}};
+     return proof;
+    }""",dict(script=path.read_text(),stage=stage,after=after))
+    try:
+        slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+1)
+        first=probe.evaluate('p=>({sequence:p.data.sequence,calls:p.calls,caller:p.caller,registrations:p.registrations,releases:p.releases,entered:p.entered})')
+        probe.evaluate('p=>p.reconcile()');slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+2)
+        second=probe.evaluate('p=>({sequence:p.data.sequence,calls:p.calls,caller:p.caller})')
+        assert first['entered'] and first['registrations']==3 and first['releases']==0 and first['caller']==1 and second['caller']==2
+        assert first['sequence']==1 and second['sequence']==2 and first['calls']==1 and second['calls']==2
+        from hashlib import sha256
+        folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+        (folder/('r169-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r169',accepted=True,stage=stage,after_effect=after,first=first,second=second)),encoding='utf-8')
+    finally:
+        probe.evaluate('p=>p.cleanup()');probe.dispose()
