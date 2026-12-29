@@ -7,6 +7,8 @@ Reviewed source: **1ba3eeb670fc317613ad3feba18b34fbd8055e86**. Compare the
 This review changes documentation only; application source and dependency floors
 remain unchanged. Findings below supplement the completed committed inventory.
 
+R166 and R167 are subsequently addressed in the [ordered remediation results](viewer-r166-r167-results.md). The findings and rating below remain evidence for the reviewed predecessor.
+
 ## Findings
 
 ### R166 — P2: the size cache can acknowledge an uncommitted reentrant assignment

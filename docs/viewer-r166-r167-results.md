@@ -1,6 +1,6 @@
 # R166–R167 validation results
 
-Completed the [ordered plan](viewer-r166-r167-plan.md). The [preceding review](viewer-r164-r165-review.md) records the defects and the lower 4.6/5 assessment. R166 is commit **b94f1be**; R167 runtime/tests are in the accompanying implementation commit. Subsequent qualification edits are documentation only.
+Completed the [ordered plan](viewer-r166-r167-plan.md). The [preceding review](viewer-r164-r165-review.md) records the defects and the lower 4.6/5 assessment. R166 is commit **b94f1be**; R167 runtime/tests are **53d0a0f1a7b9bae455d8e5b3146599ac608c43a1**. Subsequent qualification edits are documentation only.
 
 ## Behavior and regression sensitivity
 
@@ -10,7 +10,7 @@ Completed the [ordered plan](viewer-r166-r167-plan.md). The [preceding review](v
 
 Thirty-six new shipped-script tests cover all start/change/end acquisition boundaries before/after effect, reentrant disposal/removal/replacement, multiple providers, combined primary/rollback errors, release repair, replacement/removal, inactive acquisition callbacks, observer failure and frame cancellation. Against the preceding script, 34 of 46 bridge cases fail; the corrected script passes all 46. The full five-file JavaScript suite passes **1,000 tests**, zero failures/skips, on Node 25.2.1. Hosted CI separately exercises Node 22.
 
-Native provider-failure checks execute the production script against actual noUiSlider APIs in isolated owned namespaces. All registration boundaries and disposal failures are exercised before/after effect. After repair and explicit retry, or reentrant retirement before final disposal, real keyboard and pointer input invoke zero owned retired handlers; independent callers receive one keyboard event and two total change events after pointer input. Sequence remains zero for the retired isolated owner; the actual GUI continues to update. The final witness requires the exact injected exception, rejecting unrelated setup failures. Provider decorators are test fixtures, not production overrides.
+Native provider-failure checks execute the production script against actual noUiSlider APIs in isolated owned namespaces with controlled owner-view inventories for reentrant traversal. Actual GUI close/remount is verified separately. All registration boundaries and disposal failures are exercised before/after effect. After repair and explicit retry, or reentrant retirement before final disposal, real keyboard and pointer input invoke zero owned retired handlers; independent callers receive one keyboard event and two total change events after pointer input. Sequence remains zero for the retired isolated owner; the actual GUI continues to update. The final witness requires the exact injected exception, rejecting unrelated setup failures. Provider decorators are test fixtures, not production overrides.
 
 ## Completed local qualification
 

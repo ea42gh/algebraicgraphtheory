@@ -17,3 +17,7 @@ The [independent review](viewer-r164-r165-review.md) identifies two local owners
 ## Final qualification
 
 Run full Python, shipped-JavaScript, notebook and package/import checks on both pinned stacks. Record exact scope, sensitivity controls, counts and limitations in [results](viewer-r166-r167-results.md). Push the verified batch to canonical GitLab, synchronize GitHub, and distinguish newly pending hosted checks from the fully green predecessor run 52589218496 at 1ba3eeb. Reassess the 4.6/5 review rating using correctness, lifecycle, maintainability, performance and compatibility evidence. No upstream submission is authorized; private boundary retirements and platform/performance gates remain open.
+
+## Completion
+
+R166 (b94f1be) and R167 (53d0a0f) are implemented in order as separate locally verified commits. The final ownership pass also covers reentrant removal/replacement during registration. All planned local gates are complete; the [results](viewer-r166-r167-results.md) distinguish full-suite evidence, final affected-source requalification, exact Git/container parity, browser receipts and remaining hosted/platform gates. Qualification/documentation edits after R167 do not change runtime or tests. Publish the verified batch once to canonical GitLab and synchronize the GitHub mirror; a new exact-head Actions result is still required.

@@ -30,7 +30,7 @@ copy while preserving layout isolation and numerical buffers.
 | Viewport private methods/promise queue | Supported per-view relayout receipts, correct target/readiness, shared-view ordering and cleanup; retain receipt/caller/reentrancy tests and paired latency/memory evidence | Retain; highest maintenance priority |
 | Tab-header method wrappers and trusted factory compilation | Bare Bokeh/Panel tab fix preserving native header/focus identity, remount, disabled/renamed/closable tabs and caller lifetimes; reassess CSP deployment behavior | Retain pending native parity |
 | Accessibility reconciliation and theme CSS | Generic native widget label/ARIA/keyboard fixes upstream; keep graph-specific labels/theme decisions local; axe plus per-field native focus and desktop/AT checks | Retain application policy; migrate generic repairs when proven |
-| Slider commit identity bridge | Native release/commit event distinct from unchanged property values; rapid/equal releases, model identity and cleanup parity | Shared camera/size service; R164 retains this boundary pending a supported release-event API |
+| Slider commit identity bridge | Native release/commit event distinct from unchanged property values; rapid/equal releases, model identity and cleanup parity | Shared camera/size service; R167 hardens prepared registration and retry ownership; retain pending supported release/disposal semantics |
 | Root/model/dispatch/callback ownership | Supported acquisition/disposal APIs; public close idempotency, exact caller callbacks, partial failure/recovery, weak collection and transport teardown | Raw Bokeh pane subclasses, weak dispatcher indexes and subscription change route deleted. Public Panel IntSlider/Param routes now own size updates; private Param binding teardown remains gated |
 | LiteralInput/null widget overrides | Released small Panel fixes and public validation/null semantics across supported endpoints | Deferred Panel candidates |
 | Param displayed-widget identity and binding teardown | Public select/tags retain existing identities; public disposal still needs exact owned-binding release | Private lookup retired. Private _widgets.clear and internal callback teardown remain isolated in lifecycle.py pending public disposal parity |
@@ -76,3 +76,8 @@ lookup or pn.Param.widget factory call remains in that retrieval path. The
 private _widgets.clear call in lifecycle teardown is a separate boundary and is
 retained with its disposal gates. Caller specs are copied, and conflicting
 metadata raises rather than silently selecting a different widget.
+
+
+## Native ownership qualification
+
+[R166–R167](viewer-r166-r167-results.md) correct application queue/cache and native subscription ownership. Callbacks are owned before registration, retired before busy guards and independently released with retry. These fixes retain the existing view-tree/noUi integration; they do not establish an upstream framework defect. Retirement still requires a supported public release event with stable identities, unchanged-value releases, caller ownership, removal/replacement and physical-disposal parity. Python disposal requests are distinct from native physical acknowledgement. No upstream submission is made.
