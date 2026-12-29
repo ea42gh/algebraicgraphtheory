@@ -33,7 +33,9 @@ const reconcile = () => {
           api.on(`start${namespace}`, () => {binding.revision = data.revision;});
           api.on(`change${namespace}`, (_formatted, handle, values) => {
             if (disposed || current.model.disabled) return;
-            const value = values[handle];
+            const integerSize = data.targets[id] === 'height' || data.targets[id] === 'width';
+            // noUi's unformatted value can be 620.9999999999999 at pixel 621.
+            const value = integerSize ? Math.round(values[handle]) : values[handle];
             if (!Number.isFinite(value)) return;
             data.sequence += 1;
             data.commit = {source:id, sequence:data.sequence,

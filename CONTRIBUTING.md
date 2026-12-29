@@ -199,3 +199,11 @@ that a constant evaluation fails while the page stays live, rather than depend
 on SDK error text. RESTORE accessibility checks await an actual operation receipt
 and frontend epoch; an already-visible SAVED label is not acknowledgement. Keep
 the held-revision sensitivity control and the unchanged rapid-key regression.
+
+
+Size slider changes require the native repeated-target histories after settings
+and public parameter projection, for Height/Width, keyboard/pointer, both global
+throttling policies and 2D/3D. A numeric value is not a release receipt. Preserve
+one publication per valid change, no live-drag resizing, integer pixel semantics,
+exact source ownership and recovery after publication failure. Do not write
+read-only frontend throttled properties to manufacture a release event.

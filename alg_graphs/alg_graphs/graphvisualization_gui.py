@@ -19,7 +19,7 @@ from .graph_positions import prepare_positions
 from .signal_domains import resolve_signal_payload
 from .subscriptions import _Subscriptions
 from .camera_pane import CameraPreservingPlotly
-from .slider_commits import _CameraSliderCommits
+from .slider_commits import _SliderCommits
 from .accessibility import PRIMARY_ACTION_STYLE, _AccessibleViewerRow
 from .widget_compat import (SemanticLiteralInput, StyleFloatInput, make_widget,
                             set_widget_label, displayed_param_widgets, make_param_pane)
@@ -180,7 +180,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._gui_updating = False
         self._gui_camera_revision = 0
         self._camera_interactions = {}
-        self._camera_slider_interactions = {}
+        self._slider_interactions = {}
         self._camera_slider_epoch = 0
         self._committing_camera_slider = False
         self._view_layout = None
@@ -407,7 +407,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         self._save_btn_default_name = self._save_btn.name
         self._save_btn_default_type = self._save_btn.button_type
         self._restore_btn = make_widget(pn.widgets.Button, "RESTORE", button_type="default")
-        self._camera_slider_commits = _CameraSliderCommits(self)
+        self._camera_slider_commits = _SliderCommits(self)
         self._tab_camera = pn.Column(
             self._camera_note,
             pn.Row(
@@ -418,7 +418,6 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._camera_r_pane,
             self._camera_az_pane,
             self._camera_el_pane,
-            self._camera_slider_commits,
         )
 
         # GraphVisualization parameter tabs (full parity)
@@ -940,24 +939,34 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _camera_widgets(self):
         return {'r':self._camera_r_widget,'az':self._camera_az_widget,'el':self._camera_el_widget}
 
-    def _on_camera_slider_commit(self,event):
-        if self.closed or not self.force_3d:return
+    def _commit_widgets(self):
+        return {**self._camera_widgets(), 'height': self._height_widget, 'width': self._width_widget}
+
+    def _on_slider_commit(self,event):
+        if self.closed:return
         payload=event.new
         if not isinstance(payload,dict):return
-        models={entry[0].id:(axis,widget) for axis,widget in self._camera_widgets().items()
+        models={entry[0].id:(axis,widget) for axis,widget in self._commit_widgets().items()
                 for entry in widget._models.values()}
-        self._camera_slider_interactions={key:value for key,value in self._camera_slider_interactions.items() if key in models}
+        self._slider_interactions={key:value for key,value in self._slider_interactions.items() if key in models}
         source,sequence=payload.get('source'),payload.get('sequence')
         if (not isinstance(source,str) or source not in models or source not in getattr(event.obj,'targets',{}) or type(sequence) is not int
-                or sequence<=self._camera_slider_interactions.get(source,0)
-                or type(payload.get('revision')) is not int or payload['revision']!=self._camera_slider_epoch):return
+                or sequence<=self._slider_interactions.get(source,0)):return
         value=payload.get('value')
         if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):return
         axis,widget=models[source]
         if widget.disabled:return
+        if axis in ('height', 'width'):
+            if int(value) != value or not widget.start <= value <= widget.end:return
+            self._slider_interactions[source]=sequence
+            from types import SimpleNamespace
+            getattr(self, f'_on_{axis}_change')(SimpleNamespace(new=int(value)))
+            return
+        if (not self.force_3d or type(payload.get('revision')) is not int
+                or payload['revision']!=self._camera_slider_epoch):return
         parameter={'r':'camera_r','az':'camera_azimuth','el':'camera_elevation'}[axis]
         self.param[parameter]._validate(value)
-        self._camera_slider_interactions[source]=sequence
+        self._slider_interactions[source]=sequence
         if getattr(self,parameter)==value:return
         from types import SimpleNamespace
         self._committing_camera_slider=True
@@ -1754,14 +1763,16 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if int(self.height) != int(new_val):
             with param.parameterized.discard_events(self):
                 self.height = int(new_val)
-        self._update_size()
+        if int(new_val) != self._last_size[0] or self._gui_publish_pending:
+            self._update_size()
 
     def _on_width_change(self, event):
         new_val = event.new if hasattr(event, 'new') else self._width_widget.value
         if int(self.width) != int(new_val):
             with param.parameterized.discard_events(self):
                 self.width = int(new_val)
-        self._update_size()
+        if int(new_val) != self._last_size[1] or self._gui_publish_pending:
+            self._update_size()
 
     def _on_camera_r_change(self, event):
         if self._suppress_camera_slider_events:
@@ -2790,7 +2801,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             prewarm = self._prewarm_pane or pn.Spacer(height=1, width=1, visible=False)
             self._view_layout = _AccessibleViewerRow(self, self.controls,
                 pn.Column(prewarm, pn.Spacer(height=20), self._help_message_pane, self._pane),
-                sizing_mode="stretch_height")
+                self._camera_slider_commits, sizing_mode="stretch_height")
         return self._view_layout
 
     def __panel__(self):
@@ -2960,7 +2971,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._suppress_widget_callbacks = True
             self._gui_pending.clear()
             self._camera_interactions.clear()
-            self._camera_slider_interactions.clear()
+            self._slider_interactions.clear()
             self._pending_render = False
             self._cleanup_retries.retry(errors)
             for name, value in list(vars(self).items()):

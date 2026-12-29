@@ -50,3 +50,16 @@ test('disabled widgets and nonfinite values cannot emit commits',()=>{
 test('removing a widget releases only the owned native bindings',()=>{
  const f=fixture();f.install();f.owner.children=()=>[];f.state.reconcile();assert.equal(f.handlers.size,0);f.state.dispose();
 });
+
+
+for(const field of ['height','width'])test(`R164 ${field} releases use integer pixel semantics without losing identity`,()=>{
+ const f=fixture();f.data.targets.slider=field;f.install();
+ f.emit('change',620.9999999999999);assert.equal(f.data.commit.value,621);
+ f.emit('change',620.9999999999999);assert.equal(f.data.sequence,2);
+ f.emit('set',620);assert.equal(f.data.sequence,2);
+ f.emit('change',NaN);assert.equal(f.data.sequence,2);f.state.dispose();
+});
+test('R164 size normalization does not change camera precision',()=>{
+ const f=fixture();f.install();f.emit('change',2.0999999999999996);
+ assert.equal(f.data.commit.value,2.0999999999999996);f.state.dispose();
+});

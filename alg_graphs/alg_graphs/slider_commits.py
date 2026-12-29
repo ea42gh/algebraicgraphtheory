@@ -21,8 +21,8 @@ class SliderCommitInitializer(pn.reactive.ReactiveHTML):
               'disposed':'state.dispose?.();','remove':'state.dispose?.();'}
 
 
-class _CameraSliderCommits(pn.pane.base.Pane):
-    """Hidden owned service; native FloatSlider widgets keep their model identities."""
+class _SliderCommits(pn.pane.base.Pane):
+    """Hidden owned service; native slider widgets keep their model identities."""
     _updates=True
     _rename={**pn.pane.base.Pane._rename,'object':None}
 
@@ -43,19 +43,19 @@ class _CameraSliderCommits(pn.pane.base.Pane):
         super().__init__(height=0,width=0,margin=0)
 
     def _get_model(self,doc,root=None,parent=None,comm=None):
-        if self._disposed:raise RuntimeError('Camera slider service is closed')
+        if self._disposed:raise RuntimeError('Slider service is closed')
         owner=self._owner()
-        if owner is None or owner.closed:raise RuntimeError('Camera slider owner is closed')
+        if owner is None or owner.closed:raise RuntimeError('Slider owner is closed')
         # Repair only unfinished roots, preserving independently committed mounts.
         for key in list(self._cleanup_attempts):
             mounted=self._roots.get(key)
             if mounted is not None:self._cleanup(mounted)
-        if self._disposed or owner.closed:raise RuntimeError('Camera slider service is closed')
+        if self._disposed or owner.closed:raise RuntimeError('Slider service is closed')
         wrapper=Column(height=0,width=0,margin=0,spacing=0)
         root=root or wrapper
         key=root.id
-        if key in self._acquiring:raise RuntimeError('Camera slider root is already being acquired')
-        targets={widget._models[key][0].id:axis for axis,widget in owner._camera_widgets().items()}
+        if key in self._acquiring:raise RuntimeError('Slider root is already being acquired')
+        targets={widget._models[key][0].id:axis for axis,widget in owner._commit_widgets().items()}
         initializer=SliderCommitInitializer(targets=targets,revision=self._revision,height=0,width=0,margin=0)
         subscriptions=_Subscriptions(owner)
         def claim():
@@ -65,13 +65,13 @@ class _CameraSliderCommits(pn.pane.base.Pane):
             self._subscriptions[key]=subscriptions
         def require_live():
             if self._disposed or owner.closed:
-                raise RuntimeError('Camera slider service is closed')
+                raise RuntimeError('Slider service is closed')
             if self._initializers.get(key) is not initializer:
-                raise RuntimeError('Camera slider acquisition was released during construction')
+                raise RuntimeError('Slider acquisition was released during construction')
         self._acquiring.add(key)
         claim()
         try:
-            subscriptions.watch(initializer,owner._on_camera_slider_commit,'commit')
+            subscriptions.watch(initializer,owner._on_slider_commit,'commit')
             require_live()
             model=initializer._get_model(doc,root,wrapper,comm)
             require_live()

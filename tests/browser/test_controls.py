@@ -5169,3 +5169,49 @@ def test_r161_failed_diagnostic_release_keeps_retry_handle_and_native_caller(vie
         if proof is not None:proof.dispose()
     tab(viewer,'Nodes');number(viewer,'Node size',24)
     wait_state(viewer,'node_size',24)
+
+
+@pytest.mark.parametrize('throttled',[0,1])
+@pytest.mark.parametrize('field,label',[('height','Height'),('width','Width')])
+@pytest.mark.parametrize('projection',['settings','public'])
+@pytest.mark.parametrize('gesture',['keyboard','pointer'])
+def test_r164_repeated_size_target_after_projection(viewer,viewer_url,throttled,field,label,projection,gesture,request):
+    """R164: a native repeated release changes size once after settings/public projection, without live-drag updates."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?dimension={dimension}&throttled={throttled}&size_releases=1');plot(viewer).wait_for();tab(viewer,'General')
+    slider=viewer.get_by_label(label,exact=True)
+    original=int(float(slider.get_attribute('aria-valuenow')))
+    identity=slider.evaluate('e=>e.id')
+    def release():
+        slider.scroll_into_view_if_needed()
+        before=diagnostics(viewer)['publications'];old=plot(viewer).evaluate('(p,key)=>p._fullLayout[key]',field)
+        if gesture=='keyboard':
+            target=original+1;slider.press('ArrowRight')
+        else:
+            box=slider.evaluate("e=>{const r=e.closest('.noUi-target').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}}")
+            handle=slider.bounding_box();viewer.mouse.move(handle['x']+handle['width']/2,handle['y']+handle['height']/2);viewer.mouse.down()
+            try:
+                viewer.mouse.move(box['x']+.6*box['width'],box['y']+box['height']/2,steps=5)
+                viewer.wait_for_function('(args)=>Number(args.element.getAttribute("aria-valuenow"))!==args.old',arg=dict(element=slider.element_handle(),old=old))
+                target=int(float(slider.get_attribute('aria-valuenow')))
+                viewer.wait_for_timeout(200)
+                assert plot(viewer).evaluate('(p,key)=>p._fullLayout[key]',field)==old
+            finally:viewer.mouse.up()
+        wait_plot(viewer,'(p,args)=>p._fullLayout[args.field]===args.value',dict(field=field,value=target))
+        wait_state(viewer,'publications',before+1)
+        return target
+    first=release()
+    if projection=='settings':
+        viewer.get_by_label('Load settings',exact=True).set_input_files({'name':'size.json','mimeType':'application/json','buffer':json.dumps({'schema_version':1,'gui':{field:original}}).encode()})
+    else:viewer.get_by_role('button',name='Project original size',exact=True).click()
+    wait_state(viewer,field,original)
+    wait_plot(viewer,'(p,args)=>p._fullLayout[args.field]===args.value',dict(field=field,value=original))
+    viewer.wait_for_function('(args)=>Number(args.element.getAttribute("aria-valuenow"))===args.value',arg=dict(element=slider.element_handle(),value=original))
+    assert release()==first and slider.evaluate('e=>e.id')==identity
+    before=diagnostics(viewer)['publications'];tab(viewer,'Nodes');number(viewer,'Node size',24)
+    wait_state(viewer,'publications',before+1)
+    assert plot(viewer).evaluate('(p,key)=>p._fullLayout[key]',field)==first
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(exist_ok=True,parents=True)
+    packet=dict(field=field,dimension=dimension,throttled=bool(throttled),projection=projection,gesture=gesture,original=original,target=first,actual=diagnostics(viewer)[field],identity_stable=True)
+    (folder/('size-release-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(packet),encoding='utf-8')

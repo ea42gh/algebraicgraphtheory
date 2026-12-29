@@ -5184,7 +5184,7 @@ def test_slider_commit_service_releases_each_mount_without_changing_widget_ident
     service=gui._camera_slider_commits
     first,second=[service._initializers[root.id] for root in roots]
     try:
-        assert len(first.targets)==len(second.targets)==3 and set(first.targets).isdisjoint(second.targets)
+        assert len(first.targets)==len(second.targets)==5 and set(first.targets).isdisjoint(second.targets)
         layout._cleanup(roots[0]);assert not gui.closed and first.disposed
         assert roots[0].id not in service._initializers and roots[1].id in service._initializers
         assert gui._camera_r_widget._models[roots[1].id][0].id in second.targets
@@ -6576,3 +6576,59 @@ def test_public_param_lookup_rejects_ambiguous_metadata_and_ignores_foreign_cont
     if case=='ambiguous':
         with pytest.raises(RuntimeError,match='Ambiguous'):displayed_param_widgets(pane)
     else:assert displayed_param_widgets(pane)=={'x':first}
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('field',['height','width'])
+@pytest.mark.parametrize('history',['settings','public','echo-first','commit-first','repair'])
+def test_r164_repeated_size_releases_keep_one_publication(monkeypatch,dimension,field,history):
+    """R164: repeated releases after projection remain authoritative and property echoes never double-publish."""
+    from bokeh.document import Document
+    gui=_owned_gui(dimension);root=gui.view().get_root(Document())
+    widget=getattr(gui,'_'+field+'_widget');identity=widget._models[root.id][0].id
+    initializer=gui._camera_slider_commits._initializers[root.id]
+    calls=_observe_gui_updates(gui,monkeypatch);original=int(getattr(gui,field));target=original+1
+    def send(sequence,value):
+        initializer.commit=dict(source=identity,sequence=sequence,revision=-1,value=value)
+    try:
+        assert initializer.targets[identity]==field
+        send(1,target);assert getattr(gui,field)==target and len(calls['publish'])==1
+        if history=='settings':gui.load_settings({'gui':{field:original}})
+        else:setattr(gui,field,original)
+        before=len(calls['publish'])
+        if history=='repair':
+            publish=gui._publish_figure
+            def fail():raise RuntimeError('size publication failure')
+            monkeypatch.setattr(gui,'_publish_figure',fail)
+            with pytest.raises(RuntimeError,match='size publication failure'):send(2,target)
+            monkeypatch.setattr(gui,'_publish_figure',publish)
+            send(3,target)
+            assert getattr(gui._pane,field)==target
+        else:
+            if history=='echo-first':_commit_size(widget,target)
+            send(2,target)
+            if history=='commit-first':_commit_size(widget,target)
+            assert len(calls['publish'])==before+1
+        assert getattr(gui.vis.fig.layout,field)==target
+        assert widget._models[root.id][0].id==identity
+    finally:gui.close()
+
+
+@pytest.mark.parametrize('fault',['replay','foreign','disabled','fractional','nonfinite','boolean','range'])
+def test_r164_size_release_rejects_invalid_or_retired_sources(fault):
+    """R164: only a live enabled integer size release may change the figure; close retires the route."""
+    from bokeh.document import Document
+    gui=_owned_gui(2);root=gui.view().get_root(Document())
+    widget=gui._height_widget;initializer=gui._camera_slider_commits._initializers[root.id]
+    source=widget._models[root.id][0].id;before=gui.height
+    try:
+        initializer.commit=dict(source=source,sequence=1,revision=0,value=before+1)
+        payload=dict(source=source,sequence=2,revision=0,value=before+2)
+        if fault=='replay':payload['sequence']=1
+        elif fault=='foreign':payload['source']='foreign'
+        elif fault=='disabled':widget.disabled=True
+        else:payload['value']={'fractional':500.5,'nonfinite':float('nan'),'boolean':True,'range':99}[fault]
+        initializer.commit=payload;assert gui.height==before+1
+        gui.close();initializer.commit=dict(source=source,sequence=3,revision=0,value=before+3)
+        assert gui.height==before+1
+    finally:gui.close()

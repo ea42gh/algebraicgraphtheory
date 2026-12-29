@@ -1294,6 +1294,7 @@ else:
     state = pn.pane.HTML("")
     publications = [0]
     camera_capture = [0]
+    original_size = dict(height=int(gui.height), width=int(gui.width))
     restore_completions = [0]
     def report(event=None):
         if event is not None:
@@ -1301,7 +1302,7 @@ else:
         payload = dict(restore_completions=restore_completions[0], camera_capture=camera_capture[0], camera_epoch=gui._camera_slider_epoch,
                        camera_parameters=dict(r=gui.camera_r,azimuth=gui.camera_azimuth,elevation=gui.camera_elevation),
                        camera_commands=[dict(commit=item.commit,revision=item.revision,sequence=item.sequence) for item in gui._camera_slider_commits._initializers.values()],
-                       height=gui.height, signal_edge_scalefactor=gui.vis.signal_edge_scalefactor, accepted_camera=gui.camera_params, camera_interactions=dict(gui._camera_interactions), last_relayout=gui._pane.relayout_data, global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
+                       height=gui.height, width=gui.width, signal_edge_scalefactor=gui.vis.signal_edge_scalefactor, accepted_camera=gui.camera_params, camera_interactions=dict(gui._camera_interactions), last_relayout=gui._pane.relayout_data, global_notifications=pn.config.notifications, global_throttled=pn.config.throttled, dimension=3 if gui.force_3d else 2, publications=publications[0],
                        layout=getattr(gui.layout, "__name__", str(gui.layout)), node_signal_cmap=gui.node_signal_cmap,
                        node_size=(np.asarray(gui.vis.node_size,dtype=float).tolist() if isinstance(gui.vis.node_size,np.ndarray) else gui.vis.node_size), edge_width=gui.vis.edge_width,
                        edge_color_mode=gui.vis.edge_color_mode, node_cmap=gui.vis.node_cmap, show_nodes=gui.vis.show_nodes,
@@ -1316,6 +1317,13 @@ else:
         camera_capture[0] += 1
         report()
     capture_camera.on_click(capture_camera_state)
+    if pn.state.session_args.get('size_releases',[b'0'])[0]==b'1':
+        project_size = pn.widgets.Button(name='Project original size')
+        def project_original_size(event):
+            with gui.transaction():
+                gui.param.update(**original_size)
+        project_size.on_click(project_original_size)
+        gui._tab_general.append(project_size)
     def restored_camera_state(event):
         if gui.closed:return
         restore_completions[0] += 1

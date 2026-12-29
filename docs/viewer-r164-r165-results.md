@@ -21,3 +21,42 @@ Embedded and separate receipts agree on exact source and actual JUnit identities
 The independently recomputed disjoint/full four-lane coverage summary equals the
 hosted summary: 992 cases per lane, split 496/496. This qualifies the predecessor's
 committed inventory; R164/R165 need their new regressions and new-source checks.
+
+
+## R164: repeated size releases
+
+The existing native release service now targets all five existing sliders through
+one per-mount initializer in the stable viewer row. No raw Bokeh pane adapter or
+additional native service is introduced. Camera validation retains its epoch
+policy; size validation uses live source membership, monotonic sequence, enabled
+state, integer pixels and widget bounds. Successfully published size state
+suppresses property/receipt duplicates while a failed publication remains
+repairable by a later release. Python widget projection and caller observers are
+preserved. The historical private GUI attribute name _camera_slider_commits now
+holds this shared service; it is not a second compatibility alias/service.
+
+The native unformatted noUi value may be 620.9999999999999 at integer pixel 621.
+The shared script normalizes size receipts with integer widget semantics before
+backend validation; camera floating precision is unchanged. This was caught by
+the first native run, corrected and covered with sensitive JS tests. Native tests
+also exposed an obscured test-app projection button below an enlarged viewer;
+the test-only button now lives in General and uses ordinary native input. There
+are no forced clicks, gesture retries or larger target timeouts. Superseded
+validation runs are retained as development evidence, not acceptance.
+
+Both stacks pass 46 focused GUI tests (27 new cases plus existing size/camera
+ownership coverage) and 24 slider lifecycle/retry cases. All ten slider JS tests
+pass. The two integer normalization cases fail against exact prior JS source;
+the unchanged camera-precision control passes. The new native repeated-height
+regression fails at its missing resize assertion with an isolated installed
+9240afd wheel. The new companion notebook executes on both actual core-only
+kernels, testing 2D/3D, both fields, settings history, exact publication count,
+stable widgets and idempotent close; it also supplies interactive displays.
+
+
+Final R164 native acceptance passes **84 cases on each stack**, zero failures,
+errors or skips: 64 new size histories plus 20 existing camera/size regressions.
+This covers both fields, settings/public projection, keyboard/pointer, both
+throttling policies and 2D/3D in Chromium/WebKit. All 84 frontend receipts per
+stack close without errors, and each server acknowledges connections=0. The
+original camera target 4.2, focus/contrast assertions and timeouts are unchanged.
