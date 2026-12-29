@@ -21,7 +21,8 @@ from .subscriptions import _Subscriptions
 from .camera_pane import CameraPreservingPlotly
 from .slider_commits import _CameraSliderCommits
 from .accessibility import PRIMARY_ACTION_STYLE, _AccessibleViewerRow
-from .widget_compat import SemanticLiteralInput, StyleFloatInput, make_widget, set_widget_label, displayed_param_widgets
+from .widget_compat import (SemanticLiteralInput, StyleFloatInput, make_widget,
+                            set_widget_label, displayed_param_widgets, make_param_pane)
 from html import escape
 from .viewer_settings import (export_color_settings, validate_color_settings, export_settings_fields,
                               decode_settings_fields, GUI_SETTINGS_FIELDS, VIS_SETTINGS_FIELDS)
@@ -356,7 +357,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         )
         self._camera_note = pn.pane.Markdown("**Camera controls are available in 3D mode only.**")
         self._tab_general = pn.Column(
-            pn.Param(self, parameters=['reset_layout', 'layout'], show_name=False),
+            make_param_pane(self, parameters=['reset_layout', 'layout'], show_name=False),
             self._force3d_button,
             pn.Row(self._settings_load_widget, self._settings_download_widget),
             self._height_widget,
@@ -374,12 +375,12 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             margin=(4, 8, 0, 8),
         )
         self._tab_signal = pn.Column(
-            pn.Param(self, parameters=['allow_signal', 'signal_target', 'signal_display_option', 'signal_cmap',
+            make_param_pane(self, parameters=['allow_signal', 'signal_target', 'signal_display_option', 'signal_cmap',
                                   'signal_marker_size', 'signal_bar_width'],
                     show_name=False, widgets=slider_widgets),
             sizing_mode="stretch_width", scroll=True,
         )
-        self._tab_signal_node = pn.Param(
+        self._tab_signal_node = make_param_pane(
             self,
             parameters=[
                 'node_signal_enable', 'node_signal_colorize', 'node_signal_vertical_bars',
@@ -389,7 +390,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             show_name=False,
             widgets=slider_widgets,
         )
-        self._tab_signal_edge = pn.Param(
+        self._tab_signal_edge = make_param_pane(
             self,
             parameters=[
                 'edge_signal_enable', 'edge_signal_colorize', 'edge_signal_width',
@@ -690,7 +691,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                 self._edge_reciprocal_strength_row,
             )
 
-            self.tab_signal_vis = pn.Param(gv, parameters=[
+            self.tab_signal_vis = make_param_pane(gv, parameters=[
                 'show_signal', 'fixed_signal_node_size', 'fixed_signal_edge_width',
                 'signal_node_color', 'signal_edge_color',
                 'signal_node_scalefactor', 'signal_edge_scalefactor', 'signal_height_scalefactor'
@@ -698,18 +699,18 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._tab_signal.append(pn.Spacer(height=8))
             self._tab_signal.append(self.tab_signal_vis)
 
-            self.tab_dense = pn.Param(gv, parameters=[
+            self.tab_dense = make_param_pane(gv, parameters=[
                 'dense_graph_mode', 'dense_graph_edge_stride', 'dense_graph_hide_node_labels',
                 'dense_graph_hide_arrows', 'dense_graph_hide_signal',
                 'dense_graph_reduce_node_size', 'dense_graph_node_size'
             ], show_name=False, widgets=gv_widgets)
 
-            self._tab_display_perf = pn.Param(
+            self._tab_display_perf = make_param_pane(
                 gv,
                 parameters=['cache_edge_traces', 'lock_scene_on_update'],
                 show_name=False,
             )
-            self._tab_display_border = pn.Param(gv, parameters=[
+            self._tab_display_border = make_param_pane(gv, parameters=[
                 'display_border', 'display_border_color', 'display_border_width'
             ], show_name=False)
             self.tab_display = pn.Column(

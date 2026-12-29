@@ -1766,22 +1766,18 @@ def test_queued_owned_callback_is_inert_and_does_not_retain_closed_gui():
 
 
 
-def test_close_preserves_external_bokeh_event_callbacks_after_notebook_mount():
-    """Disposal preserves application event handlers as well as property observers."""
+def test_close_preserves_external_param_events_after_notebook_mount():
+    """Disposal preserves caller-triggered Param events through a mounted public size widget."""
     from bokeh.document import Document
-    from bokeh.events import ModelEvent
     from pyviz_comms import Comm
-    gui = _owned_gui()
-    slider = gui._height_widget
-    events = []
-    class ApplicationEvent(ModelEvent):
-        event_name = "application_lifecycle_test"
-    slider.on_event(ApplicationEvent, lambda event: events.append(event))
-    gui.view().get_root(Document(), comm=Comm())
-    gui.close()
-    event = ApplicationEvent(model=slider)
-    slider._trigger_event(event)
-    assert events == [event]
+    gui=_owned_gui();slider=gui._height_widget;events=[]
+    external=slider.param.watch(lambda event:events.append(event),'value',onlychanged=False)
+    gui.view().get_root(Document(),comm=Comm())
+    gui.close();gui.close()
+    slider.param.trigger('value')
+    assert len(events)==1 and events[0].obj is slider and events[0].name=='value'
+    assert events[0].type=='triggered'
+    assert any(w is external for w in parameter_watchers(slider))
 
 
 @pytest.mark.parametrize("dimension", [2, 3])
@@ -6526,3 +6522,57 @@ def test_retired_size_adapter_shared_widget_keeps_live_caller_publication(cleanu
         ledger.clear()
         for root in roots:widget._cleanup(root);pn.state._views.pop(root.id,None)
         widget.param.unwatch(external)
+
+
+
+def test_public_param_lookup_uses_existing_widgets_without_private_registry(monkeypatch):
+    """Lookup uses the existing public-tagged objects, not a private registry or widget factory."""
+    from alg_graphs.widget_compat import displayed_param_widgets
+    class Model(param.Parameterized):
+        x=param.Number(2,bounds=(0,10));y=param.String('text')
+    obj=Model();pane=pn.Param(obj,parameters=['x','y'],show_name=False,
+        widgets={'x':{'tags':['caller','alg_graphs.param:x']},'y':{'tags':['alg_graphs.param:y']}})
+    existing=pane.select(pn.widgets.Widget);before=[id(w) for w in parameter_watchers(obj)]
+    class Forbidden(dict):
+        def __contains__(self,key):raise AssertionError('private widget lookup')
+        def __getitem__(self,key):raise AssertionError('private widget lookup')
+    def factory(*args,**kwargs):raise AssertionError('Lookup cannot create another linked widget')
+    native=pane._widgets
+    try:
+        pane._widgets=Forbidden();monkeypatch.setattr(pane,'widget',factory)
+        for _ in range(5):
+            fields=displayed_param_widgets(pane)
+            assert list(fields)==['x','y']
+            assert fields['x'] is existing[0] and fields['y'] is existing[1]
+        assert [id(w) for w in parameter_watchers(obj)]==before
+    finally:pane._widgets=native
+
+
+def test_public_param_form_tags_survive_dynamic_fields_and_label_changes():
+    """Field metadata survives renamed labels and new displayed parameters without duplicate bindings."""
+    from alg_graphs.widget_compat import make_param_pane,displayed_param_widgets
+    class Model(param.Parameterized):
+        x=param.Number(2,bounds=(0,10));y=param.String('text')
+    obj=Model();spec={'x':{'type':pn.widgets.FloatSlider,'tags':['caller','alg_graphs.param:old']},'y':pn.widgets.TextInput}
+    pane=make_param_pane(obj,parameters=['x'],widgets=spec,show_name=False)
+    first=displayed_param_widgets(pane)['x'];set_widget_label(first,'Renamed')
+    assert displayed_param_widgets(pane)['x'] is first and first.tags==['caller','alg_graphs.param:x']
+    assert spec['x']['tags']==['caller','alg_graphs.param:old']
+    pane.parameters=['x','y'];fields=displayed_param_widgets(pane)
+    assert set(fields)=={'x','y'}
+    changes=[];obj.param.watch(lambda e:changes.append(e.new),'y')
+    for _ in range(5):assert displayed_param_widgets(pane)['y'] is fields['y']
+    fields['y'].value='changed';assert obj.y=='changed' and changes==['changed']
+
+
+@pytest.mark.parametrize('case',['same','foreign','ambiguous'])
+def test_public_param_lookup_rejects_ambiguous_metadata_and_ignores_foreign_controls(case):
+    """Repeated traversal identities are harmless; distinct controls cannot claim the same owned field."""
+    from types import SimpleNamespace
+    from alg_graphs.widget_compat import displayed_param_widgets
+    first=pn.widgets.TextInput(tags=['alg_graphs.param:x'])
+    second=first if case=='same' else pn.widgets.TextInput(tags=['alg_graphs.param:x'] if case=='ambiguous' else [None,3,'caller','alg_graphs.param:other'])
+    pane=SimpleNamespace(parameters=['x'],select=lambda selector:[first,second])
+    if case=='ambiguous':
+        with pytest.raises(RuntimeError,match='Ambiguous'):displayed_param_widgets(pane)
+    else:assert displayed_param_widgets(pane)=={'x':first}

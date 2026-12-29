@@ -22,10 +22,41 @@ def get_widget_label(widget):
     return widget.label if 'label' in widget.param else widget.name
 
 
+_PARAM_FIELD_TAG = 'alg_graphs.param:'
+
+
+def make_param_pane(obj, *, parameters, widgets=None, **params):
+    """Build a viewer-owned form using public metadata and constructor specs.
+
+    All parameters receive metadata so later parameters changes retain field
+    identification. Caller dictionaries/lists are copied; labels are not keys.
+    """
+    specs = dict(widgets or {})
+    for field in obj.param:
+        definition = specs.get(field)
+        spec = dict(definition) if isinstance(definition, dict) else ({'type': definition} if definition is not None else {})
+        tags = [tag for tag in spec.get('tags', [])
+                if not (isinstance(tag, str) and tag.startswith(_PARAM_FIELD_TAG))]
+        spec['tags'] = [*tags, _PARAM_FIELD_TAG + field]
+        specs[field] = spec
+    return pn.Param(obj, parameters=parameters, widgets=specs, **params)
+
+
 def displayed_param_widgets(pane):
-    """Return existing displayed links through one localized private Panel boundary."""
-    names = pane.parameters if pane.parameters is not None else pane.object.param
-    return {name: pane._widgets[name] for name in names if name in pane._widgets}
+    """Find existing viewer form controls through public select/tags, never a factory."""
+    names = list(pane.parameters if pane.parameters is not None else pane.object.param)
+    found = {}
+    for widget in pane.select(pn.widgets.Widget):
+        for tag in widget.tags:
+            if not isinstance(tag, str) or not tag.startswith(_PARAM_FIELD_TAG):
+                continue
+            field = tag[len(_PARAM_FIELD_TAG):]
+            if field not in names:
+                continue
+            if field in found and found[field] is not widget:
+                raise RuntimeError(f'Ambiguous viewer parameter widget: {field}')
+            found[field] = widget
+    return {field: found[field] for field in names if field in found}
 
 
 class StyleFloatInput(pn.widgets.FloatInput):
