@@ -252,9 +252,14 @@ reduced selections test the mechanism; they do not establish full hosted coverag
 The preceding unsharded run exhausted both WebKit jobs; see the dated
 [R149–R151 results](viewer-r149-r151-results.md) for completed and pending evidence.
 
-Panel 1.12 replaces the legacy Bokeh notebook wrapper factories with root-owned
-callback ledgers. The adapter detects the release protocol, delegates cleanup to
-Panel and includes late registrations in its existing root ledgers. The legacy
-snapshot/unwrap path remains isolated for Panel 1.11. No private upstream callback
-class is imported. Both paths still read private registries; public exact callback
-acquisition/disposal remains a deferred API request, not a completed retirement.
+Historical R151 implementation: Panel 1.12 replaced legacy Bokeh notebook
+wrapper factories with root-owned callback ledgers; the local adapter delegated
+to that protocol while retaining a minimum-only snapshot/unwrap path. Both
+local paths, their weak indexes and raw size-control Bokeh pane subclasses are
+now deleted. Size controls use public Panel widgets and Param subscriptions;
+viewer form lookup uses public select/tags. Private Param binding teardown and
+other listed projection adapters remain gated. See the
+[retirement results](viewer-adapter-retirement-results.md) for completed checks
+and the [register](viewer-upstream-retirement.md) for active boundaries.
+The post-retirement browser inventory is 992 cases per endpoint/engine lane,
+496 per shard; only final-source hosted receipts can qualify the full matrix.

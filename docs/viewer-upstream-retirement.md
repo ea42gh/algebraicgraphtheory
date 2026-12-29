@@ -13,7 +13,7 @@ R149–R151. Recheck latest release/main and duplicates before preparing any pat
 | LiteralInput caller-label preservation | Motor (invalid) becomes Motor after invalid parse/recovery on both pinned endpoints; 1.12 source retains text replacement | Latest public widget/browser repro; labels containing status text, relabeling while invalid, wrong-type recovery; discuss a public validation state |
 | Nullable FloatInput updates | Populated value changed to None maps to NaN; initial None construction is a different path | Latest native placeholder rendering and intended null-vs-NaN semantics; narrow change with maintained conversion behavior |
 | Plotly viewport target/readiness and completion API | 1.12 viewport property path uses el while ordinary relayout paths use container; local controller owns ordering and receipts | Bare two-view Panel repro; separate small target/readiness fixes from public lifecycle/completion API requests |
-| Public widget lookup, event origin and callback disposal | Current code reads private widget/model/dispatch registries; Panel 1.12 already provides root-owned dispatcher lifetimes internally | Reproduce the remaining public late-registration/lookup/disposal needs on latest; avoid reproposing the now-released cleanup implementation; seek API agreement, not the whole graph-specific journal |
+| Public widget lookup, event origin and callback disposal | Raw size-control dispatchers and private displayed-widget lookup are retired; remaining model/binding teardown still lacks public disposal parity | Reproduce the remaining public late-registration/lookup/disposal needs on latest; avoid reproposing the now-released cleanup implementation; seek API agreement, not the whole graph-specific journal |
 
 Do not propose a new nested-array extraction fix: the supported Panel floor
 already copies nested containers. R150 tests retirement of the redundant local
@@ -31,9 +31,9 @@ copy while preserving layout isolation and numerical buffers.
 | Tab-header method wrappers and trusted factory compilation | Bare Bokeh/Panel tab fix preserving native header/focus identity, remount, disabled/renamed/closable tabs and caller lifetimes; reassess CSP deployment behavior | Retain pending native parity |
 | Accessibility reconciliation and theme CSS | Generic native widget label/ARIA/keyboard fixes upstream; keep graph-specific labels/theme decisions local; axe plus per-field native focus and desktop/AT checks | Retain application policy; migrate generic repairs when proven |
 | Slider commit identity bridge | Native release/commit event distinct from unchanged property values; rapid/equal releases, model identity and cleanup parity | Deferred feature discussion |
-| Root/model/dispatch/callback ownership | Supported acquisition/disposal APIs; public close idempotency, exact caller callbacks, partial failure/recovery, weak collection and transport teardown | R151 delegates current-stack dispatch cleanup to the new Panel root ledger; legacy snapshot/unwrap is minimum-only. R152 uses public hold for incremental late registration; R153 retains only a weak trusted dispatcher index from owned root ledgers. Remove the remaining adapter after widget/API parity or a separately justified floor raise |
+| Root/model/dispatch/callback ownership | Supported acquisition/disposal APIs; public close idempotency, exact caller callbacks, partial failure/recovery, weak collection and transport teardown | Raw Bokeh pane subclasses, weak dispatcher indexes and subscription change route deleted. Public Panel IntSlider/Param routes now own size updates; private Param binding teardown remains gated |
 | LiteralInput/null widget overrides | Released small Panel fixes and public validation/null semantics across supported endpoints | Deferred Panel candidates |
-| pn.Param._widgets and frontend-event context | Public displayed-widget lookup and event-origin API; one-publication, settings and error-recovery behavior | Retain pending supported API |
+| Param displayed-widget identity and binding teardown | Public select/tags retain existing identities; public disposal still needs exact owned-binding release | Private lookup retired. Private _widgets.clear and internal callback teardown remain isolated in lifecycle.py pending public disposal parity |
 | Figure hook suppression/private layout reads | Public Plotly batching/transaction hooks meeting stable trace/layout identity and one-publication requirements; validate public batch_update first | Deferred API investigation |
 
 For each future retirement: establish behavior with a minimal framework-only
@@ -50,15 +50,13 @@ or HoloViews defect is established; HoloViews is not the active rendering path.
 Old transport/GridBox queue patches are retired and must not be reintroduced.
 
 
-The two-size-slider migration is now implemented; see the adapter retirement results.
-The current late-callback path uses public hold instead of rewrapping caller
-registries; exact replacement lookup is limited to dispatchers actually observed
-through owned root ledgers. This is not a new guarantee for arbitrary caller-
-written or foreign private dispatchers. The camera timeout remains unlocalized;
-new bounded evidence and held-provider controls do not establish an upstream
-Panel/Plotly/WebKit defect. The matched copy comparison is now a committed
-benchmark with an isolated historical reference, not a restored production copy.
-
+The two-size-slider migration is implemented; see the
+[adapter retirement results](viewer-adapter-retirement-results.md). The former
+late-callback dispatcher wrappers/indexes are deleted, rather than extended.
+The camera timeout remains unlocalized; bounded evidence and held-provider
+controls do not establish an upstream Panel/Plotly/WebKit defect. The matched
+copy comparison is a committed benchmark with an isolated historical reference,
+not a restored production copy.
 
 ## Size-control retirement update
 
@@ -67,3 +65,14 @@ Height/Width use Panel IntSlider and Param subscriptions on both endpoints. The
 historical R151–R156 mechanism descriptions above explain prior source; they are
 not an active adapter inventory. Full GUI cross-document parity remains outside
 the current contract. Other retirement gates remain active; no upstream PR is filed.
+
+
+## Existing-widget lookup retirement update
+
+Viewer-owned Param forms provision public field tags through constructor specs.
+Public select/tags retrieve the exact displayed widgets without creating links;
+labels may change and displayed parameters may be added. No private _widgets
+lookup or pn.Param.widget factory call remains in that retrieval path. The
+private _widgets.clear call in lifecycle teardown is a separate boundary and is
+retained with its disposal gates. Caller specs are copied, and conflicting
+metadata raises rather than silently selecting a different widget.

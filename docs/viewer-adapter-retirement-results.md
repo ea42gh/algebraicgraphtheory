@@ -80,3 +80,113 @@ the controlled case reproduces the stale-gesture/SAVED failure. The original
 rapid-camera regression is unchanged, and the older rare timeout is not claimed
 attributed or fixed. Pre-acknowledgement gesture policy remains separate product/
 public camera-API retirement work.
+
+
+## 3. Private displayed-widget lookup retired
+
+All eight viewer-owned Param forms provision stable field identity in public
+widget tags through constructor specs. Existing widgets are selected through
+public select/tags; there is no private _widgets retrieval and no call to the
+pn.Param.widget factory. Caller dictionaries/tags are copied. Dynamic labels and
+later displayed-parameter additions preserve field identity without extra links;
+conflicting objects claiming one field raise explicitly.
+
+Five new cases cover forbidden private access/factory calls, exact identities,
+unchanged watcher inventories, dynamic fields/labels, copied caller metadata,
+foreign controls and ambiguity. Existing settings, labels, focus, visibility,
+single-publication, cleanup and reconnect tests exercise the actual GUI forms.
+The lifecycle module still clears private Param widget/binding registries during
+disposal; that is a distinct, retained boundary requiring public disposal parity.
+
+Full validation caught one old unit fixture still calling raw Bokeh on_event and
+one historical R50–R55 notebook still reading raw slider title/id. Both are
+ported to the real Param/Panel route, with caller preservation and live model
+label assertions retained. The notebook now explicitly mounts a root so the
+model-label checks cannot pass over an empty registry. No compatibility alias or
+skip was added. These corrections extend the original three-notebook inventory.
+
+## Final acceptance and remaining qualification
+
+Runtime/test/notebook changes are in dfcc530, 1036850 and 65a2121; final
+publication adds documentation only. A 137-file normalized-text manifest checks
+library, tests, scripts, notebook sources and pyproject parity with both copied
+containers. The only mismatch found was a stale subscriptions module docstring;
+it was synchronized and packages rebuilt. No executable behavior differed.
+Editable and isolated wheel smoke checks pass at both dependency snapshots,
+including 2D/3D construction, exactly one GUI publication and cleanup. An
+independent audit requires all 35 packaged Python/JS assets to equal runtime
+source and confirms the wheel README equals the 4,611-byte root README. Generated
+receipts, XML, logs and executed notebooks remain ignored under build/.
+
+The full Python suites pass **2,690 tests on each stack**, with no failures,
+errors or skips. The lower total than the 2,719-test predecessor reflects removal
+of 51 obsolete parameterized raw-wrapper cases, replacement by 12 public-widget
+cases, and addition of five public-lookup plus five staged-diagnostic cases.
+The final native selection passes **96 cases per stack**, covering Chromium and
+WebKit in 2D and 3D: size controls, settings, renamed labels, focus/keyboard tabs,
+whole-tab accessibility, camera commands and diagnostics, bounded errors and
+repair after cleanup failure. Every frontend receipt is closed/error-free and
+each backend acknowledges connections=0. This is affected-interaction coverage,
+not a claim that the entire new 3,968-case hosted browser matrix has run locally.
+
+All **65 notebooks execute successfully on each actual core interpreter**.
+The 66-file metadata inventory includes the authoring template. An independent
+source-cell/hash audit verifies each executed notebook matches its committed
+input, every nonempty code cell executed and no output is an error. The four
+affected companions are included; fresh diagnostic evidence is additionally
+injected into the R156–R159 companion in a separate execution.
+
+| Completed local gate | Minimum | Current |
+| --- | ---: | ---: |
+| Python tests, no failures/errors/skips | 2,690 | 2,690 |
+| Executed notebooks, actual core kernel | 65 | 65 |
+| Native affected-interaction cases, no failures/errors/skips | 96 | 96 |
+| Closed/error-free frontend receipts | 96 | 96 |
+| Acknowledged server shutdown, connections=0 | 1 | 1 |
+| Editable/isolated wheel checks and asset equality | pass | pass |
+
+All **961 JavaScript tests** pass. Fresh native evidence is also inspected by the
+R156–R159 companion on both actual core kernels, including retained cleanup
+owners, bounded ordinary/unprintable errors, observer failures and camera command
+receipts. Optional browser tooling is absent from both core environments.
+
+Minimum: Python 3.12.16, Panel 1.11.0, Param 2.1.0, Plotly 5.24.0, Bokeh 3.10.2,
+NumPy 1.26.0 and NetworkX 3.2. Current: Python 3.15.3, Panel 1.12.0, Param 2.6.0,
+Plotly 7.3.0, Bokeh 3.10.2, NumPy 2.5.5 and NetworkX 3.7. Dependency floors and
+public viewer APIs are unchanged. Existing deprecation warnings remain visible;
+intentional NumPy shape/dtype fault probes also warn on the current stack.
+
+An independent audit of predecessor Actions run 52398713256 confirms 2,719 Python
+tests and 65 executed notebooks per core lane; 35 wheel/runtime assets and README
+match its exact Git source. All eight browser shards collected 492 cases each:
+3,935 passed, one failed, no errors/skips. All 3,936 frontend receipts and retained
+shutdown logs are clean, but the recomputed coverage validator correctly rejects
+the failed invocation. That run remains failed. The new source needs its own
+hosted result; predecessor artifacts are not final-source acceptance.
+
+## Remaining private hooks and rating
+
+**Post-change rating: 4.7/5**, up from the independent baseline review's 4.6.
+This is an engineering assessment, not certification: correctness 4.7,
+lifecycle/testing 4.8, maintainability 4.4, performance evidence 4.6 and
+compatibility qualification 4.8. The average rounds to 4.7; hosted and deployed
+platform gates prevent a 5-star claim.
+
+The active compatibility mechanisms still include private Param binding/watcher
+teardown, nullable FloatInput and LiteralInput conversion/status, camera/viewport
+methods and completion queues, tab-header factories/wrappers, accessibility
+reconciliation, and Plotly preparation/equality/layout handling. These should be
+retired one boundary at a time after the public replacement meets the behavioral
+regressions on both endpoints. Application subscription ownership, semantic
+labels and camera epoch policy remain application responsibilities rather than
+upstream bugs. This change adds no dispatch wrappers, dependency bump, gesture
+retry, widened camera target or Plotly promise drain.
+
+The highest-value follow-ups are the unresolved rare rapid-camera timeout,
+a public camera transaction/readiness API with an explicit input-during-restore
+policy, public exact binding disposal, representative p95/retained-memory budgets,
+and native Windows/macOS, spoken screen-reader and physical GPU qualification.
+Linux aarch64 software rendering does not establish those deployed results.
+Saved Panel candidates stay deferred; no upstream PR is prepared or filed and no
+HoloViews defect is established. See the updated
+[retirement register](viewer-upstream-retirement.md) for individual removal gates.

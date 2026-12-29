@@ -3,8 +3,10 @@
 Reviewed source: ba92340291e9aaa76f05c875597cf02b258fd1f9. Compare the
 [implementation plan](viewer-r156-r159-plan.md) and [results](viewer-r156-r159-results.md).
 The [follow-up run](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52398713256)
-is active at the first check: JavaScript passed; core and browser jobs are pending.
-Completed results are recorded in the retirement results after rechecking.
+completed with one current-stack WebKit failure; ten jobs passed and dependent
+browser coverage was skipped. R163 below records the failure analysis.
+Post-review corrections and completed checks are recorded in the
+[retirement results](viewer-adapter-retirement-results.md).
 
 ## Findings
 
@@ -62,7 +64,7 @@ the error-conversion hole in R162. R159 separately validates committed paths,
 shapes/dtypes and buffer identities and includes genuine symmetric-loss controls;
 no normal-provider source loss or new rendering regression is reproduced.
 
-Active compatibility debt includes the minimum/current raw Bokeh pane subclasses,
+At the reviewed baseline, compatibility debt includes the minimum/current raw Bokeh pane subclasses,
 private callback/root ledgers, Param watcher inventories, pn.Param._widgets,
 nullable/LiteralInput projection overrides, camera/viewport private methods and
 completion queues, tab-header factories/wrappers, accessibility reconciliation
