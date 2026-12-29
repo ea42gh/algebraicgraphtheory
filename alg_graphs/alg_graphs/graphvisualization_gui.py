@@ -1758,12 +1758,21 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         except Exception:
             return False
 
+    def _size_is_published(self, field, value):
+        """Deduplicate only a coherent successful size publication."""
+        index = 0 if field == 'height' else 1
+        figure = getattr(self.vis, 'fig', None)
+        layout = getattr(figure, 'layout', None)
+        return (not self._gui_publish_pending and self._last_size[index] == value
+                and getattr(layout, field, None) == value
+                and getattr(self._pane, field, None) == value)
+
     def _on_height_change(self, event):
         new_val = event.new if hasattr(event, 'new') else self._height_widget.value
         if int(self.height) != int(new_val):
             with param.parameterized.discard_events(self):
                 self.height = int(new_val)
-        if int(new_val) != self._last_size[0] or self._gui_publish_pending:
+        if not self._size_is_published('height', int(new_val)):
             self._update_size()
 
     def _on_width_change(self, event):
@@ -1771,7 +1780,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         if int(self.width) != int(new_val):
             with param.parameterized.discard_events(self):
                 self.width = int(new_val)
-        if int(new_val) != self._last_size[1] or self._gui_publish_pending:
+        if not self._size_is_published('width', int(new_val)):
             self._update_size()
 
     def _on_camera_r_change(self, event):
@@ -2618,6 +2627,10 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
             self._gui_updating = True
             try:
                 self._publish_figure()
+            except BaseException:
+                if not self.closed:
+                    self._gui_publish_pending = True
+                raise
             finally:
                 self._gui_updating = busy
             if not busy:

@@ -5,7 +5,52 @@ def commit_size(widget,value):
     with param.edit_constant(widget):widget.value_throttled=value
 
 import panel as pn
-if 'r166' in pn.state.session_args:
+if 'r168' in pn.state.session_args:
+    import json,networkx as nx
+    from html import escape
+    from pathlib import Path
+    from types import MethodType
+    import importlib
+    from alg_graphs import GraphVisualizationGUI
+    pn.extension('plotly')
+    dimension=int(pn.state.session_args.get('dimension',[b'2'])[0])
+    field=pn.state.session_args.get('field',[b'height'])[0].decode()
+    boundary=pn.state.session_args.get('boundary',[b'object'])[0].decode()
+    gui=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=500,width=620)
+    original_size=int(getattr(gui,field));foreign=[];failed=[False];capture=[0]
+    pane=next(p for p in gui.view().select(pn.pane.Plotly) if p.object is gui.vis.fig)
+    state=pn.pane.HTML('')
+    def report(event=None):
+        packet=dict(dimension=dimension,parameter=getattr(gui,field),figure=getattr(gui.vis.fig.layout,field),pane=getattr(pane,field),cache=gui._last_size[0 if field=='height' else 1],sequence=max(gui._slider_interactions.values(),default=0),pending=gui._gui_publish_pending,ready=bool(foreign),failed=failed[0],capture=capture[0])
+        state.object='<pre data-r168-state data-viewer-state>'+escape(json.dumps(packet))+'</pre>'
+    action=pn.widgets.Button(name='Fail one publication')
+    def fail_size(event):
+        primary=RuntimeError('controlled public pane observer')
+        def fail(event):raise primary
+        watched,parameter=(pane,'object') if boundary=='object' else (getattr(gui,'_'+field+'_widget'),'value')
+        watcher=watched.param.watch(fail,parameter)
+        try:
+            try:setattr(gui,field,original_size+1)
+            except RuntimeError as error:
+                if error is not primary:raise
+                failed[0]=True
+            else:raise AssertionError('Expected observer failure')
+        finally:watched.param.unwatch(watcher)
+        report()
+    action.on_click(fail_size);gui._tab_general.append(action)
+    snapshot=pn.widgets.Button(name='Capture size state')
+    def snapshot_size(event):capture[0]+=1;report()
+    snapshot.on_click(snapshot_size);gui._tab_general.append(snapshot)
+    def installed():
+        for initializer in gui._camera_slider_commits._initializers.values():foreign.append((initializer,initializer.param.watch(report,'commit')))
+        report()
+    pn.state.onload(installed)
+    def cleanup(context,foreign=foreign,gui=gui):
+        for obj,watcher in foreign:obj.param.unwatch(watcher)
+        gui.close()
+    pn.state.curdoc.on_session_destroyed(cleanup)
+    pn.Column(gui.view(),state).servable()
+elif 'r166' in pn.state.session_args:
     import json,networkx as nx
     from html import escape
     from alg_graphs import GraphVisualizationGUI

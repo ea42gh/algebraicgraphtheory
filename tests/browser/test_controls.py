@@ -5298,6 +5298,7 @@ def test_r166_reentrant_size_publication(viewer,viewer_url,field,label,request):
     viewer.get_by_role('button',name='Resize with observer',exact=True).click()
     wait_state(viewer,'parameter',original+2)
     viewer.wait_for_function('(args)=>Number(args.e.getAttribute("aria-valuenow"))===args.value',arg=dict(e=slider.element_handle(),value=original+2))
+    wait_plot(viewer,'(p,args)=>p._fullLayout[args.field]===args.value',dict(field=field,value=original+2))
     before=state();native_before=plot(viewer).evaluate('(p,key)=>p._fullLayout[key]',field)
     slider.scroll_into_view_if_needed();box=slider.bounding_box();x=box['x']+box['width']/2;y=box['y']+box['height']/2
     viewer.mouse.move(x,y);viewer.mouse.down()
@@ -5384,3 +5385,33 @@ def test_r167_native_bridge_reclaims_failed_provider_handlers(viewer,fault,stage
         (folder/('r167-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(fault=fault,stage=stage,after_effect=after,**packet)))
     finally:
         probe.evaluate('p=>p.cleanup()');probe.dispose()
+
+
+@pytest.mark.parametrize('field,label',[('height','Height'),('width','Width')])
+@pytest.mark.parametrize('boundary,gesture',[('object','pointer'),('widget','keyboard')])
+def test_r168_cached_old_size_repairs_failed_publication(viewer,viewer_url,field,label,boundary,gesture,request):
+    """R168: cached old-target releases repair failed public pane/widget publication and survive later style edits."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?r168=1&dimension={dimension}&field={field}&boundary={boundary}')
+    plot(viewer).wait_for();tab(viewer,'General');wait_state(viewer,'ready',True)
+    slider=viewer.get_by_label(label,exact=True);original=int(float(slider.get_attribute('aria-valuenow')))
+    viewer.get_by_role('button',name='Fail one publication',exact=True).click();wait_state(viewer,'failed',True)
+    assert diagnostics(viewer)['pending']
+    if gesture=='keyboard':slider.press('ArrowLeft')
+    else:
+        slider.scroll_into_view_if_needed();box=slider.bounding_box();x=box['x']+box['width']/2;y=box['y']+box['height']/2
+        viewer.mouse.move(x,y);viewer.mouse.down()
+        try:viewer.mouse.move(x+20,y,steps=3);viewer.mouse.move(x,y,steps=3)
+        finally:viewer.mouse.up()
+    wait_state(viewer,'sequence',1)
+    wait_plot(viewer,'(p,args)=>p._fullLayout[args.field]===args.value',dict(field=field,value=original))
+    before=diagnostics(viewer)
+    assert before['parameter']==before['cache']==before['figure']==before['pane']==original and not before['pending']
+    tab(viewer,'Nodes');number(viewer,'Node size',24)
+    wait_plot(viewer,"p=>Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===24)")
+    tab(viewer,'General');viewer.get_by_role('button',name='Capture size state',exact=True).click();wait_state(viewer,'capture',1)
+    after=diagnostics(viewer);native=plot(viewer).evaluate('(p,key)=>p._fullLayout[key]',field)
+    assert after['parameter']==after['figure']==after['pane']==after['cache']==native==original
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+    (folder/('r168-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r168',dimension=dimension,field=field,boundary=boundary,gesture=gesture,target=original,before=before,after=after,native=native)),encoding='utf-8')

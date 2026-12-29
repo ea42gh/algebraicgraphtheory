@@ -6675,3 +6675,79 @@ def test_r166_reentrant_size_publication_commits_actual_snapshot(monkeypatch,dim
         assert gui._last_size[0 if field=='height' else 1]==target+1
     finally:
         pane.param.unwatch(watcher);widget.param.unwatch(foreign);gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('field',['height','width'])
+@pytest.mark.parametrize('boundary',['object','widget'])
+@pytest.mark.parametrize('history',['echo-first','commit-first'])
+def test_r168_failed_publication_return_to_cached_size(monkeypatch,dimension,field,boundary,history):
+    """R168: a failed publication cannot acknowledge the old cached size while the retained figure differs."""
+    from bokeh.document import Document
+    gui=_owned_gui(dimension);root=gui.view().get_root(Document())
+    pane=next(p for p in gui.view().select(pn.pane.Plotly) if p.object is gui.vis.fig)
+    widget=getattr(gui,'_'+field+'_widget');source=widget._models[root.id][0].id
+    initializer=gui._camera_slider_commits._initializers[root.id];base=int(getattr(gui,field))
+    calls=_observe_gui_updates(gui,monkeypatch)
+    _commit_size(widget,base+2);setattr(gui,field,base)
+    primary=RuntimeError('R168 controlled public observer')
+    def fail(event):raise primary
+    watched,parameter=(pane,'object') if boundary=='object' else (widget,'value')
+    watcher=watched.param.watch(fail,parameter)
+    try:
+        with pytest.raises(RuntimeError) as caught:setattr(gui,field,base+1)
+        assert caught.value is primary
+        watched.param.unwatch(watcher);watcher=None
+        assert getattr(gui.vis.fig.layout,field)==base+1 and gui._gui_publish_pending
+        before=len(calls['publish'])
+        if history=='echo-first':_commit_size(widget,base)
+        initializer.commit=dict(source=source,sequence=1,revision=-1,value=base)
+        if history=='commit-first':_commit_size(widget,base)
+        assert len(calls['publish'])==before+1
+        assert getattr(gui,field)==getattr(gui.vis.fig.layout,field)==getattr(pane,field)==widget.value==base
+        assert gui._last_size[0 if field=='height' else 1]==base and not gui._gui_publish_pending
+        initializer.commit=dict(source=source,sequence=2,revision=-1,value=base)
+        assert len(calls['publish'])==before+1
+        gui.vis.node_size=24;gui.update(nodes=True,edges=False,arrows=False,signal=False)
+        assert getattr(gui.vis.fig.layout,field)==getattr(pane,field)==widget.value==base
+    finally:
+        if watcher is not None:watched.param.unwatch(watcher)
+        gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('field',['height','width'])
+def test_r168_cached_release_repairs_incoherent_public_pane(dimension,field):
+    """R168: cache equality alone cannot acknowledge a pane whose public dimensions have drifted."""
+    from bokeh.document import Document
+    gui=_owned_gui(dimension);root=gui.view().get_root(Document())
+    widget=getattr(gui,'_'+field+'_widget');source=widget._models[root.id][0].id
+    initializer=gui._camera_slider_commits._initializers[root.id];base=int(getattr(gui,field))
+    try:
+        setattr(gui._pane,field,base+5)
+        initializer.commit=dict(source=source,sequence=1,revision=-1,value=base)
+        assert getattr(gui._pane,field)==getattr(gui.vis.fig.layout,field)==base
+    finally:gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('field',['height','width'])
+def test_r168_reentrant_cached_receipt_checks_committed_figure(monkeypatch,dimension,field):
+    """R168: a cached-target receipt during publication must queue repair before a pending flag can acknowledge success."""
+    from bokeh.document import Document
+    gui=_owned_gui(dimension);root=gui.view().get_root(Document())
+    pane=next(p for p in gui.view().select(pn.pane.Plotly) if p.object is gui.vis.fig)
+    widget=getattr(gui,'_'+field+'_widget');source=widget._models[root.id][0].id
+    initializer=gui._camera_slider_commits._initializers[root.id];base=int(getattr(gui,field));armed=[True]
+    calls=_observe_gui_updates(gui,monkeypatch)
+    def receipt(event):
+        if armed[0]:
+            armed[0]=False
+            initializer.commit=dict(source=source,sequence=1,revision=-1,value=base)
+    watcher=pane.param.watch(receipt,'object')
+    try:
+        setattr(gui,field,base+1)
+        assert len(calls['publish'])==2
+        assert getattr(gui,field)==getattr(gui.vis.fig.layout,field)==getattr(pane,field)==widget.value==base
+        assert not gui._gui_publish_pending
+    finally:pane.param.unwatch(watcher);gui.close()
