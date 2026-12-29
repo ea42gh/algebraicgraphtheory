@@ -6632,3 +6632,46 @@ def test_r164_size_release_rejects_invalid_or_retired_sources(fault):
         gui.close();initializer.commit=dict(source=source,sequence=3,revision=0,value=before+3)
         assert gui.height==before+1
     finally:gui.close()
+
+
+@pytest.mark.parametrize('dimension',[2,3])
+@pytest.mark.parametrize('field',['height','width'])
+@pytest.mark.parametrize('history',['public','echo-first','commit-first','repair'])
+def test_r166_reentrant_size_publication_commits_actual_snapshot(monkeypatch,dimension,field,history):
+    """R166: public pane observers may enqueue another size without corrupting committed size or duplicating echoes."""
+    from bokeh.document import Document
+    gui=_owned_gui(dimension);root=gui.view().get_root(Document())
+    pane=next(p for p in gui.view().select(pn.pane.Plotly) if p.object is gui.vis.fig)
+    widget=getattr(gui,'_'+field+'_widget');source=widget._models[root.id][0].id
+    initializer=gui._camera_slider_commits._initializers[root.id]
+    base=int(getattr(gui,field));target=base+2;observed=[];snapshots=[]
+    calls=_observe_gui_updates(gui,monkeypatch)
+    def reenter(event):
+        snapshots.append((int(getattr(gui.vis.fig.layout,field)),gui._last_size))
+        if len(snapshots)==1:setattr(gui,field,target)
+    watcher=pane.param.watch(reenter,'object')
+    foreign=widget.param.watch(lambda e:observed.append(e.new),'value')
+    def send(seq,value):initializer.commit=dict(source=source,sequence=seq,revision=-1,value=value)
+    try:
+        setattr(gui,field,base+1)
+        assert getattr(gui,field)==getattr(gui.vis.fig.layout,field)==getattr(pane,field)==widget.value==target
+        assert gui._last_size[0 if field=='height' else 1]==target
+        assert len(calls['publish'])==2 and target in observed
+        assert [size for size, _ in snapshots]==[base+1,target]
+        before=len(calls['publish'])
+        if history=='echo-first':_commit_size(widget,target)
+        send(1,target)
+        if history=='commit-first':_commit_size(widget,target)
+        assert len(calls['publish'])==before
+        if history=='repair':
+            native=gui._publish_figure
+            def fail():raise RuntimeError('R166 publication failure')
+            monkeypatch.setattr(gui,'_publish_figure',fail)
+            with pytest.raises(RuntimeError,match='R166 publication failure'):send(2,target+1)
+            monkeypatch.setattr(gui,'_publish_figure',native)
+            send(3,target+1)
+        else:send(2,target+1)
+        assert getattr(gui.vis.fig.layout,field)==getattr(pane,field)==widget.value==target+1
+        assert gui._last_size[0 if field=='height' else 1]==target+1
+    finally:
+        pane.param.unwatch(watcher);widget.param.unwatch(foreign);gui.close()

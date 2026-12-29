@@ -2185,7 +2185,7 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
     def _update_size(self):
         if self.closed:
             return
-        if self._rendering or getattr(self, "_loading_settings", False):
+        if getattr(self, "_loading_settings", False):
             return
         self._request_gui_update(size=True)
 
@@ -2750,6 +2750,8 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
         """The single GUI owner of complete figure publication and pane settings."""
         if self.closed:
             return
+        # Public observers may enqueue another size while this figure is published.
+        published_size = (int(self.vis.fig.layout.height), int(self.vis.fig.layout.width))
         self._camera_slider_commits.set_revision(self._camera_slider_epoch)
         self._sync_effective_box_select()
         self._sync_display_control_state_from_vis()
@@ -2775,15 +2777,15 @@ class GraphVisualizationGUI(pn.viewable.Viewer):
                     self._pane.object = self.vis.fig
             if self.closed:
                 return
-            self._pane.param.update(height=int(self.height), width=int(self.width), sizing_mode="fixed")
+            self._pane.param.update(height=published_size[0], width=published_size[1], sizing_mode="fixed")
             show, color, width = self._effective_border_settings()
             self._pane.styles = ({"border": f"{int(width)}px solid {color}", "padding": "4px",
                                   "box-sizing": "border-box"} if show and width > 0 else {})
             self._pane.margin = (12, 12, 12, 12)
             self._refresh_controls()
-            self._height_widget.value = int(self.height)
-            self._width_widget.value = int(self.width)
-            self._last_size = (int(self.height), int(self.width))
+            self._set_control_value(self._height_widget, published_size[0])
+            self._set_control_value(self._width_widget, published_size[1])
+            self._last_size = published_size
         finally:
             self._ignore_relayout = False
 

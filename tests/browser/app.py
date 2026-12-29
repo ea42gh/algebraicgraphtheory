@@ -5,7 +5,36 @@ def commit_size(widget,value):
     with param.edit_constant(widget):widget.value_throttled=value
 
 import panel as pn
-if 'retirement_probe' in pn.state.session_args:
+if 'r166' in pn.state.session_args:
+    import json,networkx as nx
+    from html import escape
+    from alg_graphs import GraphVisualizationGUI
+    pn.extension('plotly')
+    dimension=int(pn.state.session_args.get('dimension',[b'2'])[0])
+    field=pn.state.session_args.get('field',[b'height'])[0].decode()
+    gui=GraphVisualizationGUI(nx.path_graph(3),pos={i:(float(i),float(i%2),.2*i)[:dimension] for i in range(3)},force_3d=dimension==3,height=500,width=620)
+    original_size=int(getattr(gui,field));armed=[True];foreign=[]
+    state=pn.pane.HTML('')
+    def report(event=None):
+        packet=dict(parameter=getattr(gui,field),figure=getattr(gui.vis.fig.layout,field),pane=getattr(gui._pane,field),last_size=list(gui._last_size),sequence=max(gui._slider_interactions.values(),default=0),ready=bool(foreign))
+        state.object='<pre data-r166-state data-viewer-state>'+escape(json.dumps(packet))+'</pre>'
+    def caller(event):
+        if armed[0]:armed[0]=False;setattr(gui,field,original_size+2)
+    watched_pane=next(p for p in gui.view().select(pn.pane.Plotly) if p.object is gui.vis.fig)
+    watched=watched_pane.param.watch(caller,'object')
+    action=pn.widgets.Button(name='Resize with observer')
+    def resize(event):setattr(gui,field,original_size+1);report()
+    action.on_click(resize);gui._tab_general.append(action)
+    def installed():
+        for initializer in gui._camera_slider_commits._initializers.values():foreign.append((initializer,initializer.param.watch(report,'commit')))
+        report()
+    pn.state.onload(installed)
+    def cleanup(context,foreign=foreign,gui=gui,watched=watched,pane=watched_pane):
+        for obj,watcher in foreign:obj.param.unwatch(watcher)
+        pane.param.unwatch(watched);gui.close()
+    pn.state.curdoc.on_session_destroyed(cleanup)
+    pn.Column(gui.view(),state).servable()
+elif 'retirement_probe' in pn.state.session_args:
     import json
     from html import escape
     import networkx as nx

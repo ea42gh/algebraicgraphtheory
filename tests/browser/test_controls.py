@@ -5285,3 +5285,35 @@ def test_r165_unprintable_failure_preserves_native_cleanup_and_evidence(viewer,r
             proof.evaluate('proof=>{proof.restore();proof.disconnect.call(proof.signal,proof.caller);}')
             proof.dispose()
     tab(viewer,'Nodes');number(viewer,'Node size',24);wait_state(viewer,'node_size',24)
+
+
+@pytest.mark.parametrize('field,label',[('height','Height'),('width','Width')])
+def test_r166_reentrant_size_publication(viewer,viewer_url,field,label,request):
+    """R166: reentrant pane commands converge before native same-target and later releases."""
+    dimension=diagnostics(viewer)['dimension']
+    viewer.goto(viewer_url+f'?r166=1&dimension={dimension}&field={field}');plot(viewer).wait_for();tab(viewer,'General')
+    def state():return json.loads(viewer.locator('[data-r166-state]').text_content())
+    wait_state(viewer,'ready',True)
+    slider=viewer.get_by_label(label,exact=True);original=int(float(slider.get_attribute('aria-valuenow')))
+    viewer.get_by_role('button',name='Resize with observer',exact=True).click()
+    wait_state(viewer,'parameter',original+2)
+    viewer.wait_for_function('(args)=>Number(args.e.getAttribute("aria-valuenow"))===args.value',arg=dict(e=slider.element_handle(),value=original+2))
+    before=state();native_before=plot(viewer).evaluate('(p,key)=>p._fullLayout[key]',field)
+    slider.scroll_into_view_if_needed();box=slider.bounding_box();x=box['x']+box['width']/2;y=box['y']+box['height']/2
+    viewer.mouse.move(x,y);viewer.mouse.down()
+    try:
+        viewer.mouse.move(x+20,y,steps=3);viewer.mouse.move(x,y,steps=3)
+    finally:viewer.mouse.up()
+    wait_state(viewer,'sequence',1)
+    after=state();native_after=plot(viewer).evaluate('(p,key)=>p._fullLayout[key]',field)
+    assert before['parameter']==after['parameter']==original+2
+    assert after['figure']==original+2 and after['last_size'][0 if field=='height' else 1]==original+2
+    tab(viewer,'Nodes');number(viewer,'Node size',24)
+    wait_plot(viewer,"p=>Array.from(p.data.find(t=>t.meta?.alg_graphs?.layer==='nodes').marker.size).every(v=>v===24)")
+    native_after_style=plot(viewer).evaluate('(p,key)=>p._fullLayout[key]',field)
+    assert native_before==native_after==native_after_style==original+2
+    tab(viewer,'General')
+    slider.press('ArrowRight');wait_plot(viewer,'(p,args)=>p._fullLayout[args.field]===args.value',dict(field=field,value=original+3))
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(exist_ok=True,parents=True)
+    (folder/('r166-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(dimension=dimension,field=field,before=before,after=after,native_before=native_before,native_after=native_after,native_after_style=native_after_style,recovered=True)))
