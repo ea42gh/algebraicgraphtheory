@@ -2,6 +2,9 @@
 
 Work follows the [plan](viewer-adapter-retirement-plan.md) and
 [independent review](viewer-r156-r159-review.md). Only completed checks are recorded.
+The [subsequent retirement review](viewer-adapter-retirement-review.md) records
+newly uncovered interaction gaps, a revised assessment and newer hosted evidence;
+implementation-time results and rating below remain dated evidence.
 
 ## 1. Raw size-control adapters retired (R160)
 
