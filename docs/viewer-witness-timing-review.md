@@ -65,3 +65,8 @@ There are **zero confirmed runtime fixes from this review**. Optional test helpe
 Next useful work remains matched update/observer p50/p95 and retained-memory budgets (45–90 minutes), one bounded measured optimization only if justified (1–3 hours), and the retained camera timeout investigation (60-minute cap). Allow roughly **3–6 focused local Codex hours**, plus hosted CI or discovered failures. These are planning budgets, not billing or a guaranteed release deadline. Avoid concurrent heavy processes during matched benchmarks. Native Windows/macOS controls, spoken screen readers, physical GPU lifecycle and upstream API availability are external gates with no reliable local Codex completion estimate.
 
 To improve the rating, complete exact-head CI artifact qualification, establish reproducible performance and retained-memory budgets, resolve or tightly characterize the retained camera timeout, then pursue supported public adapter replacements and platform evidence. More speculative lifecycle permutations would add maintenance cost without addressing the remaining release gates.
+
+
+## Subsequent maintenance
+
+The [test maintenance plan](viewer-test-maintenance-plan.md) and [results](viewer-test-maintenance-results.md) address the two low-priority coupling and fallback-cleanup findings. The earlier Actions checkpoint above remains dated evidence; follow the current results for later conclusions.

@@ -988,6 +988,11 @@ def test_dynamic_host_tabs_retain_camera_sequence_save_and_style_history(page,vi
 @pytest.mark.parametrize('target',['renderer','gui','other widget'])
 def test_linked_projection_observers_update_actual_controls_and_layers(viewer,target):
     """R35: externally linked changes survive owned projection and finish coherently."""
+    _assert_linked_projection(viewer, target)
+
+
+def _assert_linked_projection(viewer, target):
+    """Wait for input readiness and assert one linked projection's actual result."""
     viewer.wait_for_function(_PAGE_STYLES_READY,timeout=5000)
     before=diagnostics(viewer);viewer.get_by_role('button',name='Project linked '+target,exact=True).click()
     if target=='renderer':
@@ -5729,6 +5734,18 @@ def test_maintenance_frame_ticket_regressions(viewer,mode,cancel_caller,request)
     (folder/(('caller-sensitivity-' if cancel_caller else 'maintenance-')+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='caller-sensitivity' if cancel_caller else 'maintenance',mode=mode,detected=cancel_caller,**packet)),encoding='utf-8')
 
 
+_OBSERVATION_TEST_CLEANUP = r"""({callerHandle,state,observers,hosts,primary}) => {
+  const errors=[];
+  const release=fn=>{try{fn();}catch(error){errors.push(error);}};
+  if(callerHandle!==null)release(()=>cancelAnimationFrame(callerHandle));
+  release(()=>state.dispose?.());
+  for(const observer of observers)release(()=>observer.native.disconnect());
+  for(const host of hosts)release(()=>host.remove());
+  if(primary)throw primary;
+  if(errors.length)throw new AggregateError(errors,'Observation test cleanup failed');
+}"""
+
+
 @pytest.mark.parametrize('after',[False,True])
 def test_observation_cleanup_waits_for_outer_provider(viewer,after,request):
     """Timing: inner and outer native observation providers must return before physical disconnection."""
@@ -5764,14 +5781,16 @@ def test_observation_cleanup_waits_for_outer_provider(viewer,after,request):
           this.native.disconnect();this.roots.clear();disconnects++;boundaries.push({phase:'disconnect',depth:stack.length,disconnects});
         }
       }
+      let primary=null;
       try{
         new Function('data','state','view','MutationObserver',args.script)(data,state,view,OwnedObserver);
         views=[sliderView,first];callerHandle=requestAnimationFrame(()=>{caller_frames++;callerHandle=null;});
         const caller_pending_at_cleanup=caller_frames===0;
         state.reconcile();await new Promise(resolve=>requestAnimationFrame(resolve));
         return {caller_pending_at_cleanup,caller_frames,entered,max_depth,boundaries,disconnects,observed_roots:observers.reduce((n,o)=>n+o.roots.size,0),sequence:data.sequence,complete:state.sliderCommits.complete()};
-      }finally{if(callerHandle!==null)cancelAnimationFrame(callerHandle);state.dispose?.();for(const observer of observers)observer.native.disconnect();for(const host of hosts)host.remove();}
-    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),after=after))
+      }catch(error){primary=error;throw error;}
+      finally{new Function('return ('+args.cleanup+')')()({callerHandle,state,observers,hosts,primary});}
+    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),after=after,cleanup=_OBSERVATION_TEST_CLEANUP))
     _assert_preexisting_caller_frame(packet, 'caller_frames')
     assert packet['entered'] and packet['max_depth']==2
     assert packet['boundaries']==[dict(phase='inner-close',depth=2,disconnects=0),dict(phase='outer-before-return',depth=1,disconnects=0),dict(phase='disconnect',depth=0,disconnects=1)]
@@ -5785,7 +5804,6 @@ def test_observation_cleanup_waits_for_outer_provider(viewer,after,request):
 @pytest.mark.parametrize('shadow',[False,True],ids=['document-css','shadow-css'])
 def test_linked_projection_input_waits_for_imported_css(viewer,shadow,monkeypatch):
     """The real linked action must await held document/shadow CSS before its single trusted click and baseline."""
-    from playwright.sync_api import Page
     button=viewer.get_by_role('button',name='Project linked gui',exact=True)
     held=[];released=[]
     def intercept(route):
@@ -5800,15 +5818,43 @@ def test_linked_projection_input_waits_for_imported_css(viewer,shadow,monkeypatc
         }""",shadow)
     viewer.wait_for_function('()=>window.linkedProjectionRouteReady===true',timeout=5000)
     assert len(held)==1 and viewer.evaluate('()=>linkedProjectionSheet.sheet===null')
-    original=Page.wait_for_function
-    def release_before_input(page,predicate,*args,**kwargs):
-        if page is viewer and predicate==_PAGE_STYLES_READY and not released:
+    original=viewer.wait_for_function
+    def release_before_input(predicate,*args,**kwargs):
+        if predicate==_PAGE_STYLES_READY and not released:
             assert viewer.evaluate('()=>linkedProjectionInputs.length')==0
             assert not viewer.evaluate(_PAGE_STYLES_READY)
             held[0].fulfill(content_type='text/css',body='button { min-width: 120px; } body { padding-top: 16px; }')
             released.append(True)
-        return original(page,predicate,*args,**kwargs)
-    monkeypatch.setattr(Page,'wait_for_function',release_before_input)
-    test_linked_projection_observers_update_actual_controls_and_layers(viewer,'gui')
+        return original(predicate,*args,**kwargs)
+    monkeypatch.setattr(viewer,'wait_for_function',release_before_input)
+    _assert_linked_projection(viewer,'gui')
     assert released==[True]
     assert viewer.evaluate('()=>linkedProjectionInputs')==[dict(trusted=True,loaded=True)]
+
+
+@pytest.mark.parametrize('primary_failure',[False,True])
+def test_nested_observation_fallback_attempts_all_resources(viewer,primary_failure,request):
+    """Test-owned disposal/disconnect failures cannot skip later releases or replace the primary error."""
+    packet=viewer.evaluate("""async args=>{
+      const cleanup=new Function('return ('+args.cleanup+')')();
+      const hosts=Array.from({length:2},()=>{const h=document.createElement('div');h.attachShadow({mode:'open'});document.body.appendChild(h);return h;});
+      const events=[],native=hosts.map(h=>{const o=new MutationObserver(()=>{});o.observe(h.shadowRoot,{childList:true});return o;});
+      let caller=0;const callerHandle=requestAnimationFrame(()=>caller++);
+      const primary=args.primary?Error('original witness failure'):null,dispose=Error('dispose failed'),disconnect=Error('disconnect failed');
+      const observers=native.map((o,i)=>({native:{disconnect(){events.push('disconnect '+i);o.disconnect();if(i===0)throw disconnect;}}}));
+      const trackedHosts=hosts.map((h,i)=>({remove(){events.push('remove '+i);h.remove();}}));
+      let caught;try{cleanup({callerHandle,state:{dispose(){events.push('dispose');throw dispose;}},observers,hosts:trackedHosts,primary});}catch(error){caught=error;}
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      for(const h of hosts)h.shadowRoot.appendChild(document.createElement('span'));
+      const result={kind:'observation-cleanup',primary:args.primary,original_preserved:primary?caught===primary:true,aggregate:primary?false:caught instanceof AggregateError,
+        failures:primary?[]:caught.errors.map(e=>e.message),events,caller,remaining_hosts:hosts.filter(h=>h.isConnected).length,
+        pending_records:native.reduce((n,o)=>n+o.takeRecords().length,0)};
+      for(const o of native)o.disconnect();for(const h of hosts)h.remove();return result;
+    }""",dict(cleanup=_OBSERVATION_TEST_CLEANUP,primary=primary_failure))
+    assert packet['original_preserved'] and packet['aggregate']==(not primary_failure)
+    assert packet['failures']==([] if primary_failure else ['dispose failed','disconnect failed'])
+    assert packet['events']==['dispose','disconnect 0','disconnect 1','remove 0','remove 1']
+    assert packet['caller']==packet['remaining_hosts']==packet['pending_records']==0
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+    (folder/('observation-cleanup-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(packet),encoding='utf-8')

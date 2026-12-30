@@ -1031,7 +1031,7 @@ def test_linked_projection_input_waits_for_styles_before_baseline_and_click():
     tree=ast.parse((Path(__file__).parent/'browser'/'test_controls.py').read_text(encoding='utf-8'))
     selected=[]
     for node in tree.body:
-        if isinstance(node,ast.FunctionDef) and node.name=='test_linked_projection_observers_update_actual_controls_and_layers':
+        if isinstance(node,ast.FunctionDef) and node.name in ('test_linked_projection_observers_update_actual_controls_and_layers','_assert_linked_projection'):
             node.decorator_list=[];selected.append(node)
         elif isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='_PAGE_STYLES_READY' for t in node.targets):selected.append(node)
     calls=[]
@@ -1063,3 +1063,15 @@ def test_linked_projection_input_waits_for_styles_before_baseline_and_click():
     exec(compile(ast.Module(body=selected,type_ignores=[]),'linked_input.py','exec'),namespace)
     namespace['test_linked_projection_observers_update_actual_controls_and_layers'](page,'gui')
     assert calls==['styles','baseline','click',('dimension',3),'plot',('publications',2),'no errors']
+
+
+def test_css_probe_uses_shared_helper_and_page_scoped_interception():
+    """The held-CSS probe shares assertions without invoking a test or patching the Page class."""
+    import ast
+    tree=ast.parse((Path(__file__).parent/'browser'/'test_controls.py').read_text(encoding='utf-8'))
+    fn=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='test_linked_projection_input_waits_for_imported_css')
+    calls=[n for n in ast.walk(fn) if isinstance(n,ast.Call)]
+    assert any(isinstance(c.func,ast.Name) and c.func.id=='_assert_linked_projection' for c in calls)
+    assert not any(isinstance(c.func,ast.Name) and c.func.id.startswith('test_') for c in calls)
+    patch=next(c for c in calls if isinstance(c.func,ast.Attribute) and c.func.attr=='setattr')
+    assert isinstance(patch.args[0],ast.Name) and patch.args[0].id=='viewer'
