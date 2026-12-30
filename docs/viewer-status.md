@@ -6,8 +6,9 @@ corrective work, use the [implementation plan](viewer-maintenance-plan.md) and
 revisions, dependency snapshots, test counts and hosted conclusions;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-r172-r173-review.md) records R172–R173
-findings, the independent rating and an estimate of remaining work. The current
+The latest [independent review](viewer-maintenance-review.md) assesses the
+maintenance changes and records findings, a rating and an updated work estimate.
+The current
 implementation results record which findings are now addressed and the updated
 assessment. The linked results
 distinguish completed checks for an exact source revision, predecessor evidence,
