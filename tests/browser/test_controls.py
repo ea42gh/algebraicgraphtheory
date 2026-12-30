@@ -5734,14 +5734,14 @@ def test_maintenance_frame_ticket_regressions(viewer,mode,cancel_caller,request)
     (folder/(('caller-sensitivity-' if cancel_caller else 'maintenance-')+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='caller-sensitivity' if cancel_caller else 'maintenance',mode=mode,detected=cancel_caller,**packet)),encoding='utf-8')
 
 
-_OBSERVATION_TEST_CLEANUP = r"""({callerHandle,state,observers,hosts,primary}) => {
+_OBSERVATION_TEST_CLEANUP = r"""({callerHandle,state,observers,hosts,primary,hasPrimary}) => {
   const errors=[];
   const release=fn=>{try{fn();}catch(error){errors.push(error);}};
   if(callerHandle!==null)release(()=>cancelAnimationFrame(callerHandle));
   release(()=>state.dispose?.());
   for(const observer of observers)release(()=>observer.native.disconnect());
   for(const host of hosts)release(()=>host.remove());
-  if(primary)throw primary;
+  if(hasPrimary)throw primary;
   if(errors.length)throw new AggregateError(errors,'Observation test cleanup failed');
 }"""
 
@@ -5781,15 +5781,15 @@ def test_observation_cleanup_waits_for_outer_provider(viewer,after,request):
           this.native.disconnect();this.roots.clear();disconnects++;boundaries.push({phase:'disconnect',depth:stack.length,disconnects});
         }
       }
-      let primary=null;
+      let primary,hasPrimary=false;
       try{
         new Function('data','state','view','MutationObserver',args.script)(data,state,view,OwnedObserver);
         views=[sliderView,first];callerHandle=requestAnimationFrame(()=>{caller_frames++;callerHandle=null;});
         const caller_pending_at_cleanup=caller_frames===0;
         state.reconcile();await new Promise(resolve=>requestAnimationFrame(resolve));
         return {caller_pending_at_cleanup,caller_frames,entered,max_depth,boundaries,disconnects,observed_roots:observers.reduce((n,o)=>n+o.roots.size,0),sequence:data.sequence,complete:state.sliderCommits.complete()};
-      }catch(error){primary=error;throw error;}
-      finally{new Function('return ('+args.cleanup+')')()({callerHandle,state,observers,hosts,primary});}
+      }catch(error){primary=error;hasPrimary=true;throw error;}
+      finally{new Function('return ('+args.cleanup+')')()({callerHandle,state,observers,hosts,primary,hasPrimary});}
     }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),after=after,cleanup=_OBSERVATION_TEST_CLEANUP))
     _assert_preexisting_caller_frame(packet, 'caller_frames')
     assert packet['entered'] and packet['max_depth']==2
@@ -5832,25 +5832,26 @@ def test_linked_projection_input_waits_for_imported_css(viewer,shadow,monkeypatc
     assert viewer.evaluate('()=>linkedProjectionInputs')==[dict(trusted=True,loaded=True)]
 
 
-@pytest.mark.parametrize('primary_failure',[False,True])
-def test_nested_observation_fallback_attempts_all_resources(viewer,primary_failure,request):
+@pytest.mark.parametrize('primary_kind',['none','error','zero'])
+def test_nested_observation_fallback_attempts_all_resources(viewer,primary_kind,request):
     """Test-owned disposal/disconnect failures cannot skip later releases or replace the primary error."""
     packet=viewer.evaluate("""async args=>{
       const cleanup=new Function('return ('+args.cleanup+')')();
       const hosts=Array.from({length:2},()=>{const h=document.createElement('div');h.attachShadow({mode:'open'});document.body.appendChild(h);return h;});
       const events=[],native=hosts.map(h=>{const o=new MutationObserver(()=>{});o.observe(h.shadowRoot,{childList:true});return o;});
       let caller=0;const callerHandle=requestAnimationFrame(()=>caller++);
-      const primary=args.primary?Error('original witness failure'):null,dispose=Error('dispose failed'),disconnect=Error('disconnect failed');
+      const hasPrimary=args.primary_kind!=='none',primary=args.primary_kind==='error'?Error('original witness failure'):0,dispose=Error('dispose failed'),disconnect=Error('disconnect failed');
       const observers=native.map((o,i)=>({native:{disconnect(){events.push('disconnect '+i);o.disconnect();if(i===0)throw disconnect;}}}));
       const trackedHosts=hosts.map((h,i)=>({remove(){events.push('remove '+i);h.remove();}}));
-      let caught;try{cleanup({callerHandle,state:{dispose(){events.push('dispose');throw dispose;}},observers,hosts:trackedHosts,primary});}catch(error){caught=error;}
+      let caught;try{cleanup({callerHandle,state:{dispose(){events.push('dispose');throw dispose;}},observers,hosts:trackedHosts,primary,hasPrimary});}catch(error){caught=error;}
       await new Promise(resolve=>requestAnimationFrame(resolve));
       for(const h of hosts)h.shadowRoot.appendChild(document.createElement('span'));
-      const result={kind:'observation-cleanup',primary:args.primary,original_preserved:primary?caught===primary:true,aggregate:primary?false:caught instanceof AggregateError,
-        failures:primary?[]:caught.errors.map(e=>e.message),events,caller,remaining_hosts:hosts.filter(h=>h.isConnected).length,
+      const result={kind:'observation-cleanup',primary:hasPrimary,primary_kind:args.primary_kind,original_preserved:hasPrimary?Object.is(caught,primary):true,aggregate:hasPrimary?false:caught instanceof AggregateError,
+        failures:hasPrimary?[]:caught.errors.map(e=>e.message),events,caller,remaining_hosts:hosts.filter(h=>h.isConnected).length,
         pending_records:native.reduce((n,o)=>n+o.takeRecords().length,0)};
       for(const o of native)o.disconnect();for(const h of hosts)h.remove();return result;
-    }""",dict(cleanup=_OBSERVATION_TEST_CLEANUP,primary=primary_failure))
+    }""",dict(cleanup=_OBSERVATION_TEST_CLEANUP,primary_kind=primary_kind))
+    primary_failure=primary_kind!='none'
     assert packet['original_preserved'] and packet['aggregate']==(not primary_failure)
     assert packet['failures']==([] if primary_failure else ['dispose failed','disconnect failed'])
     assert packet['events']==['dispose','disconnect 0','disconnect 1','remove 0','remove 1']

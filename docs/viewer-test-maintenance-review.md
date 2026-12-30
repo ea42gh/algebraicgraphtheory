@@ -71,3 +71,8 @@ There are **zero confirmed runtime fixes** and **one small test-helper robustnes
 The main remaining local work is representative update/observer p50/p95 and retained-memory budgets (45–90 minutes), one bounded measured optimization if justified (1–3 hours), and the retained camera timeout investigation (60-minute cap). Allow roughly **3–6 focused local Codex hours**, plus CI and newly discovered failures; the small helper follow-up fits within planning uncertainty. Avoid competing heavy work during matched benchmarks. This is not a guaranteed release deadline or billing estimate.
 
 Native Windows/macOS controls, spoken screen readers, physical GPU lifecycle and upstream API availability remain external gates without a reliable local Codex completion estimate. Completing exact-head CI artifact qualification, measuring performance/memory budgets and obtaining supported integration/platform evidence offer a stronger path toward 4.8–5.0 than further test-only permutations.
+
+
+## Falsy-value follow-up
+
+The [plan](viewer-falsy-cleanup-plan.md) and [results](viewer-falsy-cleanup-results.md) address the primary-value finding using an explicit presence flag, seven scalar regressions and a representative native zero-valued failure on both stacks. Follow those results for the current source and Actions checkpoint; the review above remains dated evidence.

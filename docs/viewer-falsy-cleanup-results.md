@@ -1,0 +1,40 @@
+# Falsy primary cleanup results
+
+Implementation and local qualification are complete. Follow the [plan](viewer-falsy-cleanup-plan.md) and [review](viewer-test-maintenance-review.md). Changes are confined to tests, the existing notebook and documentation. Production, packaging, dependency floors, public APIs and private adapters are unchanged.
+
+## Implementation and regression sensitivity
+
+The observation test helper takes an explicit `hasPrimary` flag. Its caller records the flag in catch independently of the caught value and passes both into finally. Cleanup attempts every resource before rethrowing the original value whenever that flag is true. When no primary exists, secondary errors retain the existing AggregateError behavior. Neither null nor undefined serves as the failure-presence sentinel.
+
+Seven fast regressions in the existing slider JavaScript suite preserve Error, zero, false, empty string, null, undefined and NaN while secondary disposal fails. They verify an exception was actually thrown, use Object.is for exact value/identity comparison and require subsequent observer/host release. An isolated control restores the preceding truthiness condition: healthy source preserves all seven values, the old condition preserves only the Error case. This is negative sensitivity evidence, not an accepted alternate implementation.
+
+The existing native fallback regression now has no-primary, Error and zero-primary histories. A separate boolean controls the presence of the primary in the test as well as in the helper. Error aggregation, exact release attempts, caller cancellation, detached hosts and actual observer disconnection remain asserted. The zero case requires Object.is equality, preventing a truthiness-based acceptance bug. Native observation-boundary cases also verify the updated actual catch/finally call site and normal live Height input. No input retry, timeout change or production policy is introduced.
+
+The existing cleared companion retains its boolean presence/identity packet checks and includes Markdown explaining falsy values. Fresh packets include all three primary kinds. There is no new notebook, import-path workaround or framework.
+
+## Fresh verification
+
+| Check | Minimum | Current |
+| --- | --- | --- |
+| Root integration | 260 passed | 260 passed |
+| Notebook/template metadata | 70 valid | 70 valid |
+| Chromium/WebKit, 2D/3D observation and cleanup cases | 20 passed | 20 passed |
+| Actual core-kernel companion execution | 20 fresh packets | 20 fresh packets |
+
+Pinned stacks remain Python 3.12.16/Panel 1.11.0/Param 2.1.0/Plotly 5.24.0 and Python 3.15.3/Panel 1.12.0/Param 2.6.0/Plotly 7.3.0, Bokeh 3.10.2 on both. Core kernels have no browser extras. Root tests report 33 minimum/20 current existing dependency warnings. Native tests report the existing class-fixture deprecation warning. No failures, errors or skips occur.
+
+All **1,075 shipped JavaScript tests** pass locally on Node 25.2.1, including 121 slider-controller tests and the seven new primary-value cases. Both browser selections have 20 closed/error-free frontend receipts and one clean server lifecycle log with acknowledged zero connections. Audit matches actual JUnit IDs, frontend identities and native packet filename hashes. Notebook inspection uses eight observation-boundary and twelve cleanup packets per stack, with the three primary kinds present. Committed outputs are cleared and Python kernel metadata/cell IDs are retained.
+
+All 148 selected runtime/test/course/packaging/CI files match the worktree and both containers after normalized text comparison. Exact committed-source qualification is recorded below. Generated controls, traces, JUnit, receipts and executed notebooks remain ignored under `build/quality/falsy-cleanup` and corresponding container paths. Full new-source library/package and all-notebook hosted execution is a separate gate; no unchanged-runtime predecessor evidence is relabelled as a fresh full run.
+
+## Hosted checkpoint and publication policy
+
+[Actions 52861497241](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52861497241), exact b2b3ab5, is still in progress at the publication checkpoint. Node 22 passed; both core jobs and all eight browser shards remain active, with no failed completed job. No final conclusion or artifact acceptance is claimed. The completed f952ca0 predecessor remains independently qualified in the earlier results.
+
+The user requested commit and push of this verified follow-up. If b2b3ab5 remains active, publication will supersede that old-source run under the existing branch concurrency rule. This deliberately replaces the earlier documentation-only deferral: do not wait indefinitely for redundant old-source qualification. Record cancellation as supersession, never success or a code failure. The new exact-head hosted matrix must qualify the final source and remains pending after push. Production and packaging are identical across these revisions.
+
+## Assessment
+
+**4.7/5 overall**, unchanged after rounding. Correctness 4.8, lifecycle/test confidence 4.8, maintainability 4.7, performance evidence 4.6 and compatibility qualification 4.7 average to 4.72. The reproduced test-helper diagnostic gap is closed. No new runtime hack or upstream defect is established, and no upstream submission is made. Existing private integration debt stays in the retirement register.
+
+There are zero remaining confirmed runtime fixes or test-helper fixes from this review. The next useful work is representative update/observer p50/p95 and retained-memory budgets, one measured optimization if justified, and the capped camera-timeout investigation: roughly 3–6 focused local Codex hours, plus hosted CI or discovered failures. Native Windows/macOS controls, spoken screen readers, physical GPU lifecycle and public adapter replacements remain external gates. Linux software-rendered browser evidence does not establish those outcomes. These are planning budgets, not a release date or billing estimate.

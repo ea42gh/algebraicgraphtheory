@@ -457,3 +457,12 @@ for(const after of [false,true])test(`maintenance: nested distinct-root observat
  f.state.reconcile();assert.ok(entered);assert.equal(f.disconnects,1);assert.equal(observer.observed.size,0);
  assert.equal(count(f.handlers),0);assert.ok(f.state.sliderCommits.complete());
 });
+
+
+for(const primary of [Error('primary'),0,false,'',null,undefined,NaN])test(`test cleanup preserves explicit primary ${String(primary)}`,()=>{
+ const source=readFileSync(join(__dirname,'../../tests/browser/test_controls.py'),'utf8');
+ const match=source.match(/_OBSERVATION_TEST_CLEANUP = r"""([\s\S]*?)"""/);assert.ok(match);
+ const cleanup=new Function('return ('+match[1]+')')(),events=[];let caught,thrown=false;
+ try{cleanup({callerHandle:null,hasPrimary:true,primary,state:{dispose(){events.push('dispose');throw Error('secondary');}},observers:[{native:{disconnect(){events.push('disconnect');}}}],hosts:[{remove(){events.push('remove');}}]});}catch(error){caught=error;thrown=true;}
+ assert.equal(thrown,true);assert.ok(Object.is(caught,primary));assert.deepEqual(events,['dispose','disconnect','remove']);
+});
