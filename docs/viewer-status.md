@@ -6,8 +6,8 @@ corrective work, use the [implementation plan](viewer-witness-timing-plan.md) an
 revisions, dependency snapshots, test counts and hosted conclusions;
 this page deliberately does not duplicate those changing values.
 
-The latest [independent review](viewer-maintenance-review.md) assesses the
-maintenance changes and records findings, a rating and an updated work estimate.
+The latest [independent review](viewer-witness-timing-review.md) assesses the
+timing and CSS-readiness changes and records findings, a rating and an updated work estimate.
 The current
 implementation results record which findings are now addressed and the updated
 assessment. The linked results
