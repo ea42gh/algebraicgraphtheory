@@ -38,3 +38,8 @@ The user requested commit and push of this verified follow-up. If b2b3ab5 remain
 **4.7/5 overall**, unchanged after rounding. Correctness 4.8, lifecycle/test confidence 4.8, maintainability 4.7, performance evidence 4.6 and compatibility qualification 4.7 average to 4.72. The reproduced test-helper diagnostic gap is closed. No new runtime hack or upstream defect is established, and no upstream submission is made. Existing private integration debt stays in the retirement register.
 
 There are zero remaining confirmed runtime fixes or test-helper fixes from this review. The next useful work is representative update/observer p50/p95 and retained-memory budgets, one measured optimization if justified, and the capped camera-timeout investigation: roughly 3–6 focused local Codex hours, plus hosted CI or discovered failures. Native Windows/macOS controls, spoken screen readers, physical GPU lifecycle and public adapter replacements remain external gates. Linux software-rendered browser evidence does not establish those outcomes. These are planning budgets, not a release date or billing estimate.
+
+
+## Exact committed source
+
+Implementation/test/notebook source is **9a458e9d92a7f8aefdcb28093c6fb430a45ee299**. All 148 selected files match exact committed Git and both verified containers after normalized text comparison; the notebook is output-cleared and runtime/package/CI are unchanged from b2b3ab5. The following qualification commit changes this documentation only. Publish the pending review, implementation and qualification as one batch to canonical GitLab and synchronize the native GitHub mirror. Final-source hosted qualification remains pending.
