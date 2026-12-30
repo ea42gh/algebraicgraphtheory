@@ -76,13 +76,23 @@ const acquire = (current, id, api, errors, attempted) => {
     if (binding.retired) release(binding, errors, attempted);
   }
 };
+const cancelFrame = errors => {
+  const ticket = frame;
+  if (ticket === null) return;
+  ticket.retired = true;
+  if (ticket.acquiring) return;
+  try {
+    cancelAnimationFrame(ticket.id);
+    if (frame === ticket) frame = null;
+  } catch (error) {errors.push(error);}
+};
 const reconcile = () => {
   if (!lifecycle.ready) return;
   lifecycle.busy += 1;
   try {
-    frame = null;
-    if (disposed) return;
     const errors = [], attempted = new Set();
+    cancelFrame(errors);
+    if (disposed) {report(errors); return;}
     releaseRetired(errors, attempted);
     const alive = new Set(), seen = new Set(), liveRoots = new Set();
     const visit = current => {
@@ -117,7 +127,26 @@ const reconcile = () => {
   } finally {lifecycle.busy -= 1;}
 };
 const schedule = () => {
-  if (!disposed && frame === null) frame = requestAnimationFrame(reconcile);
+  if (disposed || frame !== null) return;
+  // Own the ticket before requesting its handle; close can reenter a provider.
+  const ticket = {id:null, retired:false, acquiring:true}, errors = [];
+  frame = ticket; lifecycle.busy += 1;
+  try {
+    ticket.id = requestAnimationFrame(() => {
+      if (frame !== ticket) return;
+      frame = null;
+      if (!ticket.retired && !disposed) reconcile();
+    });
+  } catch (error) {
+    ticket.retired = true;
+    if (frame === ticket) frame = null;
+    errors.push(error);
+  } finally {
+    ticket.acquiring = false;
+    if (frame === ticket && (ticket.retired || disposed)) cancelFrame(errors);
+    lifecycle.busy -= 1;
+  }
+  report(errors);
 };
 state.dispose = () => {
   if (closing) return;
@@ -129,10 +158,7 @@ state.dispose = () => {
       try {observer.disconnect(); observerPending = false; roots.clear();}
       catch (error) {errors.push(error);}
     }
-    if (frame !== null) {
-      try {cancelAnimationFrame(frame); frame = null;}
-      catch (error) {errors.push(error);}
-    }
+    cancelFrame(errors);
     releaseRetired(errors, attempted);
   } finally {closing = lifecycle.closing = false;}
   report(errors);

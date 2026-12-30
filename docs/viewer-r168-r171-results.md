@@ -21,3 +21,11 @@ The native provider fixture now stores additive callback lists like noUiSlider. 
 Both stacks pass 96 browser cases, including 24 new real-API reentry witnesses, 48 prior fault/retirement witnesses, repeated/rapid/angular/pointer camera releases, remount and close. All frontend receipts are closed/error-free and backend shutdown is clean and acknowledged. Each actual core kernel also executes the companion and validates 24 fresh R169 packets. The production scripts do not replace an active owner to solve a lifecycle problem; they retain one owner until terminal disposal is complete.
 
 R170–R171 and final qualification remain in progress.
+
+## R170 — completed local step
+
+Queued animation frames now have prepared tickets distinct from explicit reconciliation. Manual reconciliation cancels its exact queued ticket; scheduled callbacks consume only their matching ticket. A dequeued old callback cannot clear a newer handle. Cancellation failures retain retry ownership, and close during handle acquisition retires immediately and cancels the returned late handle. Independent notification/frame owners survive.
+
+Nine new scheduler cases pass; eight fail against the R169 script. All 76 bridge tests and the full 1,030-case JavaScript suite pass. Both stacks pass 40 browser cases (eight real-frame witnesses, 24 R169 reentry cases, remount and close). Real native observations now show one queued frame cancelled, zero pending/late owned work after close and one surviving independent caller frame. All receipts and acknowledged backend shutdowns are clean. The companion executes on both actual core kernels and inspects 32 fresh R169/R170 packets.
+
+R171 and final qualification remain in progress.

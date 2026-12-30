@@ -5458,3 +5458,31 @@ def test_r169_layout_reentry_keeps_native_commit_owner(viewer,stage,after,reques
         (folder/('r169-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r169',accepted=True,stage=stage,after_effect=after,first=first,second=second)),encoding='utf-8')
     finally:
         probe.evaluate('p=>p.cleanup()');probe.dispose()
+
+
+@pytest.mark.parametrize('manual_passes',[1,3])
+def test_r170_manual_reconcile_releases_actual_pending_frame(viewer,manual_passes,request):
+    """R170: scoped native RAF ownership survives explicit reconciliation and closes without late owned work."""
+    tab(viewer,'General');slider=viewer.get_by_label('Height',exact=True)
+    packet=slider.evaluate("""async(element,args)=>{
+      const root=element.closest('.noUi-target').parentElement,id='frame_'+crypto.randomUUID().replaceAll('-','');
+      const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
+      const owner={el:root,children:()=>[{model:{id:'slider'},el:root}]},view={model:{id},parent:{parent:owner}};
+      const pending=new Set();let late=0,retired=false,cancelled=0,callerFrames=0;
+      const request=fn=>{let id=requestAnimationFrame(()=>{pending.delete(id);if(retired)late++;fn();});pending.add(id);return id;};
+      const cancel=id=>{cancelled++;pending.delete(id);cancelAnimationFrame(id);};
+      new Function('data','state','view','requestAnimationFrame','cancelAnimationFrame',args.script)(data,state,view,request,cancel);
+      let monitor;const observed=new Promise(resolve=>{monitor=new MutationObserver(resolve);monitor.observe(root,{childList:true});});
+      const marker=document.createElement('span');root.appendChild(marker);
+      try{
+        await observed;monitor.disconnect();const before=pending.size;
+        for(let n=0;n<args.passes;n++)state.reconcile();retired=true;state.dispose();const after=pending.size;
+        await new Promise(resolve=>requestAnimationFrame(()=>{callerFrames++;resolve();}));
+        return {before,after,cancelled,late,sequence:data.sequence,caller_frames:callerFrames};
+      }finally{monitor.disconnect();state.dispose();for(const id of pending)cancelAnimationFrame(id);marker.remove();}
+    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(),passes=manual_passes))
+    assert packet==dict(before=1,after=0,cancelled=1,late=0,sequence=0,caller_frames=1)
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+    (folder/('r170-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r170',accepted=True,manual_passes=manual_passes,**packet)),encoding='utf-8')
+    tab(viewer,'Nodes');number(viewer,'Node size',24);wait_state(viewer,'node_size',24)

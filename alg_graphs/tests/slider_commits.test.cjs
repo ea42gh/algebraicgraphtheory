@@ -16,7 +16,7 @@ function fixture(hooks={}){
  const state={};const view={model:{id:'initializer'},parent:{parent:owner}};
  const context=vm.createContext({data,state,view,Object,Number,Map,Set,
    MutationObserver:class{constructor(notify){observer=this;this.notify=notify;}observe(){}disconnect(){disconnects++;}},
-   requestAnimationFrame:fn=>{frames.set(++frame,fn);return frame;},cancelAnimationFrame:id=>{hooks.cancel?.(id);frames.delete(id);}});
+   requestAnimationFrame:fn=>{const effect=()=>{frames.set(++frame,fn);return frame;};return hooks.request?hooks.request(fn,effect):effect();},cancelAnimationFrame:id=>{hooks.cancel?.(id);frames.delete(id);}});
  const install=()=>vm.runInContext('(function(){'+code+'})()',context);
  const emit=(event,value)=>{for(const [name,callbacks]of [...handlers])if(name.startsWith(event+'.'))for(const fn of [...callbacks])fn([String(value)],0,[value]);};
  return{data,state,view,owner,slider,handlers,frames,install,emit,get disconnects(){return disconnects;},get observer(){return observer;}};
@@ -231,4 +231,47 @@ test(`R169 terminal reentry during ${stage} ${after?'after':'before'} effect can
  };
  f.install();assert.equal(count(f.handlers),0);api.on=on;
  f.install();f.emit('change',4);assert.equal(f.data.sequence,1);assert.equal(count(f.handlers),3);f.state.dispose();
+});
+
+
+test('R170 explicit reconciliation cancels the exact queued frame before close',()=>{
+ const f=fixture();f.install();f.observer.notify();assert.equal(f.frames.size,1);
+ f.state.reconcile();assert.equal(f.frames.size,0);f.state.dispose();assert.equal(f.frames.size,0);
+});
+
+test('R170 repeated manual reconciliation cannot accumulate queued frames',()=>{
+ const f=fixture();f.install();for(let n=0;n<6;n++){f.observer.notify();f.state.reconcile();assert.equal(f.frames.size,0);}
+ f.state.dispose();
+});
+
+test('R170 dequeued old work cannot consume a newer queued frame',()=>{
+ const f=fixture();f.install();f.observer.notify();const [id,old]=[...f.frames][0];f.frames.delete(id);
+ f.state.reconcile();f.observer.notify();old();f.observer.notify();
+ assert.equal(f.frames.size,1);f.state.dispose();assert.equal(f.frames.size,0);
+});
+
+for(const after of [false,true])test(`R170 manual cancellation repair ${after?'after':'before'} effect retains ownership`,()=>{
+ const hooks={},f=fixture(hooks),primary=Error('manual cancel');f.install();f.observer.notify();
+ hooks.cancel=id=>{if(after)f.frames.delete(id);throw primary;};assert.throws(()=>f.state.reconcile(),e=>e===primary);
+ f.emit('change',3);assert.equal(f.data.sequence,1);delete hooks.cancel;f.state.reconcile();assert.equal(f.frames.size,0);
+ f.observer.notify();assert.equal(f.frames.size,1);f.state.dispose();assert.equal(f.frames.size,0);
+});
+
+test('R170 a scheduled callback consumes itself without cancelling a past handle',()=>{
+ const hooks={},f=fixture(hooks);let cancelled=0;hooks.cancel=()=>cancelled++;
+ f.install();f.observer.notify();const [id,run]=[...f.frames][0];f.frames.delete(id);run();
+ assert.equal(cancelled,0);assert.equal(f.frames.size,0);f.state.dispose();
+});
+
+test('R170 a reentrant cancellation notification retains its newly queued frame',()=>{
+ const hooks={},f=fixture(hooks);f.install();f.observer.notify();const [id,old]=[...f.frames][0];
+ hooks.cancel=handle=>{f.frames.delete(handle);old();f.observer.notify();};
+ f.state.reconcile();assert.equal(f.frames.size,1);delete hooks.cancel;f.state.dispose();assert.equal(f.frames.size,0);
+});
+
+for(const after of [false,true])test(`R170 close during frame acquisition ${after?'after':'before'} effect releases its late handle`,()=>{
+ const hooks={},f=fixture(hooks);f.install();
+ hooks.request=(fn,effect)=>{let id;if(after)id=effect();f.state.dispose();f.install();if(!after)id=effect();return id;};
+ f.observer.notify();assert.equal(f.frames.size,0);assert.equal(count(f.handlers),0);delete hooks.request;
+ f.install();f.emit('change',3);assert.equal(f.data.sequence,1);f.state.dispose();
 });
