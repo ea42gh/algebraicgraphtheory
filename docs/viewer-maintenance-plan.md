@@ -8,3 +8,8 @@ Baseline: reviewed 4e43096 runtime/test/course source 165436e, with review docum
 4. Freeze source once and run full Python, JavaScript, notebook metadata/execution and source/isolated-wheel checks. Run independent stacks/checks concurrently. Audit fresh native/frontend/backend evidence and exact Git/container parity, document results/rating, commit and push one verified batch to canonical GitLab and its native GitHub mirror. Identify the new exact-head Actions run separately from predecessor acceptance.
 
 No dependency-floor change, new public API, general resource framework, new scheduler contract, private adapter retirement or upstream submission is part of this pass. The native handle-or-no-effect acquisition contract and the distinction between Python disposal, logical safety and physical acknowledgement remain intact. Timings are work estimates rather than benchmark results.
+
+
+## Completion
+
+Implementation is bab17bb2eeb237063a94844956f528f7661ad9b3. The three review probes and two focused observation cases pass in the shipped suite; duplicate state removal and both-stack notebook/browser/package qualification are recorded in [results](viewer-maintenance-results.md). The final documentation commit records exact-source audits and publication status without changing runtime behavior.
