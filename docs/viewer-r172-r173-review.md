@@ -94,3 +94,8 @@ The focused local estimate is **3.5–5 engineer days, approximately 4–5 worki
 Native platform/AT/GPU qualification remains a separate **1–3 days with access**. Public adapter retirement remains a separate **2–6 engineer-week order-of-magnitude program**, dependent on supported API parity and uncertain upstream agreement/release waits. It is not a prerequisite for resolving the now-closed scheduler findings. Keep those upstream candidates deferred until the focused local work or release requirements make them worthwhile.
 
 Proceed with a short maintenance pass, then measured performance/memory work and the capped camera investigation. Preserve the single-source, parallel-stack, scoped-local-check and one-batch-publication workflow. Further broad rewrite/review cycles should be driven by a reproduced defect, a measured bottleneck or a concrete release gate.
+
+
+## Subsequent maintenance pass
+
+The three probes are promoted to shipped regressions, and proven duplicate lifecycle state is removed in the [maintenance plan](viewer-maintenance-plan.md) and [results](viewer-maintenance-results.md). The earlier review and 4.7 assessment above remain dated evidence for 4e43096; maintenance qualification is recorded separately.

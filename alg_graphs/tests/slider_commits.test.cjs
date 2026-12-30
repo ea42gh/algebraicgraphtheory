@@ -413,3 +413,47 @@ for(const close of [false,true])test(`R173 unsupported effect-then-throw wrapper
  late();assert.ok(f.frames.has(fresh));assert.equal(f.frames.size,1);assert.equal(f.data.sequence,0);
  drainFrames(f);f.emit('change',3);assert.equal(f.data.sequence,1);f.state.dispose();assert.equal(f.frames.size,0);
 });
+
+
+test('maintenance: ticket guard permits independent newer-ticket cancellation during old release',()=>{
+ const hooks={},f=fixture(hooks);f.install();f.observer.notify();const [first,old]=[...f.frames][0];
+ const counts=new Map();let caller=0;f.frames.set(10000,()=>caller++);
+ hooks.cancel=id=>{
+  const count=(counts.get(id)??0)+1;counts.set(id,count);assert.equal(count,1);
+  f.frames.delete(id);
+  if(id===first){old();f.observer.notify();f.state.reconcile();f.state.dispose();}
+  else f.state.reconcile();
+ };
+ f.state.reconcile();assert.ok(counts.size>=2);assert.deepEqual([...f.frames.keys()],[10000]);
+ f.frames.get(10000)();f.frames.delete(10000);assert.equal(caller,1);assert.ok(f.state.sliderCommits.complete());
+});
+test('maintenance: a consumed old ticket and cancellation failure preserve a newer live frame',()=>{
+ const hooks={},f=fixture(hooks),primary=Error('cancel after new ticket');f.install();f.observer.notify();
+ const [id,old]=[...f.frames][0];hooks.cancel=()=>{f.frames.delete(id);old();f.observer.notify();throw primary;};
+ assert.throws(()=>f.state.reconcile(),e=>e===primary);const [fresh]=[...f.frames][0];assert.notEqual(fresh,id);
+ old();f.observer.notify();assert.equal(f.frames.size,1);assert.ok(f.frames.has(fresh));
+ delete hooks.cancel;f.state.dispose();assert.equal(f.frames.size,0);assert.ok(f.state.sliderCommits.complete());
+});
+test('maintenance: zero-valued native handles remain owned and cancellable',()=>{
+ const hooks={},f=fixture(hooks);f.install();hooks.request=fn=>{f.frames.set(0,fn);return 0;};
+ f.observer.notify();assert.ok(f.frames.has(0));f.state.dispose();assert.equal(f.frames.size,0);assert.ok(f.state.sliderCommits.complete());
+});
+
+
+for(const after of [false,true])test(`maintenance: nested distinct-root observations release late effects after every provider returns (${after})`,()=>{
+ const f=fixture(),first=extraView(f,'first',false),second=extraView(f,'second',false);f.install();
+ const observer=f.observer,observe=observer.observe;let entered=false;
+ f.owner.children=()=>[f.slider,first.widget];
+ observer.observe=root=>{
+  if(root===first.root&&!entered){
+   entered=true;if(after)observe.call(observer,root);
+   f.owner.children=()=>[f.slider,first.widget,second.widget];f.state.reconcile();
+   if(!after)observe.call(observer,root);
+  }else if(root===second.root){
+   if(after)observe.call(observer,root);f.state.dispose();assert.equal(f.disconnects,0);
+   if(!after)observe.call(observer,root);
+  }else observe.call(observer,root);
+ };
+ f.state.reconcile();assert.ok(entered);assert.equal(f.disconnects,1);assert.equal(observer.observed.size,0);
+ assert.equal(count(f.handlers),0);assert.ok(f.state.sliderCommits.complete());
+});

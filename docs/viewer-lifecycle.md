@@ -489,3 +489,10 @@ wrapper ledger or dispatcher index is used for these controls. See the
 The owned slider bridge uses native requestAnimationFrame/cancelAnimationFrame. Request acquisition must either return its cancellation handle or fail without queuing work. Cancellation is idempotent for a returned handle. The bridge owns a prepared ticket during acquisition and fences physical cancellation on that exact ticket during reentry; cancellation failure remains retryable. A scheduled callback consumes only its matching ticket, and a retired/old callback cannot reconcile or consume newer work.
 
 The private native lifecycle completion check covers resources owned under that scheduler contract. A custom wrapper which queues a callback and then throws without returning its opaque handle is outside the contract: the late callback is logically inert, but physical cancellation/completion cannot be certified. An unknown handle must not be guessed. This internal native completion check is also distinct from Python close(), which requests disposal rather than providing a cross-language physical-disposal acknowledgement. See [R172–R173 qualification](viewer-r172-r173-results.md).
+
+
+### Native lifecycle state maintenance
+
+The per-view lifecycle record is the single source of retirement and terminal-release phase. Only the redundant local JavaScript aliases were removed; the initializer's disposed Param and public close APIs are unchanged. The in-flight observation-root set supplies its own count: the same root cannot be acquired twice concurrently, and each provider scope removes its root in finally. Close/reset disconnects only after every in-flight observation returns.
+
+Keep busy as a depth count for nested reconciliation/acquisition, ready as setup commitment, per-ticket acquiring/cancelling guards, callback activation/retirement states, confirmed/pending observation roots and the reconciliation serial. These represent distinct obligations rather than duplicate flags. See the [maintenance plan](viewer-maintenance-plan.md) and [qualification](viewer-maintenance-results.md) for invariant coverage and the three promoted review probes.

@@ -92,3 +92,8 @@ R168–R171 retain one live owner across layout calls, fence terminal generation
 ## R172–R173 scheduler boundary
 
 The frame ticket now fences its own in-flight cancellation. The native scheduler acquisition contract is explicit: return its handle or fail without queuing work. Out-of-contract effect-then-throw wrappers retain logical callback safety but have no physical-completion guarantee without a handle. This closes the two bounded findings without another framework override, a new registry or a changed dependency floor; see [qualification](viewer-r172-r173-results.md). Public release/disposal retirement gates and saved upstream candidates remain unchanged.
+
+
+## Lifecycle maintenance
+
+The native lifecycle record is authoritative for retirement/closing; in-flight observation count is derived from its root set. Three promoted review probes and nested-observation cases protect exact cancellation and deferred cleanup. This removes duplicate state without a new framework override or changed provider contract. Existing public replacement gates and deferred upstream candidates remain unchanged; see [maintenance qualification](viewer-maintenance-results.md).

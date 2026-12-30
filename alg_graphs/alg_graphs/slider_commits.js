@@ -11,12 +11,13 @@ if (previous) {
 }
 const generation = (state.sliderCommitGeneration ?? 0) + 1;
 state.sliderCommitGeneration = generation;
+// One per-view source of truth for retirement and terminal release phases.
 const lifecycle = {retired:false, ready:false, busy:1, closing:false};
 state.sliderCommits = lifecycle;
-let disposed = false, closing = false, frame = null, observerPending = false, observer = null;
+let frame = null, observerPending = false, observer = null;
 const bindings = new Map(), pending = new Set(), roots = new Set();
 const pendingRoots = new Set(), observingRoots = new Set();
-let observing = 0, disconnecting = false, resetPending = false, reconcileSerial = 0;
+let disconnecting = false, resetPending = false, reconcileSerial = 0;
 const namespace = `.alg_graphs_${view.model.id}_${generation}`;
 const report = errors => {
   if (errors.length === 1) throw errors[0];
@@ -50,7 +51,7 @@ const acquire = (current, id, api, errors, attempted) => {
   // retires immediately, but physical release waits for the provider to return.
   const binding = {id, api, revision:null, active:false, retired:false, acquiring:true, releasing:false};
   bindings.set(id, binding); pending.add(binding);
-  const live = () => !disposed && binding.active && !binding.retired;
+  const live = () => !lifecycle.retired && binding.active && !binding.retired;
   const callbacks = {
     start: () => {if (live()) binding.revision = data.revision;},
     change: (_formatted, handle, values) => {
@@ -68,13 +69,13 @@ const acquire = (current, id, api, errors, attempted) => {
   try {
     for (const [event, callback] of Object.entries(callbacks)) {
       api.on(`${event}${namespace}`, callback);
-      if (disposed || binding.retired) return;
+      if (lifecycle.retired || binding.retired) return;
     }
     binding.active = true;
   } catch (error) {errors.push(error); retire(binding);}
   finally {
     binding.acquiring = false;
-    if (disposed) retire(binding);
+    if (lifecycle.retired) retire(binding);
     if (binding.retired) release(binding, errors, attempted);
   }
 };
@@ -94,7 +95,7 @@ const releaseObserver = errors => {
   resetPending = true;
   for (const root of roots) pendingRoots.add(root);
   roots.clear();
-  if (observing || disconnecting) return;
+  if (observingRoots.size || disconnecting) return;
   if (!observerPending) {resetPending = false; pendingRoots.clear(); return;}
   disconnecting = true;
   try {
@@ -105,19 +106,18 @@ const releaseObserver = errors => {
   finally {disconnecting = false;}
 };
 const observeRoot = (root, serial, errors) => {
-  if (disposed || resetPending || roots.has(root) || observingRoots.has(root)) return;
+  if (lifecycle.retired || resetPending || roots.has(root) || observingRoots.has(root)) return;
   pendingRoots.add(root); observingRoots.add(root); observerPending = true;
-  observing += 1;
   let succeeded = false;
   try {observer.observe(root,{childList:true,subtree:true}); succeeded = true;}
   catch (error) {errors.push(error);}
   finally {
-    observing -= 1; observingRoots.delete(root);
-    if (succeeded && !disposed && !resetPending && serial === reconcileSerial) {
+    observingRoots.delete(root);
+    if (succeeded && !lifecycle.retired && !resetPending && serial === reconcileSerial) {
       roots.add(root); pendingRoots.delete(root);
     }
     // A provider can return an observation after a reentrant close/reset.
-    if (!observing && (disposed || resetPending)) releaseObserver(errors);
+    if (!observingRoots.size && (lifecycle.retired || resetPending)) releaseObserver(errors);
   }
 };
 const reconcile = () => {
@@ -126,11 +126,11 @@ const reconcile = () => {
   lifecycle.busy += 1;
   try {
     cancelFrame(errors);
-    if (disposed) {report(errors); return;}
+    if (lifecycle.retired) {report(errors); return;}
     const wanted = new Map(), seen = new Set(), liveRoots = new Set();
     let complete = true;
     const visit = current => {
-      if (disposed || serial !== reconcileSerial || !current || seen.has(current)) return;
+      if (lifecycle.retired || serial !== reconcileSerial || !current || seen.has(current)) return;
       seen.add(current);
       try {
         const root = rootOf(current);
@@ -145,30 +145,30 @@ const reconcile = () => {
       catch (error) {complete = false; errors.push(error);}
     };
     visit(view.parent?.parent);
-    if (disposed || serial !== reconcileSerial) {report(errors); return;}
+    if (lifecycle.retired || serial !== reconcileSerial) {report(errors); return;}
     // Logical removal precedes every provider effect, including observer reset.
     for (const [id,binding] of bindings) {
       const target = wanted.get(id);
       if ((target && target.api !== binding.api) || (complete && !target)) retire(binding);
     }
     releaseRetired(errors, attempted);
-    if (!disposed && serial === reconcileSerial) {
+    if (!lifecycle.retired && serial === reconcileSerial) {
       for (const [id,{current,api}] of wanted) {
         const previous = bindings.get(id);
         if (previous?.api !== api || previous.retired) {
           if (previous) release(previous, errors, attempted);
-          if (!disposed && !bindings.has(id)) acquire(current, id, api, errors, attempted);
+          if (!lifecycle.retired && !bindings.has(id)) acquire(current, id, api, errors, attempted);
         }
-        if (disposed || serial !== reconcileSerial) break;
+        if (lifecycle.retired || serial !== reconcileSerial) break;
       }
     }
-    if (!disposed && serial === reconcileSerial) {
+    if (!lifecycle.retired && serial === reconcileSerial) {
       const knownRoots = new Set([...roots,...pendingRoots]);
       if (resetPending || (complete && [...knownRoots].some(root => !liveRoots.has(root)))) releaseObserver(errors);
-      if (!disposed && serial === reconcileSerial && !resetPending) {
+      if (!lifecycle.retired && serial === reconcileSerial && !resetPending) {
         for (const root of liveRoots) {
           observeRoot(root, serial, errors);
-          if (disposed || serial !== reconcileSerial) break;
+          if (lifecycle.retired || serial !== reconcileSerial) break;
         }
       }
     }
@@ -176,11 +176,11 @@ const reconcile = () => {
   } finally {
     lifecycle.busy -= 1;
     // A newer inventory superseded this pass; reconcile once after late effects.
-    if (!disposed && serial !== reconcileSerial && !errors.length) schedule();
+    if (!lifecycle.retired && serial !== reconcileSerial && !errors.length) schedule();
   }
 };
 const schedule = () => {
-  if (disposed || frame !== null) return;
+  if (lifecycle.retired || frame !== null) return;
   // Native scheduler contract: return the handle, or throw without queuing work.
   // An effect-then-throw wrapper has no cancellable handle; only logical safety
   // is guaranteed for its late callback, not physical completion.
@@ -191,7 +191,7 @@ const schedule = () => {
     ticket.id = requestAnimationFrame(() => {
       if (frame !== ticket) return;
       frame = null;
-      if (!ticket.retired && !disposed) reconcile();
+      if (!ticket.retired && !lifecycle.retired) reconcile();
     });
   } catch (error) {
     ticket.retired = true;
@@ -199,33 +199,33 @@ const schedule = () => {
     errors.push(error);
   } finally {
     ticket.acquiring = false;
-    if (frame === ticket && (ticket.retired || disposed)) cancelFrame(errors);
+    if (frame === ticket && (ticket.retired || lifecycle.retired)) cancelFrame(errors);
     lifecycle.busy -= 1;
   }
   report(errors);
 };
 state.dispose = () => {
-  if (closing) return;
-  disposed = lifecycle.retired = true; closing = lifecycle.closing = true;
+  if (lifecycle.closing) return;
+  lifecycle.retired = true; lifecycle.closing = true;
   const errors = [], attempted = new Set();
   for (const binding of pending) retire(binding);
   try {
     releaseObserver(errors);
     cancelFrame(errors);
     releaseRetired(errors, attempted);
-  } finally {closing = lifecycle.closing = false;}
+  } finally {lifecycle.closing = false;}
   report(errors);
 };
 // Completion covers owned resources under the native scheduler contract above.
-lifecycle.complete = () => disposed && !lifecycle.busy && !lifecycle.closing
-  && pending.size === 0 && !observerPending && !observing && !disconnecting && !resetPending
+lifecycle.complete = () => lifecycle.retired && !lifecycle.busy && !lifecycle.closing
+  && pending.size === 0 && !observerPending && observingRoots.size === 0 && !disconnecting && !resetPending
   && pendingRoots.size === 0 && frame === null;
 state.reconcile = reconcile;
 try {
   observer = new MutationObserver(schedule);
   observerPending = true; lifecycle.ready = true;
-  if (disposed) state.dispose(); else reconcile();
+  if (lifecycle.retired) state.dispose(); else reconcile();
 } catch (error) {
-  if (!lifecycle.ready) disposed = lifecycle.retired = true;
+  if (!lifecycle.ready) lifecycle.retired = true;
   throw error;
 } finally {lifecycle.busy -= 1;}

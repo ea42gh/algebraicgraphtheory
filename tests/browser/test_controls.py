@@ -5648,3 +5648,55 @@ def test_r173_frame_request_contract_and_recovery(viewer,mode,request):
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
     (folder/('r173-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r173',mode=mode,**packet)),encoding='utf-8')
+
+
+@pytest.mark.parametrize('mode',['overlapping-tickets','failed-replacement','zero-handle'])
+def test_maintenance_frame_ticket_regressions(viewer,mode,request):
+    """Maintenance: distinct native tickets, failed old cancellation and opaque zero handles preserve exact ownership."""
+    tab(viewer,'General');slider=viewer.get_by_label('Height',exact=True)
+    original=int(float(slider.get_attribute('aria-valuenow')))
+    packet=slider.evaluate("""async(element,args)=>{
+      const root=element.closest('.noUi-target').parentElement,id='maintenance_'+crypto.randomUUID().replaceAll('-','');
+      const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
+      const owner={el:root,children:()=>[{model:{id:'slider',disabled:false},el:root}]},view={model:{id},parent:{parent:owner}};
+      const pending=new Map(),counts=new Map(),primary=Error('controlled cancellation after replacement');
+      let notify,first,old,broken=true,reported=false,newer_preserved=true,closed=false,late_owned=0,caller_frames=0;
+      class OwnedObserver {constructor(fn){notify=fn;this.native=new MutationObserver(fn);}observe(...a){this.native.observe(...a);}disconnect(){this.native.disconnect();}}
+      const request=fn=>{
+        let handle;const native=requestAnimationFrame(()=>{pending.delete(handle);if(closed)late_owned++;fn();});
+        handle=args.mode==='zero-handle'?0:native;pending.set(handle,{native,run:fn});return handle;
+      };
+      const cancel=handle=>{
+        const attempts=(counts.get(handle)??0)+1;counts.set(handle,attempts);if(attempts>1)throw Error('Repeated cancellation of one ticket');
+        const entry=pending.get(handle);if(entry){pending.delete(handle);cancelAnimationFrame(entry.native);}
+        if(!broken)return;
+        if(args.mode==='overlapping-tickets'){
+          if(handle===first){old();notify();state.reconcile();state.dispose();}else state.reconcile();
+        }else if(args.mode==='failed-replacement'&&handle===first){old();notify();throw primary;}
+      };
+      try{
+        new Function('data','state','view','MutationObserver','requestAnimationFrame','cancelAnimationFrame',args.script)(data,state,view,OwnedObserver,request,cancel);
+        notify();[first,{run:old}]=[...pending][0];
+        try{if(args.mode==='zero-handle')state.dispose();else state.reconcile();}
+        catch(error){if(args.mode!=='failed-replacement'||error!==primary)throw error;reported=true;}
+        const pending_before_close=pending.size;
+        if(args.mode==='failed-replacement'){
+          const [fresh]=pending.keys();old();notify();newer_preserved=pending.size===1&&pending.has(fresh);
+        }
+        broken=false;state.dispose();closed=true;
+        await new Promise(resolve=>requestAnimationFrame(()=>{caller_frames++;resolve();}));
+        return {reported,pending_before_close,newer_preserved,distinct_tickets:counts.size,max_attempts:Math.max(...counts.values()),zero_handle_cancelled:counts.has(0),owned_pending:pending.size,late_owned,caller_frames,sequence:data.sequence,retired:state.sliderCommits.retired,closing:state.sliderCommits.closing,complete:state.sliderCommits.complete()};
+      }finally{broken=false;state.dispose?.();for(const entry of pending.values())cancelAnimationFrame(entry.native);}
+    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),mode=mode))
+    assert packet['max_attempts']==packet['caller_frames']==1
+    assert packet['owned_pending']==packet['late_owned']==packet['sequence']==0
+    assert packet['retired'] and not packet['closing'] and packet['complete'] and packet['newer_preserved']
+    assert packet['reported']==(mode=='failed-replacement')
+    assert packet['pending_before_close']==(1 if mode=='failed-replacement' else 0)
+    if mode=='overlapping-tickets':assert packet['distinct_tickets']>=2
+    elif mode=='failed-replacement':assert packet['distinct_tickets']==2
+    else:assert packet['distinct_tickets']==1 and packet['zero_handle_cancelled']
+    slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+1)
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+    (folder/('maintenance-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='maintenance',mode=mode,**packet)),encoding='utf-8')
