@@ -34,7 +34,7 @@ Both stacks pass **2,773 Python tests**, with zero failures/errors/skips, and ex
 
 The companion also executes on both actual core kernels against 32 fresh native packets per stack, with exact frontend/JUnit identity matching. Native acceptance comprises 24 R172 cancellation histories plus four supported R173 request histories; the four unsupported-wrapper histories qualify logical safety only. No physical-completion claim is made for those unsupported cases.
 
-Publication is one verified batch to canonical GitLab followed by its native GitHub mirror. The resulting exact-head hosted Actions run is a new pending gate, distinct from the fully audited successful predecessor. Its core, Node 22 and full browser coverage must pass independently; consult Actions for current status.
+The verified batch is published to canonical GitLab and its native GitHub mirror at 4e43096. [Follow-up Actions 52785828250](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52785828250) now passes all twelve jobs. Independent audit confirms 2,773 Python tests and 69 executed exact-source notebooks per core lane, source/isolated-wheel equality, 1,063 Node 22 tests and 4,432 browser executions with clean teardown and full exact-source shard coverage. The [subsequent independent review](viewer-r172-r173-review.md) records the artifact audit, closed findings, 4.7/5 rating and updated remaining-work estimate. This supersedes the pending hosted status recorded at publication.
 
 | Stack | Python | Panel | Param | Plotly |
 | --- | --- | --- | --- | --- |
