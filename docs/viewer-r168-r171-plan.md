@@ -12,3 +12,7 @@ Baseline: 379554d runtime/tests, with the [independent review](viewer-r166-r167-
 ## Final qualification and publication
 
 Run full Python, shipped JavaScript, notebook metadata/execution and source/isolated-wheel checks at the final implementation. Verify actual pinned core kernels without browser extras, exact committed source/container parity, browser receipts and acknowledged clean backend shutdown. Keep generated evidence ignored and notebooks output-cleared. Record results, scope and remaining limitations in [results](viewer-r168-r171-results.md); reassess the 4.6/5 rating. Push the verified batch once to canonical GitLab, synchronize GitHub and identify the new exact-head Actions run separately from the green predecessor. No upstream submission or new dependency floor is authorized or needed.
+
+## Completion
+
+The four implementation steps were completed in order as b16de99 (R168), 727ae89 (R169), 6b9a603 (R170) and 56b866e (R171), each after sensitive regression tests and both-stack notebook/native-browser checks. R169 reuses a live installation rather than retaining a succession of live replacement generations; terminal replacement remains fenced until exact resource release completes. This reduces registration churn while meeting the ownership requirement. Final combined qualification, publication and rating are recorded in [results](viewer-r168-r171-results.md); a green predecessor is not final-source hosted acceptance.

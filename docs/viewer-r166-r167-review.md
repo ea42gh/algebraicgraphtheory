@@ -112,3 +112,7 @@ All temporary container app/test changes are restored/removed. The 146 selected 
 The mean rounds to 4.6. Address R168 first with durable failed-publication repair and cached-old-target regressions. Then address R169 with installation fencing and additive native-provider tests. Complete scheduler/observer ownership and combined failure reporting in R170/R171. Requalify the corrected source on both stacks and all affected native histories before restoring the 4.7 assessment.
 
 Further improvement requires supported public release/disposal/readiness APIs and qualified private-hook retirement, measured quiet/active observer cost and representative end-to-end p95/retained memory budgets, and native Windows/macOS, spoken screen-reader and physical GPU checks. The older rare rapid-camera timeout remains unlocalized; green covered histories do not attribute or close it. Python disposal requests still do not provide cross-language physical-disposal acknowledgement. Repeating the current green matrix alone cannot establish those remaining gates.
+
+## Subsequent remediation
+
+R168–R171 are implemented in order in the [remediation plan](viewer-r168-r171-plan.md) and [qualification results](viewer-r168-r171-results.md). The findings and 4.6 assessment above describe the reviewed predecessor; the implementation results separately record corrected source, tests and the updated assessment. They do not replace this dated independent review.
