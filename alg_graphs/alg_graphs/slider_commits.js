@@ -15,6 +15,8 @@ const lifecycle = {retired:false, ready:false, busy:1, closing:false};
 state.sliderCommits = lifecycle;
 let disposed = false, closing = false, frame = null, observerPending = false, observer = null;
 const bindings = new Map(), pending = new Set(), roots = new Set();
+const pendingRoots = new Set(), observingRoots = new Set();
+let observing = 0, disconnecting = false, resetPending = false, reconcileSerial = 0;
 const namespace = `.alg_graphs_${view.model.id}_${generation}`;
 const report = errors => {
   if (errors.length === 1) throw errors[0];
@@ -86,45 +88,94 @@ const cancelFrame = errors => {
     if (frame === ticket) frame = null;
   } catch (error) {errors.push(error);}
 };
+const releaseObserver = errors => {
+  resetPending = true;
+  for (const root of roots) pendingRoots.add(root);
+  roots.clear();
+  if (observing || disconnecting) return;
+  if (!observerPending) {resetPending = false; pendingRoots.clear(); return;}
+  disconnecting = true;
+  try {
+    observer.disconnect();
+    observerPending = resetPending = false;
+    pendingRoots.clear();
+  } catch (error) {errors.push(error);}
+  finally {disconnecting = false;}
+};
+const observeRoot = (root, serial, errors) => {
+  if (disposed || resetPending || roots.has(root) || observingRoots.has(root)) return;
+  pendingRoots.add(root); observingRoots.add(root); observerPending = true;
+  observing += 1;
+  let succeeded = false;
+  try {observer.observe(root,{childList:true,subtree:true}); succeeded = true;}
+  catch (error) {errors.push(error);}
+  finally {
+    observing -= 1; observingRoots.delete(root);
+    if (succeeded && !disposed && !resetPending && serial === reconcileSerial) {
+      roots.add(root); pendingRoots.delete(root);
+    }
+    // A provider can return an observation after a reentrant close/reset.
+    if (!observing && (disposed || resetPending)) releaseObserver(errors);
+  }
+};
 const reconcile = () => {
   if (!lifecycle.ready) return;
+  const errors = [], attempted = new Set(), serial = ++reconcileSerial;
   lifecycle.busy += 1;
   try {
-    const errors = [], attempted = new Set();
     cancelFrame(errors);
     if (disposed) {report(errors); return;}
-    releaseRetired(errors, attempted);
-    const alive = new Set(), seen = new Set(), liveRoots = new Set();
+    const wanted = new Map(), seen = new Set(), liveRoots = new Set();
+    let complete = true;
     const visit = current => {
-      if (disposed || !current || seen.has(current)) return;
+      if (disposed || serial !== reconcileSerial || !current || seen.has(current)) return;
       seen.add(current);
-      const root = rootOf(current);
-      if (root) liveRoots.add(root);
-      const id = current.model?.id;
-      if (Object.hasOwn(data.targets,id)) {
-        const api = root?.querySelector?.('.noUi-target')?.noUiSlider;
-        if (api?.on && api?.off) {
-          alive.add(id);
-          const previous = bindings.get(id);
-          if (previous?.api !== api || previous.retired) {
-            if (previous) release(previous, errors, attempted);
-            // Do not overlap namespaces while an older provider release is pending.
-            if (!disposed && !bindings.has(id)) acquire(current, id, api, errors, attempted);
-          }
+      try {
+        const root = rootOf(current);
+        if (root) liveRoots.add(root);
+        const id = current.model?.id;
+        if (Object.hasOwn(data.targets,id)) {
+          const api = root?.querySelector?.('.noUi-target')?.noUiSlider;
+          if (api?.on && api?.off) wanted.set(id,{current,api});
         }
-      }
-      for (const child of children(current)) visit(child);
+      } catch (error) {complete = false; errors.push(error);}
+      try {for (const child of children(current)) visit(child);}
+      catch (error) {complete = false; errors.push(error);}
     };
     visit(view.parent?.parent);
-    if (!disposed) {
-      if ([...roots].some(root => !liveRoots.has(root))) {observer.disconnect();roots.clear();}
-      for (const root of liveRoots) {
-        if (!roots.has(root)) {roots.add(root);observerPending = true;observer.observe(root,{childList:true,subtree:true});}
+    if (disposed || serial !== reconcileSerial) {report(errors); return;}
+    // Logical removal precedes every provider effect, including observer reset.
+    for (const [id,binding] of bindings) {
+      const target = wanted.get(id);
+      if ((target && target.api !== binding.api) || (complete && !target)) retire(binding);
+    }
+    releaseRetired(errors, attempted);
+    if (!disposed && serial === reconcileSerial) {
+      for (const [id,{current,api}] of wanted) {
+        const previous = bindings.get(id);
+        if (previous?.api !== api || previous.retired) {
+          if (previous) release(previous, errors, attempted);
+          if (!disposed && !bindings.has(id)) acquire(current, id, api, errors, attempted);
+        }
+        if (disposed || serial !== reconcileSerial) break;
       }
-      for (const [id,binding] of bindings) if (!alive.has(id)) release(binding, errors, attempted);
+    }
+    if (!disposed && serial === reconcileSerial) {
+      const knownRoots = new Set([...roots,...pendingRoots]);
+      if (resetPending || (complete && [...knownRoots].some(root => !liveRoots.has(root)))) releaseObserver(errors);
+      if (!disposed && serial === reconcileSerial && !resetPending) {
+        for (const root of liveRoots) {
+          observeRoot(root, serial, errors);
+          if (disposed || serial !== reconcileSerial) break;
+        }
+      }
     }
     report(errors);
-  } finally {lifecycle.busy -= 1;}
+  } finally {
+    lifecycle.busy -= 1;
+    // A newer inventory superseded this pass; reconcile once after late effects.
+    if (!disposed && serial !== reconcileSerial && !errors.length) schedule();
+  }
 };
 const schedule = () => {
   if (disposed || frame !== null) return;
@@ -154,17 +205,15 @@ state.dispose = () => {
   const errors = [], attempted = new Set();
   for (const binding of pending) retire(binding);
   try {
-    if (observerPending) {
-      try {observer.disconnect(); observerPending = false; roots.clear();}
-      catch (error) {errors.push(error);}
-    }
+    releaseObserver(errors);
     cancelFrame(errors);
     releaseRetired(errors, attempted);
   } finally {closing = lifecycle.closing = false;}
   report(errors);
 };
 lifecycle.complete = () => disposed && !lifecycle.busy && !lifecycle.closing
-  && pending.size === 0 && !observerPending && frame === null;
+  && pending.size === 0 && !observerPending && !observing && !disconnecting && !resetPending
+  && pendingRoots.size === 0 && frame === null;
 state.reconcile = reconcile;
 try {
   observer = new MutationObserver(schedule);

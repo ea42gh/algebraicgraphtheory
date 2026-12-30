@@ -8,9 +8,6 @@ import panel as pn
 if 'r168' in pn.state.session_args:
     import json,networkx as nx
     from html import escape
-    from pathlib import Path
-    from types import MethodType
-    import importlib
     from alg_graphs import GraphVisualizationGUI
     pn.extension('plotly')
     dimension=int(pn.state.session_args.get('dimension',[b'2'])[0])

@@ -5486,3 +5486,95 @@ def test_r170_manual_reconcile_releases_actual_pending_frame(viewer,manual_passe
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
     (folder/('r170-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r170',accepted=True,manual_passes=manual_passes,**packet)),encoding='utf-8')
     tab(viewer,'Nodes');number(viewer,'Node size',24);wait_state(viewer,'node_size',24)
+
+
+
+@pytest.mark.parametrize('mode',['observe','disconnect','combined'])
+@pytest.mark.parametrize('after',[False,True])
+def test_r171_native_observer_repair_and_independent_removal(viewer,mode,after,request):
+    """R171: actual shadow-root observations and native subscriptions recover independently after controlled provider faults."""
+    tab(viewer,'General');width=viewer.get_by_label('Width',exact=True)
+    original=int(float(width.get_attribute('aria-valuenow')))
+    probe=viewer.get_by_label('Height',exact=True).evaluate_handle("""(element,args)=>{
+      const root=element.closest('.noUi-target').parentElement,api=args.width.closest('.noUi-target').noUiSlider;
+      const id='observer_'+crypto.randomUUID().replaceAll('-',''),prefix='.alg_graphs_'+id+'_',caller='.caller_'+id;
+      const host=document.createElement('div');host.style.display='none';const shadow=host.attachShadow({mode:'open'});document.body.appendChild(host);
+      const data={targets:{height:'height',extra:'width'},revision:0,sequence:0,commit:{},disposed:false},state={};
+      const extra={model:{id:'extra',disabled:false},el:host};let views=[{model:{id:'height',disabled:false},el:root},extra];
+      const owner={el:root,children:()=>views},view={model:{id},parent:{parent:owner}};
+      const primary=Error('controlled native observer'),release=Error('controlled native API release');
+      const on=api.on,off=api.off,names=new Set(),observers=[];
+      const proof={caller:0,owned:0,bound:false,failed:false,error_count:0,observe_attempts:0,disconnect_attempts:0};
+      let broken=args.mode==='observe';
+      const target=()=>{const node=document.createElement('div');node.className='noUi-target';node.noUiSlider=api;shadow.appendChild(node);};
+      if(args.mode!=='observe')target();
+      on.call(api,'change'+caller,()=>proof.caller++);
+      api.on=function(name,fn){
+        if(!name.includes(prefix))return on.call(this,name,fn);
+        names.add(name.slice(name.indexOf('.')));
+        const result=on.call(this,name,(...args)=>{proof.owned++;return fn(...args);});
+        if(name.startsWith('end.'))proof.bound=true;
+        return result;
+      };
+      api.off=function(name){
+        if(args.mode==='combined'&&broken&&name.startsWith(prefix)){if(args.after)off.call(this,name);throw release;}
+        return off.call(this,name);
+      };
+      class OwnedObserver{
+        constructor(fn){this.native=new MutationObserver(fn);this.roots=new Set();observers.push(this);}
+        observe(node,options){
+          if(node===shadow)proof.observe_attempts++;
+          const effect=()=>{this.native.observe(node,options);this.roots.add(node);};
+          if(args.mode==='observe'&&broken&&node===shadow){if(args.after)effect();throw primary;}
+          effect();
+        }
+        disconnect(){
+          proof.disconnect_attempts++;
+          const effect=()=>{this.native.disconnect();this.roots.clear();};
+          if(args.mode!=='observe'&&broken){if(args.after)effect();throw primary;}
+          effect();
+        }
+      }
+      const expect=action=>{
+        try{action();}catch(error){
+          const errors=error instanceof AggregateError?error.errors:[error];
+          if(!errors.includes(primary)||errors.some(e=>e!==primary&&e!==release))throw error;
+          if(args.mode==='combined'&&!errors.includes(release))throw Error('Missing native API failure');
+          proof.failed=true;proof.error_count=errors.length;
+        }
+        if(!proof.failed)throw Error('Expected controlled provider failure');
+      };
+      const cleanup=()=>{
+        broken=false;api.on=on;api.off=off;
+        try{state.dispose?.();}finally{for(const observer of observers)observer.native.disconnect();for(const name of names)off.call(api,name);off.call(api,caller);host.remove();}
+      };
+      try{
+        const install=new Function('data','state','view','MutationObserver',args.script);
+        if(args.mode==='observe')expect(()=>install(data,state,view,OwnedObserver));
+        else{install(data,state,view,OwnedObserver);views=[views[0]];broken=true;expect(()=>state.reconcile());}
+        broken=false;
+        proof.repair=()=>state.reconcile();proof.close=()=>state.dispose();
+        if(args.mode==='observe'){state.reconcile();target();}
+        proof.snapshot=()=>({failed:proof.failed,error_count:proof.error_count,caller:proof.caller,owned:proof.owned,sequence:data.sequence,observe_attempts:proof.observe_attempts,disconnect_attempts:proof.disconnect_attempts,complete:state.sliderCommits.complete(),observed_roots:observers.reduce((n,o)=>n+o.roots.size,0)});
+        proof.cleanup=cleanup;return proof;
+      }catch(error){cleanup();throw error;}
+    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(),mode=mode,after=after,width=width.element_handle()))
+    try:
+        if mode=='observe':viewer.wait_for_function('p=>p.bound',arg=probe)
+        width.press('ArrowRight');wait_plot(viewer,'(p,w)=>p._fullLayout.width===w',original+1)
+        first=probe.evaluate('p=>p.snapshot()')
+        assert first['failed'] and first['error_count']==(2 if mode=='combined' else 1) and first['caller']==1
+        assert first['sequence']==(1 if mode=='observe' else 0)
+        if mode=='observe':
+            assert first['observe_attempts']==2 and first['owned']==1
+            probe.evaluate('p=>p.close()')
+        else:probe.evaluate('p=>p.repair()')
+        width.press('ArrowRight');wait_plot(viewer,'(p,w)=>p._fullLayout.width===w',original+2)
+        second=probe.evaluate('p=>p.snapshot()')
+        assert second['caller']==2 and second['owned']==first['owned'] and second['sequence']==first['sequence']
+        probe.evaluate('p=>p.close()');closed=probe.evaluate('p=>p.snapshot()')
+        assert closed['complete'] and closed['observed_roots']==0
+        from hashlib import sha256
+        folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+        (folder/('r171-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r171',accepted=True,mode=mode,after_effect=after,first=first,second=second,closed=closed)),encoding='utf-8')
+    finally:probe.evaluate('p=>p.cleanup()');probe.dispose()

@@ -1,6 +1,6 @@
 # R168–R171 validation results
 
-Implementation and qualification are in progress. Follow the [ordered plan](viewer-r168-r171-plan.md) and [independent findings](viewer-r166-r167-review.md). The successful predecessor Actions run at 379554d does not qualify new changes.
+Implementation is complete; final qualification and publication are in progress. Follow the [ordered plan](viewer-r168-r171-plan.md) and [independent findings](viewer-r166-r167-review.md). The successful predecessor Actions run at 379554d does not qualify new changes.
 
 ## R168 — completed local step
 
@@ -10,7 +10,7 @@ All 24 new Python regressions pass per stack; restoring only the three preceding
 
 An existing R166 current-stack Chromium 3D width witness initially sampled 621 before Plotly completed the requested 622 layout; later samples were 622. It now waits for the requested native layout before taking its baseline. This adds no gesture retry, forced state or timeout increase. The corrected complete 28-case run passes both stacks. Generated diagnostics remain ignored.
 
-R169–R171 and final qualification are still in progress.
+
 
 ## R169 — completed local step
 
@@ -20,7 +20,7 @@ The native provider fixture now stores additive callback lists like noUiSlider. 
 
 Both stacks pass 96 browser cases, including 24 new real-API reentry witnesses, 48 prior fault/retirement witnesses, repeated/rapid/angular/pointer camera releases, remount and close. All frontend receipts are closed/error-free and backend shutdown is clean and acknowledged. Each actual core kernel also executes the companion and validates 24 fresh R169 packets. The production scripts do not replace an active owner to solve a lifecycle problem; they retain one owner until terminal disposal is complete.
 
-R170–R171 and final qualification remain in progress.
+
 
 ## R170 — completed local step
 
@@ -28,4 +28,14 @@ Queued animation frames now have prepared tickets distinct from explicit reconci
 
 Nine new scheduler cases pass; eight fail against the R169 script. All 76 bridge tests and the full 1,030-case JavaScript suite pass. Both stacks pass 40 browser cases (eight real-frame witnesses, 24 R169 reentry cases, remount and close). Real native observations now show one queued frame cancelled, zero pending/late owned work after close and one surviving independent caller frame. All receipts and acknowledged backend shutdowns are clean. The companion executes on both actual core kernels and inspects 32 fresh R169/R170 packets.
 
-R171 and final qualification remain in progress.
+
+
+## R171 — completed local step
+
+Observer reconciliation now separates attempted observations from confirmed roots. An uncertain observation remains retryable; removal retires known callbacks before observer effects, and scheduler, API and observer failures are reported together. Incomplete discovery preserves unvisited live bindings. Serial ownership prevents an older reentrant inventory from overwriting the latest one. Close during observation defers physical disconnection until the provider returns, retaining ownership throughout. No additional global registry or private framework override is introduced.
+
+Fifteen new bridge cases cover before/after-effect observation and disconnection failures, combined independent failures, reentrant inventory changes, incomplete discovery, and close during observation. Twelve fail against R170; all 91 bridge tests and all 1,045 JavaScript tests pass with R171. The provider fixture now tracks physically observed roots per observer, rather than approximating disconnect with a counter alone.
+
+Both stacks pass 24 focused browser cases using real MutationObserver and noUi APIs, across both engines and dimensions. Failed observations recover; removed callbacks become inactive independently of observer failures; independent caller subscriptions survive; repaired terminal disposal leaves zero observed roots. All frontend receipts are closed/error-free and backend shutdown is clean and acknowledged. Both actual core kernels execute the companion and validate 24 fresh R171 packets. These are controlled provider faults; they do not establish an upstream framework defect or a cross-language physical-disposal acknowledgement protocol.
+
+Final combined qualification and publication are in progress.

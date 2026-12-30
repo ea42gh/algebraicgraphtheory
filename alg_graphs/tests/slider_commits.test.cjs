@@ -15,7 +15,7 @@ function fixture(hooks={}){
  const data={targets:{slider:'r'},revision:0,sequence:0,commit:{},disposed:false};
  const state={};const view={model:{id:'initializer'},parent:{parent:owner}};
  const context=vm.createContext({data,state,view,Object,Number,Map,Set,
-   MutationObserver:class{constructor(notify){observer=this;this.notify=notify;}observe(){}disconnect(){disconnects++;}},
+   MutationObserver:class{constructor(notify){observer=this;this.notify=notify;this.observed=new Set();}observe(root){this.observed.add(root);}disconnect(){this.observed.clear();disconnects++;}},
    requestAnimationFrame:fn=>{const effect=()=>{frames.set(++frame,fn);return frame;};return hooks.request?hooks.request(fn,effect):effect();},cancelAnimationFrame:id=>{hooks.cancel?.(id);frames.delete(id);}});
  const install=()=>vm.runInContext('(function(){'+code+'})()',context);
  const emit=(event,value)=>{for(const [name,callbacks]of [...handlers])if(name.startsWith(event+'.'))for(const fn of [...callbacks])fn([String(value)],0,[value]);};
@@ -274,4 +274,102 @@ for(const after of [false,true])test(`R170 close during frame acquisition ${afte
  hooks.request=(fn,effect)=>{let id;if(after)id=effect();f.state.dispose();f.install();if(!after)id=effect();return id;};
  f.observer.notify();assert.equal(f.frames.size,0);assert.equal(count(f.handlers),0);delete hooks.request;
  f.install();f.emit('change',3);assert.equal(f.data.sequence,1);f.state.dispose();
+});
+
+
+function extraView(f,id='size',ready=true){
+ const handlers=new Map(),api={on:(n,fn)=>add(handlers,n,fn),off:ns=>{for(const n of handlers.keys())if(n.endsWith(ns))handlers.delete(n);}};
+ const extra={handlers,api,ready,caller:0};extra.root={querySelector:()=>extra.ready?{noUiSlider:api}:null};
+ extra.widget={model:{id,disabled:false},el:extra.root};f.data.targets[id]='width';
+ add(handlers,'change.caller',()=>extra.caller++);
+ extra.emit=value=>{for(const [name,callbacks]of [...handlers])if(name.startsWith('change.'))for(const fn of [...callbacks])fn([String(value)],0,[value]);};
+ return extra;
+}
+function drainFrames(f){
+ for(let n=0;n<6&&f.frames.size;n++){const [id,run]=[...f.frames][0];f.frames.delete(id);run();}
+ assert.equal(f.frames.size,0);
+}
+
+for(const after of [false,true])test(`R171 observation repair ${after?'after':'before'} effect confirms the root before relying on it`,()=>{
+ const f=fixture();f.install();const extra=extraView(f,'size',false),observer=f.observer,observe=observer.observe,primary=Error('observe');let attempts=0;
+ f.owner.children=()=>[f.slider,extra.widget];
+ observer.observe=root=>{if(root===extra.root){attempts++;if(after)observe.call(observer,root);throw primary;}observe.call(observer,root);};
+ assert.throws(()=>f.state.reconcile(),e=>e===primary);
+ observer.observe=root=>{if(root===extra.root)attempts++;observe.call(observer,root);};f.state.reconcile();
+ assert.equal(attempts,2);assert.ok(observer.observed.has(extra.root));
+ extra.ready=true;observer.notify();drainFrames(f);extra.emit(621);
+ assert.equal(f.data.commit.source,'size');assert.equal(f.data.sequence,1);assert.equal(extra.caller,1);
+ f.state.dispose();assert.deepEqual([...extra.handlers.keys()],['change.caller']);assert.equal(observer.observed.size,0);
+});
+
+for(const after of [false,true])test(`R171 observer retirement failure ${after?'after':'before'} effect cannot retain active removed bindings`,()=>{
+ const f=fixture(),extra=extraView(f);f.owner.children=()=>[f.slider,extra.widget];f.install();
+ const observer=f.observer,disconnect=observer.disconnect,primary=Error('disconnect');
+ observer.disconnect=()=>{if(after)disconnect.call(observer);throw primary;};f.owner.children=()=>[f.slider];
+ assert.throws(()=>f.state.reconcile(),e=>e===primary);extra.emit(621);
+ assert.equal(f.data.sequence,0);assert.equal(extra.caller,1);assert.deepEqual([...extra.handlers.keys()],['change.caller']);
+ observer.disconnect=disconnect;f.state.reconcile();assert.ok(observer.observed.has(f.slider.el));assert.ok(!observer.observed.has(extra.root));
+ f.emit('change',3);assert.equal(f.data.sequence,1);f.state.dispose();assert.equal(observer.observed.size,0);
+});
+
+for(const after of [false,true])test(`R171 combined native and observer failures ${after?'after':'before'} effect preserve both errors and retry`,()=>{
+ const f=fixture(),extra=extraView(f);f.owner.children=()=>[f.slider,extra.widget];f.install();
+ const observer=f.observer,disconnect=observer.disconnect,off=extra.api.off,primary=Error('release'),secondary=Error('observer');
+ extra.api.off=ns=>{if(after)off(ns);throw primary;};observer.disconnect=()=>{if(after)disconnect.call(observer);throw secondary;};f.owner.children=()=>[f.slider];
+ assert.throws(()=>f.state.reconcile(),e=>e.name==='AggregateError'&&e.errors.length===2&&e.errors.includes(primary)&&e.errors.includes(secondary));
+ extra.emit(621);assert.equal(f.data.sequence,0);assert.equal(extra.caller,1);
+ extra.api.off=off;observer.disconnect=disconnect;f.state.reconcile();extra.emit(622);
+ assert.equal(f.data.sequence,0);assert.equal(extra.caller,2);assert.deepEqual([...extra.handlers.keys()],['change.caller']);
+ f.state.dispose();assert.equal(observer.observed.size,0);
+});
+
+for(const after of [false,true])test(`R171 close during observation ${after?'after':'before'} effect releases late native observation`,()=>{
+ const f=fixture();f.install();const extra=extraView(f,'size',false),observer=f.observer,observe=observer.observe;
+ f.owner.children=()=>[f.slider,extra.widget];
+ observer.observe=root=>{if(root===extra.root){if(after)observe.call(observer,root);f.state.dispose();f.install();if(!after)observe.call(observer,root);}else observe.call(observer,root);};
+ f.state.reconcile();assert.equal(observer.observed.size,0);assert.equal(count(f.handlers),0);assert.ok(f.state.sliderCommits.complete());
+ f.install();f.emit('change',3);assert.equal(f.data.sequence,1);f.state.dispose();
+});
+
+for(const after of [false,true])test(`R171 reentrant observation removal ${after?'after':'before'} effect cannot confirm stale roots`,()=>{
+ const f=fixture();f.install();const extra=extraView(f,'size',false),observer=f.observer,observe=observer.observe;let reentered=false;
+ f.owner.children=()=>[f.slider,extra.widget];
+ observer.observe=root=>{
+  if(root===extra.root&&!reentered){reentered=true;if(after)observe.call(observer,root);f.owner.children=()=>[f.slider];f.state.reconcile();if(!after)observe.call(observer,root);}
+  else observe.call(observer,root);
+ };
+ f.state.reconcile();drainFrames(f);assert.ok(!observer.observed.has(extra.root));assert.ok(observer.observed.has(f.slider.el));
+ f.emit('change',3);assert.equal(f.data.sequence,1);f.state.dispose();assert.equal(observer.observed.size,0);
+});
+
+for(const after of [false,true])test(`R171 reentrant disconnect ${after?'after':'before'} effect preserves the latest view inventory`,()=>{
+ const f=fixture(),extra=extraView(f),next=extraView(f,'next');f.owner.children=()=>[f.slider,extra.widget];f.install();
+ const observer=f.observer,disconnect=observer.disconnect;let reentered=false;
+ f.owner.children=()=>[f.slider];
+ observer.disconnect=()=>{
+  if(!reentered){reentered=true;if(after)disconnect.call(observer);f.owner.children=()=>[next.widget];f.state.reconcile();if(!after)disconnect.call(observer);}
+  else disconnect.call(observer);
+ };
+ f.state.reconcile();drainFrames(f);next.emit(621);assert.equal(f.data.commit.source,'next');assert.equal(f.data.sequence,1);
+ assert.ok(observer.observed.has(next.root));assert.ok(!observer.observed.has(extra.root));assert.ok(!observer.observed.has(f.slider.el));
+ f.state.dispose();assert.equal(observer.observed.size,0);
+});
+
+test('R171 incomplete discovery does not retire unvisited live bindings',()=>{
+ const f=fixture(),extra=extraView(f);f.owner.children=()=>[f.slider,extra.widget];f.install();
+ const primary=Error('view getter'),bad={model:{id:'bad'},get el(){throw primary;}};
+ f.owner.children=()=>[bad,f.slider,extra.widget];assert.throws(()=>f.state.reconcile(),e=>e===primary);
+ f.emit('change',3);extra.emit(621);assert.equal(f.data.sequence,2);
+ f.owner.children=()=>[f.slider,extra.widget];f.state.reconcile();f.state.dispose();
+});
+
+for(const after of [false,true])test(`R171 scheduler, API and observer failures ${after?'after':'before'} effect aggregate independently`,()=>{
+ const hooks={},f=fixture(hooks),extra=extraView(f);f.owner.children=()=>[f.slider,extra.widget];f.install();f.observer.notify();
+ const observer=f.observer,disconnect=observer.disconnect,off=extra.api.off,frameError=Error('frame'),apiError=Error('api'),observerError=Error('observer');
+ hooks.cancel=id=>{if(after)f.frames.delete(id);throw frameError;};extra.api.off=ns=>{if(after)off(ns);throw apiError;};
+ observer.disconnect=()=>{if(after)disconnect.call(observer);throw observerError;};f.owner.children=()=>[f.slider];
+ assert.throws(()=>f.state.reconcile(),e=>e.name==='AggregateError'&&e.errors.length===3&&[frameError,apiError,observerError].every(error=>e.errors.includes(error)));
+ extra.emit(621);assert.equal(f.data.sequence,0);
+ delete hooks.cancel;extra.api.off=off;observer.disconnect=disconnect;f.state.reconcile();assert.equal(f.frames.size,0);
+ assert.deepEqual([...extra.handlers.keys()],['change.caller']);f.state.dispose();assert.equal(observer.observed.size,0);
 });
