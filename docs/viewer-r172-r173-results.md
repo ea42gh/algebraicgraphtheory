@@ -15,3 +15,13 @@ Twelve new JavaScript cases pass (eight fail against the preceding script; four 
 Initial new browser evidence writing failed with a missing hashlib import after interaction assertions passed; those runs were interrupted and the import corrected before the final clean 40-case runs. Initial companion cleanup checks dereferenced renderer/service through GUI attributes that close intentionally clears; the notebook now retains the exact child owners before close and verifies their released state. These are test/notebook authoring failures, not product defects; final validation does not hide them with skips. Raw attempts remain ignored.
 
 R173 and final-source qualification remain in progress.
+
+## R173 — completed local step
+
+The production bridge continues to use native requestAnimationFrame/cancelAnimationFrame. Its source and lifecycle documentation now state the required acquisition contract: return the handle, or fail without queuing work. Supported no-effect acquisition failure is reported and later requests recover. A custom effect-then-throw wrapper without a handle lies outside the contract; its late callback is logically inert, while physical completion is not certified. Unknown opaque handles are not guessed. Python close remains a disposal request, not a cross-language physical acknowledgement.
+
+Six added JavaScript tests pin supported request failures through no reentry, reconciliation, disposal and notification, plus unsupported late callbacks before/after close and newer-ticket isolation. They are positive controls for existing behavior, rather than a claim of a runtime change or failure-before-fix sensitivity. The full final JavaScript suite passes 1,063 cases on local Node 25.2.1. R173 changes comments/documentation and tests, without adding uncertain-work bookkeeping or altering native scheduling behavior.
+
+Both stacks pass 48 browser cases: eight new R173 histories, 24 R171 observer/API cleanup histories and 16 repeated/rapid/angular/pointer camera histories. Each run has zero failures/errors/skips, 48 closed/error-free frontends and clean acknowledged connections=0 backend shutdown. Four new cases per stack exercise supported acquisition failure/recovery; four deliberately exercise unsupported wrappers and certify logical safety only. Both actual core kernels execute the companion with 32 matching native packets spanning R172/R173. Independent audit matches packet identities with fresh frontend receipts and actual JUnit IDs.
+
+Final full-source qualification remains in progress.

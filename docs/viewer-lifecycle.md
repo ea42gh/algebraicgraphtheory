@@ -482,3 +482,10 @@ and the same guarded Param subscription ownership as other controls. Caller
 Param watchers survive disconnect/close; no local Bokeh callback table, root
 wrapper ledger or dispatcher index is used for these controls. See the
 [retirement results](viewer-adapter-retirement-results.md) for verified scope.
+
+
+### Native slider scheduler contract
+
+The owned slider bridge uses native requestAnimationFrame/cancelAnimationFrame. Request acquisition must either return its cancellation handle or fail without queuing work. Cancellation is idempotent for a returned handle. The bridge owns a prepared ticket during acquisition and fences physical cancellation on that exact ticket during reentry; cancellation failure remains retryable. A scheduled callback consumes only its matching ticket, and a retired/old callback cannot reconcile or consume newer work.
+
+The private native lifecycle completion check covers resources owned under that scheduler contract. A custom wrapper which queues a callback and then throws without returning its opaque handle is outside the contract: the late callback is logically inert, but physical cancellation/completion cannot be certified. An unknown handle must not be guessed. This internal native completion check is also distinct from Python close(), which requests disposal rather than providing a cross-language physical-disposal acknowledgement. See [R172–R173 qualification](viewer-r172-r173-results.md).

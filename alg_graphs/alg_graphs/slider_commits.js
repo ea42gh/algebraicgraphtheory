@@ -181,6 +181,9 @@ const reconcile = () => {
 };
 const schedule = () => {
   if (disposed || frame !== null) return;
+  // Native scheduler contract: return the handle, or throw without queuing work.
+  // An effect-then-throw wrapper has no cancellable handle; only logical safety
+  // is guaranteed for its late callback, not physical completion.
   // Own the ticket before requesting its handle; close can reenter a provider.
   const ticket = {id:null, retired:false, acquiring:true, cancelling:false}, errors = [];
   frame = ticket; lifecycle.busy += 1;
@@ -213,6 +216,7 @@ state.dispose = () => {
   } finally {closing = lifecycle.closing = false;}
   report(errors);
 };
+// Completion covers owned resources under the native scheduler contract above.
 lifecycle.complete = () => disposed && !lifecycle.busy && !lifecycle.closing
   && pending.size === 0 && !observerPending && !observing && !disconnecting && !resetPending
   && pendingRoots.size === 0 && frame === null;

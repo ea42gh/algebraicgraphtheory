@@ -5613,3 +5613,38 @@ def test_r172_cancel_reentry_has_one_ticket_owner(viewer,action,after,request):
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
     (folder/('r172-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind="r172",action=action,after_effect=after,**packet)),encoding='utf-8')
+
+
+@pytest.mark.parametrize('mode',['native-contract','unsupported-wrapper'])
+def test_r173_frame_request_contract_and_recovery(viewer,mode,request):
+    """R173: supported no-effect failures recover; an unsupported late callback stays inert without physical-completion claims."""
+    tab(viewer,'General');slider=viewer.get_by_label('Height',exact=True)
+    original=int(float(slider.get_attribute('aria-valuenow')))
+    packet=slider.evaluate("""async(element,args)=>{
+      const root=element.closest('.noUi-target').parentElement,id='request_'+crypto.randomUUID().replaceAll('-','');
+      const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
+      let visits=0,notify,broken=true,delivered=0,caller=0;const pending=new Set(),primary=Error('controlled request');
+      const owner={el:root,children:()=>{visits++;return [{model:{id:'slider',disabled:false},el:root}];}},view={model:{id},parent:{parent:owner}};
+      class OwnedObserver {constructor(fn){notify=fn;this.native=new MutationObserver(fn);}observe(...a){this.native.observe(...a);}disconnect(){this.native.disconnect();}}
+      const request=fn=>{
+        const effect=()=>{let id=requestAnimationFrame(()=>{pending.delete(id);delivered++;fn();});pending.add(id);return id;};
+        if(broken){if(args.mode==='unsupported-wrapper')effect();throw primary;}
+        return effect();
+      };
+      const cancel=id=>{pending.delete(id);cancelAnimationFrame(id);};
+      const barrier=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      try{
+        new Function('data','state','view','MutationObserver','requestAnimationFrame','cancelAnimationFrame',args.script)(data,state,view,OwnedObserver,request,cancel);
+        let reported=false;try{notify();}catch(error){if(error!==primary)throw error;reported=true;}
+        const pending_after_failure=pending.size;broken=false;
+        if(args.mode==='native-contract'){notify();await barrier();}
+        state.dispose();const pending_at_close=pending.size,visits_at_close=visits;
+        await new Promise(resolve=>requestAnimationFrame(()=>{caller++;resolve();}));
+        return {reported,pending_after_failure,pending_at_close,pending_after_delivery:pending.size,late_work:visits-visits_at_close,delivered,caller,sequence:data.sequence,complete:state.sliderCommits.complete()};
+      }finally{broken=false;state.dispose?.();for(const id of pending)cancelAnimationFrame(id);}
+    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),mode=mode))
+    assert packet==dict(reported=True,pending_after_failure=1 if mode=='unsupported-wrapper' else 0,pending_at_close=1 if mode=='unsupported-wrapper' else 0,pending_after_delivery=0,late_work=0,delivered=1,caller=1,sequence=0,complete=True)
+    slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+1)
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+    (folder/('r173-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r173',mode=mode,**packet)),encoding='utf-8')

@@ -393,3 +393,23 @@ test(`R172 ticket cancellation fences ${action} reentry ${after?'after':'before'
  assert.equal(caller,1);f.state.dispose();assert.equal(f.frames.size,0);
  assert.deepEqual([...f.handlers.keys()],['change.caller']);assert.ok(f.state.sliderCommits.complete());
 });
+
+
+for(const action of ['none','reconcile','dispose','notify'])test(`R173 native-contract acquisition failure with ${action} reentry reports and recovers`,()=>{
+ const hooks={},f=fixture(hooks),primary=Error('no-effect request failure');f.install();
+ hooks.request=()=>{if(action==='notify')f.observer.notify();else if(action!=='none')f.state[action]();throw primary;};
+ assert.throws(()=>f.observer.notify(),e=>e===primary);assert.equal(f.frames.size,0);
+ delete hooks.request;if(action==='dispose'){assert.ok(f.state.sliderCommits.complete());f.install();}
+ f.observer.notify();assert.equal(f.frames.size,1);drainFrames(f);
+ f.emit('change',3);assert.equal(f.data.sequence,1);f.state.dispose();assert.ok(f.state.sliderCommits.complete());
+});
+
+for(const close of [false,true])test(`R173 unsupported effect-then-throw wrapper stays inert without physical-completion claims (close=${close})`,()=>{
+ const hooks={},f=fixture(hooks),primary=Error('unsupported request after effect');f.install();
+ hooks.request=(fn,effect)=>{effect();if(close)f.state.dispose();throw primary;};
+ assert.throws(()=>f.observer.notify(),e=>e===primary);assert.equal(f.frames.size,1);
+ const [id,late]=[...f.frames][0];f.frames.delete(id);delete hooks.request;
+ f.state.dispose();f.install();f.observer.notify();const [fresh]=[...f.frames][0];
+ late();assert.ok(f.frames.has(fresh));assert.equal(f.frames.size,1);assert.equal(f.data.sequence,0);
+ drainFrames(f);f.emit('change',3);assert.equal(f.data.sequence,1);f.state.dispose();assert.equal(f.frames.size,0);
+});
