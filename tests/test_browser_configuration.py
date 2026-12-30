@@ -1022,3 +1022,44 @@ def test_r165_formatting_failure_never_replaces_primary(r165_evidence_namespace,
         packet=json.loads(paths[0].read_text())
         assert packet['failure']['message']==('Unprintable Foreign' if stage=='primary' else 'original failure')
         if stage in ('frontend','backend','cleanup'):assert stage+': Unprintable Foreign' in packet['capture_errors']
+
+
+
+def test_linked_projection_input_waits_for_styles_before_baseline_and_click():
+    """A visible projection action needs imported CSS before sampling its baseline and sending one trusted input."""
+    import ast
+    tree=ast.parse((Path(__file__).parent/'browser'/'test_controls.py').read_text(encoding='utf-8'))
+    selected=[]
+    for node in tree.body:
+        if isinstance(node,ast.FunctionDef) and node.name=='test_linked_projection_observers_update_actual_controls_and_layers':
+            node.decorator_list=[];selected.append(node)
+        elif isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='_PAGE_STYLES_READY' for t in node.targets):selected.append(node)
+    calls=[]
+    class Element:
+        def click(self):
+            assert page.ready and calls[-1]=='baseline','Projection input preceded readiness/baseline'
+            calls.append('click')
+        def to_have_count(self,value):
+            assert value==0;calls.append('no errors')
+    class Page:
+        ready=False
+        def wait_for_function(self,predicate,timeout):
+            assert predicate==namespace['_PAGE_STYLES_READY'] and timeout==5000
+            self.ready=True;calls.append('styles')
+        def get_by_role(self,role,**kwargs):
+            assert role=='button' and kwargs==dict(name='Project linked gui',exact=True)
+            return Element()
+        def locator(self,selector):
+            assert selector=='[data-gv-error]';return Element()
+    page=Page()
+    def baseline(viewer):
+        assert viewer is page and page.ready,'Baseline sampled before stylesheet readiness'
+        calls.append('baseline');return dict(dimension=2,publications=0)
+    def state(viewer,key,value):
+        assert viewer is page;calls.append((key,value))
+    def rendered(viewer,predicate,expected):
+        assert viewer is page and expected=='scatter3d';calls.append('plot')
+    namespace=dict(diagnostics=baseline,wait_state=state,wait_plot=rendered,expect=lambda element:element)
+    exec(compile(ast.Module(body=selected,type_ignores=[]),'linked_input.py','exec'),namespace)
+    namespace['test_linked_projection_observers_update_actual_controls_and_layers'](page,'gui')
+    assert calls==['styles','baseline','click',('dimension',3),'plot',('publications',2),'no errors']

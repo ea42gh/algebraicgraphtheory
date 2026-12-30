@@ -447,7 +447,7 @@ for(const after of [false,true])test(`maintenance: nested distinct-root observat
  observer.observe=root=>{
   if(root===first.root&&!entered){
    entered=true;if(after)observe.call(observer,root);
-   f.owner.children=()=>[f.slider,first.widget,second.widget];f.state.reconcile();
+   f.owner.children=()=>[f.slider,first.widget,second.widget];f.state.reconcile();assert.equal(f.disconnects,0);
    if(!after)observe.call(observer,root);
   }else if(root===second.root){
    if(after)observe.call(observer,root);f.state.dispose();assert.equal(f.disconnects,0);

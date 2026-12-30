@@ -90,3 +90,8 @@ With the current prepared workspace and pinned environments, useful Codex planni
 This is roughly **3–6 hours of focused local Codex work across several sessions**, conditional on one bounded optimization being sufficient. Matched timing/allocation measurements must run without other heavy local work; concurrency is appropriate for independent validation, not competing timed benchmarks. Hosted CI runs and any newly discovered defects add time. These are session budgets, not a promised complete release schedule or a billing estimate. The observed 16-minute maintenance pass is not a scaling law for profiling/debugging.
 
 Human engineer-day estimates in earlier reports remain historical planning context; the budgets above address work with Codex in the already prepared environment. Platform/AT/GPU checks require access and human interaction, and private adapter retirement depends on public API parity and upstream releases; those timelines remain separate and cannot be reliably bounded in local Codex hours.
+
+
+## Witness timing follow-up
+
+The [timing plan](viewer-witness-timing-plan.md) and [results](viewer-witness-timing-results.md) address the pre-existing caller-frame and outer-observation boundary findings. They also record the final predecessor Actions failure and the CSS-readiness correction. Earlier in-progress checkpoints above remain dated evidence. Production and packaging are unchanged by this follow-up.

@@ -45,3 +45,8 @@ The maintenance package is complete in this Codex session. The initial local-wor
 ## Subsequent independent review
 
 The [maintenance review](viewer-maintenance-review.md) confirms the state simplification and identifies two low-priority witness-timing improvements: native pre-existing caller-frame survival and the exact outer-observation return boundary. No production regression was confirmed. It retains the 4.7/5 rating and records current Actions status plus practical Codex session budgets; the earlier implementation assessment and local timing above remain dated evidence.
+
+
+## Witness timing follow-up
+
+The [timing plan](viewer-witness-timing-plan.md) and [results](viewer-witness-timing-results.md) address the pre-existing caller-frame and outer-observation boundary findings. They also record the final predecessor Actions failure and the CSS-readiness correction. Earlier in-progress checkpoints above remain dated evidence. Production and packaging are unchanged by this follow-up.

@@ -11,6 +11,12 @@ pytestmark = pytest.mark.ui
 TABS = ["General", "Signal", "Camera", "Nodes", "Edges", "Dense"]
 MIN_FOCUS_OUTLINE_WIDTH = 2
 
+def _assert_preexisting_caller_frame(packet, count_field):
+    """Accept only a caller queued before cleanup and delivered once after its separate barrier."""
+    assert packet['caller_pending_at_cleanup'] is True, 'Caller frame was not pending before cleanup'
+    assert packet[count_field] == 1, 'Pre-existing caller frame did not survive cleanup'
+
+
 
 @pytest.mark.parametrize("tab", TABS)
 def test_tab_has_no_wcag_a_aa_violations(viewer, tab, request):
@@ -982,6 +988,7 @@ def test_dynamic_host_tabs_retain_camera_sequence_save_and_style_history(page,vi
 @pytest.mark.parametrize('target',['renderer','gui','other widget'])
 def test_linked_projection_observers_update_actual_controls_and_layers(viewer,target):
     """R35: externally linked changes survive owned projection and finish coherently."""
+    viewer.wait_for_function(_PAGE_STYLES_READY,timeout=5000)
     before=diagnostics(viewer);viewer.get_by_role('button',name='Project linked '+target,exact=True).click()
     if target=='renderer':
         wait_state(viewer,'dense_graph_node_size',4.)
@@ -5468,7 +5475,7 @@ def test_r170_manual_reconcile_releases_actual_pending_frame(viewer,manual_passe
       const root=element.closest('.noUi-target').parentElement,id='frame_'+crypto.randomUUID().replaceAll('-','');
       const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
       const owner={el:root,children:()=>[{model:{id:'slider'},el:root}]},view={model:{id},parent:{parent:owner}};
-      const pending=new Set();let late=0,retired=false,cancelled=0,callerFrames=0;
+      const pending=new Set();let late=0,retired=false,cancelled=0,callerFrames=0,callerHandle=null;
       const request=fn=>{let id=requestAnimationFrame(()=>{pending.delete(id);if(retired)late++;fn();});pending.add(id);return id;};
       const cancel=id=>{cancelled++;pending.delete(id);cancelAnimationFrame(id);};
       new Function('data','state','view','requestAnimationFrame','cancelAnimationFrame',args.script)(data,state,view,request,cancel);
@@ -5476,12 +5483,15 @@ def test_r170_manual_reconcile_releases_actual_pending_frame(viewer,manual_passe
       const marker=document.createElement('span');root.appendChild(marker);
       try{
         await observed;monitor.disconnect();const before=pending.size;
+        callerHandle=requestAnimationFrame(()=>{callerFrames++;callerHandle=null;});
+        const caller_pending_at_cleanup=callerFrames===0;
         for(let n=0;n<args.passes;n++)state.reconcile();retired=true;state.dispose();const after=pending.size;
-        await new Promise(resolve=>requestAnimationFrame(()=>{callerFrames++;resolve();}));
-        return {before,after,cancelled,late,sequence:data.sequence,caller_frames:callerFrames};
-      }finally{monitor.disconnect();state.dispose();for(const id of pending)cancelAnimationFrame(id);marker.remove();}
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        return {before,after,cancelled,late,sequence:data.sequence,caller_frames:callerFrames,caller_pending_at_cleanup};
+      }finally{if(callerHandle!==null)cancelAnimationFrame(callerHandle);monitor.disconnect();state.dispose();for(const id of pending)cancelAnimationFrame(id);marker.remove();}
     }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(),passes=manual_passes))
-    assert packet==dict(before=1,after=0,cancelled=1,late=0,sequence=0,caller_frames=1)
+    _assert_preexisting_caller_frame(packet, 'caller_frames')
+    assert packet==dict(caller_pending_at_cleanup=True,before=1,after=0,cancelled=1,late=0,sequence=0,caller_frames=1)
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
     (folder/('r170-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r170',accepted=True,manual_passes=manual_passes,**packet)),encoding='utf-8')
@@ -5590,7 +5600,7 @@ def test_r172_cancel_reentry_has_one_ticket_owner(viewer,action,after,request):
       const root=element.closest('.noUi-target').parentElement,id='cancel_'+crypto.randomUUID().replaceAll('-','');
       const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
       const owner={el:root,children:()=>[{model:{id:'slider',disabled:false},el:root}]},view={model:{id},parent:{parent:owner}};
-      const pending=new Set();let notify,attempts=0,broken=true,caller=0;
+      const pending=new Set();let notify,attempts=0,broken=true,caller=0,callerHandle=null;
       class OwnedObserver {constructor(fn){notify=fn;this.native=new MutationObserver(fn);}observe(...a){this.native.observe(...a);}disconnect(){this.native.disconnect();}}
       const request=fn=>{let id=requestAnimationFrame(()=>{pending.delete(id);fn();});pending.add(id);return id;};
       const cancel=id=>{
@@ -5602,13 +5612,16 @@ def test_r172_cancel_reentry_has_one_ticket_owner(viewer,action,after,request):
       const install=new Function('data','state','view','MutationObserver','requestAnimationFrame','cancelAnimationFrame',args.script);
       try{
         install(data,state,view,OwnedObserver,request,cancel);notify();let message=null;
+        callerHandle=requestAnimationFrame(()=>{caller++;callerHandle=null;});
+        const caller_pending_at_cleanup=caller===0;
         try{state.reconcile();}catch(error){message=error.message;}
         const before=pending.size;broken=false;state.dispose();const after=pending.size;
-        await new Promise(resolve=>requestAnimationFrame(()=>{caller++;resolve();}));
-        return {attempts,message,before,after,caller,sequence:data.sequence,complete:state.sliderCommits.complete()};
-      }finally{broken=false;state.dispose?.();for(const id of pending)cancelAnimationFrame(id);}
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        return {caller_pending_at_cleanup,attempts,message,before,after,caller,sequence:data.sequence,complete:state.sliderCommits.complete()};
+      }finally{if(callerHandle!==null)cancelAnimationFrame(callerHandle);broken=false;state.dispose?.();for(const id of pending)cancelAnimationFrame(id);}
     }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),after=after,action=action))
-    assert packet==dict(attempts=1,message=None,before=1 if action=='reconcile' else 0,after=0,caller=1,sequence=0,complete=True)
+    _assert_preexisting_caller_frame(packet, 'caller')
+    assert packet==dict(caller_pending_at_cleanup=True,attempts=1,message=None,before=1 if action=='reconcile' else 0,after=0,caller=1,sequence=0,complete=True)
     slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+1)
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
@@ -5623,7 +5636,7 @@ def test_r173_frame_request_contract_and_recovery(viewer,mode,request):
     packet=slider.evaluate("""async(element,args)=>{
       const root=element.closest('.noUi-target').parentElement,id='request_'+crypto.randomUUID().replaceAll('-','');
       const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
-      let visits=0,notify,broken=true,delivered=0,caller=0;const pending=new Set(),primary=Error('controlled request');
+      let visits=0,notify,broken=true,delivered=0,caller=0,callerHandle=null;const pending=new Set(),primary=Error('controlled request');
       const owner={el:root,children:()=>{visits++;return [{model:{id:'slider',disabled:false},el:root}];}},view={model:{id},parent:{parent:owner}};
       class OwnedObserver {constructor(fn){notify=fn;this.native=new MutationObserver(fn);}observe(...a){this.native.observe(...a);}disconnect(){this.native.disconnect();}}
       const request=fn=>{
@@ -5638,20 +5651,24 @@ def test_r173_frame_request_contract_and_recovery(viewer,mode,request):
         let reported=false;try{notify();}catch(error){if(error!==primary)throw error;reported=true;}
         const pending_after_failure=pending.size;broken=false;
         if(args.mode==='native-contract'){notify();await barrier();}
+        callerHandle=requestAnimationFrame(()=>{caller++;callerHandle=null;});
+        const caller_pending_at_cleanup=caller===0;
         state.dispose();const pending_at_close=pending.size,visits_at_close=visits;
-        await new Promise(resolve=>requestAnimationFrame(()=>{caller++;resolve();}));
-        return {reported,pending_after_failure,pending_at_close,pending_after_delivery:pending.size,late_work:visits-visits_at_close,delivered,caller,sequence:data.sequence,complete:state.sliderCommits.complete()};
-      }finally{broken=false;state.dispose?.();for(const id of pending)cancelAnimationFrame(id);}
+        await barrier();
+        return {caller_pending_at_cleanup,reported,pending_after_failure,pending_at_close,pending_after_delivery:pending.size,late_work:visits-visits_at_close,delivered,caller,sequence:data.sequence,complete:state.sliderCommits.complete()};
+      }finally{if(callerHandle!==null)cancelAnimationFrame(callerHandle);broken=false;state.dispose?.();for(const id of pending)cancelAnimationFrame(id);}
     }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),mode=mode))
-    assert packet==dict(reported=True,pending_after_failure=1 if mode=='unsupported-wrapper' else 0,pending_at_close=1 if mode=='unsupported-wrapper' else 0,pending_after_delivery=0,late_work=0,delivered=1,caller=1,sequence=0,complete=True)
+    _assert_preexisting_caller_frame(packet, 'caller')
+    assert packet==dict(caller_pending_at_cleanup=True,reported=True,pending_after_failure=1 if mode=='unsupported-wrapper' else 0,pending_at_close=1 if mode=='unsupported-wrapper' else 0,pending_after_delivery=0,late_work=0,delivered=1,caller=1,sequence=0,complete=True)
     slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+1)
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
     (folder/('r173-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r173',mode=mode,**packet)),encoding='utf-8')
 
 
+@pytest.mark.parametrize('cancel_caller',[False,True])
 @pytest.mark.parametrize('mode',['overlapping-tickets','failed-replacement','zero-handle'])
-def test_maintenance_frame_ticket_regressions(viewer,mode,request):
+def test_maintenance_frame_ticket_regressions(viewer,mode,cancel_caller,request):
     """Maintenance: distinct native tickets, failed old cancellation and opaque zero handles preserve exact ownership."""
     tab(viewer,'General');slider=viewer.get_by_label('Height',exact=True)
     original=int(float(slider.get_attribute('aria-valuenow')))
@@ -5660,13 +5677,14 @@ def test_maintenance_frame_ticket_regressions(viewer,mode,request):
       const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
       const owner={el:root,children:()=>[{model:{id:'slider',disabled:false},el:root}]},view={model:{id},parent:{parent:owner}};
       const pending=new Map(),counts=new Map(),primary=Error('controlled cancellation after replacement');
-      let notify,first,old,broken=true,reported=false,newer_preserved=true,closed=false,late_owned=0,caller_frames=0;
+      let notify,first,old,broken=true,reported=false,newer_preserved=true,closed=false,late_owned=0,caller_frames=0,callerHandle=null;
       class OwnedObserver {constructor(fn){notify=fn;this.native=new MutationObserver(fn);}observe(...a){this.native.observe(...a);}disconnect(){this.native.disconnect();}}
       const request=fn=>{
         let handle;const native=requestAnimationFrame(()=>{pending.delete(handle);if(closed)late_owned++;fn();});
         handle=args.mode==='zero-handle'?0:native;pending.set(handle,{native,run:fn});return handle;
       };
       const cancel=handle=>{
+        if(args.cancelCaller&&callerHandle!==null)cancelAnimationFrame(callerHandle);
         const attempts=(counts.get(handle)??0)+1;counts.set(handle,attempts);if(attempts>1)throw Error('Repeated cancellation of one ticket');
         const entry=pending.get(handle);if(entry){pending.delete(handle);cancelAnimationFrame(entry.native);}
         if(!broken)return;
@@ -5677,6 +5695,8 @@ def test_maintenance_frame_ticket_regressions(viewer,mode,request):
       try{
         new Function('data','state','view','MutationObserver','requestAnimationFrame','cancelAnimationFrame',args.script)(data,state,view,OwnedObserver,request,cancel);
         notify();[first,{run:old}]=[...pending][0];
+        callerHandle=requestAnimationFrame(()=>{caller_frames++;callerHandle=null;});
+        const caller_pending_at_cleanup=caller_frames===0;
         try{if(args.mode==='zero-handle')state.dispose();else state.reconcile();}
         catch(error){if(args.mode!=='failed-replacement'||error!==primary)throw error;reported=true;}
         const pending_before_close=pending.size;
@@ -5684,11 +5704,18 @@ def test_maintenance_frame_ticket_regressions(viewer,mode,request):
           const [fresh]=pending.keys();old();notify();newer_preserved=pending.size===1&&pending.has(fresh);
         }
         broken=false;state.dispose();closed=true;
-        await new Promise(resolve=>requestAnimationFrame(()=>{caller_frames++;resolve();}));
-        return {reported,pending_before_close,newer_preserved,distinct_tickets:counts.size,max_attempts:Math.max(...counts.values()),zero_handle_cancelled:counts.has(0),owned_pending:pending.size,late_owned,caller_frames,sequence:data.sequence,retired:state.sliderCommits.retired,closing:state.sliderCommits.closing,complete:state.sliderCommits.complete()};
-      }finally{broken=false;state.dispose?.();for(const entry of pending.values())cancelAnimationFrame(entry.native);}
-    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),mode=mode))
-    assert packet['max_attempts']==packet['caller_frames']==1
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        return {caller_pending_at_cleanup,reported,pending_before_close,newer_preserved,distinct_tickets:counts.size,max_attempts:Math.max(...counts.values()),zero_handle_cancelled:counts.has(0),owned_pending:pending.size,late_owned,caller_frames,sequence:data.sequence,retired:state.sliderCommits.retired,closing:state.sliderCommits.closing,complete:state.sliderCommits.complete()};
+      }finally{if(callerHandle!==null)cancelAnimationFrame(callerHandle);broken=false;state.dispose?.();for(const entry of pending.values())cancelAnimationFrame(entry.native);}
+    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),mode=mode,cancelCaller=cancel_caller))
+    assert packet['caller_pending_at_cleanup'] is True
+    if cancel_caller:
+        assert packet['caller_frames'] == 0
+        with pytest.raises(AssertionError, match='Pre-existing caller frame did not survive cleanup'):
+            _assert_preexisting_caller_frame(packet, 'caller_frames')
+    else:
+        _assert_preexisting_caller_frame(packet, 'caller_frames')
+    assert packet['max_attempts'] == 1
     assert packet['owned_pending']==packet['late_owned']==packet['sequence']==0
     assert packet['retired'] and not packet['closing'] and packet['complete'] and packet['newer_preserved']
     assert packet['reported']==(mode=='failed-replacement')
@@ -5699,4 +5726,89 @@ def test_maintenance_frame_ticket_regressions(viewer,mode,request):
     slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+1)
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
-    (folder/('maintenance-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='maintenance',mode=mode,**packet)),encoding='utf-8')
+    (folder/(('caller-sensitivity-' if cancel_caller else 'maintenance-')+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='caller-sensitivity' if cancel_caller else 'maintenance',mode=mode,detected=cancel_caller,**packet)),encoding='utf-8')
+
+
+@pytest.mark.parametrize('after',[False,True])
+def test_observation_cleanup_waits_for_outer_provider(viewer,after,request):
+    """Timing: inner and outer native observation providers must return before physical disconnection."""
+    tab(viewer,'General');slider=viewer.get_by_label('Height',exact=True)
+    original=int(float(slider.get_attribute('aria-valuenow')))
+    packet=slider.evaluate("""async(element,args)=>{
+      const root=element.closest('.noUi-target').parentElement,id='nested_'+crypto.randomUUID().replaceAll('-','');
+      const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
+      const hosts=Array.from({length:2},()=>{const host=document.createElement('div');host.style.display='none';host.attachShadow({mode:'open'});document.body.appendChild(host);return host;});
+      const first={model:{id:'first'},el:hosts[0]},second={model:{id:'second'},el:hosts[1]},sliderView={model:{id:'slider',disabled:false},el:root};
+      let views=[sliderView],entered=false,disconnects=0,max_depth=0,caller_frames=0,callerHandle=null;
+      const stack=[],boundaries=[],observers=[],owner={el:root,children:()=>views},view={model:{id},parent:{parent:owner}};
+      const boundary=phase=>{
+        boundaries.push({phase,depth:stack.length,disconnects});
+        if(disconnects!==0)throw Error('Observation disconnected before outer provider returned');
+      };
+      class OwnedObserver{
+        constructor(fn){this.native=new MutationObserver(fn);this.roots=new Set();observers.push(this);}
+        observe(node,options){
+          const effect=()=>{this.native.observe(node,options);this.roots.add(node);};
+          if(node===hosts[0].shadowRoot&&!entered){
+            entered=true;stack.push('outer');max_depth=Math.max(max_depth,stack.length);
+            try{if(args.after)effect();views=[sliderView,first,second];state.reconcile();boundary('outer-before-return');if(!args.after)effect();}
+            finally{stack.pop();}
+          }else if(node===hosts[1].shadowRoot){
+            stack.push('inner');max_depth=Math.max(max_depth,stack.length);
+            try{if(args.after)effect();state.dispose();boundary('inner-close');if(!args.after)effect();}
+            finally{stack.pop();}
+          }else effect();
+        }
+        disconnect(){
+          if(stack.length)throw Error('Physical disconnect while observation provider is active');
+          this.native.disconnect();this.roots.clear();disconnects++;boundaries.push({phase:'disconnect',depth:stack.length,disconnects});
+        }
+      }
+      try{
+        new Function('data','state','view','MutationObserver',args.script)(data,state,view,OwnedObserver);
+        views=[sliderView,first];callerHandle=requestAnimationFrame(()=>{caller_frames++;callerHandle=null;});
+        const caller_pending_at_cleanup=caller_frames===0;
+        state.reconcile();await new Promise(resolve=>requestAnimationFrame(resolve));
+        return {caller_pending_at_cleanup,caller_frames,entered,max_depth,boundaries,disconnects,observed_roots:observers.reduce((n,o)=>n+o.roots.size,0),sequence:data.sequence,complete:state.sliderCommits.complete()};
+      }finally{if(callerHandle!==null)cancelAnimationFrame(callerHandle);state.dispose?.();for(const observer of observers)observer.native.disconnect();for(const host of hosts)host.remove();}
+    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),after=after))
+    _assert_preexisting_caller_frame(packet, 'caller_frames')
+    assert packet['entered'] and packet['max_depth']==2
+    assert packet['boundaries']==[dict(phase='inner-close',depth=2,disconnects=0),dict(phase='outer-before-return',depth=1,disconnects=0),dict(phase='disconnect',depth=0,disconnects=1)]
+    assert packet['disconnects']==1 and packet['observed_roots']==packet['sequence']==0 and packet['complete']
+    slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+1)
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+    (folder/('observation-timing-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='observation-timing',after_effect=after,**packet)),encoding='utf-8')
+
+
+@pytest.mark.parametrize('shadow',[False,True],ids=['document-css','shadow-css'])
+def test_linked_projection_input_waits_for_imported_css(viewer,shadow,monkeypatch):
+    """The real linked action must await held document/shadow CSS before its single trusted click and baseline."""
+    from playwright.sync_api import Page
+    button=viewer.get_by_role('button',name='Project linked gui',exact=True)
+    held=[];released=[]
+    def intercept(route):
+        held.append(route)
+        viewer.evaluate('()=>{window.linkedProjectionRouteReady=true;}')
+    viewer.route('http://viewer-styles.test/linked-projection.css',intercept)
+    with viewer.expect_request('http://viewer-styles.test/linked-projection.css'):
+        button.evaluate("""(element,shadow)=>{
+          const link=window.linkedProjectionSheet=document.createElement('link');link.rel='stylesheet';link.href='http://viewer-styles.test/linked-projection.css';
+          (shadow?element.getRootNode():document.head).appendChild(link);window.linkedProjectionInputs=[];
+          element.addEventListener('click',event=>linkedProjectionInputs.push({trusted:event.isTrusted,loaded:linkedProjectionSheet.sheet!==null}));
+        }""",shadow)
+    viewer.wait_for_function('()=>window.linkedProjectionRouteReady===true',timeout=5000)
+    assert len(held)==1 and viewer.evaluate('()=>linkedProjectionSheet.sheet===null')
+    original=Page.wait_for_function
+    def release_before_input(page,predicate,*args,**kwargs):
+        if page is viewer and predicate==_PAGE_STYLES_READY and not released:
+            assert viewer.evaluate('()=>linkedProjectionInputs.length')==0
+            assert not viewer.evaluate(_PAGE_STYLES_READY)
+            held[0].fulfill(content_type='text/css',body='button { min-width: 120px; } body { padding-top: 16px; }')
+            released.append(True)
+        return original(page,predicate,*args,**kwargs)
+    monkeypatch.setattr(Page,'wait_for_function',release_before_input)
+    test_linked_projection_observers_update_actual_controls_and_layers(viewer,'gui')
+    assert released==[True]
+    assert viewer.evaluate('()=>linkedProjectionInputs')==[dict(trusted=True,loaded=True)]
