@@ -373,3 +373,23 @@ for(const after of [false,true])test(`R171 scheduler, API and observer failures 
  delete hooks.cancel;extra.api.off=off;observer.disconnect=disconnect;f.state.reconcile();assert.equal(f.frames.size,0);
  assert.deepEqual([...extra.handlers.keys()],['change.caller']);f.state.dispose();assert.equal(observer.observed.size,0);
 });
+
+
+for(const action of ['reconcile','dispose','notify'])for(const after of [false,true])for(const fail of [false,true])
+test(`R172 ticket cancellation fences ${action} reentry ${after?'after':'before'} effect (failure=${fail})`,()=>{
+ const hooks={},f=fixture(hooks),primary=Error('controlled cancellation');f.install();f.observer.notify();
+ let attempts=0,caller=0;add(f.handlers,'change.caller',()=>caller++);
+ hooks.cancel=id=>{
+  attempts++;if(attempts>1)throw Error('recursive cancellation');
+  if(after)f.frames.delete(id);
+  if(action==='notify')f.observer.notify();else f.state[action]();
+  if(fail)throw primary;
+ };
+ if(fail)assert.throws(()=>f.state.reconcile(),e=>e===primary);else f.state.reconcile();
+ assert.equal(attempts,1);delete hooks.cancel;
+ if(action!=='dispose'){
+  f.state.reconcile();drainFrames(f);f.emit('change',3);assert.equal(f.data.sequence,1);
+ }else{f.emit('change',3);assert.equal(f.data.sequence,0);}
+ assert.equal(caller,1);f.state.dispose();assert.equal(f.frames.size,0);
+ assert.deepEqual([...f.handlers.keys()],['change.caller']);assert.ok(f.state.sliderCommits.complete());
+});

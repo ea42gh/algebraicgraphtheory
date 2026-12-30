@@ -82,11 +82,13 @@ const cancelFrame = errors => {
   const ticket = frame;
   if (ticket === null) return;
   ticket.retired = true;
-  if (ticket.acquiring) return;
+  if (ticket.acquiring || ticket.cancelling) return;
+  ticket.cancelling = true;
   try {
     cancelAnimationFrame(ticket.id);
     if (frame === ticket) frame = null;
   } catch (error) {errors.push(error);}
+  finally {ticket.cancelling = false;}
 };
 const releaseObserver = errors => {
   resetPending = true;
@@ -180,7 +182,7 @@ const reconcile = () => {
 const schedule = () => {
   if (disposed || frame !== null) return;
   // Own the ticket before requesting its handle; close can reenter a provider.
-  const ticket = {id:null, retired:false, acquiring:true}, errors = [];
+  const ticket = {id:null, retired:false, acquiring:true, cancelling:false}, errors = [];
   frame = ticket; lifecycle.busy += 1;
   try {
     ticket.id = requestAnimationFrame(() => {

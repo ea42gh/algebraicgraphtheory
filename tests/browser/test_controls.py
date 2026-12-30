@@ -5578,3 +5578,38 @@ def test_r171_native_observer_repair_and_independent_removal(viewer,mode,after,r
         folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
         (folder/('r171-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind='r171',accepted=True,mode=mode,after_effect=after,first=first,second=second,closed=closed)),encoding='utf-8')
     finally:probe.evaluate('p=>p.cleanup()');probe.dispose()
+
+
+@pytest.mark.parametrize('action',['reconcile','dispose','notify'])
+@pytest.mark.parametrize('after',[False,True])
+def test_r172_cancel_reentry_has_one_ticket_owner(viewer,action,after,request):
+    """R172: native cancellation reentry releases once per ticket and preserves callers and healthy controls."""
+    tab(viewer,'General');slider=viewer.get_by_label('Height',exact=True)
+    original=int(float(slider.get_attribute('aria-valuenow')))
+    packet=slider.evaluate("""async(element,args)=>{
+      const root=element.closest('.noUi-target').parentElement,id='cancel_'+crypto.randomUUID().replaceAll('-','');
+      const data={targets:{slider:'height'},revision:0,sequence:0,commit:{},disposed:false},state={};
+      const owner={el:root,children:()=>[{model:{id:'slider',disabled:false},el:root}]},view={model:{id},parent:{parent:owner}};
+      const pending=new Set();let notify,attempts=0,broken=true,caller=0;
+      class OwnedObserver {constructor(fn){notify=fn;this.native=new MutationObserver(fn);}observe(...a){this.native.observe(...a);}disconnect(){this.native.disconnect();}}
+      const request=fn=>{let id=requestAnimationFrame(()=>{pending.delete(id);fn();});pending.add(id);return id;};
+      const cancel=id=>{
+        const effect=()=>{pending.delete(id);cancelAnimationFrame(id);};
+        if(!broken){effect();return;}
+        attempts++;if(args.after)effect();if(attempts>1)throw Error('bounded cancel reentry');
+        if(args.action==='notify')notify();else state[args.action]();if(!args.after)effect();
+      };
+      const install=new Function('data','state','view','MutationObserver','requestAnimationFrame','cancelAnimationFrame',args.script);
+      try{
+        install(data,state,view,OwnedObserver,request,cancel);notify();let message=null;
+        try{state.reconcile();}catch(error){message=error.message;}
+        const before=pending.size;broken=false;state.dispose();const after=pending.size;
+        await new Promise(resolve=>requestAnimationFrame(()=>{caller++;resolve();}));
+        return {attempts,message,before,after,caller,sequence:data.sequence,complete:state.sliderCommits.complete()};
+      }finally{broken=false;state.dispose?.();for(const id of pending)cancelAnimationFrame(id);}
+    }""",dict(script=Path('alg_graphs/alg_graphs/slider_commits.js').read_text(encoding='utf-8'),after=after,action=action))
+    assert packet==dict(attempts=1,message=None,before=1 if action=='reconcile' else 0,after=0,caller=1,sequence=0,complete=True)
+    slider.press('ArrowRight');wait_plot(viewer,'(p,h)=>p._fullLayout.height===h',original+1)
+    from hashlib import sha256
+    folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
+    (folder/('r172-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(dict(kind="r172",action=action,after_effect=after,**packet)),encoding='utf-8')
