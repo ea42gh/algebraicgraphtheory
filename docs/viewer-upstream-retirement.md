@@ -87,3 +87,8 @@ The [R166–R167 review](viewer-r166-r167-review.md) identifies R168–R171: fai
 
 
 R168–R171 retain one live owner across layout calls, fence terminal generations, own exact frame tickets and separate pending observations from confirmed roots. Independent callbacks survive controlled native failures, removal and repair. These corrections add no framework method patch and establish no upstream defect. Retirement still requires supported public release identities, unchanged-value releases, removal/replacement and physical-disposal parity; Python disposal requests remain distinct from native physical acknowledgement. Deferred Panel PR candidates remain saved for later consideration.
+
+
+## R172–R173 scheduler boundary
+
+The frame ticket now fences its own in-flight cancellation. The native scheduler acquisition contract is explicit: return its handle or fail without queuing work. Out-of-contract effect-then-throw wrappers retain logical callback safety but have no physical-completion guarantee without a handle. This closes the two bounded findings without another framework override, a new registry or a changed dependency floor; see [qualification](viewer-r172-r173-results.md). Public release/disposal retirement gates and saved upstream candidates remain unchanged.

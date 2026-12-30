@@ -12,3 +12,8 @@ Run independent minimum/current checks concurrently. Freeze the final source onc
 Record exact revisions, versions, counts, clean frontend/backend receipts, source parity and limitations in [results](viewer-r172-r173-results.md). Push one verified batch to canonical GitLab, synchronize its native GitHub mirror and identify new exact-head Actions separately from the green predecessor. Reassess the 4.7/5 rating. No upstream submission is made.
 
 The immediate findings are one small code fix plus one contract clarification. Target one focused implementation/qualification session; subsequent work should be prioritized by measured performance, the retained camera timeout and platform evidence. Replace the previous broad serial schedule with 1–2 days for maintenance/invariant cleanup, 2–3 days for matched performance/memory work and a capped 1-day camera investigation, then re-estimate from findings. Upstream retirement and platform access remain separate external dependencies.
+
+
+## Completion
+
+The steps were implemented in order as cc90a54 (R172) and 165436e (R173), each after both-stack notebook/browser acceptance. R173 adopts the native handle-or-no-effect acquisition contract and pins existing logical safety outside it; it does not claim support for physically cancelling an unknown handle. Final qualification, publication and rating are recorded in [results](viewer-r172-r173-results.md).

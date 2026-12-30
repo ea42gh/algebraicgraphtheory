@@ -1,15 +1,14 @@
 # Current viewer status
 
 This is the shared contributor entry point from README and AGENTS. For the latest
-corrective work, use the [implementation plan](viewer-r168-r171-plan.md) and
-[validation results](viewer-r168-r171-results.md). The results own exact source
+corrective work, use the [implementation plan](viewer-r172-r173-plan.md) and
+[validation results](viewer-r172-r173-results.md). The results own exact source
 revisions, dependency snapshots, test counts and hosted conclusions;
 this page deliberately does not duplicate those changing values.
 
 The latest [independent review](viewer-r168-r171-review.md) records R168–R171
 findings, the independent rating and an estimate of remaining work. The current
-implementation results record
-which findings are now addressed and the updated assessment. The linked results
+implementation results record which findings are now addressed and the updated assessment. The linked results
 distinguish completed checks for an exact source revision, predecessor evidence,
 and pending hosted runs. Read their recorded source and run status before treating
 checks as qualification. Earlier review reports and remediation results in docs

@@ -89,3 +89,8 @@ This is an engineering estimate, not a quoted schedule. It assumes one engineer 
 For the immediate local code closure and targeted verification, budget **1–2 days**. A focused stabilization pass through the first four packages is approximately **5–11 engineer days** (roughly 1–2 working weeks), with the camera investigation capped and re-estimated if a new cause is found. There is one confirmed small reentry fix and one contract decision, followed by three broader improvement workstreams; there is no evidence for another large queue of user-visible bugs. Private-adapter retirement and deployed-platform release qualification are separate, larger commitments. Counts may grow if measured investigation reveals real defects; no finite review can promise zero remaining bugs.
 
 Recommended order: close the two bounded scheduler findings; freeze the provider contract; finish the exact-head CI audit; measure representative performance/memory and investigate the retained camera timeout; then qualify deployed platforms and retire private adapters only when public parity exists. Keep the saved upstream PR possibilities for later consideration as requested.
+
+
+## Subsequent R172–R173 remediation
+
+The two low-priority findings are addressed in order by [the R172–R173 plan](viewer-r172-r173-plan.md) and [qualification results](viewer-r172-r173-results.md). R172 fences cancellation on its exact ticket. R173 chooses and documents the native scheduler contract, retaining bounded logical safety rather than claiming physical completion for unsupported effect-then-throw wrappers. The review findings and rating above remain dated evidence for 86ecdd8.
