@@ -56,3 +56,18 @@ Fresh independent artifact audits confirm **2,840 Python tests and 69 exact-sour
 Both pinned local root suites also pass 324 cases after the bootstrap/isolation follow-up. All 154 selected source files match committed Git and both verification containers. No viewer code, notebook source, runtime dependency floor or repository permission changed. GitLab bootstrap/parity is verified in configuration and regression tests; no new hosted GitLab runner result is claimed.
 
 The following normal results-only push exercises the report-only path without a skip directive. Its changed file is ordinary Markdown under docs/, while all implementation/test/package/CI inputs remain identical to ab18e68. The documentation-head run is recorded separately after completion; full runtime results above remain attached to their actual source revision. Final rating awaits confirmation of that head check.
+
+
+## Hosted documentation-head proof and final assessment
+
+[Actions 53020683725](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/53020683725), exact **9392027be16addf83302e40496c2d14970192f71**, passed the normal documentation path without a skip directive. `changes`, `documentation` and `viewer-ci` completed successfully; the four heavy job roles were intentionally skipped. The workflow completed successfully and the GitHub Checks API reports `viewer-ci` success on that exact head.
+
+The retained reports both name 9392027, select docs mode, list only docs/documentation-ci-results.md, and contain no validation errors. The full tracked-tree delta from ab18e68 is exactly that results Markdown file. All 149 selected implementation/test/course/package/CI inputs remain identical to the fully qualified code. This head check qualifies the report path; full runtime results remain attached to ab18e68 and are not represented as re-executed on the documentation head.
+
+Observed workflow wall time, from run creation to the final job completion, was **38 seconds for the documentation path**, compared with **2,343 seconds (39 minutes 3 seconds) for the final full path**. These are individual CI workflow observations, including scheduling, not matched viewer-performance benchmarks or latency/memory improvements. Native mirror propagation is separate from workflow runtime.
+
+The following normal results-only publication records this completed proof and must take the same lightweight path. No skip directive, workflow-level path filter or permission/branch-protection change is used. Contributors should use the always-reported `viewer-ci` aggregate if an owner elects to require a check. Manual dispatch still forces the full matrix.
+
+**Overall rating: 4.8/5**, up from 4.7 after both hosted paths are proven. Correctness 4.8, lifecycle/test confidence 4.8, maintainability 4.8, performance evidence 4.6 and compatibility qualification 4.8 average to 4.76. Maintainability improves because manual skip discipline is replaced by a tested classifier, real head validation and a fail-closed aggregate while full code coverage remains intact. This is a genuine process change, not a score increase for repeating unchanged tests.
+
+All planned CI implementation and verification steps are complete. No new correctness fix remains from this task. Representative viewer update/observer p50/p95 and retained-memory budgets, one measured optimization if justified and the bounded camera investigation remain approximately 3–6 focused local Codex hours plus CI/discovered failures. Private API retirement and native Windows/macOS, spoken screen-reader and physical GPU verification remain separate external gates. This work does not claim their completion or a full-release date.
