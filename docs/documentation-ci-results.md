@@ -45,3 +45,14 @@ The audit found a test-harness isolation issue: the CLI regression could inherit
 The new temporary-Git regressions also require Git in the canonical slim Python images. GitHub already prepares Git before checkout; GitLab compatibility jobs now explicitly install Git and CA certificates before the unchanged Python checks. A provider-bootstrap regression guards this requirement. Python dependencies, matrix pins, timeouts and heavy validation commands remain unchanged. The contribution guide records the tool requirement.
 
 The in-flight d19b5f4 test-isolation run selected full mode correctly for its tests-only change. It is superseded by this combined bootstrap/isolation source before completion, not claimed as passing qualification. The completed cfbf203 full-path evidence remains separately labelled. Final-source full and documentation paths still require hosted completion.
+
+
+## Final-source full qualification
+
+[Actions 53014551903](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/53014551903), exact **ab18e6891047f96719b7e57ba32ea53fb6714c04**, completed all **15 jobs successfully**, including the natural `viewer-ci` head check. Classification selected full mode for configuration/test inputs; documentation validated the changed report without errors. The superseded d19b5f4 run is cancelled, not passing evidence.
+
+Fresh independent artifact audits confirm **2,840 Python tests and 69 exact-source notebook executions per stack**, with zero failures/errors/skips, correct pins and no browser extras in the core environments. Source/wheel 2D and 3D smoke/import checks agree on versions and publications [1, 1]; all 35 runtime assets and the 4,611-byte README equal exact Git. Both engines pass 1,134 browser cases per stack (**4,536 total**); full JUnit/frontend/coverage identities agree across all eight 567-case shards, every frontend is closed/error-free, all 16 lifecycle logs are clean, and aggregate coverage matches the hosted summary. Hosted Node 22 confirms 1,075 passed, zero failed/skipped.
+
+Both pinned local root suites also pass 324 cases after the bootstrap/isolation follow-up. All 154 selected source files match committed Git and both verification containers. No viewer code, notebook source, runtime dependency floor or repository permission changed. GitLab bootstrap/parity is verified in configuration and regression tests; no new hosted GitLab runner result is claimed.
+
+The following normal results-only push exercises the report-only path without a skip directive. Its changed file is ordinary Markdown under docs/, while all implementation/test/package/CI inputs remain identical to ab18e68. The documentation-head run is recorded separately after completion; full runtime results above remain attached to their actual source revision. Final rating awaits confirmation of that head check.
