@@ -146,7 +146,7 @@ def test_github_mirror_ci_retains_gitlab_gates_and_pinned_environments():
     mirror = yaml.safe_load((root / ".github/workflows/viewer-ci.yml").read_text(encoding="utf-8"))
     assert set(mirror["on"]) == {"push", "pull_request", "workflow_dispatch"}
     assert mirror["permissions"] == {"contents": "read"}
-    assert set(mirror["jobs"]) == {"compatibility", "browser-interactions", "camera-javascript", "browser-coverage"}
+    assert set(mirror["jobs"]) == {"changes", "documentation", "viewer-ci", "compatibility", "browser-interactions", "camera-javascript", "browser-coverage"}
     expected_browser = [
         {"COMPATIBILITY": row["COMPATIBILITY"], "PYTHON_IMAGE": row["PYTHON_IMAGE"], "BROWSER": engine, "BROWSER_SHARD": shard}
         for row in canonical["browser-interactions"]["parallel"]["matrix"] for engine in row["BROWSER"] for shard in row["BROWSER_SHARD"]
@@ -158,7 +158,7 @@ def test_github_mirror_ci_retains_gitlab_gates_and_pinned_environments():
         if "strategy" in job:
             assert job["strategy"]["fail-fast"] is False
         scripts = "\n".join(step.get("run", "") for step in job["steps"])
-        for command in canonical[name]["script"]:
+        for command in canonical.get(name, {}).get("script", []):
             if command.startswith("apt-get "):
                 continue
             assert command.replace("$CI_COMMIT_SHA", "$GITHUB_SHA") in scripts, (name, command)
@@ -166,7 +166,7 @@ def test_github_mirror_ci_retains_gitlab_gates_and_pinned_environments():
         assert all(re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40}", step["uses"]) for step in actions)
         checkout = next(step for step in actions if step["uses"].startswith("actions/checkout@"))
         assert checkout["with"]["persist-credentials"] is False
-        if "artifacts" in canonical[name]:
+        if "artifacts" in canonical.get(name, {}):
             upload = next(step for step in actions if step["uses"].startswith("actions/upload-artifact@"))
             assert upload["if"] == "always()"
             assert 1 <= upload["with"]["retention-days"] <= 7
@@ -203,8 +203,7 @@ def test_notebook_kernel_can_render_matplotlib_under_its_ipython_version(tmp_pat
         environment[variable] = str(location)
     result = NotebookClient(notebook, timeout=60, kernel_name="python3",
                             resources={"metadata": {"path": str(tmp_path)}}).execute(env=environment)
-    output = next(item["text"] for item in result.cells[0].outputs if item["output_type"] == "stream")
-    record = json.loads(output)
+    record = notebook_stdout_record(result.cells[0].outputs)
     assert Path(record["python"]).resolve() == Path(sys.executable).resolve()
     assert record["png_bytes"] > 0
 
@@ -369,7 +368,7 @@ def test_browser_ci_shards_preserve_timeouts_and_require_complete_source_coverag
     assert '--browser-shard "$BROWSER_SHARD/2"' in scripts and ' -k ' not in scripts and '--collect-only' not in scripts
     assert 'build/browser-coverage/' in canonical['browser-interactions']['artifacts']['paths']
     gate=mirror['jobs']['browser-coverage']
-    assert gate['needs']==['browser-interactions'] and not gate.get('continue-on-error',False)
+    assert gate['needs']==['changes','browser-interactions'] and not gate.get('continue-on-error',False)
     assert canonical['browser-coverage']['needs']==['browser-interactions']
     assert gate['container']['image']==canonical['browser-coverage']['image']
     assert any('check_browser_shards.py' in step.get('run','') for step in gate['steps'])
@@ -404,3 +403,252 @@ def test_r158_notebook_rejects_malformed_or_unbounded_counts(diagnostic_count_re
     """Booleans, nonfinite/count-type errors and inconsistent/overflow histories cannot certify a diagnostic packet."""
     packet=dict(events=[],dropped=0,errors=[],dropped_errors=0);packet.update(changes)
     with pytest.raises(AssertionError):diagnostic_count_reader(packet)
+
+
+
+@pytest.fixture
+def documentation_ci():
+    """Use the real standard-library classifier without optional application imports."""
+    import runpy
+    from pathlib import Path
+    return runpy.run_path(str(Path(__file__).resolve().parents[1]/'scripts/check_ci_changes.py'))
+
+
+@pytest.fixture
+def documentation_git(tmp_path):
+    """Keep history and identity inside a disposable Git repository."""
+    import subprocess
+    repo=tmp_path/'repo';repo.mkdir()
+    def git(*args):
+        return subprocess.check_output(['git',*args],cwd=repo).decode('utf-8').strip()
+    git('init','--object-format=sha1');git('config','user.name','CI test');git('config','user.email','ci-test@example.invalid');git('config','core.autocrlf','false')
+    def write(path,text='Report.\n'):
+        target=repo/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_text(text,encoding='utf-8')
+    def commit(message='test'):
+        git('add','--all');git('commit','-m',message);return git('rev-parse','HEAD')
+    write('docs/report.md');write('README.md');base=commit('baseline')
+    return repo,git,write,commit,base
+
+
+def documentation_push(ci,history,before=None):
+    repo,git,_,_,base=history;head=git('rev-parse','HEAD')
+    return ci['classify'](repo,'push',{'before':before or base,'after':head},head)
+
+
+@pytest.mark.parametrize('path',['docs/report.md','docs/new report.md','docs/nested/report.md'])
+def test_documentation_ci_accepts_only_regular_report_changes(documentation_ci,documentation_git,path):
+    """Added or modified report Markdown takes the light path with a complete scope."""
+    repo,git,write,commit,base=documentation_git;write(path,'Updated.\n');commit()
+    report=documentation_push(documentation_ci,documentation_git)
+    assert report['mode']=='docs' and report['files']==report['docs']==[path]
+    assert documentation_ci['check_documentation'](repo,report)['errors']==[]
+
+
+@pytest.mark.parametrize('path',['README.md','CONTRIBUTING.md','AGENTS.md','pyproject.toml','ci/constraints-current.txt',
+ '.github/workflows/viewer-ci.yml','.gitlab-ci.yml','scripts/check_ci_changes.py','tests/test_course_setup.py',
+ 'alg_graphs/alg_graphs/graph.py','notebooks/lesson.ipynb','docs/script.py','docs/upper.MD','docs/.hidden.md'])
+def test_documentation_ci_retains_full_checks_for_other_inputs(documentation_ci,documentation_git,path):
+    """Code, notebooks, configuration and unknown files cannot suppress the full matrix."""
+    _,_,write,commit,_=documentation_git;write(path,'Modified.\n');commit()
+    assert documentation_push(documentation_ci,documentation_git)['mode']=='full'
+
+
+def test_documentation_ci_push_uses_every_commit_in_range(documentation_ci,documentation_git):
+    """An earlier code commit cannot disappear behind a final report-only commit."""
+    _,_,write,commit,_=documentation_git;write('module.py');commit();write('docs/report.md','Later.\n');commit()
+    report=documentation_push(documentation_ci,documentation_git)
+    assert report['mode']=='full' and report['files']==['docs/report.md','module.py']
+
+
+def test_documentation_ci_pr_uses_merge_base_not_updated_base_tip(documentation_ci,documentation_git):
+    """Unrelated base-branch code changes do not become PR report changes, while PR code is still full."""
+    repo,git,write,commit,base=documentation_git
+    git('checkout','-b','base');write('unrelated.py');tip=commit()
+    git('checkout','-b','reports',base);write('docs/report.md','PR.\n');head=commit()
+    event={'pull_request':{'base':{'sha':tip},'head':{'sha':head}}}
+    report=documentation_ci['classify'](repo,'pull_request',event,head)
+    assert report['mode']=='docs' and report['base']==base and report['files']==['docs/report.md']
+    write('module.py');head=commit();event['pull_request']['head']['sha']=head
+    assert documentation_ci['classify'](repo,'pull_request',event,head)['mode']=='full'
+
+
+@pytest.mark.parametrize('event',['workflow_dispatch','unknown','missing','initial','unavailable','mismatched','empty'])
+def test_documentation_ci_ambiguous_ranges_keep_full_checks(documentation_ci,documentation_git,event):
+    """Manual, invalid and unavailable comparisons fail closed to the full path."""
+    repo,git,write,commit,base=documentation_git;write('docs/report.md','Later.\n');head=commit()
+    payload={'before':base,'after':head};name='push';source=head
+    if event=='workflow_dispatch':name=event
+    elif event=='unknown':name='schedule'
+    elif event=='missing':payload={}
+    elif event=='initial':payload['before']='0'*40
+    elif event=='unavailable':payload['before']='f'*40
+    elif event=='mismatched':source=base
+    elif event=='empty':payload['before']=head
+    assert documentation_ci['classify'](repo,name,payload,source)['mode']=='full'
+
+
+@pytest.mark.parametrize('change',['delete','rename','executable','symlink','binary','non-utf8'])
+def test_documentation_ci_type_and_nontext_changes_keep_full_checks(documentation_ci,documentation_git,change):
+    """Report-looking names cannot disguise removals, executable/type changes or binary data."""
+    repo,git,write,commit,base=documentation_git;path=repo/'docs/report.md'
+    if change=='delete':path.unlink();head=commit()
+    elif change=='rename':git('mv','docs/report.md','docs/moved.md');head=commit()
+    elif change in ('executable','symlink'):
+        if change=='executable':git('update-index','--chmod=+x','docs/report.md')
+        else:
+            blob=git('hash-object','-w','README.md');git('update-index','--cacheinfo','120000,'+blob+',docs/report.md')
+        git('commit','-m',change);head=git('rev-parse','HEAD')
+    else:
+        path.write_bytes(b'bad\0text' if change=='binary' else b'\xff');head=commit()
+    assert documentation_ci['classify'](repo,'push',{'before':base,'after':head},head)['mode']=='full'
+
+
+@pytest.mark.parametrize('path',['/docs/a.md','docs/../a.md','docs/./a.md','docs/a\\b.md','docs/new\nline.md','docs/tab\tname.md'])
+def test_documentation_ci_rejects_noncanonical_paths(documentation_ci,path):
+    """Unsafe or ambiguous filename representations never enter the report whitelist."""
+    assert not documentation_ci['report_path'](path)
+
+
+@pytest.mark.parametrize('content,expected',[
+ ('[existing](../README.md)\n',None),
+ ('[existing](<../README.md>)\n',None),
+ ('[remote](https://example.invalid/path)\n[heading](#local)\n',None),
+ ('Heading\n=======\n',None),
+ ('```python\n[example](missing.md)\n```\n',None),
+ ('[bad](missing.md)\n','missing or outside-repository'),
+ ('[ref]: missing.md\n','missing or outside-repository'),
+ ('<<<<<<< branch\n','conflict'),
+ ('Space. \n','trailing whitespace'),
+ ('No newline','terminal newline'),
+ ('NUL\0byte\n','NUL'),
+])
+def test_documentation_ci_checks_changed_markdown(documentation_ci,documentation_git,content,expected):
+    """Light validation checks common local links and formatting without fetching remote resources."""
+    repo,git,write,commit,_=documentation_git;write('docs/report.md',content);commit()
+    report=documentation_push(documentation_ci,documentation_git)
+    result=documentation_ci['check_documentation'](repo,report)
+    if expected:assert any(expected in e for e in result['errors'])
+    else:assert result['errors']==[]
+
+
+@pytest.mark.parametrize('bad',['source','mode','scope','empty'])
+def test_documentation_ci_rejects_stale_or_incomplete_reports(documentation_ci,documentation_git,bad):
+    """A report artifact cannot authorize another head or omit a changed path."""
+    repo,_,write,commit,_=documentation_git;write('docs/report.md','Changed.\n');commit()
+    report=documentation_push(documentation_ci,documentation_git)
+    if bad=='source':report['source']='0'*40
+    elif bad=='mode':report['mode']='unknown'
+    elif bad=='scope':report['docs']=['docs/other.md']
+    else:report['docs']=report['files']=[]
+    with pytest.raises(ValueError):documentation_ci['check_documentation'](repo,report)
+
+
+@pytest.mark.parametrize('full',['true','false'])
+def test_documentation_ci_gate_requires_exact_successful_path(documentation_ci,full):
+    """A real aggregate head check covers either full validation or intentional documentation skips."""
+    heavy=documentation_ci['HEAVY'];roles=('changes','documentation',*heavy)
+    needs={r:{'result':'skipped' if full=='false' and r in heavy else 'success'} for r in roles}
+    assert documentation_ci['check_gate'](full,needs)==('full' if full=='true' else 'docs')
+    for role in roles:
+        original=needs[role]['result']
+        for status in ('failure','cancelled','skipped','success'):
+            if status==original:continue
+            needs[role]['result']=status
+            with pytest.raises(ValueError):documentation_ci['check_gate'](full,needs)
+        needs[role]['result']=original
+    del needs['changes']
+    with pytest.raises(ValueError):documentation_ci['check_gate'](full,needs)
+    with pytest.raises(ValueError):documentation_ci['check_gate']('',needs)
+
+
+def test_documentation_ci_workflow_always_reports_without_global_filters():
+    """Only heavy jobs are conditional; classification and the aggregate keep a head check on both paths."""
+    from pathlib import Path
+    import yaml
+    workflow=yaml.safe_load((Path(__file__).resolve().parents[1]/'.github/workflows/viewer-ci.yml').read_text())
+    assert all(value is None for value in workflow['on'].values())
+    jobs=workflow['jobs'];assert 'if' not in jobs['changes'] and 'if' not in jobs['documentation']
+    assert jobs['viewer-ci']['if']=='${{ always() }}'
+    assert set(jobs['viewer-ci']['needs'])=={'changes','documentation','compatibility','browser-interactions','camera-javascript','browser-coverage'}
+    for role in ('compatibility','browser-interactions','camera-javascript'):
+        assert jobs[role]['needs']==['changes']
+        assert jobs[role]['if']=="${{ !cancelled() && needs.changes.outputs.full != 'false' }}"
+    assert jobs['browser-coverage']['if']=="${{ success() && needs.changes.outputs.full != 'false' }}"
+    assert next(s for s in jobs['changes']['steps'] if 'uses' in s and s['uses'].startswith('actions/checkout@'))['with']['fetch-depth']==0
+    assert jobs['viewer-ci']['steps'][-1]['env']['CI_NEEDS']=='${{ toJSON(needs) }}'
+    assert jobs['documentation']['env']['CI_FULL']=='${{ needs.changes.outputs.full }}'
+
+
+
+def notebook_stdout_record(outputs):
+    """Keep diagnostics on stderr separate while requiring one valid JSON stdout value."""
+    import json
+    return json.loads(''.join(item['text'] for item in outputs
+                              if item['output_type']=='stream' and item.get('name')=='stdout'))
+
+
+def test_notebook_stdout_record_preserves_json_after_font_cache_diagnostic():
+    """Matplotlib cold-cache stderr must not replace the real notebook JSON result."""
+    outputs=[dict(output_type='stream',name='stderr',text='Matplotlib is building the font cache.\n'),
+             dict(output_type='stream',name='stdout',text='{"png_bytes":'),
+             dict(output_type='stream',name='stdout',text='123}\n')]
+    assert notebook_stdout_record(outputs)==dict(png_bytes=123)
+
+
+@pytest.mark.parametrize('stdout',['','not json','{} trailing'])
+def test_notebook_stdout_record_rejects_missing_or_malformed_json(stdout):
+    """Filtering stderr cannot manufacture a valid output when stdout is absent or invalid."""
+    import json
+    with pytest.raises(json.JSONDecodeError):
+        notebook_stdout_record([dict(output_type='stream',name='stderr',text='{}'),
+                                dict(output_type='stream',name='stdout',text=stdout)])
+
+
+def test_documentation_ci_cli_publishes_output_and_validates_actual_head(documentation_git,tmp_path):
+    """The actual CLI transports a boolean output and source-labelled scope through report and gate jobs."""
+    import json,os,subprocess,sys
+    from pathlib import Path
+    repo,git,write,commit,base=documentation_git;write('docs/report.md','Changed.\n');head=commit()
+    script=Path(__file__).resolve().parents[1]/'scripts/check_ci_changes.py'
+    event=tmp_path/'event.json';event.write_text(json.dumps(dict(before=base,after=head)))
+    report=tmp_path/'changes.json';output=tmp_path/'output.txt';docs=tmp_path/'docs.json'
+    env=os.environ.copy();env.update(GITHUB_EVENT_PATH=str(event),GITHUB_EVENT_NAME='push',GITHUB_SHA=head,GITHUB_OUTPUT=str(output))
+    def run(*args):
+        return subprocess.run([sys.executable,'-I','-S',str(script),*args],cwd=repo,env=env,capture_output=True,text=True)
+    assert run('classify','--report',str(report)).returncode==0
+    assert output.read_text()=='full=false\n'
+    env['CI_FULL']='true';assert run('docs','--report',str(report),'--output',str(docs)).returncode!=0
+    env['CI_FULL']='false'
+    assert run('docs','--report',str(report),'--output',str(docs)).returncode==0
+    assert json.loads(docs.read_text())==dict(source=head,mode='docs',checked_files=['docs/report.md'],errors=[])
+    env['CI_FULL']='false';env['CI_NEEDS']=json.dumps({r:dict(result='success' if r in ('changes','documentation') else 'skipped') for r in ('changes','documentation','compatibility','browser-interactions','camera-javascript','browser-coverage')})
+    assert run('gate').returncode==0
+    env['CI_FULL']='true';assert run('gate').returncode!=0
+    write('docs/report.md','[missing](missing.md)\n');bad_head=commit()
+    event.write_text(json.dumps(dict(before=base,after=bad_head)));env['GITHUB_SHA']=bad_head;env['CI_FULL']='false'
+    assert run('classify','--report',str(report)).returncode==0
+    assert run('docs','--report',str(report),'--output',str(docs)).returncode!=0
+    assert any('missing' in error for error in json.loads(docs.read_text())['errors'])
+
+
+
+def test_documentation_ci_pr_report_tracks_synthetic_merge_source(documentation_ci,documentation_git):
+    """PR scope uses the topic diff while artifact provenance names the actual merge checkout."""
+    repo,git,write,commit,base=documentation_git
+    git('checkout','-b','target');write('base-module.py');tip=commit()
+    git('checkout','-b','topic',base);write('docs/report.md','Topic.\n');head=commit()
+    git('checkout','target');git('merge','--no-ff','topic','-m','synthetic merge');source=git('rev-parse','HEAD')
+    event={'pull_request':{'base':{'sha':tip},'head':{'sha':head}}}
+    report=documentation_ci['classify'](repo,'pull_request',event,source)
+    assert report['mode']=='docs' and report['source']==source and report['head']==head and report['base']==base
+    assert documentation_ci['check_documentation'](repo,report)['errors']==[]
+
+
+
+def test_documentation_ci_binary_to_text_still_requires_full_checks(documentation_ci,documentation_git):
+    """Both sides of a Markdown change must be plain text for the report-only path."""
+    repo,git,write,commit,_=documentation_git
+    (repo/'docs/report.md').write_bytes(b'old\0binary');before=commit()
+    write('docs/report.md','Now text.\n');head=commit()
+    report=documentation_ci['classify'](repo,'push',dict(before=before,after=head),head)
+    assert report['mode']=='full'

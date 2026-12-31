@@ -1,0 +1,31 @@
+# Documentation CI results
+
+Implementation and local verification are complete. Follow the [plan](documentation-ci-plan.md) and [CI contract](documentation-ci.md). Hosted full and report-only results will be recorded separately at their exact source revisions. No head status is claimed before its run completes.
+
+## Implemented behavior
+
+GitHub now classifies complete Git push ranges and PR merge-base diffs. The report-only whitelist accepts added/modified ordinary, non-executable UTF-8 Markdown under docs/. Both sides must be text; removals, renames, type changes, binary/symlink/executable content, other paths and unavailable/empty comparisons retain full validation. Manual dispatch always selects full qualification. Inputs are passed as Git argument arrays with NUL-delimited paths, not interpolated into shell commands or limited to an API file page.
+
+`changes` and `documentation` retain source-labelled artifacts. The documentation checker validates UTF-8, conflicts outside fenced examples, newline/trailing whitespace and common local inline/reference links; it does not fetch external links, validate every Markdown construct/anchor or inspect incoming links from unchanged files. The documentation job rejects source mismatch and disagreement between the classification output and artifact.
+
+The always-running `viewer-ci` aggregate requires the exact selected successful role set. Full mode retains the existing two Python endpoints, eight browser shards, Node suites, coverage receipts, pins, timeouts and evidence. Documentation mode requires successful classification/validation and intentionally skipped heavy jobs. Failed, cancelled, missing or unexpected results cannot yield green. No global workflow path filter, continue-on-error, status spoofing or skip directive is added. GitLab keeps its existing full pipeline and shared heavy-role parity tests remain in force.
+
+Branch protection is unchanged. An owner may choose the stable aggregate as a required check; requiring every conditional matrix job is not the recommended configuration. A docs-head success qualifies that documentation path, not a fresh runtime matrix. The full implementation result stays source-labelled.
+
+## Local verification and findings resolved
+
+Both pinned core stacks pass the full **2,839-test Python suite**, zero failures/errors/skips, followed by a focused recheck of the strengthened CLI failure probe. That probe executes with `-I -S`, verifying standard-library-only operation without project/site-package imports. Both stacks also pass 70 notebook/template metadata checks. Runtime dependencies, viewer code and notebook sources are unchanged.
+
+Regression histories cover report edits/additions, code/README/CI/dependency/package/notebook and mixed multi-commit pushes, PR-only/merge-base and synthetic merge provenance, missing/zero/unavailable bases, manual dispatch, empty ranges, deletions/renames, symlink/executable/binary changes on both sides, noncanonical paths, local links/formatting, stale/malformed scope, output/artifact mismatch, gate dependency failures/cancellation and real CLI exit behavior. Existing canonical/mirror parity assertions retain every shared full command and environment.
+
+Initial tests revealed a fixture no-op for README and a case-insensitive Windows filename collision; both fixture errors were corrected. The initial focused Linux run had 54 passes and one fixture failure per stack. Those logs are retained. The final focused and full checks pass without skips or timeout changes.
+
+The initial host suite exposed a pre-existing cold Matplotlib font-cache diagnostic preceding notebook stdout JSON. The existing kernel smoke test now joins stdout streams specifically, preserving strict JSON, actual PNG rendering and interpreter assertions. Four focused regressions reject missing/malformed stdout and verify stderr separation. The host cold-kernel/reader selection passes all five cases.
+
+The initial minimum full suite passed 2,836 cases. The initial current suite had 2,835 passes and one pre-existing probabilistic community-label assertion failure: independent draws may be equal. The invalid inequality is replaced by a controlled sampler regression checking provider arguments, explicit node order and input-copy behavior. Production graph code is unchanged. Final full suites pass 2,839 cases on each stack (7,083 minimum/7,072 current existing dependency warnings). These failures were corrected and retained as evidence, not hidden by retries or skips.
+
+Generated logs, JUnit and local report checks remain ignored under `build/quality/documentation-ci` and corresponding container paths. The implementation is published normally so its workflow/script/test changes must trigger full hosted validation. After that passes, a normal results-only commit will verify the lightweight path and real aggregate head status.
+
+## Assessment checkpoint
+
+Baseline overall rating remains 4.7/5 pending hosted proof of both routes. Automating head checks is a genuine process improvement; it is not evidence of faster viewer updates or native-platform acceptance. Performance/memory budgets, remaining private integrations and external platform/AT/GPU verification remain separate gates. No upstream submission or repository permission change is made.

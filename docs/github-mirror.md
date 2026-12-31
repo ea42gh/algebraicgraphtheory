@@ -48,13 +48,19 @@ both repositories. SSH deploy keys can be revoked from GitHub repository Setting
 key when necessary. Local origin remains GitLab; the github remote is available
 for inspecting the mirror.
 
-## Twelve required Actions jobs
+## Full validation and aggregate head status
 
-[viewer-ci.yml](../.github/workflows/viewer-ci.yml) ports the existing GitLab
-pipeline without changing the root dependency constraints or test commands:
+[viewer-ci.yml](../.github/workflows/viewer-ci.yml) retains the existing GitLab
+full validation roles without changing dependency constraints or test commands.
+The [documentation CI contract](documentation-ci.md) adds a narrow report-only
+path and an always-running `viewer-ci` aggregate head check. Manual dispatch and
+code/input changes retain the full matrix:
 
 | Job | Coverage |
 | --- | --- |
+| changes | Source-labelled complete Git change classification |
+| documentation | Changed report Markdown checks on both validation paths |
+| viewer-ci | Always-reported aggregate head check for the selected path |
 | compatibility x minimum/current | Full Python suites, source notebooks, all notebook executions, source/wheel builds and isolated package smoke |
 | browser-interactions x minimum/current x Chromium/WebKit x two shards | Complete partition of the real-browser suite, strict frontend/backend errors, camera/accessibility controls and acknowledged server shutdown |
 | browser-coverage | Exact-source receipt validation: all selected cases passed once, no omissions, skips, duplicate cases or incomplete shards |
@@ -64,7 +70,8 @@ Python jobs retain the exact version/digest-pinned Linux container images and
 constraints used by GitLab. Runtime packages are installed from the root. Git and
 CA certificates are prepared before checkout inside the slim containers. Matrix
 fail-fast is disabled so an endpoint failure cannot cancel the other endpoints.
-No allow-failure or compatibility skips are added. A newer push on the same ref
+Full mode retains every compatibility case and treats failures as blocking.
+Report-only mode intentionally skips heavy jobs under the aggregate contract. A newer push on the same ref
 cancels a superseded run, keeping the latest-source result authoritative.
 
 Actions use read-only contents permission, commit-pinned checkout/upload-artifact/download-artifact

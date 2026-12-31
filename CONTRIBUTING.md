@@ -215,3 +215,9 @@ unfinished release owner. Unit checks must cover unprintable exceptions and
 cancellation during string conversion; native checks must prove actual listener
 absence and surviving caller handlers after repair. A formatted message or a
 JSHandle disposal call alone is not native cleanup acknowledgement.
+
+
+For report-only changes under docs/, use normal commits without CI skip directives.
+The [documentation CI contract](docs/documentation-ci.md) explains the lightweight
+checks and the `viewer-ci` aggregate. Code, notebooks, README/package description,
+dependencies, packaging and CI changes retain full validation.

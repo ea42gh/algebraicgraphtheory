@@ -267,9 +267,8 @@ def test_assign_node_community_labels():
     G_custom = assign_node_community_labels(G, community_labels=["Red", "Blue", "Green"])
     assert all(G_custom.nodes[n]['community'] in ["Red", "Blue", "Green"] for n in G_custom.nodes())
 
-    # ✅ Test that different runs give different labels (randomization check)
-    G_labeled_2 = assign_node_community_labels(G, num_communities=3)
-    assert any(G_labeled.nodes[n]['community'] != G_labeled_2.nodes[n]['community'] for n in G_labeled.nodes())
+    # Sampling may legitimately repeat a draw; copy behavior must still hold.
+    assert all('community' not in G.nodes[n] for n in G.nodes())
 
     # ✅ Test empty graph (should return as-is)
     G_empty = nx.Graph()
@@ -494,3 +493,19 @@ def test_shortest_paths_report_mixed_exact_float_accumulation_overflow():
     graph=nx.DiGraph();graph.add_edge(0,1,cost=10**400);graph.add_edge(1,2,cost=.5)
     with pytest.raises(ValueError,match='distances must remain finite'):
         compute_shortest_paths(graph,0,weight='cost')
+
+
+
+def test_assign_node_community_labels_maps_sampler_order_without_mutating_input(monkeypatch):
+    """A controlled draw verifies sampling and explicit node ordering without a probabilistic inequality."""
+    import alg_graphs.graphproperties as properties
+    nodes=['third',5,9,'second',2];graph=nx.Graph();graph.add_nodes_from(nodes)
+    draw=[3,1,2,3,1];calls=[]
+    def choices(labels,*,k):
+        calls.append((labels,k));return draw
+    monkeypatch.setattr(properties.random,'choices',choices)
+    result=assign_node_community_labels(graph,num_communities=3)
+    assert calls==[([1,2,3],len(nodes))]
+    assert result is not graph and list(result)==nodes
+    assert [result.nodes[n]['community'] for n in nodes]==draw
+    assert all('community' not in graph.nodes[n] for n in nodes)

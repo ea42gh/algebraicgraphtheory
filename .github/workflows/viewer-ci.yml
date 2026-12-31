@@ -1,4 +1,4 @@
-# GitLab remains canonical; keep matrices and gates aligned.
+# GitLab retains the full pipeline; shared heavy jobs remain aligned.
 name: Viewer compatibility and browser checks
 'on':
   push: null
@@ -17,6 +17,57 @@ env:
   PYTHONUNBUFFERED: '1'
   MPLBACKEND: Agg
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.classify.outputs.full }}
+    steps:
+    - name: Check out complete comparison history
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Classify changed inputs
+      id: classify
+      run: python3 scripts/check_ci_changes.py classify
+    - name: Retain source-labelled classification
+      if: always()
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      with:
+        name: ci-changes
+        path: build/ci-changes.json
+        retention-days: 7
+        if-no-files-found: error
+  documentation:
+    name: documentation
+    needs:
+    - changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - name: Check out documentation head
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - name: Read exact-source change scope
+      uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+      with:
+        name: ci-changes
+        path: build
+    - name: Validate changed report Markdown
+      run: python3 scripts/check_ci_changes.py docs
+    - name: Retain documentation results
+      if: always()
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      with:
+        name: ci-documentation
+        path: build/ci-documentation.json
+        retention-days: 7
+        if-no-files-found: error
+    env:
+      CI_FULL: ${{ needs.changes.outputs.full }}
   compatibility:
     name: compatibility (${{ matrix.COMPATIBILITY }})
     runs-on: ubuntu-24.04
@@ -35,36 +86,48 @@ jobs:
       COMPATIBILITY: ${{ matrix.COMPATIBILITY }}
     steps:
     - name: Prepare checkout tools
-      run: |-
-        apt-get update
-        apt-get install -y --no-install-recommends git ca-certificates
+      run: 'apt-get update
+
+        apt-get install -y --no-install-recommends git ca-certificates'
     - name: Check out mirrored source
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         persist-credentials: false
     - name: Run required checks
-      run: |-
-        mkdir -p build/compatibility
+      run: 'mkdir -p build/compatibility
+
         python -m pip install -c "ci/constraints-${COMPATIBILITY}.txt" setuptools wheel
+
         python -m pip install --no-build-isolation -c "ci/constraints-${COMPATIBILITY}.txt" -e ".[dev,notebooks]"
+
         python -m pip check
+
         python -m pip freeze --all > build/compatibility/installed.txt
+
         python -m pytest tests alg_graphs/tests --junitxml=build/compatibility/pytest.xml
+
         python scripts/check_notebooks.py
+
         python scripts/check_notebooks.py --execute
+
         python -m build --no-isolation
-        python scripts/check_package.py --constraints "ci/constraints-${COMPATIBILITY}.txt"
+
+        python scripts/check_package.py --constraints "ci/constraints-${COMPATIBILITY}.txt"'
     - name: Retain verification and failure evidence
       if: always()
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
         name: compatibility-${{ matrix.COMPATIBILITY }}
-        path: |-
-          build/compatibility/
+        path: 'build/compatibility/
+
           dist/
-          build/executed/
+
+          build/executed/'
         retention-days: 7
         if-no-files-found: warn
+    needs:
+    - changes
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' }}
   browser-interactions:
     name: browser-interactions (${{ matrix.COMPATIBILITY }}, ${{ matrix.BROWSER }}, shard ${{ matrix.BROWSER_SHARD }})
     runs-on: ubuntu-24.04
@@ -113,36 +176,47 @@ jobs:
       BROWSER_SHARD: ${{ matrix.BROWSER_SHARD }}
     steps:
     - name: Prepare checkout tools
-      run: |-
-        apt-get update
-        apt-get install -y --no-install-recommends git ca-certificates libatomic1
+      run: 'apt-get update
+
+        apt-get install -y --no-install-recommends git ca-certificates libatomic1'
     - name: Check out mirrored source
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         persist-credentials: false
     - name: Run required checks
-      run: |-
-        python -m pip install -c "ci/constraints-${COMPATIBILITY}.txt" setuptools wheel
+      run: 'python -m pip install -c "ci/constraints-${COMPATIBILITY}.txt" setuptools wheel
+
         python -m pip install --no-build-isolation -c "ci/constraints-${COMPATIBILITY}.txt" -c ci/constraints-browser.txt -e ".[dev,notebooks,browser]"
+
         python -m pip check
+
         python -m playwright install --with-deps chromium --only-shell
+
         if [ "$BROWSER" = webkit ]; then python -m playwright install --with-deps webkit; fi
+
         mkdir -p build/browser
+
         python -m pip freeze --all > build/browser/installed.txt
-        python -m pytest tests/browser --ui --browser "$BROWSER" --browser-shard "$BROWSER_SHARD/2" --tracing retain-on-failure --screenshot only-on-failure --output build/browser --junitxml=build/browser.xml
+
+        python -m pytest tests/browser --ui --browser "$BROWSER" --browser-shard "$BROWSER_SHARD/2" --tracing retain-on-failure --screenshot only-on-failure --output build/browser --junitxml=build/browser.xml'
     - name: Retain verification and failure evidence
       if: always()
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
         name: browser-interactions-${{ matrix.COMPATIBILITY }}-${{ matrix.BROWSER }}-${{ matrix.BROWSER_SHARD }}
-        path: |-
-          build/browser/
+        path: 'build/browser/
+
           build/browser-accessibility/
+
           build/browser-proof/
+
           build/browser-server.log
+
           build/browser-server-logs/
+
           build/browser.xml
-          build/browser-coverage/
+
+          build/browser-coverage/'
         retention-days: 7
         if-no-files-found: warn
     - name: Retain shard coverage receipt
@@ -153,6 +227,9 @@ jobs:
         path: build/browser-coverage/
         retention-days: 7
         if-no-files-found: error
+    needs:
+    - changes
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' }}
   camera-javascript:
     name: camera-javascript
     runs-on: ubuntu-24.04
@@ -161,19 +238,22 @@ jobs:
       image: node:22
     steps:
     - name: Prepare checkout tools
-      run: |-
-        apt-get update
-        apt-get install -y --no-install-recommends git ca-certificates
+      run: 'apt-get update
+
+        apt-get install -y --no-install-recommends git ca-certificates'
     - name: Check out mirrored source
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         persist-credentials: false
     - name: Run required checks
-      run: node --test alg_graphs/tests/camera_pane.test.cjs alg_graphs/tests/benchmark_browser.test.cjs alg_graphs/tests/accessibility.test.cjs
-        alg_graphs/tests/slider_commits.test.cjs alg_graphs/tests/viewport.test.cjs
+      run: node --test alg_graphs/tests/camera_pane.test.cjs alg_graphs/tests/benchmark_browser.test.cjs alg_graphs/tests/accessibility.test.cjs alg_graphs/tests/slider_commits.test.cjs alg_graphs/tests/viewport.test.cjs
+    needs:
+    - changes
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' }}
   browser-coverage:
     name: browser-coverage
     needs:
+    - changes
     - browser-interactions
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -181,9 +261,9 @@ jobs:
       image: python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
     steps:
     - name: Prepare checkout tools
-      run: |-
-        apt-get update
-        apt-get install -y --no-install-recommends git ca-certificates
+      run: 'apt-get update
+
+        apt-get install -y --no-install-recommends git ca-certificates'
     - name: Check out mirrored source
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
@@ -204,3 +284,26 @@ jobs:
         path: build/browser-coverage/summary.json
         retention-days: 7
         if-no-files-found: warn
+    if: ${{ success() && needs.changes.outputs.full != 'false' }}
+  viewer-ci:
+    name: viewer-ci
+    needs:
+    - changes
+    - documentation
+    - compatibility
+    - browser-interactions
+    - camera-javascript
+    - browser-coverage
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - name: Check out aggregate validator
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        persist-credentials: false
+    - name: Require the complete selected validation path
+      env:
+        CI_FULL: ${{ needs.changes.outputs.full }}
+        CI_NEEDS: ${{ toJSON(needs) }}
+      run: python3 scripts/check_ci_changes.py gate
