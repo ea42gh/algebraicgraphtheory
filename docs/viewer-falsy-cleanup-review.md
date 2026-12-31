@@ -1,5 +1,49 @@
 # Review of falsy-value cleanup preservation
 
+## Review of results-only CI skip at 9a2f0e2
+
+Reviewed exact **9a2f0e22dde1ed3ee8ae236b9a75ed16cadeaf83**, the falsy-value fix and qualification results, against the [plan](viewer-falsy-cleanup-plan.md). The latest three full runs are complete and successful: 52874993636 at 6339bbc, 52869366845 at c9ce6ba, and 52862746298 at 8147ad8. The skipped documentation head has **zero check runs**, not a new successful check set. No Actions run is currently pending on the reviewed branch.
+
+**No new cleanup defect, regression or runtime hack was found.** The explicit presence flag, catch boundary and exact-value rethrow meet the plan. All seven scalar regressions remain sensitive to the preceding truthiness bug; the native zero case retains Error/no-primary behavior, complete resource attempts and actual observer-disconnection assertions. The controlled helper compilation and source-literal extraction remain test instrumentation. No private framework override, API change, global policy patch, retried input or production exception suppression was introduced.
+
+### Assessment of the skip decision
+
+The single skip was reasonable as a **bounded publication exception**, with these independently checked conditions:
+
+| Condition | Observed evidence |
+| --- | --- |
+| Fully successful implementation qualification first | Run 52874993636 completed all 12 jobs at 6339bbc, run_attempt=1. |
+| Inert publication delta | `git diff 6339bbc 9a2f0e2` changes only docs/viewer-falsy-cleanup-results.md: 13 added lines. |
+| Tested inputs unchanged | All 148 selected implementation/test/course/package/CI inputs match qualified Git, the worktree and both verified containers. Full tracked-tree comparison additionally shows no other file changed. |
+| Results tied to the actual tested commit | Results explicitly name 6339bbc and do not claim a separate run for 9a2f0e2. |
+| No merge operation bypassed | No open PR exists on this branch. API reports main and the feature branch unprotected and returns no repository rulesets; no settings or permissions were modified. |
+
+GitHub explicitly supports [commit-message skip directives](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs). It also warns that skipped workflows can leave required PR checks pending and block merging. Consequently this choice does **not** make the documentation head green, transfer the parent's statuses, or establish that a future protected merge can proceed. Before a merge that requires head checks, produce the required unskipped run on the intended head. Repository governance remains an owner decision; the current unprotected mirror settings are observations, not a recommendation to remove protection.
+
+The completed qualification was not skipped: every planned implementation check ran and passed before the results-only skip. The skip changed commit-trigger behavior for this publication, while the workflow definition and tested code/configuration remained unchanged. This distinction matters more than calling the choice either an optimization or a hack.
+
+Do not extend this exception to changed runtime, tests, notebooks, dependencies, packaging, README/package description, CI configuration, unresolved failures or unverified inputs. Documentation changes containing executable/build inputs also require their relevant checks. Manually skipping reports can be justified here, but it should not become an unchecked default merely because a path starts with docs/.
+
+For frequent report-only publications, an always-reporting lightweight CI path would be preferable: classify the change, check relevant documentation, run the full matrix for tested-input changes, and provide an explicit aggregate status for the head. This avoids dependence on manual skip discipline and preserves useful merge signals. It is optional CI-process work, not a fix required to validate the current implementation. No workflow/protection setting is changed by this review.
+
+### Qualification and regression audit
+
+The completed artifacts still support **2,775 Python tests and 69 exact-source executed notebooks per stack**, correct pins/core isolation and source/wheel smoke checks. Browser evidence comprises **4,536 cases** across eight 567-case shards, with full JUnit IDs equal to frontend and exact-source selected/passed coverage IDs; clean frontends, lifecycle logs and aggregate coverage remain verified. The published counts belong to 6339bbc, not to the skipped head.
+
+Fresh review checks pass all **1,075 JavaScript tests**, the **40-case isolated cleanup matrix**, the truthiness sensitivity control, and **171 browser-configuration tests on each pinned core stack** (10 current and 23 minimum existing dependency warnings). Healthy cleanup preserves all seven shipped primary values; isolated truthiness preserves only the Error case. The matrix also verifies signed zero, Symbol/object identity, both flag states, successful cleanup, zero caller handles and falsy secondary errors. No new browser interaction or full-runtime execution is relabelled as fresh review work.
+
+Plan comparison: explicit primary presence, all seven fast regressions, representative native zero, both-stack notebook/browser verification, source/cleanup provenance and publication are complete. No required planned test was omitted by the later publication skip. Existing private viewer integrations remain retirement debt; no new Panel, Plotly or HoloViews defect is established and no upstream submission is prepared.
+
+### Rating and work estimate
+
+**4.7/5 overall**, unchanged (correctness 4.8, lifecycle/test confidence 4.8, maintainability 4.7, performance evidence 4.6, compatibility qualification 4.8; mean 4.74). The skip was transparent and scope-checked, but it supplies no new head CI status or performance/platform evidence. It does not justify a higher score. No code correctness or cleanup fix is outstanding from this review.
+
+Remaining substantive local work is unchanged: representative update/observer p50/p95 and retained-memory budgets (45–90 focused Codex minutes), one bounded measured optimization if justified (1–3 hours), and the retained camera timeout investigation (60-minute cap): **3–6 focused local hours**, plus CI/discovered failures. Optional automation replacing manual report skips adds **45–90 minutes plus CI qualification**; if chosen, allow roughly **4–8 hours combined**. This optional process work is not a new mandatory runtime remediation queue.
+
+Native Windows/macOS controls, spoken screen readers, physical GPU lifecycle and public adapter availability remain external gates without a reliable local Codex completion estimate. These budgets are neither billing estimates nor a guaranteed release deadline. More cleanup permutations or repeated unchanged full matrices would not address the remaining rating limits.
+
+## Earlier qualification review
+
 ## Current qualification review
 
 Reviewed exact **c9ce6ba977f8f47102885031617f54cb3e9301fb**, against the fully qualified 8147ad8 source and the [falsy-cleanup plan](viewer-falsy-cleanup-plan.md). The detailed implementation analysis below remains applicable: this intervening range changes documentation only. This update changes no production, tests, notebooks, dependencies or CI.
