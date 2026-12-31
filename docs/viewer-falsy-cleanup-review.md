@@ -1,5 +1,38 @@
 # Review of falsy-value cleanup preservation
 
+## Current qualification review
+
+Reviewed exact **c9ce6ba977f8f47102885031617f54cb3e9301fb**, against the fully qualified 8147ad8 source and the [falsy-cleanup plan](viewer-falsy-cleanup-plan.md). The detailed implementation analysis below remains applicable: this intervening range changes documentation only. This update changes no production, tests, notebooks, dependencies or CI.
+
+**No new defect, regression, blocking coverage gap or runtime hack was found.** The explicit hasPrimary flag remains independent of the thrown value at every call site. The catch boundary correctly records thrown undefined, and the helper still attempts every release before choosing exact primary rethrow or secondary aggregation. The seven scalar regressions use an explicit thrown flag and Object.is, avoiding false acceptance for undefined or NaN. Native Error/no-primary/zero histories and notebook boolean-presence checks retain the same contract.
+
+The completed qualification claims withstand a further evidence audit:
+
+| Claim | Rechecked evidence |
+| --- | --- |
+| Both dependency stacks | 2,775 Python tests per stack, zero failures/errors/skips; correct Python and dependency pins. |
+| Notebook execution | 69 notebooks per stack; exact source cells, every nonempty code cell executed, no error output. All executed language-version metadata agrees with 3.12.16 or 3.15.3 as appropriate. |
+| Package/import scope | Source/wheel 2D and 3D smoke agreement, publications [1, 1], 35 runtime assets and 4,611-byte README equal exact qualified Git; core environment lacks browser extras. |
+| Browser execution | All 4,536 full JUnit node IDs equal the corresponding frontend IDs and exact-source selected/passed coverage IDs, not merely matching case counts or name suffixes. |
+| Browser cleanup/coverage | Eight shards of 567 cases, 4,536 closed/error-free frontends, 16 clean lifecycle logs; complete disjoint source-qualified coverage and matching hosted aggregate summary. |
+| Source continuity | All 148 selected implementation/test/course/package/CI inputs match qualified Git, current Git, worktree and both containers; 8147ad8 to c9ce6ba differs only in documentation. |
+
+This review reran all **1,075 JavaScript tests**, the **40-case isolated cleanup matrix**, the truthiness sensitivity control and **171 browser-configuration tests on each pinned core stack**. Everything passes. Minimum reports 23 existing dependency warnings and current 10. Healthy helper preserves all seven shipped primary values while the isolated truthiness version preserves only the Error case. The matrix additionally covers signed zero, Symbol/object identity, both presence-flag states, successful cleanup, zero caller handles and falsy secondary errors. These isolated controls remain ignored review evidence, not newly claimed shipped acceptance cases.
+
+No new browser interaction or full runtime execution is relabelled as fresh: the completed hosted artifact audit qualifies 8147ad8, whose relevant inputs are identical to the documentation follow-up.
+
+[Actions 52869366845](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52869366845) targets c9ce6ba and is **still in progress** at this checkpoint. Hosted Node 22 has passed; both core jobs and all eight browser shards are active, with no failed completed job. Its eventual artifact qualification remains separate from the fully green [52862746298](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52862746298) at 8147ad8. The earlier cancellation at b2b3ab5 remains supersession, not a passing run or code failure. Keep this documentation-only review local to avoid cancelling the active run.
+
+Plan comparison: explicit failure presence, seven fast regressions, representative native zero, both-stack notebook/browser verification, provenance audit and publication are all complete for the implementation. The fresh documentation-head run is the only pending CI checkpoint; it does not reopen a correctness remediation queue. The earlier detailed pending checkpoints below are historical and are superseded by this section and the [completed qualification results](viewer-falsy-cleanup-results.md#completed-hosted-qualification-and-review-publication).
+
+No new private Panel override, global policy change, forced input, retry, timeout increase or production exception suppression was introduced. Trusted test-helper compilation, source-literal extraction and controlled providers remain bounded test instrumentation. The previously removed CSS decorated-test coupling/class-wide interception remain retired. Existing owner/view/shadow/noUi, camera, tab and Plotly integrations remain tracked private-API debt. No new Panel, Plotly or HoloViews defect is established, and no upstream submission is prepared.
+
+**Rating: 4.7/5 overall.** Correctness 4.8, lifecycle/test confidence 4.8, maintainability 4.7, performance evidence 4.6 and compatibility qualification 4.8 average to 4.74. Completed hosted evidence supports the stronger compatibility confidence already recorded; repeating an audit does not justify another score increase. Representative latency/memory budgets, private integrations and native-platform/AT/GPU verification remain the meaningful limits.
+
+**Work estimate:** zero confirmed correctness fixes remain from this review; the falsy-helper task is complete. Next useful work is matched update/observer p50/p95 and retained-memory budgets (45–90 focused Codex minutes), one bounded measured optimization if justified (1–3 hours), and the retained camera timeout investigation (60-minute cap): approximately **3–6 focused local hours**, plus CI and discovered failures. This excludes unbounded upstream/API and deployed-platform dependencies and is not a release date or billing estimate. Further speculative cleanup permutations are not recommended. Native Windows/macOS controls, spoken screen readers and physical GPU behavior still require external access and verification.
+
+## Earlier implementation review
+
 Reviewed exact **8147ad852142a02ace2d05347e7dbdfa2bf656e8**, implementation 9a458e9, against b2b3ab5 and the [plan](viewer-falsy-cleanup-plan.md). The [results](viewer-falsy-cleanup-results.md) retain source-qualified implementation evidence. This review changes documentation only.
 
 ## Findings and verdict
