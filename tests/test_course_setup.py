@@ -612,7 +612,8 @@ def test_documentation_ci_cli_publishes_output_and_validates_actual_head(documen
     script=Path(__file__).resolve().parents[1]/'scripts/check_ci_changes.py'
     event=tmp_path/'event.json';event.write_text(json.dumps(dict(before=base,after=head)))
     report=tmp_path/'changes.json';output=tmp_path/'output.txt';docs=tmp_path/'docs.json'
-    env=os.environ.copy();env.update(GITHUB_EVENT_PATH=str(event),GITHUB_EVENT_NAME='push',GITHUB_SHA=head,GITHUB_OUTPUT=str(output))
+    summary=tmp_path/'summary.md'
+    env=os.environ.copy();env.update(GITHUB_EVENT_PATH=str(event),GITHUB_EVENT_NAME='push',GITHUB_SHA=head,GITHUB_OUTPUT=str(output),GITHUB_STEP_SUMMARY=str(summary))
     def run(*args):
         return subprocess.run([sys.executable,'-I','-S',str(script),*args],cwd=repo,env=env,capture_output=True,text=True)
     assert run('classify','--report',str(report)).returncode==0
@@ -623,6 +624,7 @@ def test_documentation_ci_cli_publishes_output_and_validates_actual_head(documen
     assert json.loads(docs.read_text())==dict(source=head,mode='docs',checked_files=['docs/report.md'],errors=[])
     env['CI_FULL']='false';env['CI_NEEDS']=json.dumps({r:dict(result='success' if r in ('changes','documentation') else 'skipped') for r in ('changes','documentation','compatibility','browser-interactions','camera-javascript','browser-coverage')})
     assert run('gate').returncode==0
+    assert summary.read_text()=='Viewer CI passed: docs validation.\n'
     env['CI_FULL']='true';assert run('gate').returncode!=0
     write('docs/report.md','[missing](missing.md)\n');bad_head=commit()
     event.write_text(json.dumps(dict(before=base,after=bad_head)));env['GITHUB_SHA']=bad_head;env['CI_FULL']='false'

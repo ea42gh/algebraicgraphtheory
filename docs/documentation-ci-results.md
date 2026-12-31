@@ -29,3 +29,12 @@ Generated logs, JUnit and local report checks remain ignored under `build/qualit
 ## Assessment checkpoint
 
 Baseline overall rating remains 4.7/5 pending hosted proof of both routes. Automating head checks is a genuine process improvement; it is not evidence of faster viewer updates or native-platform acceptance. Performance/memory budgets, remaining private integrations and external platform/AT/GPU verification remain separate gates. No upstream submission or repository permission change is made.
+
+
+## First hosted full-path proof
+
+[Actions 53007608728](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/53007608728), exact **cfbf20343a64d48e01b305c06a8602df08f54fab**, completed all **15 jobs successfully**, including the natural `viewer-ci` head check. Classification selected full mode for ten changed paths; documentation checked all five reports with zero errors. No commit-message skip was used.
+
+Downloaded artifacts independently confirm **2,839 Python tests and 69 exact-source executed notebooks per stack**, correct pins/core isolation and source/wheel smoke checks. All 35 runtime assets and the 4,611-byte README equal exact Git. Both engines pass 1,134 browser cases per stack (**4,536 total**); all eight 567-case shards have closed/error-free frontends, clean lifecycle logs and complete source-qualified aggregate coverage. Hosted Node 22 confirms 1,075 passed. This is fresh full-source qualification, not an inference from the prior viewer run.
+
+The audit found a test-harness isolation issue: the CLI regression could inherit the hosted step-summary filename. Actual aggregate statuses and coverage were correct, but the probe should not append its simulated documentation result to a compatibility job summary. The fixture now redirects GITHUB_STEP_SUMMARY to its own temporary file and asserts that file's exact contents, matching its already-isolated output/event/report paths. Focused CLI checks pass on both stacks. This tests-only follow-up deliberately triggers another full matrix; it is not misclassified as documentation. The lightweight publication demonstration follows that qualification.
