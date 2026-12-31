@@ -68,3 +68,8 @@ The falsy-value follow-up is complete: remove the previous 15–30-minute helper
 The next substantive work remains representative update/observer p50/p95 and retained-memory budgets (45–90 focused Codex minutes), one bounded measured optimization if justified (1–3 hours), and the retained camera timeout investigation (60-minute cap). Allow roughly **3–6 focused local Codex hours**, plus CI or newly discovered defects. Avoid competing heavy work during matched benchmarks. This estimate excludes an unknown number of upstream/API and deployed-platform dependencies and is not a guaranteed release deadline or billing estimate.
 
 Native Windows/macOS controls, spoken screen readers, physical GPU lifecycle and public adapter availability remain external gates without a reliable local Codex completion estimate. Exact-head CI qualification, representative performance/memory evidence and supported integration/platform verification are the useful path toward 4.8–5.0. More falsy-value permutations alone would not meaningfully improve that rating.
+
+
+## Completed Actions follow-up
+
+The [implementation results](viewer-falsy-cleanup-results.md#completed-hosted-qualification-and-review-publication) now record all 12 jobs successful at exact 8147ad8, with independent audits of both core stacks, 69 notebooks per stack, all 4,536 browser executions and aggregate coverage. No failure required a fix. The pending checkpoint and local-publication deferral above are historical; publish review commit 20d7400 with the qualification documentation. Overall rating remains 4.7/5, with compatibility confidence improved. Production and test inputs are unchanged by this follow-up.

@@ -43,3 +43,26 @@ There are zero remaining confirmed runtime fixes or test-helper fixes from this 
 ## Exact committed source
 
 Implementation/test/notebook source is **9a458e9d92a7f8aefdcb28093c6fb430a45ee299**. All 148 selected files match exact committed Git and both verified containers after normalized text comparison; the notebook is output-cleared and runtime/package/CI are unchanged from b2b3ab5. The following qualification commit changes this documentation only. Publish the pending review, implementation and qualification as one batch to canonical GitLab and synchronize the native GitHub mirror. Final-source hosted qualification remains pending.
+
+
+## Completed hosted qualification and review publication
+
+[Actions 52862746298](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/52862746298), exact **8147ad852142a02ace2d05347e7dbdfa2bf656e8**, is complete with **all 12 jobs successful**. No failures required a code fix, rerun, skip, timeout adjustment or test relaxation.
+
+Downloaded artifacts were audited independently:
+
+| Qualification | Minimum | Current |
+| --- | --- | --- |
+| Python suite | 2,775 passed | 2,775 passed |
+| Exact-source notebook executions | 69 | 69 |
+| Chromium browser cases | 1,134 passed | 1,134 passed |
+| WebKit browser cases | 1,134 passed | 1,134 passed |
+| Source/wheel 2D and 3D smoke/import checks | Passed | Passed |
+
+Both Python reports have zero failures/errors/skips. Notebook audits require exact original cells, every nonempty code cell executed and no error output. Both core environments use their expected Python/dependency pins and have no browser extras. Source/wheel smoke checks agree on versions and publication counts [1, 1]; all 35 packaged runtime assets and the 4,611-byte README match exact reviewed Git on both stacks.
+
+All eight browser shards pass 567 cases each: **4,536 total**, zero failures/errors/skips. All 4,536 frontend receipts match actual JUnit identities and are closed/error-free; all 16 retained lifecycle logs are clean. The repository's exact-source coverage validator accepts all eight receipts, and its output matches the hosted aggregate summary. The hosted Node 22 log independently confirms **1,075 passed**, zero failures/skips. This completes qualification of the falsy-value cleanup source, including its preceding CSS/observation changes.
+
+The local review commit **20d7400** and this qualification commit change documentation only. All 148 selected runtime/test/course/packaging/CI inputs match the reviewed Git, current worktree and previously verified containers. Publish both commits together to canonical GitLab, then synchronize the native GitHub mirror. Any new Actions run triggered by the documentation push is separate from the completed exact-source evidence above; do not relabel it as already completed.
+
+Reassessment: **4.7/5 overall**. Correctness 4.8, lifecycle/test confidence 4.8, maintainability 4.7, performance evidence 4.6 and compatibility qualification 4.8 average to 4.74. Completed hosted qualification raises compatibility confidence from 4.7 to 4.8; the rounded overall score remains 4.7. Representative latency/memory budgets, existing private integrations and native-platform/AT/GPU verification still limit release confidence. There are zero confirmed correctness fixes remaining from this review; the next useful substantive work is the previously bounded profiling and camera investigation. Generated qualification evidence remains ignored under `build/quality/falsy-cleanup-hosted`.
