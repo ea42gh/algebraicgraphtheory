@@ -221,3 +221,6 @@ For report-only changes under docs/, use normal commits without CI skip directiv
 The [documentation CI contract](docs/documentation-ci.md) explains the lightweight
 checks and the `viewer-ci` aggregate. Code, notebooks, README/package description,
 dependencies, packaging and CI changes retain full validation.
+
+The CI classifier and temporary-history regressions require the Git executable.
+Both compatibility-provider bootstraps install it before running Python checks.

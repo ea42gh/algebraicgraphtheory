@@ -654,3 +654,15 @@ def test_documentation_ci_binary_to_text_still_requires_full_checks(documentatio
     write('docs/report.md','Now text.\n');head=commit()
     report=documentation_ci['classify'](repo,'push',dict(before=before,after=head),head)
     assert report['mode']=='full'
+
+
+
+def test_compatibility_ci_installs_git_for_history_regressions():
+    """Both providers must supply Git before the new temporary-history regression tests run."""
+    from pathlib import Path
+    import yaml
+    root=Path(__file__).resolve().parents[1]
+    canonical=yaml.safe_load((root/'.gitlab-ci.yml').read_text())
+    assert canonical['compatibility']['script'][:2]==['apt-get update','apt-get install -y --no-install-recommends git ca-certificates']
+    mirror=yaml.safe_load((root/'.github/workflows/viewer-ci.yml').read_text())
+    assert 'git ca-certificates' in mirror['jobs']['compatibility']['steps'][0]['run']

@@ -38,3 +38,10 @@ Baseline overall rating remains 4.7/5 pending hosted proof of both routes. Autom
 Downloaded artifacts independently confirm **2,839 Python tests and 69 exact-source executed notebooks per stack**, correct pins/core isolation and source/wheel smoke checks. All 35 runtime assets and the 4,611-byte README equal exact Git. Both engines pass 1,134 browser cases per stack (**4,536 total**); all eight 567-case shards have closed/error-free frontends, clean lifecycle logs and complete source-qualified aggregate coverage. Hosted Node 22 confirms 1,075 passed. This is fresh full-source qualification, not an inference from the prior viewer run.
 
 The audit found a test-harness isolation issue: the CLI regression could inherit the hosted step-summary filename. Actual aggregate statuses and coverage were correct, but the probe should not append its simulated documentation result to a compatibility job summary. The fixture now redirects GITHUB_STEP_SUMMARY to its own temporary file and asserts that file's exact contents, matching its already-isolated output/event/report paths. Focused CLI checks pass on both stacks. This tests-only follow-up deliberately triggers another full matrix; it is not misclassified as documentation. The lightweight publication demonstration follows that qualification.
+
+
+## Provider bootstrap follow-up
+
+The new temporary-Git regressions also require Git in the canonical slim Python images. GitHub already prepares Git before checkout; GitLab compatibility jobs now explicitly install Git and CA certificates before the unchanged Python checks. A provider-bootstrap regression guards this requirement. Python dependencies, matrix pins, timeouts and heavy validation commands remain unchanged. The contribution guide records the tool requirement.
+
+The in-flight d19b5f4 test-isolation run selected full mode correctly for its tests-only change. It is superseded by this combined bootstrap/isolation source before completion, not claimed as passing qualification. The completed cfbf203 full-path evidence remains separately labelled. Final-source full and documentation paths still require hosted completion.
