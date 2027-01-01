@@ -1,0 +1,53 @@
+# Review of semantic Markdown and parenthesized link corrections
+
+Reviewed exact source: **a5dad81603fc6043db0c50230bd5ce9635046a15**, including DCI-1 (393b2f5) and DCI-2 (237e9db). Compare the [ordered plan](documentation-ci-remediation-plan.md), [implementation results](documentation-ci-remediation-results.md), [routing contract](documentation-ci.md) and [preceding review](documentation-ci-review.md). This review does not implement further changes.
+
+## Findings and remaining limitations
+
+**No new high/medium-severity defect or regression was found in the two corrections.** The current semantic consumers are protected, the original broken-label reproduction now requires full checks, and the aggregate contract remains fail-closed. Two low-severity maintenance items remain:
+
+1. **The Markdown extractor still has known false positives and omissions outside its tested subset.** At scripts/check_ci_changes.py:159, the link-prefix regex misses nested bracket labels and interprets an escaped opening bracket as a real link. Destination entities are not decoded; at line 129, Python Unicode whitespace handling truncates a valid destination containing a non-breaking space. A 20-case independent MarkdownIt comparison on each stack matches 16 cases and exposes the same four residual categories before and after the correction. None is a newly introduced regression. Nested labels can hide a missing link; entities/non-breaking spaces can falsely reject an existing target; escaped label syntax can falsely report a link where the renderer has none. These syntaxes follow [CommonMark](https://spec.commonmark.org/0.31.2/), so the documented incomplete-renderer limitation must not be mistaken for full Markdown correctness.
+
+   Keep this as bounded documentation-QA debt, rather than a viewer/runtime blocker. If broader Markdown acceptance is required, add renderer-backed regressions and either deliberately extend the supported subset or use a pinned Markdown parser only in the lightweight CI job. The latter revisits the plan's standard-library/no-install goal and should account for startup cost. Do not silently expand the current validator's conformance claim. Anchor, remote-link, incoming-reference and complete-renderer guarantees remain outside scope.
+
+2. **The semantic regression reuses a test through a module-global filename patch.** At tests/test_course_setup.py:722, the fixture temporarily changes the test module's `__file__` so the actual R140 function reads a disposable repository. This is a test-only expedient, with pytest-owned restoration; the current tests do not leak the replacement or alter production behavior. It nevertheless couples the new test to another test's globals and call signature. A small future cleanup can extract a pure status-contract helper accepting an explicit root and have both tests call it, while preserving the original failure-before/fix-after sensitivity.
+
+The explicit semantic-input inventory is documented maintenance policy, not automatic dependency inference. It correctly covers the API inventory, status page and all five currently navigated destinations. New consumers must declare their inputs. This is a remaining responsibility, not an unprotected current consumer found by this review.
+
+## Classification and head gate
+
+All seven inputs remain in generic changed-Markdown QA while selecting full CI. Docs-mode artifacts naming protected inputs are rejected. The consumer-inventory test reads the actual status role targets instead of only repeating the seven path constants. Changing the status page itself forces full CI before that inventory test runs.
+
+A fresh temporary-Git probe commits a semantic API change and then an ordinary report change: classification covers both commits and remains full. A forged docs-mode artifact is rejected, and a full-mode gate given skipped heavy roles is rejected. Another history changes a status target to a live, unprotected page: generic QA succeeds, classification remains full, and the actual consumer-inventory test fails as intended. These checks complement the committed push/PR, R140, CLI, source-provenance and role-result regressions.
+
+The aggregate/workflow did not change in this remediation. Failed/cancelled/missing roles cannot become a green aggregate. Unavailable ranges and unsupported file types still force full checks. No workflow path filter, skip directive, continue-on-error, status spoofing, new write permission or branch-protection change was introduced. A head check is distinct from owner-configured required-check policy.
+
+## Parser and tests
+
+The iterative depth counter correctly distinguishes nested destination parentheses from the closing inline-link delimiter. Escaped punctuation does not alter depth; angle destinations preserve spaces; whitespace separates optional titles; reference and inline forms share the same scanner. No recursive parser, arbitrary depth cap, renderer dependency or viewer API change was added. Existing path resolution and repository containment still reject missing/outside targets.
+
+The 45 committed regression cases are substantive: seven semantic paths on both events, actual target inventory, both actual R140 entrypoints, nested/escaped/encoded destinations, title variants, same-line links, excluded code/fences and real missing/outside targets. Earlier logs retain 17 semantic failures and 15 parser failures before their respective fixes. Fresh review runs pass **109 focused cases per stack**, with 13 minimum-stack warnings and none on current. Those counts include existing CI/provider/CLI/format checks, not 109 newly added tests.
+
+The separate review corpus compares the old parser from 393b2f5 with current code and independent renderer output for 20 cases per stack. It covers query/anchor parentheses, escaped angle punctuation, literal unmatched escaped parentheses and mixed links in addition to committed examples. No previously renderer-correct case becomes incorrect. The four residual categories above are reproduced rather than inferred. Ignored evidence is under build/quality/documentation-ci-remediation-review/: parser-current/minimum.json, semantic-probes.json, targeted-current/minimum.log and their probe scripts/temporary Git history.
+
+The preceding full local qualification remains **2,885 Python tests per stack**, zero failures/errors/skips; eight rendered Chromium/WebKit navigation cases total; 69 notebook structure checks plus template per stack; and 156 exact Git/source inputs matched in both containers. This review reran focused tests and new probes, not the whole suite, browsers or all notebook executions. The only difference between implementation source 237e9db and published a5dad81 is the final CI results Markdown. No viewer code, notebook source, dependency pins or package runtime assets changed.
+
+## Plan and hack assessment
+
+Steps 1 and 2 were implemented and committed in the requested order, with failing regressions first and both-stack checks. Step 3 has local qualification, documentation, canonical push, review-commit inclusion, native mirror synchronization and verified full routing. **Hosted full completion is still pending at this review snapshot**, as is a new post-correction report-only hosted demonstration; neither is claimed as complete. Existing positive docs-route/gate regressions pass. Avoid another branch push while full qualification is running, because concurrency cancels superseded runs.
+
+The active shortcuts in this change are the maintained semantic path set, the bounded custom Markdown extractor and the test-only `__file__` patch. The first is explicit CI policy with a drift regression; the latter two carry the low-severity debt described above. They are repository-owned policy/test/parser choices, not workarounds for Panel, Plotly or HoloViews bugs. No new private framework override, runtime monkeypatch, swallowed projection error, sleep/retry workaround or upstream PR need was introduced.
+
+## GitHub Actions snapshot
+
+[Actions 53060706630](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/53060706630), exact a5dad81, is **in progress**. Classification, documentation and camera-javascript jobs are successful. Both compatibility jobs and all eight browser shards are still running, with no reported failure in the checked snapshot. Browser coverage and viewer-ci await their dependencies; the exact-head Checks API has no successful viewer-ci check yet. A predecessor's green check does not qualify this head.
+
+The downloaded source-labelled classification selects **full** for the complete f29c63a-to-a5dad81 publication range. The downloaded documentation report names a5dad81, checks the four changed Markdown files and reports no errors. Completed JavaScript job success is verified; gh run view does not yet expose its logs while the overall run is active, so this snapshot does not claim a fresh audited JavaScript test count. The previous fully green hosted source is still ab18e68 ([Actions 53014551903](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/53014551903)).
+
+## Rating and work estimate
+
+**4.8/5, provisional until the exact-source hosted full run completes.** The original two defects are fixed and supported by meaningful regression sensitivity and both-stack local qualification. The review found no new mandatory fix within the documented CI contract. The low-severity parser/test-coupling debt and existing representative performance/platform evidence gaps prevent a 5-star assessment.
+
+Required work for this bounded remediation is now hosted completion and any concrete failure it uncovers, followed by a normal report-only publication proof when it will not cancel the full run. There is no newly justified lifecycle rewrite or additional required code-fix sequence. Prior full CI took about 39 minutes total; it is an observation, not a remaining-time guarantee or test-performance improvement.
+
+Optional parser hardening and the pure test-helper cleanup are approximately **1-2 focused Codex hours**, plus full hosted qualification if implemented. The separately planned viewer performance/camera work remains approximately **3-6 focused hours**. Thus the active required coding estimate is still 3-6 hours; choosing both optional improvements makes approximately 4-8 focused hours, with CI/mirror waits and discovered failures additional. Native Windows/macOS, spoken screen-reader, physical GPU and upstream/private-adapter retirement gates depend on external verification and have no reliable implementation-only deadline. Higher ratings should follow removal of concrete uncertainty and measured evidence, not another repetition of unchanged suites.
