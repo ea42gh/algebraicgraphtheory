@@ -209,12 +209,11 @@ def test_notebook_kernel_can_render_matplotlib_under_its_ipython_version(tmp_pat
 
 
 
-@pytest.mark.parametrize('entrypoint',['AGENTS.md','README.md'])
-def test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint):
+def _assert_current_status_inventory(root,entrypoint):
     """Contributors must reach the same current plan/results/review through live local links, independent of historical counts."""
     import re
     from pathlib import Path
-    root=Path(__file__).resolve().parents[1]
+    root=Path(root).resolve()
     def links(path):
         return [(label.casefold(), target) for label,target in re.findall(r'\[([^\]]+)\]\(([^)]+)\)',path.read_text(encoding='utf-8'))]
     targets=[target for label,target in links(root/entrypoint) if label=='current viewer status']
@@ -229,6 +228,13 @@ def test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint):
         destination=(status.parent/destinations[0]).resolve()
         destination.relative_to(root)
         assert destination.is_file(),(entrypoint,role,destination)
+
+
+@pytest.mark.parametrize('entrypoint',['AGENTS.md','README.md'])
+def test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint):
+    """The real contributor tree must satisfy the same explicit-root contract as disposable routing histories."""
+    from pathlib import Path
+    _assert_current_status_inventory(Path(__file__).resolve().parents[1],entrypoint)
 
 
 @pytest.fixture
@@ -706,8 +712,8 @@ def test_documentation_ci_protects_actual_markdown_consumers(documentation_ci):
 
 
 @pytest.mark.parametrize('entrypoint',['README.md','AGENTS.md'])
-def test_documentation_ci_routes_actual_status_contract_failure_to_full_checks(documentation_ci,documentation_git,monkeypatch,entrypoint):
-    """DCI-1: generic link QA cannot authorize skipping the actual R140 test after its required label breaks."""
+def test_documentation_ci_routes_actual_status_contract_failure_to_full_checks(documentation_ci,documentation_git,entrypoint):
+    """DCI-1: generic link QA cannot authorize skipping the shared R140 contract after its required label breaks."""
     import re
     from pathlib import Path
     root=Path(__file__).resolve().parents[1]
@@ -720,13 +726,11 @@ def test_documentation_ci_routes_actual_status_contract_failure_to_full_checks(d
     for name in ['README.md','AGENTS.md']:
         write(name,(root/name).read_text(encoding='utf-8'))
     base=commit()
-    monkeypatch.setitem(test_r140_contributor_entrypoints_resolve_one_current_status.__globals__,
-                        '__file__',str(repo/'tests/test_course_setup.py'))
-    test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint)
+    _assert_current_status_inventory(repo,entrypoint)
     assert '[implementation plan]' in text
     write('docs/viewer-status.md',text.replace('[implementation plan]','[plan]'));commit()
     with pytest.raises(AssertionError,match='implementation plan'):
-        test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint)
+        _assert_current_status_inventory(repo,entrypoint)
     report=documentation_push(documentation_ci,documentation_git,before=base)
     assert documentation_ci['check_documentation'](repo,report)['errors']==[]
     assert report['mode']=='full'
@@ -889,3 +893,29 @@ def test_documentation_ci_parser_tooling_is_pinned_and_isolated():
     assert 'build/docs-ci/bin/python scripts/check_ci_changes.py docs' in commands
     assert 'python3 scripts/check_ci_changes.py classify' in [step.get('run','') for step in jobs['changes']['steps']]
     assert 'python3 scripts/check_ci_changes.py gate' in [step.get('run','') for step in jobs['viewer-ci']['steps']]
+
+
+@pytest.mark.parametrize('entrypoint',['README.md','AGENTS.md'])
+@pytest.mark.parametrize('as_string',[False,True])
+def test_documentation_ci_status_helper_isolates_explicit_roots(tmp_path,entrypoint,as_string):
+    """Test ownership: alternating valid/broken roots cannot depend on or mutate the importing module filename."""
+    original_file=__file__
+    roles=['implementation plan','validation results','independent review','dependency compatibility','historical handoffs']
+    roots=[]
+    for name in ['valid','broken']:
+        root=tmp_path/name;(root/'docs').mkdir(parents=True)
+        for page in ['README.md','AGENTS.md']:
+            (root/page).write_text('[Current viewer status](docs/viewer-status.md)\n',encoding='utf-8')
+        links=[]
+        for index,role in enumerate(roles):
+            target='target-'+str(index)+'.md'
+            (root/'docs'/target).write_text('# Evidence\n',encoding='utf-8')
+            label='plan' if name=='broken' and role=='implementation plan' else role
+            links.append('['+label+']('+target+')')
+        (root/'docs/viewer-status.md').write_text('\n'.join(links)+'\n',encoding='utf-8')
+        roots.append(str(root) if as_string else root)
+    _assert_current_status_inventory(roots[0],entrypoint)
+    with pytest.raises(AssertionError,match='implementation plan'):
+        _assert_current_status_inventory(roots[1],entrypoint)
+    _assert_current_status_inventory(roots[0],entrypoint)
+    assert __file__==original_file

@@ -13,3 +13,11 @@ Of 24 new parser/tooling cases, **14 failed and 10 passed before the fix**. Afte
 The small install adds dependency/network startup to the documentation job. This is an explicit tradeoff to remove the custom lexer, not a viewer-performance improvement or a new runtime download. Missing/corrupt tooling fails validation. Source-labelled hosted timing is pending; no new light-path wall-time figure is claimed.
 
 Evidence remains under ignored build/quality/documentation-ci-parser/: parser-before.log, parser-current/minimum.log, install-current/minimum.log and cli-current/minimum.log. Test-root cleanup, full both-stack qualification and publication are pending at this checkpoint.
+
+## Explicit-root status contract
+
+The existing R140 inventory assertions now live in a single test helper accepting a Path/string root. The real-tree R140 cases and disposable routing histories call that same helper. The module-global __file__ patch and cross-test invocation are removed; the production classifier is unchanged by this refactor.
+
+All four new independent-root cases fail before the helper exists and pass after extraction. They alternate valid/broken/valid roots for README and AGENTS, accept Path/string inputs, and assert that the importing module filename is unchanged. Broken-label routing sensitivity remains intact. **139 focused cases pass per stack** (13 minimum warnings; none on current), including the original R140 entrypoint cases and all parser/CI regressions. Root editable installs were refreshed from pyproject.toml under their existing constraints; both pip checks report no broken requirements and no runtime version was upgraded.
+
+Evidence: helper-before.log and helper-current/minimum.log. Full qualification and exact-source publication follow below after completion.
