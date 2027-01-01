@@ -615,7 +615,8 @@ def test_documentation_ci_cli_publishes_output_and_validates_actual_head(documen
     summary=tmp_path/'summary.md'
     env=os.environ.copy();env.update(GITHUB_EVENT_PATH=str(event),GITHUB_EVENT_NAME='push',GITHUB_SHA=head,GITHUB_OUTPUT=str(output),GITHUB_STEP_SUMMARY=str(summary))
     def run(*args):
-        return subprocess.run([sys.executable,'-I','-S',str(script),*args],cwd=repo,env=env,capture_output=True,text=True)
+        flags=['-I'] if args[0]=='docs' else ['-I','-S']
+        return subprocess.run([sys.executable,*flags,str(script),*args],cwd=repo,env=env,capture_output=True,text=True)
     assert run('classify','--report',str(report)).returncode==0
     assert output.read_text()=='full=false\n'
     env['CI_FULL']='true';assert run('docs','--report',str(report),'--output',str(docs)).returncode!=0
@@ -795,3 +796,96 @@ def test_documentation_ci_parenthesized_missing_or_outside_links_still_fail(docu
     write('docs/report.md',text);commit()
     errors=documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git))['errors']
     assert len(errors)==1 and errors[0].endswith('local link '+target)
+
+
+@pytest.mark.parametrize('text,filename',[
+    ('[outer [inner]](note(v1).md)\n','note(v1).md'),
+    (r'[outer \[inner\]](note(v1).md)'+'\n','note(v1).md'),
+    ('[v](note&#40;v1&#41;.md)\n','note(v1).md'),
+    ('[v](note&amp;v1.md)\n','note&v1.md'),
+    ('[v](note\u00a0(v1).md)\n','note\u00a0(v1).md'),
+    ('[v][r]\n\n[r]: note&#40;v1&#41;.md\n','note(v1).md'),
+    ('[v][r]\n\n[r]: note\u00a0(v1).md\n','note\u00a0(v1).md'),
+    ('[real](note(v1).md "example [fake](missing.md)")\n','note(v1).md'),
+    (r'\\[real](note(v1).md)'+'\n','note(v1).md'),
+    ('![outer [inner]](note(v1).md)\n','note(v1).md'),
+])
+def test_documentation_ci_commonmark_targets_resolve_without_false_failures(documentation_ci,documentation_git,text,filename):
+    """Parser retirement: nested labels, entity references, NBSP, title text and image sources follow rendered semantics."""
+    from urllib.parse import unquote,urlsplit
+    repo,git,write,commit,_=documentation_git
+    write('docs/'+filename,'# Existing\n');base=commit()
+    write('docs/report.md',text);commit()
+    targets=list(documentation_ci['markdown_targets'](text))
+    assert len(targets)==1 and unquote(urlsplit(targets[0][1]).path)==filename
+    assert documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git,before=base))['errors']==[]
+
+
+@pytest.mark.parametrize('text',[
+    r'\[v](missing(v1).md)'+'\n',
+    r'\\\[v](missing(v1).md)'+'\n',
+    '\x60[v](missing(v1).md)\x60\n',
+    '\x60\x60\x60markdown\n[v](missing(v1).md)\n\x60\x60\x60\n',
+    '    [v](missing(v1).md)\n',
+])
+def test_documentation_ci_nonlinks_do_not_create_dependencies(documentation_ci,documentation_git,text):
+    """Parser retirement: odd escape parity and inline/fenced/indented code must not invent missing dependencies."""
+    repo,git,write,commit,_=documentation_git
+    write('docs/report.md',text);commit()
+    assert list(documentation_ci['markdown_targets'](text))==[]
+    assert documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git))['errors']==[]
+
+
+@pytest.mark.parametrize('text',[
+    '[outer [inner]](missing(v1).md)\n',
+    '[v](missing&#40;v1&#41;.md)\n',
+    '[v](missing\u00a0(v1).md)\n',
+    '![image](missing(v1).md)\n',
+    '[v][r]\n\n[r]: missing&#40;v1&#41;.md\n',
+    '[unused]: missing(v1).md\n',
+    '[v](&#46;&#46;/&#46;&#46;/outside(v1).md)\n',
+])
+def test_documentation_ci_commonmark_missing_targets_still_fail(documentation_ci,documentation_git,text):
+    """Parser retirement: decoded/nested/image/unused-reference targets retain missing-file and containment failures."""
+    repo,git,write,commit,_=documentation_git
+    write('docs/report.md',text);commit()
+    errors=documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git))['errors']
+    assert len(errors)==1 and 'missing or outside-repository' in errors[0]
+
+
+def test_documentation_ci_checks_repeated_reference_target_once(documentation_ci,documentation_git):
+    """Parser retirement: repeated use and its reference definition produce one actionable missing-target diagnostic."""
+    repo,git,write,commit,_=documentation_git
+    text='[a][r] [b][r]\n\n[r]: missing(v1).md\n'
+    write('docs/report.md',text);commit()
+    assert list(documentation_ci['markdown_targets'](text))==[(3,'missing(v1).md')]
+    errors=documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git))['errors']
+    assert len(errors)==1
+
+
+def test_documentation_ci_parser_tooling_is_pinned_and_isolated():
+    """Parser retirement: the two-wheel lock must agree with root dev metadata, both stacks and the isolated docs command."""
+    import re,tomllib
+    from pathlib import Path
+    from packaging.requirements import Requirement
+    import yaml
+    root=Path(__file__).resolve().parents[1]
+    metadata=tomllib.loads((root/'pyproject.toml').read_text(encoding='utf-8'))
+    dev=[Requirement(value) for value in metadata['project']['optional-dependencies']['dev']]
+    parser=next(req for req in dev if req.name=='markdown-it-py')
+    locked={}
+    for line in (root/'ci/requirements-docs.txt').read_text(encoding='utf-8').splitlines():
+        if not line or line.startswith('#'):continue
+        assert re.fullmatch(r'[a-z-]+==[0-9.]+ --hash=sha256:[0-9a-f]{64}',line)
+        requirement=Requirement(line.split()[0]);version=next(iter(requirement.specifier)).version
+        locked[requirement.name]=version
+    assert set(locked)=={'markdown-it-py','mdurl'} and locked['markdown-it-py'] in parser.specifier
+    for stack in ['minimum','current']:
+        requirements=(root/('ci/constraints-'+stack+'.txt')).read_text(encoding='utf-8').splitlines()
+        for name,version in locked.items():assert name+'=='+version in requirements
+    jobs=yaml.safe_load((root/'.github/workflows/viewer-ci.yml').read_text())['jobs']
+    commands=[step.get('run','') for step in jobs['documentation']['steps']]
+    assert 'python3 -m venv build/docs-ci\nbuild/docs-ci/bin/python -m pip install --only-binary=:all: --require-hashes -r ci/requirements-docs.txt' in commands
+    assert 'build/docs-ci/bin/python scripts/check_ci_changes.py docs' in commands
+    assert 'python3 scripts/check_ci_changes.py classify' in [step.get('run','') for step in jobs['changes']['steps']]
+    assert 'python3 scripts/check_ci_changes.py gate' in [step.get('run','') for step in jobs['viewer-ci']['steps']]

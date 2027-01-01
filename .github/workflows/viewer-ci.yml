@@ -56,8 +56,12 @@ jobs:
       with:
         name: ci-changes
         path: build
+    - name: Prepare isolated documentation tooling
+      run: |-
+        python3 -m venv build/docs-ci
+        build/docs-ci/bin/python -m pip install --only-binary=:all: --require-hashes -r ci/requirements-docs.txt
     - name: Validate changed report Markdown
-      run: python3 scripts/check_ci_changes.py docs
+      run: build/docs-ci/bin/python scripts/check_ci_changes.py docs
     - name: Retain documentation results
       if: always()
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

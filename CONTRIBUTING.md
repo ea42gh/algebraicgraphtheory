@@ -224,3 +224,8 @@ dependencies, packaging and CI changes retain full validation.
 
 The CI classifier and temporary-history regressions require the Git executable.
 Both compatibility-provider bootstraps install it before running Python checks.
+
+Documentation QA uses the root dev markdown-it-py requirement. The lightweight
+GitHub job installs only ci/requirements-docs.txt into its own venv; classification
+and gating remain standard-library-only. Keep that hash lock aligned with root
+metadata and both stack constraints when updating the parser.
