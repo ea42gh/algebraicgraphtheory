@@ -729,3 +729,69 @@ def test_documentation_ci_routes_actual_status_contract_failure_to_full_checks(d
     report=documentation_push(documentation_ci,documentation_git,before=base)
     assert documentation_ci['check_documentation'](repo,report)['errors']==[]
     assert report['mode']=='full'
+
+
+@pytest.mark.parametrize('destination,filename',[
+    ('note(v1).md','note(v1).md'),
+    ('note(one(two(three))).md','note(one(two(three))).md'),
+    (r'note\(v1\).md','note(v1).md'),
+    (r'note\(v1.md','note(v1.md'),
+    (r'note\[v1\].md','note[v1].md'),
+    ('<note(v1).md>','note(v1).md'),
+    ('<note version(v1).md>','note version(v1).md'),
+    ('note%28v1%29.md#heading','note(v1).md'),
+])
+@pytest.mark.parametrize('style',['inline','reference'])
+def test_documentation_ci_parenthesized_links_resolve_existing_targets(documentation_ci,documentation_git,destination,filename,style):
+    """DCI-2: valid inline/reference destinations preserve nested parentheses, escapes, angle spaces and URL encoding."""
+    from urllib.parse import unquote,urlsplit
+    repo,git,write,commit,_=documentation_git
+    write('docs/'+filename,'# Existing target\n');base=commit()
+    text=('[version]('+destination+')\n' if style=='inline' else
+          '[version][r]\n\n[r]: '+destination+'\n')
+    write('docs/report.md',text);commit()
+    targets=list(documentation_ci['markdown_targets'](text))
+    assert len(targets)==1 and unquote(urlsplit(targets[0][1]).path)==filename
+    report=documentation_push(documentation_ci,documentation_git,before=base)
+    assert report['mode']=='docs'
+    assert documentation_ci['check_documentation'](repo,report)['errors']==[]
+
+
+@pytest.mark.parametrize('title',['"release (v1)"',"'release (v1)'",'(release title)'])
+@pytest.mark.parametrize('style',['inline','reference'])
+def test_documentation_ci_parenthesized_destinations_stop_before_titles(documentation_ci,documentation_git,title,style):
+    """DCI-2: optional quoted or parenthesized titles are not appended to the local path."""
+    repo,git,write,commit,_=documentation_git
+    write('docs/note(v1).md');base=commit()
+    text=('[version](note(v1).md '+title+')\n' if style=='inline' else
+          '[version][r]\n\n[r]: note(v1).md '+title+'\n')
+    write('docs/report.md',text);commit()
+    assert [target for _,target in documentation_ci['markdown_targets'](text)]==['note(v1).md']
+    assert documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git,before=base))['errors']==[]
+
+
+def test_documentation_ci_multiple_parenthesized_links_keep_fences_and_code_excluded(documentation_ci,documentation_git):
+    """DCI-2: two same-line destinations are independent and fenced/inline-code examples stay excluded."""
+    repo,git,write,commit,_=documentation_git
+    for name in ['a(v1).md','b(two(three)).md']:write('docs/'+name)
+    base=commit()
+    text=('[a](a(v1).md) [b](b(two(three)).md) `code [bad](missing(v1).md)`\n'
+          '```markdown\n[bad](missing(v1).md)\n```\n')
+    write('docs/report.md',text);commit()
+    assert list(documentation_ci['markdown_targets'](text))==[(1,'a(v1).md'),(1,'b(two(three)).md')]
+    assert documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git,before=base))['errors']==[]
+
+
+@pytest.mark.parametrize('text,target',[
+    ('[bad](missing(v1).md)\n','missing(v1).md'),
+    (r'[bad](missing\(v1\).md)'+'\n','missing(v1).md'),
+    ('[bad](<missing(v1).md>)\n','missing(v1).md'),
+    ('[bad][r]\n\n[r]: missing(v1).md "title"\n','missing(v1).md'),
+    ('[bad](../../outside(v1).md)\n','../../outside(v1).md'),
+])
+def test_documentation_ci_parenthesized_missing_or_outside_links_still_fail(documentation_ci,documentation_git,text,target):
+    """DCI-2: recognizing parentheses must not suppress a genuine missing/outside-target error."""
+    repo,git,write,commit,_=documentation_git
+    write('docs/report.md',text);commit()
+    errors=documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git))['errors']
+    assert len(errors)==1 and errors[0].endswith('local link '+target)

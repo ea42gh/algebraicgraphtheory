@@ -26,7 +26,7 @@ The classification report records its actual checkout source, comparison endpoin
 
 ## Documentation validation
 
-The standard-library checker validates changed eligible Markdown for UTF-8, NUL bytes, newline/trailing-whitespace policy, conflict markers outside fenced examples and common inline/reference local file-link targets. Two trailing spaces are permitted for Markdown line breaks. Fenced examples and inline code are excluded from link parsing; external URLs are not fetched. Anchor validity, every Markdown construct, remote link health and incoming links from unchanged files are not claimed. This is lightweight report validation, not a complete documentation build or renderer.
+The standard-library checker validates changed eligible Markdown for UTF-8, NUL bytes, newline/trailing-whitespace policy, conflict markers outside fenced examples and common inline/reference local file-link targets. Destination scanning handles balanced/nested parentheses, Markdown punctuation escapes and angle-bracket paths (including spaces); optional titles are separate from paths. Two trailing spaces are permitted for Markdown line breaks. Fenced examples and inline code are excluded from link parsing; external URLs are not fetched. Anchor validity, every Markdown construct, remote link health and incoming links from unchanged files are not claimed. This is lightweight report validation, not a complete documentation build or renderer.
 
 A source-labelled `ci-changes` artifact and `ci-documentation` report are retained for seven days. The docs job runs on full changes too, validating its available changed-report scope. A forced full comparison with no known documentation scope still runs every full-matrix role.
 
@@ -40,4 +40,4 @@ Owners adopting required checks should choose the aggregate rather than require 
 
 ## Verification and publication
 
-See the [implementation plan](documentation-ci-plan.md) and [results](documentation-ci-results.md). The implementation's workflow/script/test changes must trigger the full matrix. After it passes, a normal results-only documentation push demonstrates the fast path and its aggregate head status. Neither publication uses a skip directive. Root dependency and viewer behavior changes are outside this task.
+See the original [implementation plan](documentation-ci-plan.md) and [results](documentation-ci-results.md), followed by the [review corrections plan](documentation-ci-remediation-plan.md) and [correction results](documentation-ci-remediation-results.md). The implementation's workflow/script/test changes must trigger the full matrix. After it passes, a normal results-only documentation push demonstrates the fast path and its aggregate head status. Neither publication uses a skip directive. Root dependency and viewer behavior changes are outside this task.

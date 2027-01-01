@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import string
 import subprocess
 from urllib.parse import unquote, urlsplit
 
@@ -107,6 +108,37 @@ def classify(root, event_name, event, source):
         return result
 
 
+def link_destination(line, start):
+    """Scan one destination without confusing balanced parentheses with link closure."""
+    angle = line[start:start+1] == '<'
+    index = start + int(angle)
+    depth = 0
+    destination = []
+    while index < len(line):
+        char = line[index]
+        if char == '\\' and index+1 < len(line) and line[index+1] in string.punctuation:
+            destination.append(line[index+1])
+            index += 2
+            continue
+        if angle:
+            if char == '>':
+                return ''.join(destination)
+            if char == '<':
+                return None
+        else:
+            if char.isspace() or ord(char) < 32 or (char == ')' and depth == 0):
+                break
+            if char == '(':
+                depth += 1
+            elif char == ')':
+                depth -= 1
+        destination.append(char)
+        index += 1
+    if angle or depth or not destination:
+        return None
+    return ''.join(destination)
+
+
 def markdown_targets(text):
     """Extract common local inline/reference links; not a full Markdown renderer."""
     fence = None
@@ -124,11 +156,12 @@ def markdown_targets(text):
         if re.match(r'^(<<<<<<< |>>>>>>> )', line):
             yield number, None
         line = re.sub(r'(`+).*?\1', '', line)
-        patterns = (r'\[[^\]\n]+\]\(\s*(?:<([^>\n]+)>|([^\s)]+))',
-                    r'^\s{0,3}\[[^\]]+\]:\s*(?:<([^>\n]+)>|(\S+))')
+        patterns = (r'\[[^\]\n]+\]\(\s*', r'^\s{0,3}\[[^\]]+\]:\s*')
         for pattern in patterns:
             for match in re.finditer(pattern, line):
-                yield number, match[1] or match[2]
+                target = link_destination(line, match.end())
+                if target is not None:
+                    yield number, target
 
 
 def check_documentation(root, report):
