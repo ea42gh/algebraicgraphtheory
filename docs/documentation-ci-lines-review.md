@@ -1,5 +1,7 @@
 # Review of the conflict-marker line-coordinate fix
 
+Qualification update: the full reviewed-source run has now completed successfully. See the [completed hosted results](documentation-ci-lines-results.md#completed-hosted-qualification) for the final both-stack audit and rating. The snapshot below records the review before that completion.
+
 Reviewed source: **3e40b2745d3994ed744567071fcd91c957eae370**, including implementation 9af4312 and plan 83d9eba. Compare the [plan](documentation-ci-lines-plan.md), [results](documentation-ci-lines-results.md), [previous finding](documentation-ci-parser-review.md) and [current contract](documentation-ci.md). This review adds documentation and ignored probes; it changes no application or validation code.
 
 ## Findings
