@@ -128,15 +128,25 @@ def run(args):
                     load(dimension,args.samples)
                     profile_session = page.context.new_cdp_session(page) if args.profile else None
                     if profile_session:
+                        profile_session.send('Debugger.enable')
                         profile_session.send('Profiler.enable')
                         profile_session.send('Profiler.start')
                     try:
-                        page.get_by_role('button',name='Run measured edits',exact=True).click()
-                        wait_report(page,'edit')
+                        page.get_by_role('button',name='Run measured edge edits' if args.operation == 'edge_edit' else 'Run measured edits',exact=True).click()
+                        wait_report(page,args.operation)
                     finally:
                         if profile_session:
                             profile = profile_session.send('Profiler.stop')['profile']
                             output.with_suffix(f'.{dimension}d.cpuprofile').write_text(json.dumps(profile), encoding='utf-8')
+                            # Capture source locations after sampling, so anonymous
+                            # ReactiveHTML callbacks can be attributed without
+                            # patching observers or changing production scripts.
+                            scripts = {n['callFrame']['scriptId'] for n in profile['nodes']
+                                       if n['callFrame']['scriptId'] != '0'}
+                            sources = {key: profile_session.send('Debugger.getScriptSource',
+                                       {'scriptId': key})['scriptSource'] for key in sorted(scripts)}
+                            output.with_suffix(f'.{dimension}d.sources.json').write_text(
+                                json.dumps(sources), encoding='utf-8')
                             profile_session.detach()
                     page.get_by_role('button',name='Measure transport echoes',exact=True).click()
                     report=wait_report(page,'echo')
@@ -151,8 +161,8 @@ def run(args):
                             rows=[]
                             for cycle in range(args.memory_cycles+2):
                                 load(dimension,2)
-                                page.get_by_role('button',name='Run measured edits',exact=True).click()
-                                wait_report(page,'edit')
+                                page.get_by_role('button',name='Run measured edge edits' if args.operation == 'edge_edit' else 'Run measured edits',exact=True).click()
+                                wait_report(page,args.operation)
                                 before=collect_memory(session, browser_session)
                                 page.get_by_role('button',name='Close measured viewer',exact=True).click()
                                 closed=wait_report(page,closed=True)
@@ -182,6 +192,7 @@ def run(args):
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server-url',help='Existing benchmark app endpoint; its server lifecycle remains caller-owned')
+    parser.add_argument('--operation',choices=('edit','edge_edit'),default='edit',help='Real node or edge palette control to measure')
     parser.add_argument('--nodes',type=int,default=1000)
     parser.add_argument('--styles',type=int,default=8)
     parser.add_argument('--samples',type=int,default=30)

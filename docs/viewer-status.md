@@ -38,3 +38,5 @@ For APIs and verification commands use [CONTRIBUTING](../CONTRIBUTING.md),
 The [deferred upstream and retirement register](viewer-upstream-retirement.md)
 saves Panel PR possibilities and removal gates for active compatibility code.
 Those candidates are not authorization to file upstream submissions.
+
+The [performance and camera investigation](viewer-performance-camera-results.md) records matched two-stack core/browser measurements, exact bulk-color optimization and a cleared verification notebook. The 100 ms software-rendered browser p95 goal remains unmet; the retained rare camera timeout was not reproduced in forty fixed native cases and remains unlocalized. Selected warmed close cycles released all tracked owned objects. These measurements do not close the native platform/GPU release gates.

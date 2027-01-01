@@ -1,5 +1,7 @@
 # Reproducible viewer performance and memory
 
+For the latest matched numeric-color optimization, camera investigation and explicitly unmet browser latency goal, see [performance and camera results](viewer-performance-camera-results.md) and the [verification notebook](../notebooks/viewer_performance_camera.ipynb).
+
 This opt-in harness measures the current exact renderer. Normal viewers install
 no benchmark hooks. Raw reports are generated under ignored `build/benchmarks/`;
 this document records selected observations, commands and limitations rather than

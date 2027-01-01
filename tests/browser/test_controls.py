@@ -5859,3 +5859,28 @@ def test_nested_observation_fallback_attempts_all_resources(viewer,primary_kind,
     from hashlib import sha256
     folder=Path('build/browser-proof');folder.mkdir(parents=True,exist_ok=True)
     (folder/('observation-cleanup-'+sha256(request.node.nodeid.encode()).hexdigest()[:16]+'.json')).write_text(json.dumps(packet),encoding='utf-8')
+
+
+def test_bulk_edge_alpha_palette_reselection_preserves_exact_colors_and_camera(viewer):
+    """Bulk color conversion retains alpha/quantization through real custom-palette controls."""
+    three = diagnostics(viewer)['dimension'] == 3
+    if three:
+        viewer.get_by_role('button', name='Command camera then reject stale event', exact=True).click()
+        wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")
+    settings = {'schema_version': 1, 'vis': {
+        'edge_color': [0., .5, 1.], 'edge_color_mode': 'numeric',
+        'edge_cmap': [[0., 'rgba(0,0,255,0.2)'], [1., 'white']]}}
+    tab(viewer, 'General')
+    viewer.get_by_label('Load settings', exact=True).set_input_files({
+        'name': 'bulk-alpha.json', 'mimeType': 'application/json',
+        'buffer': json.dumps(settings).encode()})
+    expected = {'rgba(0,0,255,0.2)', 'rgba(127,127,255,0.6)', 'rgb(255,255,255)'}
+    wait_plot(viewer, "(p, colors) => colors.every(c=>p.data.some(t=>t.meta?.alg_graphs?.layer==='edges' && t.line?.color?.replaceAll(' ','')===c))", list(expected))
+    tab(viewer, 'Edges')
+    select = viewer.get_by_label('Edge cmap', exact=True)
+    select.select_option(label='hot')
+    select.select_option(label='Custom palette')
+    wait_plot(viewer, "(p, colors) => colors.every(c=>p.data.some(t=>t.meta?.alg_graphs?.layer==='edges' && t.line?.color?.replaceAll(' ','')===c))", list(expected))
+    assert {t['line']['color'].replace(' ', '') for t in layers(viewer, 'edges')} == expected
+    if three:
+        wait_plot(viewer, "p => Math.abs(Math.hypot(...Object.values(p._fullLayout.scene._scene.getCamera().eye))-4)<1e-6")

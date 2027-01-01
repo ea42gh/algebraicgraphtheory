@@ -101,7 +101,12 @@ class Palette:
         positions = [p for p, _ in self.stops]
         table = np.asarray(self.rgba)
         sampled = np.column_stack([np.interp(x, positions, table[:, i]) for i in range(4)])
-        return tuple(_css(row) for row in sampled)
+        # Quantize the whole channel once. Scalar np.clip dispatch per RGB
+        # component dominates materialization for large edge/signal channels.
+        rgb = (np.clip(sampled[:, :3], 0, 1) * 255 + 1e-10).astype(np.int64)
+        return tuple(f"rgb({r},{g},{b})" if alpha == 1 else
+                     f"rgba({r},{g},{b},{alpha:.8g})"
+                     for (r, g, b), alpha in zip(rgb, sampled[:, 3]))
 
 
 def _make_palette(stops):

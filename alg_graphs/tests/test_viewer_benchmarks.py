@@ -411,3 +411,34 @@ def test_r159_inventory_snapshots_shape_and_dtype_before_provider_effect(mutatio
     else:array.dtype=np.float64
     with pytest.raises(RuntimeError,match='shape or dtype'):
         _check_columns([dict(x=[array])],expected)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_browser_edge_edit_measures_real_control_and_preserves_node_layer(dimension):
+    """The edge timing operation changes the edge control and publishes exactly once."""
+    from alg_graphs.benchmarks import BrowserBenchmark
+    bench = BrowserBenchmark(Workload(nodes=12, styles=3, dimension=dimension), samples=2)
+    try:
+        nodes = [t for t in bench.gui.vis.fig.data if bench.gui.vis._owns_trace(t, "nodes")]
+        publications = []
+        watcher = bench.gui._pane.param.watch(lambda e: publications.append(e), "object")
+        old = bench.gui.vis.edge_cmap
+        bench._request(type("Event", (), {"new": {"operation": "edge_edit", "token": 7}})())
+        assert bench.gui.vis.edge_cmap != old
+        assert bench.gui._edge_cmap_widget.value == bench.gui.vis.edge_cmap
+        assert len(publications) == 1
+        assert [t for t in bench.gui.vis.fig.data if bench.gui.vis._owns_trace(t, "nodes")] == nodes
+        assert bench.probe.ack == 7 and bench.probe.python_stages_ms["renderer_ms"] > 0
+        bench.gui._pane.param.unwatch(watcher)
+    finally:
+        bench.close()
+
+
+def test_benchmark_receipt_identifies_the_measured_color_implementation():
+    """Color timings must identify the installed module that actually quantizes colors."""
+    from hashlib import sha256
+    from pathlib import Path
+    from alg_graphs import color_scales
+    from alg_graphs.benchmarks import environment
+    assert environment()["viewer_source_sha256"]["color_scales.py"] == sha256(
+        Path(color_scales.__file__).read_bytes()).hexdigest()

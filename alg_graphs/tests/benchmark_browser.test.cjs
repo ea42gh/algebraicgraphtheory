@@ -9,9 +9,9 @@ function fixture(samples=2) {
   const frames=new Map(), timers=new Map(), state={}, data={samples, ack:0};
   const plot={model:{}, _plotInitialized:true, plot:async()=>{clock+=10;}, remove:()=>true};
   data.target=plot.model;
-  const report={}, edits={}, rebuild={}, baseline={}, echo={}, close={};
+  const report={}, edits={}, edge={}, rebuild={}, baseline={}, echo={}, close={};
   const context=vm.createContext({state,data,view:{parent:{children:()=>[plot]}},
-    Bokeh:{index:{}},report,edits,rebuild,baseline,echo,close,
+    Bokeh:{index:{}},report,edits,edge,rebuild,baseline,echo,close,
     navigator:{userAgent:"fixture", hardwareConcurrency:4},devicePixelRatio:1,innerWidth:1000,innerHeight:800,
     window:{Plotly:{version:"fixture"}},document:{visibilityState:"visible",createElement:()=>({getContext:()=>null})},
     performance:{now:()=>clock, memory:{usedJSHeapSize:1000}},
@@ -125,4 +125,15 @@ test("full-rebuild comparison keeps the same ack/render/frame gate and phase pay
   assert.equal(row.python_stages_ms.camera_ms,.5);
   assert.equal(row.python_stages_ms.publication_ms,1);
   assert.equal(row.roundtrip_ms,47);
+});
+
+
+test("edge edits retain matched acknowledgement, plot and frame completion",async()=>{
+  const f=fixture(1); f.state.benchmark("edge");
+  assert.equal(f.data.request.operation,"edge_edit");
+  for(let i=0;i<3;i++){f.ack(); await f.plot.plot(); f.flush(); f.flush();}
+  const op=f.data.result.operations.edge_edit;
+  assert.equal(op.samples.length,1); assert.equal(op.samples[0].plot_calls,1);
+  assert.ok(op.samples[0].roundtrip_ms>op.samples[0].python_ms);
+  f.state.dispose(); assert.equal(f.frames.size,0); assert.equal(f.timers.size,0);
 });

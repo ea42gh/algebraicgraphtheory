@@ -122,7 +122,7 @@ if (!state.benchmark) {
     if (action === "disposed") {
       if (!data.disposed) return;
       state.closed = true; state.dispose();
-      edits.disabled = true; rebuild.disabled = true; baseline.disabled = true; echo.disabled = true; close.disabled = true;
+      edits.disabled = true; edge.disabled = true; rebuild.disabled = true; baseline.disabled = true; echo.disabled = true; close.disabled = true;
       state.publish();
       // A server-driven script runs inside Bokeh's inbound patch guard. Defer
       // the outbound result until that guard unwinds, preserving closure in JSON.
@@ -147,9 +147,9 @@ if (!state.benchmark) {
     if (document.visibilityState === "hidden") {
       report.textContent = "Keep the benchmark tab visible before measuring."; return;
     }
-    state.operation = action === "edits" ? "edit" : action === "rebuild" ? "rebuild_edit" : action === "baseline" ? "panel_edit" : "echo";
+    state.operation = action === "edits" ? "edit" : action === "edge" ? "edge_edit" : action === "rebuild" ? "rebuild_edit" : action === "baseline" ? "panel_edit" : "echo";
     state.rows = []; state.iteration = 0; state.running = true; state.heapBefore = state.heap();
-    report.textContent = `Measuring ${data.samples} ${state.operation} samples after two warmups…`;
+    report.textContent = `Measuring ${data.samples} ${state.operation} samples after two warmupsâ€¦`;
     state.send();
   };
   report.textContent = "Ready. Keep this notebook visible while measuring.";

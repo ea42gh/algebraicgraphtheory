@@ -68,6 +68,7 @@ def environment():
                 viewer_source_sha256={name: sha256(source.with_name(name).read_bytes()).hexdigest()
                     for name in ("camera_pane.py", "camera_pane.js", "graphvisualization.py",
                                  "graphvisualization_gui.py", "graphvisualization_helpers.py", "render_commit.py", "gui_styles.py",
+                                 "color_scales.py",
                                  "accessibility.py", "accessibility.js", "lifecycle.py", "gui_signals.py")})
 
 
@@ -451,6 +452,7 @@ class BrowserProbe(pn.reactive.ReactiveHTML):
     samples = param.Integer(default=12)
     _template = """<div id="box">
 <button id="edits" onclick="${script('edits')}">Run measured edits</button>
+<button id="edge" onclick="${script('edge')}">Run measured edge edits</button>
 <button id="rebuild" onclick="${script('rebuild')}">Measure full node rebuild</button>
 <button id="baseline" onclick="${script('baseline')}">Measure Panel comparison</button>
 <button id="echo" onclick="${script('echo')}">Measure transport echoes</button>
@@ -458,7 +460,7 @@ class BrowserProbe(pn.reactive.ReactiveHTML):
 <pre id="report" style="white-space:pre-wrap;max-height:190px;overflow:auto">Waiting for plot view.</pre>
 </div>"""
     _scripts = {name: Path(__file__).with_name("benchmark_browser.js").read_text(encoding="utf-8") +
-                f"\nstate.benchmark?.('{name}');" for name in ("after_layout", "edits", "rebuild", "baseline", "echo", "close", "ack", "disposed", "remove")}
+                f"\nstate.benchmark?.('{name}');" for name in ("after_layout", "edits", "edge", "rebuild", "baseline", "echo", "close", "ack", "disposed", "remove")}
 
     def __init__(self, pane, **params):
         self._pane = pane
@@ -498,7 +500,11 @@ class BrowserBenchmark(pn.viewable.Viewer):
             return
         start = perf_counter()
         stages = {}
-        if operation in ("edit", "panel_edit", "rebuild_edit"):
+        if operation == "edge_edit":
+            with _profile_gui_callback(self.gui) as stages:
+                widget = self.gui._edge_cmap_widget
+                widget.value = "hot" if widget.value != "hot" else "viridis"
+        elif operation in ("edit", "panel_edit", "rebuild_edit"):
             with _profile_gui_callback(self.gui) as stages:
                 owner, name = (self.gui.vis, "_update_node_palette") if operation == "rebuild_edit" else (self.gui._pane, "_update_data_sources")
                 had_override = name in owner.__dict__
