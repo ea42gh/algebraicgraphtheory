@@ -6,7 +6,21 @@ GitHub runs the workflow on every push and pull request. Ordinary report-only ch
 
 `scripts/check_ci_changes.py classify` uses Git history rather than a truncated API file list. Pushes compare the complete before/head range; pull requests compare the base/head merge base to the PR head. All object IDs are validated and Git is invoked through argument arrays with NUL-delimited paths. Full checkout history makes ordinary comparisons available.
 
-Only added or modified, ordinary non-executable UTF-8 Markdown under docs/ is eligible for the light path. Hidden/noncanonical paths, renames, deletions, type/executable/symlink changes and binary content select the full path. So do code, tests, notebooks, README/package description, dependencies, packaging, CI configuration, unknown paths, empty/unavailable ranges, initial branch pushes and manual dispatch. This narrow whitelist deliberately prefers extra validation over omitting code checks.
+Only added or modified, ordinary non-executable UTF-8 Markdown under docs/ is eligible for the light path. Hidden/noncanonical paths, renames, deletions, type/executable/symlink changes and binary content select the full path. So do code, tests, notebooks, README/package description, dependencies, packaging, CI configuration, unknown paths, empty/unavailable ranges, initial branch pushes and manual dispatch. The semantic-input inventory below further restricts this whitelist. Unknown non-Markdown paths retain full checks.
+
+Markdown used by semantic checks requires the full matrix even when its generic link/format validation passes. The explicit `SEMANTIC_MARKDOWN` inventory covers:
+
+| Input | Existing consumer |
+| --- | --- |
+| docs/viewer-api.md | Public method/property inventory in Python integration tests |
+| docs/viewer-status.md | R140 link roles, R148 qualification wording and browser heading/navigation |
+| docs/viewer-falsy-cleanup-plan.md | Status navigation browser test: destination heading |
+| docs/viewer-falsy-cleanup-results.md | Status navigation browser test: destination heading |
+| docs/viewer-falsy-cleanup-review.md | Status navigation browser test: destination heading |
+| docs/viewer-compatibility.md | Status navigation browser test: destination heading |
+| docs/archive/viewer-handoffs.md | Status navigation browser test: destination heading |
+
+These files stay in changed-Markdown QA on full runs. A docs-mode artifact naming any of them is rejected. The consumer-inventory regression resolves the status page's actual role targets, so changing a target to an unprotected page fails full CI. New Markdown consumers must extend this inventory and its regressions in the same code change. This is explicit dependency policy, not automatic inference. Root README/AGENTS/CONTRIBUTING and package-description inputs already select full checks. No executable consumer was found in the default notebook code cells, library or verification scripts; prose links alone do not make every referenced report a semantic input.
 
 The classification report records its actual checkout source, comparison endpoints, changed files, documentation scope, mode and reason. Missing or failed classification cannot produce a green aggregate. A missing output retains the heavy-job path; the aggregate still rejects the failed classifier. The documentation job also checks that the output flag and artifact mode agree and that the report belongs to its checkout.
 

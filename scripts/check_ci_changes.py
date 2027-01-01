@@ -12,6 +12,14 @@ from urllib.parse import unquote, urlsplit
 
 HEAVY = ('compatibility', 'browser-interactions', 'camera-javascript', 'browser-coverage')
 SHA = re.compile(r'[0-9a-f]{40}')
+# Test-consumed Markdown, including headings opened by the status navigation test.
+# Add new consumers and update the inventory regression in the same code change.
+SEMANTIC_MARKDOWN = frozenset({
+    'docs/viewer-api.md', 'docs/viewer-status.md',
+    'docs/viewer-falsy-cleanup-plan.md', 'docs/viewer-falsy-cleanup-results.md',
+    'docs/viewer-falsy-cleanup-review.md', 'docs/viewer-compatibility.md',
+    'docs/archive/viewer-handoffs.md',
+})
 
 
 def git(root, *args):
@@ -20,7 +28,7 @@ def git(root, *args):
 
 
 def report_path(path):
-    """Only plain Markdown below docs is eligible, never executable inputs."""
+    """Recognize plain Markdown candidates; semantic inputs still require full CI."""
     p = PurePosixPath(path)
     return (p.parts[:1] == ('docs',) and p.suffix == '.md' and str(p) == path
             and all(not part.startswith('.') for part in p.parts)
@@ -71,6 +79,8 @@ def classify(root, event_name, event, source):
             regular = new_mode == '100644' and old_mode in ('000000', '100644') and status in ('A', 'M')
             if report_path(path) and regular:
                 result['docs'].append(path)
+                if path in SEMANTIC_MARKDOWN:
+                    eligible = False
                 bodies = [git(root, 'cat-file', 'blob', head + ':' + path)]
                 if old_mode == '100644':
                     bodies.append(git(root, 'cat-file', 'blob', base + ':' + path))
@@ -137,6 +147,8 @@ def check_documentation(root, report):
         raise ValueError('inconsistent documentation scope')
     if report['mode'] == 'docs' and (not paths or paths != report.get('files')):
         raise ValueError('documentation mode must cover every changed path')
+    if report['mode'] == 'docs' and any(p in SEMANTIC_MARKDOWN for p in paths):
+        raise ValueError('semantic Markdown requires full qualification')
     errors = []
     for name in paths:
         path = root / name

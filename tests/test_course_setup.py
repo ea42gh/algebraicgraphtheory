@@ -666,3 +666,66 @@ def test_compatibility_ci_installs_git_for_history_regressions():
     assert canonical['compatibility']['script'][:2]==['apt-get update','apt-get install -y --no-install-recommends git ca-certificates']
     mirror=yaml.safe_load((root/'.github/workflows/viewer-ci.yml').read_text())
     assert 'git ca-certificates' in mirror['jobs']['compatibility']['steps'][0]['run']
+
+
+@pytest.mark.parametrize('path',[
+    'docs/viewer-status.md', 'docs/viewer-api.md',
+    'docs/viewer-falsy-cleanup-plan.md', 'docs/viewer-falsy-cleanup-results.md',
+    'docs/viewer-falsy-cleanup-review.md', 'docs/viewer-compatibility.md',
+    'docs/archive/viewer-handoffs.md',
+])
+@pytest.mark.parametrize('event',['push','pull_request'])
+def test_documentation_ci_semantic_markdown_requires_full_checks(documentation_ci,documentation_git,path,event):
+    """DCI-1: Python/browser Markdown inputs retain full checks for both event comparisons and stay in generic QA."""
+    repo,git,write,commit,base=documentation_git
+    write(path,'Changed semantic input.\n');head=commit()
+    payload=({'before':base,'after':head} if event=='push' else
+             {'pull_request':{'base':{'sha':base},'head':{'sha':head}}})
+    report=documentation_ci['classify'](repo,event,payload,head)
+    assert report['mode']=='full' and report['docs']==report['files']==[path]
+    assert documentation_ci['check_documentation'](repo,report)['errors']==[]
+    report['mode']='docs'
+    with pytest.raises(ValueError,match='semantic'):
+        documentation_ci['check_documentation'](repo,report)
+
+
+def test_documentation_ci_protects_actual_markdown_consumers(documentation_ci):
+    """DCI-1: new status-linked browser input paths cannot escape the protected inventory when targets change."""
+    import re
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    status=root/'docs/viewer-status.md'
+    roles={'implementation plan','validation results','independent review','dependency compatibility','historical handoffs'}
+    links=[target for label,target in re.findall(r'\[([^\]]+)\]\(([^)]+)\)',status.read_text(encoding='utf-8'))
+           if label.casefold() in roles]
+    assert len(links)==len(roles)
+    inputs={'docs/viewer-api.md','docs/viewer-status.md'}
+    inputs.update((status.parent/target).resolve().relative_to(root).as_posix() for target in links)
+    assert inputs <= documentation_ci['SEMANTIC_MARKDOWN']
+
+
+@pytest.mark.parametrize('entrypoint',['README.md','AGENTS.md'])
+def test_documentation_ci_routes_actual_status_contract_failure_to_full_checks(documentation_ci,documentation_git,monkeypatch,entrypoint):
+    """DCI-1: generic link QA cannot authorize skipping the actual R140 test after its required label breaks."""
+    import re
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    repo,git,write,commit,_=documentation_git
+    text=(root/'docs/viewer-status.md').read_text(encoding='utf-8')
+    write('docs/viewer-status.md',text)
+    for target in re.findall(r'\[[^\]]+\]\(([^)]+)\)',text):
+        path=(root/'docs'/target).resolve().relative_to(root).as_posix()
+        write(path,(root/path).read_text(encoding='utf-8'))
+    for name in ['README.md','AGENTS.md']:
+        write(name,(root/name).read_text(encoding='utf-8'))
+    base=commit()
+    monkeypatch.setitem(test_r140_contributor_entrypoints_resolve_one_current_status.__globals__,
+                        '__file__',str(repo/'tests/test_course_setup.py'))
+    test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint)
+    assert '[implementation plan]' in text
+    write('docs/viewer-status.md',text.replace('[implementation plan]','[plan]'));commit()
+    with pytest.raises(AssertionError,match='implementation plan'):
+        test_r140_contributor_entrypoints_resolve_one_current_status(entrypoint)
+    report=documentation_push(documentation_ci,documentation_git,before=base)
+    assert documentation_ci['check_documentation'](repo,report)['errors']==[]
+    assert report['mode']=='full'
