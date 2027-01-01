@@ -919,3 +919,93 @@ def test_documentation_ci_status_helper_isolates_explicit_roots(tmp_path,entrypo
         _assert_current_status_inventory(roots[1],entrypoint)
     _assert_current_status_inventory(roots[0],entrypoint)
     assert __file__==original_file
+
+
+_DOC_LINE_SEPARATORS = (
+    pytest.param('\u2028',id='LS'), pytest.param('\u2029',id='PS'),
+    pytest.param('\x85',id='NEL'), pytest.param('\x0b',id='VT'), pytest.param('\x0c',id='FF'),
+)
+_DOC_LINE_ENDINGS = (pytest.param('\n',id='LF'),pytest.param('\r\n',id='CRLF'),pytest.param('\r',id='CR'))
+
+
+@pytest.mark.parametrize('separator',_DOC_LINE_SEPARATORS)
+@pytest.mark.parametrize('ending',_DOC_LINE_ENDINGS)
+@pytest.mark.parametrize('placement',['before','after'])
+def test_documentation_ci_line_coordinates_preserve_outside_markers(documentation_ci,separator,ending,placement):
+    """Line coordinates: valid Unicode prose cannot move an outside marker into a parsed code-block exclusion."""
+    fence=chr(96)*3
+    lines=['prefix'+separator+'split',fence+'text','example',fence]
+    if placement=='before':
+        lines.insert(1,'<<<<<<< branch');expected=2
+    else:
+        lines.append('>>>>>>> branch');expected=5
+    assert list(documentation_ci['markdown_targets'](ending.join(lines)+ending))==[(expected,None)]
+
+
+@pytest.mark.parametrize('separator',_DOC_LINE_SEPARATORS)
+@pytest.mark.parametrize('style',['fenced','indented','prose'])
+def test_documentation_ci_line_examples_do_not_invent_conflicts(documentation_ci,separator,style):
+    """Line coordinates: Unicode separators retain code exclusions and do not create a physical marker line in prose."""
+    fence=chr(96)*3
+    if style=='fenced':
+        text=fence+'text\nprefix'+separator*6+'split\n<<<<<<< example\n'+fence+'\n'
+    else:
+        text=('    ' if style=='indented' else '')+'prefix'+separator+'<<<<<<< example\n'
+    assert list(documentation_ci['markdown_targets'](text))==[]
+
+
+def _complete_unicode_conflict(separator):
+    fence=chr(96)*3
+    return ('text'+(separator+'split')*5+'\n<<<<<<< ours\nold\n=======\nnew\n>>>>>>> theirs\n'
+            +fence+'text\na\nb\nc\nd\n'+fence+'\n')
+
+
+@pytest.mark.parametrize('separator',_DOC_LINE_SEPARATORS)
+def test_documentation_ci_complete_unicode_conflict_is_rejected(documentation_ci,documentation_git,separator):
+    """Line coordinates: a whole unresolved conflict before a later fence cannot receive a clean docs-mode report."""
+    repo,git,write,commit,_=documentation_git
+    (repo/'docs/report.md').write_bytes(_complete_unicode_conflict(separator).encode('utf-8'));commit()
+    report=documentation_push(documentation_ci,documentation_git)
+    assert report['mode']=='docs'
+    assert documentation_ci['check_documentation'](repo,report)['errors']==[
+        'docs/report.md:2: unresolved conflict marker','docs/report.md:6: unresolved conflict marker']
+
+
+@pytest.mark.parametrize('separator',_DOC_LINE_SEPARATORS)
+@pytest.mark.parametrize('ending',['\n','\r\n'],ids=['LF','CRLF'])
+def test_documentation_ci_line_diagnostics_align_formatting_and_links(documentation_ci,documentation_git,separator,ending):
+    """Line coordinates: whitespace and parsed-link diagnostics share physical CommonMark line numbers."""
+    repo,git,write,commit,_=documentation_git
+    text=ending.join(['lead'+separator+'split','','bad ','','[missing](missing.md)'])+ending
+    (repo/'docs/report.md').write_bytes(text.encode('utf-8'));commit()
+    errors=documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git))['errors']
+    assert errors==['docs/report.md:3: trailing whitespace',
+                    'docs/report.md:5: missing or outside-repository local link missing.md']
+
+
+@pytest.mark.parametrize('ending',_DOC_LINE_ENDINGS)
+def test_documentation_ci_line_policy_retains_terminal_lf_requirement(documentation_ci,documentation_git,ending):
+    """Line coordinates: normalization does not relax the existing terminal-LF policy or reject Unicode prose."""
+    repo,git,write,commit,_=documentation_git
+    (repo/'docs/report.md').write_bytes(('prose\u2028split'+ending).encode('utf-8'));commit()
+    errors=documentation_ci['check_documentation'](repo,documentation_push(documentation_ci,documentation_git))['errors']
+    assert errors==(['docs/report.md: NUL byte or missing terminal newline'] if ending=='\r' else [])
+
+
+def test_documentation_ci_cli_rejects_complete_unicode_conflict(documentation_ci,documentation_git,tmp_path):
+    """Line coordinates: the actual CLI exits unsuccessfully and retains both diagnostics for the complete conflict."""
+    import json,os,subprocess,sys
+    from pathlib import Path
+    repo,git,write,commit,_=documentation_git
+    (repo/'docs/report.md').write_bytes(_complete_unicode_conflict('\u2028').encode('utf-8'));commit()
+    report=documentation_push(documentation_ci,documentation_git)
+    scope=tmp_path/'scope.json';scope.write_text(json.dumps(report),encoding='utf-8')
+    output=tmp_path/'diagnostics.json'
+    script=Path(__file__).resolve().parents[1]/'scripts/check_ci_changes.py'
+    result=subprocess.run([sys.executable,'-I',str(script),'docs','--report',str(scope),'--output',str(output)],
+                          cwd=repo,env=dict(os.environ,CI_FULL='false'),capture_output=True,text=True)
+    assert result.returncode==1,result.stdout+result.stderr
+    packet=json.loads(output.read_text(encoding='utf-8'))
+    assert packet['source']==git('rev-parse','HEAD') and packet['mode']=='docs'
+    assert packet['errors']==['docs/report.md:2: unresolved conflict marker',
+                              'docs/report.md:6: unresolved conflict marker']

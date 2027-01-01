@@ -11,6 +11,20 @@ a lockfile for every user platform or proof of the whole dependency Cartesian
 product. The `current` snapshot is dated 2026-12-28 (R151); it does not silently advance
 when an upstream release appears.
 
+The Python interpreter and standard library come from those base images. Panel,
+Param, Plotly, NumPy and the other project/test/notebook packages are installed
+with pip from root pyproject.toml under the endpoint constraints; they are not a
+scientific stack preinstalled by the Python image. Apt and Playwright prepare OS
+and browser prerequisites separately. Browser jobs use the same endpoint Python
+images plus ci/constraints-browser.txt. Local verification venvs use the image's
+interpreter and those same resolved package versions.
+
+The lightweight documentation job uses the Ubuntu runner's Python rather than
+the endpoint matrix. It creates a separate venv and installs only the two
+hash-locked Markdown packages from ci/requirements-docs.txt. Classification and
+gating use runner Python without third-party imports. Installed versions and
+source/wheel smoke checks are archived so these environments are observable.
+
 | Endpoint | Python | Panel | Param | Plotly | NumPy / SciPy | Bokeh |
 | --- | --- | --- | --- | --- | --- | --- |
 | minimum | 3.12.16 | 1.11.0 | 2.1.0 | 5.24.0 | 1.26.0 / 1.12.0 | 3.10.2 |

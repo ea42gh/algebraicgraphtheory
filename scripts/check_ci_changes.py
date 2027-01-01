@@ -107,6 +107,11 @@ def classify(root, event_name, event, source):
         return result
 
 
+def commonmark_lines(text):
+    """Use the parser's CR/LF boundaries without splitting Unicode prose."""
+    return text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+
+
 def markdown_targets(text):
     """Return unique CommonMark link/image targets and conflict diagnostics."""
     from markdown_it import MarkdownIt
@@ -128,7 +133,7 @@ def markdown_targets(text):
     excluded = {number for token in tokens if token.type in ('fence', 'code_block')
                 for number in range(*token.map)}
     diagnostics = [(number, target) for target, number in targets.items()]
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(commonmark_lines(text), 1):
         if number-1 not in excluded and re.match(r'^(<<<<<<< |>>>>>>> )', line):
             diagnostics.append((number, None))
     yield from sorted(diagnostics, key=lambda item: item[0])
@@ -165,7 +170,7 @@ def check_documentation(root, report):
             continue
         if '\0' in text or not text.endswith('\n'):
             errors.append(name + ': NUL byte or missing terminal newline')
-        for number, line in enumerate(text.splitlines(), 1):
+        for number, line in enumerate(commonmark_lines(text), 1):
             suffix = line[len(line.rstrip(' \t')):]
             if suffix not in ('', '  '):
                 errors.append(f'{name}:{number}: trailing whitespace')

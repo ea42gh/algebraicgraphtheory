@@ -30,6 +30,8 @@ Classification and gating use only the standard library. Documentation QA uses m
 
 The checker validates changed eligible Markdown for UTF-8, NUL bytes, newline/trailing-whitespace policy, conflict markers outside code blocks, and local target existence/containment. CommonMark handles nested labels, entity references, escaped markers, non-breaking spaces, destination parentheses, optional titles, images and code exclusions. Accepted unused reference definitions are checked too. Each distinct target URL is checked once; diagnostic lines identify the containing parsed block or reference definition rather than every inline occurrence. Two trailing spaces are permitted for Markdown line breaks.
 
+Conflict scanning and formatting diagnostics share the parser's physical-line policy: CRLF and lone CR normalize to LF; Unicode LS/PS, NEL, vertical tab and form feed remain characters within a line. This keeps code-block ranges aligned without rejecting Unicode prose. Terminal-LF policy is checked against the original text: LF/CRLF endings pass, while a lone-CR file ending is still rejected.
+
 Raw HTML hrefs, plugins/GFM extensions, anchor validity, remote link health and incoming links from unchanged files are not validated. External URLs are never fetched. This is target/format QA using a standard parser, not a complete documentation build or a claim that every link is healthy. This tooling choice supersedes the earlier all-standard-library validator goal to retire the custom link lexer; classification/gating retain their no-install behavior.
 
 A source-labelled `ci-changes` artifact and `ci-documentation` report are retained for seven days. The docs job runs on full changes too, validating its available changed-report scope. A forced full comparison with no known documentation scope still runs every full-matrix role.
@@ -45,3 +47,5 @@ Owners adopting required checks should choose the aggregate rather than require 
 ## Verification and publication
 
 See the original [implementation plan](documentation-ci-plan.md) and [results](documentation-ci-results.md), followed by the [review corrections plan](documentation-ci-remediation-plan.md) and [correction results](documentation-ci-remediation-results.md), then the [parser/test ownership plan](documentation-ci-parser-plan.md) and [results](documentation-ci-parser-results.md). The implementation's workflow/script/test changes must trigger the full matrix. After it passes, a normal results-only documentation push demonstrates the fast path and its aggregate head status. Neither publication uses a skip directive. Root dependency and viewer behavior changes are outside this task.
+
+The [line-coordinate plan](documentation-ci-lines-plan.md) and [results](documentation-ci-lines-results.md) record the Unicode/conflict regression and fix.
