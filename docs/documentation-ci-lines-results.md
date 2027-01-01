@@ -13,3 +13,33 @@ Evidence is ignored under build/quality/documentation-ci-lines/: before.log and 
 ## Python and library provenance
 
 The compatibility/browser interpreters come from the pinned official Python base images: minimum 3.12.16 and current 3.15.3. Their standard libraries are included. Project and test/notebook/browser packages are pip-installed from root metadata under the endpoint/browser constraints, not inherited as a scientific stack from the image. Local container image inspection and installed version reports agree with those endpoints. The documentation-only job instead uses runner Python and a separate two-package Markdown venv. See the [compatibility guide](viewer-compatibility.md) for the durable explanation. This change does not alter any image, package version, Python floor or installed environment.
+
+## Final local qualification and publication
+
+Implementation source **9af4312f105ed70fc6934bd303c173c0d618122d** follows the recorded plan (83d9eba). This results-only publication preserves those implementation inputs.
+
+| Verification | Minimum | Current |
+| --- | --- | --- |
+| Full root/library Python suite | 2,977 passed; 7,083 warnings | 2,977 passed; 7,072 warnings |
+| JUnit failures / errors / skips | 0 / 0 / 0 | 0 / 0 / 0 |
+| Focused suite including R140 | 203 passed | 203 passed |
+| Chromium + WebKit status navigation | 4 passed | 4 passed |
+| Notebook structure/kernel/cleared-output checks | 69 notebooks + template passed | 69 notebooks + template passed |
+| Exact Git/host/container input audit | 157 matched | 157 matched |
+| Parser-only classify/docs/gate CLI proof | passed | passed |
+
+The 64 new cases are included in those totals. Warnings are retained. The original review's unchanged complete-conflict Git history now returns the two expected diagnostics instead of its previous empty error list. The docs CLI exits with status 1 and retains source-labelled errors. Legitimate Unicode examples remain valid, and trailing-whitespace/link diagnostics agree on physical line numbers. LF/CRLF/lone-CR controls preserve the documented terminal-LF policy.
+
+The minimum container still uses the image digest for Python 3.12.16, with Panel 1.11.0, Param 2.1.0, Plotly 5.24.0, Bokeh 3.10.2, NumPy 1.26.0 and NetworkX 3.2 installed under project constraints. Current remains Python 3.15.3, Panel 1.12.0, Param 2.6.0, Plotly 7.3.0, Bokeh 3.10.2, NumPy 2.5.5 and NetworkX 3.7. Endpoint results above run inside Docker; Windows host Python is used separately for file/audit orchestration. The parser-only venvs still contain pip plus markdown-it-py 4.4.0 and mdurl 0.1.2, with classify/gate working under -I -S.
+
+No dependency install, version upgrade, viewer code, notebook source, private override, workflow or repository permission change was needed. The compatibility guide now explains interpreter, pip-library, OS/browser prerequisite and runner-tooling provenance. The native navigation cases include that updated semantic documentation. Local notebook checks are structural, not a fresh execution of every notebook; complete browser/notebook hosted results remain attached to their own source revisions.
+
+Ignored evidence includes full-current/minimum.xml and logs, focused logs, the failure-before log, original-reproduction.json, source-manifest.json/audit, CLI proofs, native navigation logs and notebook logs. All 157 selected inputs match Git and both verification containers. The actual publication range selects full mode, including the semantic compatibility page, and changed Markdown passes QA. Generated outputs are not committed.
+
+## Actions and rating
+
+[Full Actions 53064762753](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/53064762753), exact 80c00ae, passed all 15 jobs. Its audited evidence records 2,913 Python tests and 69 exact-source notebook executions per stack, 4,536 browser cases and 1,075 JavaScript tests. [Documentation Actions 53155435156](https://github.com/ea42gh/algebraicgraphtheory/actions/runs/53155435156), exact bc3c694, passed changes/documentation/viewer-ci with four heavy roles intentionally skipped. There were no remaining failed or pending follow-ups at the start of this correction. Their results are not relabelled as fresh full execution of the corrected source.
+
+The new code/test/semantic-documentation push requires full CI. Native mirror/source parity, full routing and documentation QA must be checked after publication. Final hosted acceptance remains pending until that new exact-source run completes; no skip directive is used. Avoid superseding it with another report-only push while it is active.
+
+**Rating: provisionally 4.8/5**, restored from 4.7 because the confirmed coordinate regression now has failure-before/fix-after sensitivity, complete-conflict CLI rejection and both-stack full local checks. The correction aligns with the standard parser instead of adding a Unicode blacklist or a second lexer. Higher ratings still require exact-source hosted completion and the previously recorded representative viewer performance/memory and external platform/screen-reader/GPU evidence. No additional line-coordinate fix is queued. Separate viewer performance/camera work remains approximately 3-6 focused Codex hours plus hosted waits/discovered failures; external qualification has no reliable implementation-only deadline.
